@@ -20,8 +20,9 @@ $initials  = strtoupper(
     mb_substr($user['last_name']  ?? '', 0, 1)
 );
 $roleLabel    = $user['role_label'] ?? ucfirst($role);
-$navSections  = get_navigation($role);
-$bottomNav    = get_bottom_nav($role);
+$portal       = Auth::portal();
+$navSections  = get_navigation($role, $portal);
+$bottomNav    = get_bottom_nav($role, $portal);
 $currentPath  = strtok($_SERVER['REQUEST_URI'] ?? '', '?');
 $pageTitle    = $page_title ?? 'Panel';
 
@@ -180,7 +181,7 @@ $base = defined('APP_BASE') ? APP_BASE : '';
             <?php
             $allTerms   = TermController::allTerms();
             $activeTerm = TermController::activeTerm();
-            if (!empty($allTerms) && !in_array($role, ['ogrenci', 'veli'])):
+            if (!empty($allTerms) && !in_array($portal, ['ogrenci', 'veli'], true) && !in_array($role, ['ogrenci', 'veli'], true)):
             ?>
             <div class="sb-term-selector" id="termSelector">
                 <button class="sb-term-btn" onclick="document.getElementById('termDropdown').classList.toggle('open')"
@@ -259,6 +260,32 @@ $base = defined('APP_BASE') ? APP_BASE : '';
 
     <!-- ── ANA İÇERİK ───────────────────────────────────────── -->
     <div class="panel-main">
+
+        <?php if (Auth::isImpersonating()):
+            $impReason = trim((string) ($_SESSION['impersonate_reason'] ?? ''));
+        ?>
+        <div role="alert" style="position:sticky;top:0;z-index:950;background:linear-gradient(90deg,#dc2626 0%,#ea580c 100%);color:#fff;padding:.55rem 1.25rem;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 1rem;box-shadow:0 2px 10px rgba(220,38,38,.3);border-bottom:1px solid rgba(0,0,0,.15);font-size:.8125rem">
+            <div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;min-width:0">
+                <span style="display:inline-flex;align-items:center;gap:.35rem;background:rgba(0,0,0,.22);padding:.2rem .55rem;border-radius:999px;font-weight:700;letter-spacing:.02em;white-space:nowrap">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                    Kullanıcı Gözüyle Gör
+                </span>
+                <span>
+                    Şu an <strong><?= htmlspecialchars($fullName, ENT_QUOTES, 'UTF-8') ?></strong>
+                    (<span><?= htmlspecialchars($roleLabel, ENT_QUOTES, 'UTF-8') ?></span>) olarak görüntülüyorsunuz.
+                    <?php if ($impReason !== ''): ?>
+                        <span style="opacity:.9">· Sebep: <?= htmlspecialchars($impReason, ENT_QUOTES, 'UTF-8') ?></span>
+                    <?php endif; ?>
+                </span>
+            </div>
+            <form method="POST" action="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/panel/impersonate/cikis" style="margin:0;flex-shrink:0">
+                <?= CSRF::field() ?>
+                <button type="submit" style="background:#fff;color:#b91c1c;border:none;border-radius:6px;padding:.35rem .75rem;font-size:.75rem;font-weight:700;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.18)">
+                    Süper Admin'e Geri Dön
+                </button>
+            </form>
+        </div>
+        <?php endif; ?>
 
         <!-- TOPBAR -->
         <header class="topbar">
@@ -366,8 +393,13 @@ $base = defined('APP_BASE') ? APP_BASE : '';
 <nav class="bottom-nav">
     <?php foreach ($bottomNav as $bnItem):
         $bnUrl    = $base . $bnItem['url'];
-        $isActive = ($currentPath === $bnUrl)
-                 || ($bnItem['url'] !== '/panel' && str_starts_with($currentPath, $bnUrl));
+        $isExact  = ($bnItem['icon'] === 'dashboard') || !empty($bnItem['exact']);
+        if ($isExact) {
+            $isActive = ($currentPath === $bnUrl || $currentPath === $bnUrl . '/');
+        } else {
+            $isActive = ($currentPath === $bnUrl)
+                     || ($bnItem['url'] !== '/panel' && str_starts_with($currentPath, $bnUrl . '/'));
+        }
     ?>
     <a href="<?= htmlspecialchars($bnUrl) ?>"
        class="bn-item <?= $isActive ? 'active' : '' ?>">

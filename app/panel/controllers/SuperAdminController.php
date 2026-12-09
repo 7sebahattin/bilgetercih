@@ -1,0 +1,1787 @@
+<?php
+/**
+ * SuperAdminController — Süper Admin Kontrol Kulesi
+ *
+ * Tüm metodlar (stopImpersonate hariç) Auth::requireRole('admin') ile korunur.
+ * Tüm POST aksiyonları CSRF::verifyOrFail() ve AuditService::log() kullanır.
+ * DDL migrasyonları ASLA otomatik çalışmaz; yalnızca POST /panel/super-admin/migrasyon/calistir ile tetiklenir.
+ */
+
+if (!class_exists('BurslulukDatabase', false) && file_exists(APP_ROOT . '/core/BurslulukDatabase.php')) {
+    require_once APP_ROOT . '/core/BurslulukDatabase.php';
+}
+if (!class_exists('AuditService', false) && file_exists(APP_ROOT . '/core/AuditService.php')) {
+    require_once APP_ROOT . '/core/AuditService.php';
+}
+if (!class_exists('Portal', false) && file_exists(APP_ROOT . '/core/Portal.php')) {
+    require_once APP_ROOT . '/core/Portal.php';
+}
+
+class SuperAdminController extends PanelController
+{
+    private const TRASH_TABLES = [
+        'announcements'  => 'Duyurular',
+        'guidance_notes' => 'Rehberlik Notları',
+        'expenses'       => 'Giderler',
+        'exams'          => 'Sınavlar',
+        'contracts'      => 'Sözleşmeler',
+    ];
+
+    private const PERM_MODULES = [
+        'students'      => 'Öğrenci Yönetimi',
+        'classes'       => 'Sınıf Yönetimi',
+        'schedule'      => 'Ders Programı',
+        'attendance'    => 'Yoklama / Devamsızlık',
+        'assignments'   => 'Ödevler',
+        'exams'         => 'Sınavlar',
+        'bursluluk'     => 'Bursluluk',
+        'guidance'      => 'Rehberlik',
+        'finance'       => 'Finans',
+        'expenses'      => 'Giderler',
+        'salaries'      => 'Maaşlar',
+        'reports'       => 'Raporlar',
+        'announcements' => 'Duyurular',
+        'messages'      => 'Mesajlar',
+        'website'       => 'Web Sitesi',
+        'users'         => 'Kullanıcı Yönetimi',
+        'roles'         => 'Rol Yönetimi',
+        'settings'      => 'Sistem Ayarları',
+    ];
+
+    private const STD_ACTIONS = [
+        'read'   => 'Görüntüle',
+        'create' => 'Ekle',
+        'update' => 'Düzenle',
+        'delete' => 'Sil',
+    ];
+
+    private const EXTRA_PERMS = [
+        ['bursluluk',  'import',       'Bursluluk — Excel İçe Aktar'],
+        ['bursluluk',  'convert',      'Bursluluk — Kesin Kayda Çevir'],
+        ['attendance', 'sms',          'Yoklama — Veliye SMS Gönder'],
+        ['guidance',   'confidential', 'Rehberlik — Gizli Notları Gör'],
+        ['finance',    'receipt',      'Finans — Makbuz Oluştur'],
+        ['reports',    'export',       'Raporlar — Dışa Aktar'],
+    ];
+
+    // ================================================================
+    // 1. KONTROL KULESİ ÖZETİ
+    // ================================================================
+
+    public function index(array $params = []): void
+    {
+        Auth::requireRole('admin');
+
+        $db          = Database::getInstance()->getConnection();
+        $mainDb      = $this->measureMainDb($db);
+        $bursDb      = $this->measureBurslulukDb();
+        $opcache     = $this->opcacheInfo();
+        $disk        = $this->diskStats();
+        $uploads     = $this->dirSize(APP_ROOT . '/uploads');
+        $maintenance = $this->maintenanceStatus();
+
+        $activeSessions = 0;
+        try {
+            $activeSessions = (int) $db->query("SELECT COUNT(*) FROM user_sessions WHERE expires_at > NOW()")->fetchColumn();
+        } catch (\Throwable $e) {
+            $activeSessions = 0;
+        }
+
+        $errorLogTail  = $this->readLogTail(APP_ROOT . '/storage/error.log', 5);
+        $deployLogTail = $this->readLogTail(APP_ROOT . '/storage/deploy.log', 5);
+
+        $migrations        = $this->inspectMigrations($db);
+        $pendingMigrations = count(array_filter($migrations, static fn(array $c): bool => empty($c['applied'])));
+        $trashCount        = $this->countTrashItems($db);
+
+        $recentLogs = [];
+        try {
+            $recentLogs = $db->query("
+                SELECT al.*, u.first_name, u.last_name, u.username
+                FROM audit_logs al
+                LEFT JOIN users u ON u.id = al.user_id
+                ORDER BY al.created_at DESC, al.id DESC
+                LIMIT 10
+            ")->fetchAll();
+        } catch (\Throwable $e) {
+            $recentLogs = [];
+        }
+
+        $portalCards = $this->buildPortalSummary($db);
+
+        $this->view('super_admin/index', [
+            'page_title'        => 'Süper Admin Kontrol Kulesi',
+            'sa_tab'            => 'index',
+            'mainDb'            => $mainDb,
+            'bursDb'            => $bursDb,
+            'phpVersion'        => PHP_VERSION,
+            'phpSapi'           => PHP_SAPI,
+            'opcache'           => $opcache,
+            'disk'              => $disk,
+            'uploads'           => $uploads,
+            'maintenance'       => $maintenance,
+            'activeSessions'    => $activeSessions,
+            'errorLogTail'      => $errorLogTail,
+            'deployLogTail'     => $deployLogTail,
+            'pendingMigrations' => $pendingMigrations,
+            'totalMigrations'   => count($migrations),
+            'trashCount'        => $trashCount,
+            'recentLogs'        => $recentLogs,
+            'portalCards'       => $portalCards,
+        ]);
+    }
+
+    // ================================================================
+    // 2. SİSTEM SAĞLIĞI, LOGLAR & BAKIM
+    // ================================================================
+
+    public function health(array $params = []): void
+    {
+        Auth::requireRole('admin');
+
+        $db          = Database::getInstance()->getConnection();
+        $mainDb      = $this->measureMainDb($db);
+        $bursDb      = $this->measureBurslulukDb();
+        $mainTables  = $this->fetchTableSizes($db);
+        $bursTables  = [];
+
+        if ($bursDb['ok']) {
+            try {
+                $bursPdo    = BurslulukDatabase::getInstance()->getConnection();
+                $bursTables = $this->fetchTableSizes($bursPdo);
+            } catch (\Throwable $e) {
+                $bursDb['ok']    = false;
+                $bursDb['error'] = $e->getMessage();
+            }
+        }
+
+        $opcache     = $this->opcacheInfo();
+        $disk        = $this->diskStats();
+        $uploads     = $this->dirSize(APP_ROOT . '/uploads');
+        $maintenance = $this->maintenanceStatus();
+        $deployLog   = $this->readLogTail(APP_ROOT . '/storage/deploy.log', 50);
+        $errorLog    = $this->readLogTail(APP_ROOT . '/storage/error.log', 60);
+
+        $phpInfo = [
+            'version'             => PHP_VERSION,
+            'sapi'                => PHP_SAPI,
+            'memory_limit'        => (string) ini_get('memory_limit'),
+            'max_execution_time'  => (string) ini_get('max_execution_time'),
+            'upload_max_filesize' => (string) ini_get('upload_max_filesize'),
+            'post_max_size'       => (string) ini_get('post_max_size'),
+            'opcache_enable'      => (string) ini_get('opcache.enable'),
+            'opcache_memory'      => (string) ini_get('opcache.memory_consumption'),
+            'opcache_validate'    => (string) ini_get('opcache.validate_timestamps'),
+            'opcache_revalidate'  => (string) ini_get('opcache.revalidate_freq'),
+        ];
+
+        $this->view('super_admin/health', [
+            'page_title'        => 'Sistem Sağlığı & Bakım',
+            'sa_tab'            => 'health',
+            'mainDb'            => $mainDb,
+            'bursDb'            => $bursDb,
+            'mainTables'        => $mainTables,
+            'bursTables'        => $bursTables,
+            'opcache'           => $opcache,
+            'phpInfo'           => $phpInfo,
+            'disk'              => $disk,
+            'uploads'           => $uploads,
+            'maintenance'       => $maintenance,
+            'deployLog'         => $deployLog,
+            'errorLog'          => $errorLog,
+            'pendingMigrations' => $this->countPendingMigrations($db),
+            'trashCount'        => $this->countTrashItems($db),
+        ]);
+    }
+
+    public function clearOpcache(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+
+        $supported = function_exists('opcache_reset');
+        $resetOk   = $supported ? (bool) @opcache_reset() : false;
+
+        $this->audit('OPCACHE_RESET', 'super_admin', 'opcache', null, null, [
+            'supported' => $supported,
+            'reset'     => $resetOk,
+        ]);
+
+        if (!$supported) {
+            $this->flash('warning', 'OPcache eklentisi bu sunucuda etkin değil veya opcache_reset() kapalı.');
+        } elseif ($resetOk) {
+            $this->flash('success', 'OPcache önbelleği temizlendi.');
+        } else {
+            $this->flash('warning', 'OPcache temizleme isteği çalıştırılamadı (opcache.restrict_api kısıtlaması olabilir).');
+        }
+
+        $this->redirect($this->safeReturnPath('/panel/super-admin/saglik'));
+    }
+
+    public function clearErrorLog(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+
+        $this->ensureStorageDir();
+        $logPath = APP_ROOT . '/storage/error.log';
+        $oldSize = file_exists($logPath) ? (int) @filesize($logPath) : 0;
+
+        $ok = (@file_put_contents($logPath, '') !== false);
+
+        $this->audit('ERROR_LOG_CLEAR', 'super_admin', 'error_log', null, ['size' => $oldSize], ['size' => 0]);
+
+        if ($ok) {
+            $this->flash('success', 'storage/error.log sıfırlandı.');
+        } else {
+            $this->flash('error', 'storage/error.log yazılamadı; dosya izinlerini kontrol edin.');
+        }
+
+        $this->redirect('/panel/super-admin/saglik');
+    }
+
+    public function toggleMaintenance(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+
+        $this->ensureStorageDir();
+        $flagPath = APP_ROOT . '/storage/maintenance.flag';
+        $current  = $this->maintenanceStatus();
+        $mode     = trim((string) ($_POST['mode'] ?? ''));
+        $enable   = match ($mode) {
+            'enable'  => true,
+            'disable' => false,
+            default   => !$current['enabled'],
+        };
+
+        $user    = Auth::user();
+        $message = trim((string) ($_POST['message'] ?? ''));
+
+        if ($enable) {
+            $payload = [
+                'enabled'         => true,
+                'message'         => $message !== ''
+                    ? $message
+                    : 'Sistem bakım çalışması nedeniyle geçici olarak durdurulmuştur. Kısa süre içinde tekrar hizmete açılacaktır.',
+                'updated_by'      => Auth::id(),
+                'updated_by_name' => $user['full_name'] ?? 'Admin',
+                'updated_at'      => date('c'),
+            ];
+            $written = (@file_put_contents($flagPath, json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)) !== false);
+
+            $this->audit('MAINTENANCE_ENABLE', 'super_admin', 'maintenance', null, $current, $payload);
+
+            if ($written) {
+                $this->flash('warning', 'Bakım modu AKTİF edildi (storage/maintenance.flag oluşturuldu).');
+            } else {
+                $this->flash('error', 'storage/maintenance.flag oluşturulamadı.');
+            }
+        } else {
+            if (file_exists($flagPath)) {
+                @unlink($flagPath);
+            }
+            $this->audit('MAINTENANCE_DISABLE', 'super_admin', 'maintenance', null, $current, ['enabled' => false]);
+            $this->flash('success', 'Bakım modu KAPATILDI (normal çalışma).');
+        }
+
+        $this->redirect($this->safeReturnPath('/panel/super-admin/saglik'));
+    }
+
+    // ================================================================
+    // 3. KONTROLLÜ MİGRASYON MERKEZİ
+    // ================================================================
+
+    public function migrations(array $params = []): void
+    {
+        Auth::requireRole('admin');
+
+        $db    = Database::getInstance()->getConnection();
+        $cards = $this->inspectMigrations($db);
+
+        $appliedCount = count(array_filter($cards, static fn(array $c): bool => !empty($c['applied'])));
+        $pendingCount = count($cards) - $appliedCount;
+
+        $this->view('super_admin/migrations', [
+            'page_title'        => 'Kontrollü Migrasyon Merkezi',
+            'sa_tab'            => 'migrations',
+            'cards'             => $cards,
+            'appliedCount'      => $appliedCount,
+            'pendingCount'      => $pendingCount,
+            'pendingMigrations' => $pendingCount,
+            'trashCount'        => $this->countTrashItems($db),
+            'maintenance'       => $this->maintenanceStatus(),
+        ]);
+    }
+
+    public function runMigration(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+
+        $cardKey = trim((string) ($_POST['card'] ?? ''));
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting'];
+
+        if (!in_array($cardKey, $allowed, true)) {
+            $this->flash('error', 'Geçersiz migrasyon kartı.');
+            $this->redirect('/panel/super-admin/migrasyon');
+        }
+
+        $db = Database::getInstance()->getConnection();
+
+        try {
+            $resultMsg = match ($cardKey) {
+                'portal_roles'           => $this->applyPortalRolesMigration($db),
+                'full_permissions'       => $this->applyFullPermissionsMigration($db),
+                'audit_extended'         => $this->applyAuditExtendedMigration($db),
+                'soft_delete'            => $this->applySoftDeleteMigration($db),
+                'attendance_sms_setting' => $this->applyAttendanceSmsSettingMigration($db),
+            };
+
+            $this->audit('MIGRATION_RUN', 'super_admin', $cardKey, null, null, [
+                'card'   => $cardKey,
+                'result' => $resultMsg,
+            ]);
+
+            $this->flash('success', "Migrasyon uygulandı ({$cardKey}): {$resultMsg}");
+        } catch (\Throwable $e) {
+            error_log("Migration failed [{$cardKey}]: " . $e->getMessage());
+            $this->flash('error', "Migrasyon çalıştırılamadı ({$cardKey}): " . $e->getMessage());
+        }
+
+        $this->redirect('/panel/super-admin/migrasyon');
+    }
+
+    // ================================================================
+    // 4. VERİTABANI YEDEKLEME (Saf PHP PDO)
+    // ================================================================
+
+    public function backups(array $params = []): void
+    {
+        Auth::requireRole('admin');
+
+        $db     = Database::getInstance()->getConnection();
+        $mainDb = $this->measureMainDb($db);
+        $bursDb = $this->measureBurslulukDb();
+
+        $mainSummary = $this->summarizeTables($this->fetchTableSizes($db));
+        $bursSummary = ['tables' => 0, 'rows' => 0, 'bytes' => 0];
+
+        if ($bursDb['ok']) {
+            try {
+                $bursPdo     = BurslulukDatabase::getInstance()->getConnection();
+                $bursSummary = $this->summarizeTables($this->fetchTableSizes($bursPdo));
+            } catch (\Throwable $e) {
+                $bursDb['ok']    = false;
+                $bursDb['error'] = $e->getMessage();
+            }
+        }
+
+        $recentBackups = [];
+        try {
+            $recentBackups = $db->query("
+                SELECT al.*, u.first_name, u.last_name
+                FROM audit_logs al
+                LEFT JOIN users u ON u.id = al.user_id
+                WHERE al.action = 'DB_BACKUP_DOWNLOAD'
+                ORDER BY al.created_at DESC
+                LIMIT 10
+            ")->fetchAll();
+        } catch (\Throwable $e) {
+            $recentBackups = [];
+        }
+
+        $this->view('super_admin/backups', [
+            'page_title'        => 'Veritabanı Yedekleme',
+            'sa_tab'            => 'backups',
+            'mainDb'            => $mainDb,
+            'bursDb'            => $bursDb,
+            'mainSummary'       => $mainSummary,
+            'bursSummary'       => $bursSummary,
+            'gzipSupported'     => function_exists('gzencode'),
+            'recentBackups'     => $recentBackups,
+            'pendingMigrations' => $this->countPendingMigrations($db),
+            'trashCount'        => $this->countTrashItems($db),
+            'maintenance'       => $this->maintenanceStatus(),
+        ]);
+    }
+
+    public function downloadBackup(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+
+        $target = (string) ($_POST['target'] ?? 'main');
+        if (!in_array($target, ['main', 'bursluluk'], true)) {
+            $this->flash('error', 'Geçersiz yedek hedefi.');
+            $this->redirect('/panel/super-admin/yedek');
+        }
+
+        try {
+            $pdo = $target === 'bursluluk'
+                ? BurslulukDatabase::getInstance()->getConnection()
+                : Database::getInstance()->getConnection();
+
+            @set_time_limit(300);
+            $sql = $this->buildSqlDump($pdo, $target);
+        } catch (\Throwable $e) {
+            error_log("Backup failed [{$target}]: " . $e->getMessage());
+            $this->flash('error', 'Yedek oluşturulamadı: ' . $e->getMessage());
+            $this->redirect('/panel/super-admin/yedek');
+        }
+
+        $useGzip = function_exists('gzencode');
+        $payload = $useGzip ? gzencode($sql, 6) : $sql;
+        if ($useGzip && $payload === false) {
+            $useGzip = false;
+            $payload = $sql;
+        }
+        unset($sql);
+
+        $ext      = $useGzip ? '.sql.gz' : '.sql';
+        $filename = 'bilgetercih_' . $target . '_' . date('Y-m-d_His') . $ext;
+
+        $this->audit('DB_BACKUP_DOWNLOAD', 'super_admin', $target, null, null, [
+            'target'   => $target,
+            'filename' => $filename,
+            'bytes'    => strlen($payload),
+            'gzip'     => $useGzip,
+        ]);
+
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+
+        header('Content-Type: ' . ($useGzip ? 'application/gzip' : 'application/sql; charset=utf-8'));
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Content-Length: ' . strlen($payload));
+        header('Cache-Control: no-store, no-cache, must-revalidate');
+        header('Pragma: no-cache');
+        echo $payload;
+        exit;
+    }
+
+    // ================================================================
+    // 5. ÇÖP KUTUSU (Pasif Kullanıcılar & Soft-Delete Kayıtlar)
+    // ================================================================
+
+    public function trash(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        $db = Database::getInstance()->getConnection();
+
+        $passiveUsers = [];
+        try {
+            $passiveUsers = $db->query("
+                SELECT u.id, u.username, u.first_name, u.last_name, u.email, u.status,
+                       u.updated_at, u.created_at,
+                       r.name AS role_name, r.label AS role_label, r.color_hex
+                FROM users u
+                LEFT JOIN roles r ON r.id = u.role_id
+                WHERE u.status IN ('passive', 'inactive')
+                ORDER BY u.updated_at DESC, u.id DESC
+            ")->fetchAll();
+        } catch (\Throwable $e) {
+            $passiveUsers = [];
+        }
+
+        $softDeletedItems  = [];
+        $missingSoftTables = [];
+
+        foreach (self::TRASH_TABLES as $table => $label) {
+            if (!$this->tableExists($db, $table)) {
+                continue;
+            }
+            if (!$this->columnExists($db, $table, 'deleted_at')) {
+                $missingSoftTables[$table] = $label;
+                continue;
+            }
+
+            $items = $this->fetchSoftDeletedForTable($db, $table, $label);
+            foreach ($items as $item) {
+                $softDeletedItems[] = $item;
+            }
+        }
+
+        usort($softDeletedItems, static function (array $a, array $b): int {
+            return strcmp((string) ($b['deleted_at'] ?? ''), (string) ($a['deleted_at'] ?? ''));
+        });
+
+        $trashCount = count($passiveUsers) + count($softDeletedItems);
+
+        $this->view('super_admin/trash', [
+            'page_title'        => 'Çöp Kutusu',
+            'sa_tab'            => 'trash',
+            'passiveUsers'      => $passiveUsers,
+            'softDeletedItems'  => $softDeletedItems,
+            'missingSoftTables' => $missingSoftTables,
+            'trashCount'        => $trashCount,
+            'pendingMigrations' => $this->countPendingMigrations($db),
+            'maintenance'       => $this->maintenanceStatus(),
+        ]);
+    }
+
+    public function restoreTrash(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+
+        $table = trim((string) ($_POST['table'] ?? ''));
+        $id    = (int) ($_POST['id'] ?? 0);
+
+        if ($id <= 0) {
+            $this->flash('error', 'Geçersiz kayıt kimliği.');
+            $this->redirect('/panel/super-admin/cop');
+        }
+
+        $db = Database::getInstance()->getConnection();
+
+        if ($table === 'users') {
+            $stmt = $db->prepare("SELECT id, username, status FROM users WHERE id = ? LIMIT 1");
+            $stmt->execute([$id]);
+            $row = $stmt->fetch();
+
+            if (!$row || !in_array($row['status'], ['passive', 'inactive'], true)) {
+                $this->flash('error', 'Pasif kullanıcı kaydı bulunamadı.');
+                $this->redirect('/panel/super-admin/cop');
+            }
+
+            $db->prepare("UPDATE users SET status = 'active' WHERE id = ?")->execute([$id]);
+            $this->audit('TRASH_RESTORE', 'super_admin', 'users', $id, ['status' => $row['status']], ['status' => 'active']);
+            $this->flash('success', 'Kullanıcı tekrar aktif edildi: ' . $row['username']);
+            $this->redirect('/panel/super-admin/cop');
+        }
+
+        if (!array_key_exists($table, self::TRASH_TABLES)) {
+            $this->flash('error', 'Yetkisiz tablo adı.');
+            $this->redirect('/panel/super-admin/cop');
+        }
+
+        if (!$this->tableExists($db, $table) || !$this->columnExists($db, $table, 'deleted_at')) {
+            $this->flash('error', 'Bu tabloda çöp kutusu (deleted_at) desteği aktif değil.');
+            $this->redirect('/panel/super-admin/cop');
+        }
+
+        $stmt = $db->prepare("SELECT * FROM `{$table}` WHERE id = ? AND deleted_at IS NOT NULL LIMIT 1");
+        $stmt->execute([$id]);
+        $old = $stmt->fetch();
+
+        if (!$old) {
+            $this->flash('error', 'Silinmiş kayıt bulunamadı.');
+            $this->redirect('/panel/super-admin/cop');
+        }
+
+        $hasDeletedBy = $this->columnExists($db, $table, 'deleted_by');
+        $sql = $hasDeletedBy
+            ? "UPDATE `{$table}` SET deleted_at = NULL, deleted_by = NULL WHERE id = ?"
+            : "UPDATE `{$table}` SET deleted_at = NULL WHERE id = ?";
+        $db->prepare($sql)->execute([$id]);
+
+        $this->audit('TRASH_RESTORE', 'super_admin', $table, $id, [
+            'deleted_at' => $old['deleted_at'] ?? null,
+        ], [
+            'deleted_at' => null,
+        ]);
+
+        $this->flash('success', self::TRASH_TABLES[$table] . " #{$id} geri yüklendi.");
+        $this->redirect('/panel/super-admin/cop');
+    }
+
+    public function purgeTrash(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+
+        $table = trim((string) ($_POST['table'] ?? ''));
+        $id    = (int) ($_POST['id'] ?? 0);
+
+        if ($id <= 0) {
+            $this->flash('error', 'Geçersiz kayıt kimliği.');
+            $this->redirect('/panel/super-admin/cop');
+        }
+
+        if ($table === 'users') {
+            $this->flash('error', 'Kullanıcı hesapları ilişkisel veri bütünlüğü için kalıcı olarak silinemez.');
+            $this->redirect('/panel/super-admin/cop');
+        }
+
+        if (!array_key_exists($table, self::TRASH_TABLES)) {
+            $this->flash('error', 'Yetkisiz tablo adı.');
+            $this->redirect('/panel/super-admin/cop');
+        }
+
+        $db = Database::getInstance()->getConnection();
+        if (!$this->tableExists($db, $table) || !$this->columnExists($db, $table, 'deleted_at')) {
+            $this->flash('error', 'Bu tabloda çöp kutusu (deleted_at) desteği aktif değil.');
+            $this->redirect('/panel/super-admin/cop');
+        }
+
+        $stmt = $db->prepare("SELECT * FROM `{$table}` WHERE id = ? AND deleted_at IS NOT NULL LIMIT 1");
+        $stmt->execute([$id]);
+        $old = $stmt->fetch();
+
+        if (!$old) {
+            $this->flash('error', 'Yalnızca çöp kutusundaki (deleted_at dolu) kayıtlar kalıcı silinebilir.');
+            $this->redirect('/panel/super-admin/cop');
+        }
+
+        try {
+            $del = $db->prepare("DELETE FROM `{$table}` WHERE id = ? AND deleted_at IS NOT NULL");
+            $del->execute([$id]);
+
+            if ($del->rowCount() > 0) {
+                $this->audit('TRASH_PURGE', 'super_admin', $table, $id, $old, null);
+                $this->flash('success', self::TRASH_TABLES[$table] . " #{$id} kalıcı olarak silindi.");
+            } else {
+                $this->flash('warning', 'Kayıt silinemedi veya zaten kaldırılmış.');
+            }
+        } catch (\PDOException $e) {
+            error_log("Trash purge failed [{$table}#{$id}]: " . $e->getMessage());
+            $this->flash('error', 'Bağlı kayıtlar nedeniyle kalıcı silme yapılamadı.');
+        }
+
+        $this->redirect('/panel/super-admin/cop');
+    }
+
+    // ================================================================
+    // 6. OTURUM YÖNETİMİ & KİMLİĞE BÜRÜNME (IMPERSONATION)
+    // ================================================================
+
+    public function sessions(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        $db = Database::getInstance()->getConnection();
+
+        $currentToken = (string) ($_COOKIE['bt_remember'] ?? '');
+        $sessions     = [];
+
+        try {
+            $rows = $db->query("
+                SELECT us.*,
+                       u.username, u.first_name, u.last_name, u.last_login_at,
+                       r.name AS role_name, r.label AS role_label, r.color_hex
+                FROM user_sessions us
+                JOIN users u ON u.id = us.user_id
+                LEFT JOIN roles r ON r.id = u.role_id
+                WHERE us.expires_at > NOW()
+                ORDER BY COALESCE(us.last_used_at, us.expires_at) DESC
+            ")->fetchAll();
+
+            foreach ($rows as $row) {
+                $token = (string) ($row['session_token'] ?? '');
+                $row['is_current_device'] = ($currentToken !== '' && $token !== '' && hash_equals($token, $currentToken));
+                $row['token_prefix']      = $token !== '' ? substr($token, 0, 8) . '…' : '—';
+                $row['token_hash']        = $token !== '' ? hash('sha256', $token) : '';
+                unset($row['session_token']);
+                $sessions[] = $row;
+            }
+        } catch (\Throwable $e) {
+            $sessions = [];
+        }
+
+        $recentUsers = [];
+        try {
+            $recentUsers = $db->query("
+                SELECT u.id, u.username, u.first_name, u.last_name, u.last_login_at, u.status,
+                       r.name AS role_name, r.label AS role_label, r.color_hex
+                FROM users u
+                LEFT JOIN roles r ON r.id = u.role_id
+                WHERE u.last_login_at IS NOT NULL
+                ORDER BY u.last_login_at DESC
+                LIMIT 25
+            ")->fetchAll();
+        } catch (\Throwable $e) {
+            $recentUsers = [];
+        }
+
+        $impersonateCandidates = [];
+        try {
+            $candStmt = $db->prepare("
+                SELECT u.id, u.username, u.first_name, u.last_name,
+                       r.name AS role_name, r.label AS role_label
+                FROM users u
+                JOIN roles r ON r.id = u.role_id
+                WHERE u.status = 'active' AND u.id != ? AND r.name <> 'admin'
+                ORDER BY r.sort_order ASC, u.first_name ASC, u.last_name ASC
+                LIMIT 250
+            ");
+            $candStmt->execute([Auth::id()]);
+            $impersonateCandidates = $candStmt->fetchAll();
+        } catch (\Throwable $e) {
+            $impersonateCandidates = [];
+        }
+
+        $this->view('super_admin/sessions', [
+            'page_title'            => 'Oturum Yönetimi & Kimliğe Bürünme',
+            'sa_tab'                => 'sessions',
+            'sessions'              => $sessions,
+            'recentUsers'           => $recentUsers,
+            'impersonateCandidates' => $impersonateCandidates,
+            'currentAdminId'        => Auth::id(),
+            'isImpersonating'       => method_exists(Auth::class, 'isImpersonating') ? Auth::isImpersonating() : false,
+            'pendingMigrations'     => $this->countPendingMigrations($db),
+            'trashCount'            => $this->countTrashItems($db),
+            'maintenance'           => $this->maintenanceStatus(),
+        ]);
+    }
+
+    public function revokeSession(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+
+        $sessionId = (int) ($_POST['session_id'] ?? 0);
+        $tokenHash = trim((string) ($_POST['token_hash'] ?? ''));
+        $db        = Database::getInstance()->getConnection();
+
+        $hasIdCol = $this->columnExists($db, 'user_sessions', 'id');
+
+        if ($hasIdCol && $sessionId > 0) {
+            $stmt = $db->prepare("SELECT id, user_id, ip_address FROM user_sessions WHERE id = ? LIMIT 1");
+            $stmt->execute([$sessionId]);
+            $row = $stmt->fetch();
+
+            if (!$row) {
+                $this->flash('error', 'Oturum kaydı bulunamadı.');
+                $this->redirect('/panel/super-admin/oturumlar');
+            }
+
+            $db->prepare("DELETE FROM user_sessions WHERE id = ?")->execute([$sessionId]);
+            $this->audit('SESSION_REVOKE', 'super_admin', 'user_sessions', $sessionId, [
+                'target_user_id' => (int) $row['user_id'],
+                'ip_address'     => $row['ip_address'] ?? '',
+            ], null);
+        } elseif ($tokenHash !== '' && preg_match('/^[a-f0-9]{64}$/i', $tokenHash)) {
+            $stmt = $db->prepare("SELECT user_id, ip_address FROM user_sessions WHERE SHA2(session_token, 256) = ? LIMIT 1");
+            $stmt->execute([$tokenHash]);
+            $row = $stmt->fetch();
+
+            if (!$row) {
+                $this->flash('error', 'Oturum kaydı bulunamadı.');
+                $this->redirect('/panel/super-admin/oturumlar');
+            }
+
+            $db->prepare("DELETE FROM user_sessions WHERE SHA2(session_token, 256) = ?")->execute([$tokenHash]);
+            $this->audit('SESSION_REVOKE', 'super_admin', 'user_sessions', null, [
+                'target_user_id' => (int) $row['user_id'],
+                'ip_address'     => $row['ip_address'] ?? '',
+            ], null);
+        } else {
+            $this->flash('error', 'Geçersiz oturum bilgisi.');
+            $this->redirect('/panel/super-admin/oturumlar');
+        }
+
+        $this->flash('success', 'Seçili oturum token\'ı iptal edildi.');
+        $this->redirect('/panel/super-admin/oturumlar');
+    }
+
+    public function revokeAllSessions(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+
+        $db      = Database::getInstance()->getConnection();
+        $adminId = (int) Auth::id();
+
+        $stmt = $db->prepare("DELETE FROM user_sessions WHERE user_id <> ?");
+        $stmt->execute([$adminId]);
+        $revokedCount = $stmt->rowCount();
+
+        $this->audit('SESSION_REVOKE_ALL', 'super_admin', 'user_sessions', null, null, [
+            'excluded_admin_id' => $adminId,
+            'revoked_count'     => $revokedCount,
+        ]);
+
+        $this->flash('success', "Mevcut admin dışındaki {$revokedCount} aktif oturum iptal edildi.");
+        $this->redirect('/panel/super-admin/oturumlar');
+    }
+
+    public function startImpersonate(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+
+        $targetId = (int) ($params['id'] ?? $_POST['user_id'] ?? 0);
+        $reason   = trim((string) ($_POST['reason'] ?? ''));
+
+        if ($targetId <= 0) {
+            $this->flash('error', 'Hedef kullanıcı seçilmedi.');
+            $this->redirect('/panel/super-admin/oturumlar');
+        }
+
+        if ($targetId === (int) Auth::id()) {
+            $this->flash('warning', 'Kendi hesabınızı taklit edemezsiniz.');
+            $this->redirect('/panel/super-admin/oturumlar');
+        }
+
+        if (!method_exists(Auth::class, 'startImpersonation')) {
+            $this->flash('error', 'Auth::startImpersonation() altyapısı henüz yüklenmemiş.');
+            $this->redirect('/panel/super-admin/oturumlar');
+        }
+
+        if (Auth::startImpersonation($targetId, $reason)) {
+            $targetUser = Auth::user();
+            $dest       = $targetUser['dashboard'] ?? '/panel';
+            $this->flash('info', ($targetUser['full_name'] ?? 'Kullanıcı') . ' olarak görünüm aktif edildi.');
+            $this->redirect($dest);
+        }
+
+        $this->flash('error', 'Hedef kullanıcıya geçiş yapılamadı (admin hesapları taklit edilemez, hesap pasif olabilir veya zaten impersonate oturumu aktif).');
+        $this->redirect('/panel/super-admin/oturumlar');
+    }
+
+    public function stopImpersonate(array $params = []): void
+    {
+        Auth::require();
+        CSRF::verifyOrFail();
+
+        if (!method_exists(Auth::class, 'stopImpersonation')) {
+            $this->flash('error', 'Auth::stopImpersonation() altyapısı henüz yüklenmemiş.');
+            $this->redirect('/panel');
+        }
+
+        if (Auth::stopImpersonation()) {
+            $this->flash('success', 'Kimliğe bürünme oturumu sonlandırıldı; Süper Admin hesabınıza dönüldü.');
+            $this->redirect('/panel/super-admin');
+        }
+
+        $this->flash('warning', 'Aktif bir kimliğe bürünme oturumu bulunamadı.');
+        $this->redirect('/panel');
+    }
+
+    // ================================================================
+    // MİGRASYON DENETİM & UYGULAMA YARDIMCILARI
+    // ================================================================
+
+    private function inspectMigrations(PDO $db): array
+    {
+        // 1. portal_roles
+        $hasPortalCol = $this->columnExists($db, 'roles', 'portal_type');
+        $hasKurucu    = false;
+        $roleMismatch = 0;
+        $roleCount    = 0;
+
+        try {
+            $roles     = $db->query("SELECT name" . ($hasPortalCol ? ", portal_type" : "") . " FROM roles")->fetchAll();
+            $roleCount = count($roles);
+            $expected  = [
+                'admin'     => 'super_admin',
+                'ogretmen'  => 'ogretmen',
+                'ogrenci'   => 'ogrenci',
+                'veli'      => 'veli',
+                'yonetici'  => 'idareci',
+                'muhasebe'  => 'idareci',
+                'ortak'     => 'idareci',
+                'rehberlik' => 'idareci',
+                'kurucu'    => 'idareci',
+            ];
+            foreach ($roles as $r) {
+                if ($r['name'] === 'kurucu') {
+                    $hasKurucu = true;
+                }
+                if ($hasPortalCol && isset($expected[$r['name']]) && ($r['portal_type'] ?? '') !== $expected[$r['name']]) {
+                    $roleMismatch++;
+                }
+            }
+        } catch (\Throwable $e) {
+            $hasKurucu = false;
+        }
+
+        $portalApplied = $hasPortalCol && $hasKurucu && $roleMismatch === 0;
+        $portalMissing = [];
+        if (!$hasPortalCol) $portalMissing[] = 'roles.portal_type kolonu';
+        if (!$hasKurucu)    $portalMissing[] = 'kurucu rolü';
+        if ($hasPortalCol && $roleMismatch > 0) $portalMissing[] = "{$roleMismatch} rolde portal_type eşlemesi";
+        $portalDetail = $portalApplied
+            ? "roles.portal_type sütunu ve {$roleCount} rol (kurucu dahil) senkronize."
+            : 'Eksik: ' . implode(', ', $portalMissing);
+
+        // 2. full_permissions
+        $catalog = $this->permissionCatalog();
+        $existingSlugs = [];
+        try {
+            $existingSlugs = array_flip(
+                $db->query("SELECT CONCAT(module, '_', action) FROM permissions")->fetchAll(\PDO::FETCH_COLUMN)
+            );
+        } catch (\Throwable $e) {
+            $existingSlugs = [];
+        }
+        $missingPerms = [];
+        foreach ($catalog as [$mod, $act, $lbl]) {
+            $slug = $mod . '_' . $act;
+            if (!isset($existingSlugs[$slug])) {
+                $missingPerms[] = $slug;
+            }
+        }
+        $totalCatalog = count($catalog);
+        $presentCount = $totalCatalog - count($missingPerms);
+        $permsApplied = count($missingPerms) === 0;
+        $permsDetail  = $permsApplied
+            ? "{$presentCount} / {$totalCatalog} izin tanımı veritabanında mevcut."
+            : "{$presentCount} / {$totalCatalog} izin mevcut. Eksik (" . count($missingPerms) . "): "
+              . implode(', ', array_slice($missingPerms, 0, 6))
+              . (count($missingPerms) > 6 ? '…' : '');
+
+        // 3. audit_extended
+        $auditCols     = $this->getTableColumns($db, 'audit_logs');
+        $auditRequired = ['target_id', 'old_values', 'new_values', 'impersonated_by'];
+        $auditMissing  = array_values(array_diff($auditRequired, $auditCols));
+        $auditApplied  = empty($auditMissing);
+        $auditDetail   = $auditApplied
+            ? 'audit_logs tablosunda 4 genişletilmiş sütun mevcut.'
+            : 'Eksik sütunlar: ' . implode(', ', $auditMissing);
+
+        // 4. soft_delete
+        $softChecked = 0;
+        $softMissing = [];
+        foreach (array_keys(self::TRASH_TABLES) as $tbl) {
+            if (!$this->tableExists($db, $tbl)) {
+                continue;
+            }
+            $softChecked++;
+            $cols = $this->getTableColumns($db, $tbl);
+            $miss = [];
+            if (!in_array('deleted_at', $cols, true)) $miss[] = 'deleted_at';
+            if (!in_array('deleted_by', $cols, true)) $miss[] = 'deleted_by';
+            if (!empty($miss)) {
+                $softMissing[] = $tbl . ' (' . implode(', ', $miss) . ')';
+            }
+        }
+        $softApplied = $softChecked > 0 && empty($softMissing);
+        $softDetail  = $softApplied
+            ? "{$softChecked} hedef tabloda deleted_at ve deleted_by sütunları hazır."
+            : ($softChecked === 0
+                ? 'Hedef tablolar bulunamadı.'
+                : 'Eksik sütunlar: ' . implode('; ', $softMissing));
+
+        // 5. attendance_sms_setting
+        $smsSettingVal = null;
+        $smsApplied    = false;
+        try {
+            $sStmt = $db->prepare("SELECT setting_value FROM system_settings WHERE setting_key = 'attendance_auto_sms' LIMIT 1");
+            $sStmt->execute();
+            $fetched = $sStmt->fetchColumn();
+            if ($fetched !== false) {
+                $smsApplied    = true;
+                $smsSettingVal = (string) $fetched;
+            }
+        } catch (\Throwable $e) {
+            $smsApplied = false;
+        }
+        $smsDetail = $smsApplied
+            ? 'system_settings.attendance_auto_sms tanımlı (değer: ' . ($smsSettingVal === '1' ? '1 — Aktif' : '0 — Pasif') . ').'
+            : "system_settings tablosunda 'attendance_auto_sms' kaydı henüz yok.";
+
+        return [
+            [
+                'key'         => 'portal_roles',
+                'title'       => '4+1 Portal & Rol Altyapısı',
+                'description' => "roles.portal_type VARCHAR(30) sütununu ekler, mevcut rolleri 4+1 portal yapısına eşler ve 'kurucu' rolünü tanımlar.",
+                'applied'     => $portalApplied,
+                'detail'      => $portalDetail,
+            ],
+            [
+                'key'         => 'full_permissions',
+                'title'       => 'Tam Modül × CRUD İzin Kataloğu',
+                'description' => 'permissions tablosuna 18 modül için read/create/update/delete ve 6 özel sistem iznini (toplam ' . $totalCatalog . ' kayıt) INSERT IGNORE ile ekler.',
+                'applied'     => $permsApplied,
+                'detail'      => $permsDetail,
+            ],
+            [
+                'key'         => 'audit_extended',
+                'title'       => 'Gelişmiş Audit Log Sütunları',
+                'description' => 'audit_logs tablosuna target_id, old_values, new_values ve impersonated_by sütunlarını ekler.',
+                'applied'     => $auditApplied,
+                'detail'      => $auditDetail,
+            ],
+            [
+                'key'         => 'soft_delete',
+                'title'       => 'Çöp Kutusu / Soft-Delete Sütunları',
+                'description' => 'announcements, guidance_notes, expenses, exams ve contracts tablolarına deleted_at ve deleted_by sütunlarını ekler.',
+                'applied'     => $softApplied,
+                'detail'      => $softDetail,
+            ],
+            [
+                'key'         => 'attendance_sms_setting',
+                'title'       => 'Yoklama Otomatik Veli SMS Ayarı',
+                'description' => "system_settings tablosuna varsayılan '0' değeriyle attendance_auto_sms ayarını ekler.",
+                'applied'     => $smsApplied,
+                'detail'      => $smsDetail,
+            ],
+        ];
+    }
+
+    private function countPendingMigrations(PDO $db): int
+    {
+        $cards = $this->inspectMigrations($db);
+        return count(array_filter($cards, static fn(array $c): bool => empty($c['applied'])));
+    }
+
+    private function applyPortalRolesMigration(PDO $db): string
+    {
+        $actions = [];
+
+        if (!$this->columnExists($db, 'roles', 'portal_type')) {
+            $db->exec("ALTER TABLE roles ADD COLUMN portal_type VARCHAR(30) NOT NULL DEFAULT 'idareci'");
+            $actions[] = 'portal_type sütunu eklendi';
+        }
+
+        $db->exec("
+            UPDATE roles SET portal_type = CASE name
+                WHEN 'admin'    THEN 'super_admin'
+                WHEN 'ogretmen' THEN 'ogretmen'
+                WHEN 'ogrenci'  THEN 'ogrenci'
+                WHEN 'veli'     THEN 'veli'
+                ELSE 'idareci'
+            END
+        ");
+        $actions[] = 'mevcut roller güncellendi';
+
+        $existsStmt = $db->prepare("SELECT COUNT(*) FROM roles WHERE name = 'kurucu'");
+        $existsStmt->execute();
+        if ((int) $existsStmt->fetchColumn() === 0) {
+            $cols   = $this->getTableColumns($db, 'roles');
+            $values = [
+                'name'           => 'kurucu',
+                'label'          => 'Kurucu',
+                'portal_type'    => 'idareci',
+                'dashboard_path' => '/panel/ortak',
+                'color_hex'      => '#7c3aed',
+                'sort_order'     => 5,
+                'description'    => 'Kurum kurucusu / yönetim kurulu',
+                'is_system'      => 1,
+            ];
+            $insertCols = [];
+            $insertVals = [];
+            foreach ($values as $col => $val) {
+                if (in_array($col, $cols, true)) {
+                    $insertCols[] = "`{$col}`";
+                    $insertVals[] = $val;
+                }
+            }
+            if (!empty($insertCols)) {
+                $placeholders = implode(', ', array_fill(0, count($insertCols), '?'));
+                $sql = 'INSERT IGNORE INTO roles (' . implode(', ', $insertCols) . ") VALUES ({$placeholders})";
+                $db->prepare($sql)->execute($insertVals);
+                $actions[] = 'kurucu rolü eklendi';
+            }
+        }
+
+        return implode(', ', $actions) . '.';
+    }
+
+    private function applyFullPermissionsMigration(PDO $db): string
+    {
+        $catalog       = $this->permissionCatalog();
+        $existingSlugs = array_flip(
+            $db->query("SELECT CONCAT(module, '_', action) FROM permissions")->fetchAll(\PDO::FETCH_COLUMN)
+        );
+
+        $stmt  = $db->prepare("INSERT IGNORE INTO permissions (module, action, label) VALUES (?, ?, ?)");
+        $added = 0;
+
+        foreach ($catalog as [$mod, $act, $lbl]) {
+            $slug = $mod . '_' . $act;
+            if (isset($existingSlugs[$slug])) {
+                continue;
+            }
+            $stmt->execute([$mod, $act, $lbl]);
+            if ($stmt->rowCount() > 0) {
+                $added++;
+            }
+            $existingSlugs[$slug] = true;
+        }
+
+        return $added > 0
+            ? "{$added} yeni izin kaydı eklendi."
+            : 'Tüm izinler zaten güncel.';
+    }
+
+    private function applyAuditExtendedMigration(PDO $db): string
+    {
+        $columns = [
+            'target_id'       => 'INT NULL',
+            'old_values'      => 'LONGTEXT NULL',
+            'new_values'      => 'LONGTEXT NULL',
+            'impersonated_by' => 'INT NULL',
+        ];
+
+        $added = [];
+        foreach ($columns as $col => $ddl) {
+            if (!$this->columnExists($db, 'audit_logs', $col)) {
+                $db->exec("ALTER TABLE audit_logs ADD COLUMN `{$col}` {$ddl}");
+                $added[] = $col;
+            }
+        }
+
+        if (!empty($added) && class_exists('AuditService') && method_exists('AuditService', 'flushColumnCache')) {
+            AuditService::flushColumnCache();
+        }
+
+        return !empty($added)
+            ? 'Eklenen sütunlar: ' . implode(', ', $added)
+            : 'Tüm genişletilmiş sütunlar zaten mevcut.';
+    }
+
+    private function applySoftDeleteMigration(PDO $db): string
+    {
+        $altered = [];
+
+        foreach (array_keys(self::TRASH_TABLES) as $table) {
+            if (!$this->tableExists($db, $table)) {
+                continue;
+            }
+            $addedCols = [];
+            if (!$this->columnExists($db, $table, 'deleted_at')) {
+                $db->exec("ALTER TABLE `{$table}` ADD COLUMN deleted_at DATETIME NULL");
+                $addedCols[] = 'deleted_at';
+            }
+            if (!$this->columnExists($db, $table, 'deleted_by')) {
+                $db->exec("ALTER TABLE `{$table}` ADD COLUMN deleted_by INT NULL");
+                $addedCols[] = 'deleted_by';
+            }
+            if (!empty($addedCols)) {
+                $altered[] = $table . ' (' . implode(', ', $addedCols) . ')';
+            }
+        }
+
+        return !empty($altered)
+            ? 'Güncellenen tablolar: ' . implode('; ', $altered)
+            : 'Tüm hedef tablolarda soft-delete sütunları zaten mevcut.';
+    }
+
+    private function applyAttendanceSmsSettingMigration(PDO $db): string
+    {
+        $chk = $db->prepare("SELECT COUNT(*) FROM system_settings WHERE setting_key = 'attendance_auto_sms'");
+        $chk->execute();
+        if ((int) $chk->fetchColumn() > 0) {
+            return "'attendance_auto_sms' ayarı zaten kayıtlı.";
+        }
+
+        $cols   = $this->getTableColumns($db, 'system_settings');
+        $values = [
+            'setting_key'   => 'attendance_auto_sms',
+            'setting_value' => '0',
+            'setting_group' => 'yoklama',
+            'label'         => 'Yoklama Otomatik Veli SMS',
+            'description'   => 'Yoklamada gelmedi olarak işaretlenen öğrencilerin velilerine otomatik SMS gönderir (1=Açık, 0=Kapalı).',
+            'input_type'    => 'checkbox',
+            'is_secret'     => 0,
+        ];
+
+        $insertCols = [];
+        $insertVals = [];
+        foreach ($values as $col => $val) {
+            if (in_array($col, $cols, true)) {
+                $insertCols[] = "`{$col}`";
+                $insertVals[] = $val;
+            }
+        }
+
+        if (empty($insertCols)) {
+            throw new \RuntimeException('system_settings tablo sütunları okunamadı.');
+        }
+
+        $placeholders = implode(', ', array_fill(0, count($insertCols), '?'));
+        $sql = 'INSERT IGNORE INTO system_settings (' . implode(', ', $insertCols) . ") VALUES ({$placeholders})";
+        $db->prepare($sql)->execute($insertVals);
+
+        return "'attendance_auto_sms' = '0' kaydı eklendi.";
+    }
+
+    private function permissionCatalog(): array
+    {
+        $items = [];
+        foreach (self::PERM_MODULES as $mod => $modLabel) {
+            foreach (self::STD_ACTIONS as $act => $actLabel) {
+                $items[] = [$mod, $act, "{$modLabel} — {$actLabel}"];
+            }
+        }
+        foreach (self::EXTRA_PERMS as $extra) {
+            $items[] = $extra;
+        }
+        return $items;
+    }
+
+    // ================================================================
+    // YARDIMCI METODLAR (DB, Dump, Trash, Dosya, Audit)
+    // ================================================================
+
+    private function buildSqlDump(PDO $pdo, string $target): string
+    {
+        $dbName = (string) ($pdo->query("SELECT DATABASE()")->fetchColumn() ?: $target);
+
+        $lines   = [];
+        $lines[] = '-- ================================================================';
+        $lines[] = '-- Bilge Tercih Veritabanı Yedeği (Saf PHP PDO SQL Dump)';
+        $lines[] = '-- Hedef      : ' . $target . ' (' . $dbName . ')';
+        $lines[] = '-- Oluşturma  : ' . date('Y-m-d H:i:s T');
+        $lines[] = '-- ================================================================';
+        $lines[] = '';
+        $lines[] = 'SET NAMES utf8mb4;';
+        $lines[] = 'SET FOREIGN_KEY_CHECKS = 0;';
+        $lines[] = "SET SQL_MODE = 'NO_AUTO_VALUE_ON_ZERO';";
+        $lines[] = '';
+
+        $tables = [];
+        $views  = [];
+        $tblStmt = $pdo->query('SHOW FULL TABLES');
+        while ($row = $tblStmt->fetch(\PDO::FETCH_NUM)) {
+            $name = (string) $row[0];
+            $type = strtoupper((string) ($row[1] ?? 'BASE TABLE'));
+            if (str_contains($type, 'VIEW')) {
+                $views[] = $name;
+            } else {
+                $tables[] = $name;
+            }
+        }
+
+        foreach ($tables as $table) {
+            $qTable = '`' . str_replace('`', '``', $table) . '`';
+
+            $lines[] = "-- ----------------------------------------------------------------";
+            $lines[] = "-- Tablo yapısı: {$table}";
+            $lines[] = "-- ----------------------------------------------------------------";
+            $lines[] = "DROP TABLE IF EXISTS {$qTable};";
+
+            $createRow = $pdo->query("SHOW CREATE TABLE {$qTable}")->fetch(\PDO::FETCH_NUM);
+            $createSql = (string) ($createRow[1] ?? '');
+            if ($createSql !== '') {
+                $lines[] = $createSql . ';';
+            }
+            $lines[] = '';
+
+            // Generated olmayan sütunları belirle
+            $colMetaStmt = $pdo->query("SHOW COLUMNS FROM {$qTable}");
+            $colNames    = [];
+            while ($col = $colMetaStmt->fetch(\PDO::FETCH_ASSOC)) {
+                $extra = strtoupper((string) ($col['Extra'] ?? ''));
+                if (str_contains($extra, 'GENERATED')) {
+                    continue;
+                }
+                $colNames[] = (string) $col['Field'];
+            }
+
+            if (empty($colNames)) {
+                continue;
+            }
+
+            $selectCols = implode(', ', array_map(
+                static fn(string $c): string => '`' . str_replace('`', '``', $c) . '`',
+                $colNames
+            ));
+
+            $dataStmt = $pdo->query("SELECT {$selectCols} FROM {$qTable}");
+            $batch    = [];
+            $batchLen = 0;
+
+            while ($r = $dataStmt->fetch(\PDO::FETCH_NUM)) {
+                $vals = [];
+                foreach ($r as $val) {
+                    if ($val === null) {
+                        $vals[] = 'NULL';
+                    } elseif (is_int($val) || is_float($val)) {
+                        $vals[] = (string) $val;
+                    } else {
+                        $quoted = $pdo->quote((string) $val);
+                        $vals[] = $quoted !== false
+                            ? $quoted
+                            : "'" . addslashes((string) $val) . "'";
+                    }
+                }
+                $tuple     = '(' . implode(',', $vals) . ')';
+                $batch[]   = $tuple;
+                $batchLen += strlen($tuple);
+
+                if (count($batch) >= 150 || $batchLen >= 524288) {
+                    $lines[]  = "INSERT INTO {$qTable} ({$selectCols}) VALUES\n" . implode(",\n", $batch) . ';';
+                    $batch    = [];
+                    $batchLen = 0;
+                }
+            }
+
+            if (!empty($batch)) {
+                $lines[] = "INSERT INTO {$qTable} ({$selectCols}) VALUES\n" . implode(",\n", $batch) . ';';
+            }
+            $lines[] = '';
+        }
+
+        foreach ($views as $view) {
+            $qView     = '`' . str_replace('`', '``', $view) . '`';
+            $lines[]   = "-- Görünüm: {$view}";
+            $lines[]   = "DROP VIEW IF EXISTS {$qView};";
+            $createRow = $pdo->query("SHOW CREATE VIEW {$qView}")->fetch(\PDO::FETCH_NUM);
+            if (!empty($createRow[1])) {
+                $lines[] = $createRow[1] . ';';
+            }
+            $lines[] = '';
+        }
+
+        $lines[] = 'SET FOREIGN_KEY_CHECKS = 1;';
+        $lines[] = '';
+
+        return implode("\n", $lines);
+    }
+
+    private function fetchSoftDeletedForTable(PDO $db, string $table, string $label): array
+    {
+        $hasDeletedBy = $this->columnExists($db, $table, 'deleted_by');
+        $delSelect    = $hasDeletedBy
+            ? "CONCAT(COALESCE(du.first_name,''), ' ', COALESCE(du.last_name,'')) AS deleted_by_name"
+            : "NULL AS deleted_by_name";
+        $delJoin      = $hasDeletedBy ? "LEFT JOIN users du ON du.id = t.deleted_by" : "";
+
+        try {
+            $sql = match ($table) {
+                'announcements' => "
+                    SELECT t.id, t.title AS item_title,
+                           CONCAT('Yayın: ', COALESCE(DATE_FORMAT(t.published_at,'%d.%m.%Y'), 'Taslak')) AS item_meta,
+                           t.deleted_at, {$delSelect}
+                    FROM announcements t {$delJoin}
+                    WHERE t.deleted_at IS NOT NULL
+                    ORDER BY t.deleted_at DESC
+                ",
+                'guidance_notes' => "
+                    SELECT t.id,
+                           CONCAT(COALESCE(su.first_name,''), ' ', COALESCE(su.last_name,''), ' — ', COALESCE(t.category,'Not')) AS item_title,
+                           LEFT(COALESCE(t.note,''), 90) AS item_meta,
+                           t.deleted_at, {$delSelect}
+                    FROM guidance_notes t
+                    LEFT JOIN users su ON su.id = t.student_id
+                    {$delJoin}
+                    WHERE t.deleted_at IS NOT NULL
+                    ORDER BY t.deleted_at DESC
+                ",
+                'expenses' => "
+                    SELECT t.id,
+                           COALESCE(NULLIF(t.description,''), COALESCE(t.vendor, 'Gider Kaydı')) AS item_title,
+                           CONCAT(FORMAT(COALESCE(t.amount,0), 2), ' ₺ · ', COALESCE(DATE_FORMAT(t.expense_date,'%d.%m.%Y'), '—')) AS item_meta,
+                           t.deleted_at, {$delSelect}
+                    FROM expenses t {$delJoin}
+                    WHERE t.deleted_at IS NOT NULL
+                    ORDER BY t.deleted_at DESC
+                ",
+                'exams' => "
+                    SELECT t.id, t.title AS item_title,
+                           CONCAT(COALESCE(t.exam_type,'Sınav'), ' · ', COALESCE(DATE_FORMAT(t.date_start,'%d.%m.%Y'), '—')) AS item_meta,
+                           t.deleted_at, {$delSelect}
+                    FROM exams t {$delJoin}
+                    WHERE t.deleted_at IS NOT NULL
+                    ORDER BY t.deleted_at DESC
+                ",
+                'contracts' => "
+                    SELECT t.id,
+                           CONCAT('Sözleşme #', t.id, ' — ', COALESCE(su.first_name,''), ' ', COALESCE(su.last_name,'')) AS item_title,
+                           CONCAT(FORMAT(COALESCE(t.net_amount,0), 2), ' ₺ · Durum: ', COALESCE(t.status,'—')) AS item_meta,
+                           t.deleted_at, {$delSelect}
+                    FROM contracts t
+                    LEFT JOIN users su ON su.id = t.student_id
+                    {$delJoin}
+                    WHERE t.deleted_at IS NOT NULL
+                    ORDER BY t.deleted_at DESC
+                ",
+                default => null,
+            };
+
+            if ($sql === null) {
+                return [];
+            }
+
+            $rows = $db->query($sql)->fetchAll();
+            $out  = [];
+            foreach ($rows as $row) {
+                $out[] = [
+                    'table'           => $table,
+                    'table_label'     => $label,
+                    'id'              => (int) $row['id'],
+                    'title'           => trim((string) ($row['item_title'] ?? '')) ?: ($label . ' #' . $row['id']),
+                    'meta'            => (string) ($row['item_meta'] ?? ''),
+                    'deleted_at'      => (string) ($row['deleted_at'] ?? ''),
+                    'deleted_by_name' => trim((string) ($row['deleted_by_name'] ?? '')),
+                ];
+            }
+            return $out;
+        } catch (\Throwable $e) {
+            error_log("Trash fetch failed [{$table}]: " . $e->getMessage());
+            return [];
+        }
+    }
+
+    private function countTrashItems(PDO $db): int
+    {
+        $total = 0;
+        try {
+            $total += (int) $db->query("SELECT COUNT(*) FROM users WHERE status IN ('passive', 'inactive')")->fetchColumn();
+        } catch (\Throwable $e) {
+        }
+
+        foreach (array_keys(self::TRASH_TABLES) as $table) {
+            try {
+                if ($this->tableExists($db, $table) && $this->columnExists($db, $table, 'deleted_at')) {
+                    $total += (int) $db->query("SELECT COUNT(*) FROM `{$table}` WHERE deleted_at IS NOT NULL")->fetchColumn();
+                }
+            } catch (\Throwable $e) {
+            }
+        }
+        return $total;
+    }
+
+    private function buildPortalSummary(PDO $db): array
+    {
+        if (!class_exists('Portal')) {
+            return [];
+        }
+
+        $cards = [];
+        try {
+            foreach (Portal::allPortals() as $k => $v) {
+                $portalKey = is_int($k) ? (string) $v : (string) $k;
+                $cards[$portalKey] = [
+                    'key'   => $portalKey,
+                    'label' => Portal::label($portalKey),
+                    'roles' => [],
+                    'users' => 0,
+                ];
+            }
+
+            $hasPortalCol = $this->columnExists($db, 'roles', 'portal_type');
+            $sql = $hasPortalCol
+                ? "SELECT r.name, r.label, r.portal_type, COUNT(u.id) AS cnt
+                   FROM roles r LEFT JOIN users u ON u.role_id = r.id AND u.status = 'active'
+                   GROUP BY r.id ORDER BY r.sort_order"
+                : "SELECT r.name, r.label, NULL AS portal_type, COUNT(u.id) AS cnt
+                   FROM roles r LEFT JOIN users u ON u.role_id = r.id AND u.status = 'active'
+                   GROUP BY r.id ORDER BY r.sort_order";
+
+            foreach ($db->query($sql)->fetchAll() as $row) {
+                $pKey = Portal::forRole((string) $row['name'], $row['portal_type'] ?? null);
+                if (!isset($cards[$pKey])) {
+                    $cards[$pKey] = [
+                        'key'   => $pKey,
+                        'label' => Portal::label($pKey),
+                        'roles' => [],
+                        'users' => 0,
+                    ];
+                }
+                $cards[$pKey]['roles'][] = (string) ($row['label'] ?: $row['name']);
+                $cards[$pKey]['users']  += (int) $row['cnt'];
+            }
+        } catch (\Throwable $e) {
+            return [];
+        }
+
+        return $cards;
+    }
+
+    private function measureMainDb(PDO $db): array
+    {
+        $start = microtime(true);
+        try {
+            $db->query('SELECT 1')->fetchColumn();
+            $latency = round((microtime(true) - $start) * 1000, 2);
+            $name    = (string) ($db->query('SELECT DATABASE()')->fetchColumn() ?: (defined('DB_NAME') ? DB_NAME : 'derspros_bilgetercihcom'));
+            return ['ok' => true, 'db_name' => $name, 'latency_ms' => $latency, 'error' => null];
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'db_name' => defined('DB_NAME') ? DB_NAME : 'derspros_bilgetercihcom', 'latency_ms' => null, 'error' => $e->getMessage()];
+        }
+    }
+
+    private function measureBurslulukDb(): array
+    {
+        $start = microtime(true);
+        try {
+            $pdo     = BurslulukDatabase::getInstance()->getConnection();
+            $pdo->query('SELECT 1')->fetchColumn();
+            $latency = round((microtime(true) - $start) * 1000, 2);
+            $name    = (string) ($pdo->query('SELECT DATABASE()')->fetchColumn() ?: 'derspros_bilgetercih');
+            return ['ok' => true, 'db_name' => $name, 'latency_ms' => $latency, 'error' => null];
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'db_name' => defined('BURSLULUK_DB_NAME') ? BURSLULUK_DB_NAME : 'derspros_bilgetercih', 'latency_ms' => null, 'error' => $e->getMessage()];
+        }
+    }
+
+    private function fetchTableSizes(PDO $pdo): array
+    {
+        try {
+            $stmt = $pdo->query("
+                SELECT TABLE_NAME AS table_name,
+                       ENGINE AS engine,
+                       COALESCE(TABLE_ROWS, 0) AS table_rows,
+                       COALESCE(DATA_LENGTH, 0) AS data_length,
+                       COALESCE(INDEX_LENGTH, 0) AS index_length,
+                       COALESCE(DATA_LENGTH, 0) + COALESCE(INDEX_LENGTH, 0) AS total_bytes,
+                       TABLE_COLLATION AS table_collation,
+                       UPDATE_TIME AS update_time
+                FROM information_schema.TABLES
+                WHERE TABLE_SCHEMA = DATABASE()
+                ORDER BY total_bytes DESC, TABLE_NAME ASC
+            ");
+            return $stmt->fetchAll();
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    private function summarizeTables(array $tables): array
+    {
+        $rows  = 0;
+        $bytes = 0;
+        foreach ($tables as $t) {
+            $rows  += (int) ($t['table_rows'] ?? 0);
+            $bytes += (int) ($t['total_bytes'] ?? 0);
+        }
+        return ['tables' => count($tables), 'rows' => $rows, 'bytes' => $bytes];
+    }
+
+    private function opcacheInfo(): array
+    {
+        $loaded  = extension_loaded('Zend OPcache');
+        $enabled = (bool) ini_get('opcache.enable');
+        $status  = function_exists('opcache_get_status') ? @opcache_get_status(false) : false;
+
+        if (!is_array($status)) {
+            return [
+                'available'          => false,
+                'loaded'             => $loaded,
+                'enabled'            => $enabled,
+                'hit_rate'           => null,
+                'used_memory'        => null,
+                'free_memory'        => null,
+                'wasted_memory'      => null,
+                'wasted_pct'         => null,
+                'num_cached_scripts' => null,
+                'max_cached_keys'    => null,
+                'hits'               => null,
+                'misses'             => null,
+                'oom_restarts'       => null,
+                'manual_restarts'    => null,
+            ];
+        }
+
+        $mem   = $status['memory_usage'] ?? [];
+        $stats = $status['opcache_statistics'] ?? [];
+
+        return [
+            'available'          => true,
+            'loaded'             => $loaded,
+            'enabled'            => !empty($status['opcache_enabled']),
+            'hit_rate'           => isset($stats['opcache_hit_rate']) ? round((float) $stats['opcache_hit_rate'], 2) : null,
+            'used_memory'        => (int) ($mem['used_memory'] ?? 0),
+            'free_memory'        => (int) ($mem['free_memory'] ?? 0),
+            'wasted_memory'      => (int) ($mem['wasted_memory'] ?? 0),
+            'wasted_pct'         => isset($mem['current_wasted_percentage']) ? round((float) $mem['current_wasted_percentage'], 2) : 0.0,
+            'num_cached_scripts' => (int) ($stats['num_cached_scripts'] ?? 0),
+            'max_cached_keys'    => (int) ($stats['max_cached_keys'] ?? 0),
+            'hits'               => (int) ($stats['hits'] ?? 0),
+            'misses'             => (int) ($stats['misses'] ?? 0),
+            'oom_restarts'       => (int) ($stats['oom_restarts'] ?? 0),
+            'manual_restarts'    => (int) ($stats['manual_restarts'] ?? 0),
+        ];
+    }
+
+    private function diskStats(): array
+    {
+        $free  = @disk_free_space(APP_ROOT);
+        $total = @disk_total_space(APP_ROOT);
+
+        if ($free === false || $total === false || $total <= 0) {
+            return ['available' => false, 'free' => 0, 'total' => 0, 'used' => 0, 'used_pct' => 0];
+        }
+
+        $used    = max(0.0, $total - $free);
+        $usedPct = round(($used / $total) * 100, 1);
+
+        return [
+            'available' => true,
+            'free'      => (int) $free,
+            'total'     => (int) $total,
+            'used'      => (int) $used,
+            'used_pct'  => $usedPct,
+        ];
+    }
+
+    private function dirSize(string $dir): array
+    {
+        if (!is_dir($dir)) {
+            return ['exists' => false, 'bytes' => 0, 'files' => 0];
+        }
+
+        $bytes = 0;
+        $files = 0;
+        try {
+            $it = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)
+            );
+            foreach ($it as $file) {
+                /** @var \SplFileInfo $file */
+                if ($file->isFile()) {
+                    $bytes += (int) $file->getSize();
+                    $files++;
+                }
+            }
+        } catch (\Throwable $e) {
+            return ['exists' => true, 'bytes' => $bytes, 'files' => $files];
+        }
+
+        return ['exists' => true, 'bytes' => $bytes, 'files' => $files];
+    }
+
+    private function readLogTail(string $path, int $maxLines = 50): array
+    {
+        if (!file_exists($path) || !is_readable($path)) {
+            return ['exists' => false, 'size' => 0, 'mtime' => null, 'lines' => []];
+        }
+
+        $size  = (int) (@filesize($path) ?: 0);
+        $mtime = @filemtime($path) ?: null;
+
+        if ($size === 0) {
+            return ['exists' => true, 'size' => 0, 'mtime' => $mtime, 'lines' => []];
+        }
+
+        $readBytes = min($size, 262144); // En fazla son 256 KB
+        $fh        = @fopen($path, 'rb');
+        if ($fh === false) {
+            return ['exists' => true, 'size' => $size, 'mtime' => $mtime, 'lines' => []];
+        }
+
+        if ($size > $readBytes) {
+            fseek($fh, -$readBytes, SEEK_END);
+        }
+        $chunk = (string) fread($fh, $readBytes);
+        fclose($fh);
+
+        $chunk = str_replace(["\r\n", "\r"], "\n", trim($chunk));
+        $all   = $chunk === '' ? [] : explode("\n", $chunk);
+        if ($size > $readBytes && count($all) > 1) {
+            array_shift($all); // Kısmi ilk satırı at
+        }
+
+        $lines = array_slice($all, -$maxLines);
+
+        return ['exists' => true, 'size' => $size, 'mtime' => $mtime, 'lines' => $lines];
+    }
+
+    private function maintenanceStatus(): array
+    {
+        $flagPath = APP_ROOT . '/storage/maintenance.flag';
+        if (!file_exists($flagPath)) {
+            return [
+                'enabled'         => false,
+                'message'         => '',
+                'updated_by'      => null,
+                'updated_by_name' => null,
+                'updated_at'      => null,
+            ];
+        }
+
+        $raw  = (string) (@file_get_contents($flagPath) ?: '');
+        $data = json_decode($raw, true);
+
+        if (!is_array($data)) {
+            return [
+                'enabled'         => true,
+                'message'         => trim($raw) !== '' ? trim($raw) : 'Bakım modu etkin.',
+                'updated_by'      => null,
+                'updated_by_name' => null,
+                'updated_at'      => ($mt = @filemtime($flagPath)) ? date('c', $mt) : null,
+            ];
+        }
+
+        return [
+            'enabled'         => $data['enabled'] ?? true,
+            'message'         => (string) ($data['message'] ?? ''),
+            'updated_by'      => $data['updated_by'] ?? null,
+            'updated_by_name' => $data['updated_by_name'] ?? null,
+            'updated_at'      => $data['updated_at'] ?? null,
+        ];
+    }
+
+    private function ensureStorageDir(): void
+    {
+        $dir = APP_ROOT . '/storage';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0755, true);
+        }
+    }
+
+    private function safeReturnPath(string $default): string
+    {
+        $ret = trim((string) ($_POST['return_to'] ?? ''));
+        $allowed = ['/panel/super-admin', '/panel/super-admin/saglik'];
+        return in_array($ret, $allowed, true) ? $ret : $default;
+    }
+
+    private function tableExists(PDO $db, string $table): bool
+    {
+        $stmt = $db->prepare("
+            SELECT COUNT(*) FROM information_schema.TABLES
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
+        ");
+        $stmt->execute([$table]);
+        return (int) $stmt->fetchColumn() > 0;
+    }
+
+    private function columnExists(PDO $db, string $table, string $column): bool
+    {
+        $stmt = $db->prepare("
+            SELECT COUNT(*) FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?
+        ");
+        $stmt->execute([$table, $column]);
+        return (int) $stmt->fetchColumn() > 0;
+    }
+
+    private function getTableColumns(PDO $db, string $table): array
+    {
+        $stmt = $db->prepare("
+            SELECT COLUMN_NAME FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
+        ");
+        $stmt->execute([$table]);
+        return $stmt->fetchAll(\PDO::FETCH_COLUMN);
+    }
+
+    private function audit(
+        string $action,
+        string $module,
+        ?string $targetType = null,
+        ?int $targetId = null,
+        ?array $oldData = null,
+        ?array $newData = null
+    ): void {
+        if (class_exists('AuditService')) {
+            AuditService::log($action, $module, $targetType, $targetId, $oldData, $newData);
+            return;
+        }
+        try {
+            $db = Database::getInstance()->getConnection();
+            $db->prepare("
+                INSERT INTO audit_logs (user_id, role_name, action, module, target_type, ip_address, user_agent)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            ")->execute([
+                Auth::id(),
+                Auth::role(),
+                $action,
+                $module,
+                $targetType !== null ? ($targetType . ($targetId !== null ? '#' . $targetId : '')) : null,
+                $_SERVER['REMOTE_ADDR'] ?? '',
+                substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500),
+            ]);
+        } catch (\Throwable $e) {
+            error_log('SuperAdmin audit fallback error: ' . $e->getMessage());
+        }
+    }
+
+    public static function formatBytes(int|float $bytes): string
+    {
+        $bytes = max(0.0, (float) $bytes);
+        $units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        $idx   = 0;
+        while ($bytes >= 1024 && $idx < count($units) - 1) {
+            $bytes /= 1024;
+            $idx++;
+        }
+        return ($idx === 0 ? (string) (int) $bytes : number_format($bytes, 2, ',', '.')) . ' ' . $units[$idx];
+    }
+}

@@ -200,6 +200,27 @@ class ContractController extends PanelController
             $this->createInstallments($db, $contractId, $studentId, $netAmount, $installCount, $startDate);
 
             $db->commit();
+
+            if (class_exists('AuditService')) {
+                AuditService::log(
+                    'CONTRACT_CREATE',
+                    'finance',
+                    'contract',
+                    $contractId ?: null,
+                    null,
+                    [
+                        'student_id'        => $studentId,
+                        'class_id'          => $classId,
+                        'term_id'           => TermController::activeTermId(),
+                        'total_amount'      => $totalAmount,
+                        'discount_amount'   => $discountAmount,
+                        'net_amount'        => $netAmount,
+                        'installment_count' => $installCount,
+                        'start_date'        => $startDate,
+                    ]
+                );
+            }
+
             $this->flash('success', "Sözleşme oluşturuldu. $installCount taksit planı hazırlandı.");
             $this->redirect("/panel/sozlesme/$contractId");
 

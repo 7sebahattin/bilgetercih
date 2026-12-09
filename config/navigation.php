@@ -7,6 +7,10 @@
  * Admin rolü God Mode — filtre uygulanmaz.
  */
 
+if (!class_exists('Portal', false) && file_exists(__DIR__ . '/../core/Portal.php')) {
+    require_once __DIR__ . '/../core/Portal.php';
+}
+
 // ── SVG İkon tanımları ──────────────────────────────────────────
 function nav_icon(string $name): string {
     $icons = [
@@ -36,6 +40,11 @@ function nav_icon(string $name): string {
         'grade'       => '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
         'message'     => '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
         'bursluluk'   => '<path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>',
+        'shield'      => '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+        'server'      => '<rect x="2" y="2" width="20" height="8" rx="2" ry="2"/><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/>',
+        'trash'       => '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+        'database'    => '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>',
+        'activity'    => '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
     ];
     $path = $icons[$name] ?? $icons['dashboard'];
     return '<svg class="sb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">'
@@ -44,13 +53,24 @@ function nav_icon(string $name): string {
 }
 
 // ── Navigasyon Yapısı ────────────────────────────────────────────
-function get_navigation(string $role): array
+function get_navigation(string $role, ?string $portalType = null): array
 {
     $nav = [
 
         // ── ADMIN ────────────────────────────────────────────────
         // Admin = God Mode; perm anahtarı gerekmez
         'admin' => [
+            [
+                'section' => 'Süper Admin',
+                'items'   => [
+                    ['label' => 'Kontrol Kulesi',       'url' => '/panel/super-admin',           'icon' => 'shield',   'exact' => true],
+                    ['label' => 'Sistem Sağlığı & Log', 'url' => '/panel/super-admin/saglik',    'icon' => 'activity'],
+                    ['label' => 'Migrasyon Merkezi',    'url' => '/panel/super-admin/migrasyon', 'icon' => 'database'],
+                    ['label' => 'Veritabanı Yedek',     'url' => '/panel/super-admin/yedek',     'icon' => 'server'],
+                    ['label' => 'Çöp Kutusu',           'url' => '/panel/super-admin/cop',       'icon' => 'trash'],
+                    ['label' => 'Aktif Oturumlar',      'url' => '/panel/super-admin/oturumlar', 'icon' => 'users'],
+                ],
+            ],
             [
                 'section' => 'Genel',
                 'items'   => [
@@ -213,7 +233,9 @@ function get_navigation(string $role): array
             [
                 'section' => 'İletişim',
                 'items'   => [
-                    ['label' => 'Bildirimler', 'url' => '/panel/bildirimler', 'icon' => 'bell', 'badge' => true],
+                    ['label' => 'Duyurular',   'url' => '/panel/duyurular',   'icon' => 'bell',    'perm' => 'announcements_read'],
+                    ['label' => 'Mesajlar',    'url' => '/panel/mesajlar',    'icon' => 'message', 'perm' => 'messages_read'],
+                    ['label' => 'Bildirimler', 'url' => '/panel/bildirimler', 'icon' => 'bell',    'badge' => true],
                 ],
             ],
         ],
@@ -323,7 +345,77 @@ function get_navigation(string $role): array
         ],
     ];
 
-    $sections = $nav[$role] ?? $nav['ogrenci'];
+    if (isset($nav[$role])) {
+        $sections = $nav[$role];
+    } else {
+        $portalType = $portalType ?? Portal::forRole($role);
+        $sections = match ($portalType) {
+            Portal::OGRETMEN => $nav['ogretmen'],
+            Portal::OGRENCI  => $nav['ogrenci'],
+            Portal::VELI     => $nav['veli'],
+            default          => [
+                [
+                    'section' => 'Genel',
+                    'items'   => [
+                        ['label' => 'Dashboard',         'url' => Portal::defaultDashboard($role, $portalType), 'icon' => 'dashboard'],
+                        ['label' => 'Öğrenciler',        'url' => '/panel/ogrenciler',         'icon' => 'users',    'perm' => 'students_read'],
+                        ['label' => 'Şubeler',           'url' => '/panel/siniflar',           'icon' => 'class',    'perm' => 'classes_read'],
+                        ['label' => 'Ders Programı',     'url' => '/panel/program',            'icon' => 'calendar', 'perm' => 'schedule_read'],
+                        ['label' => 'Kullanıcılar',      'url' => '/panel/admin/kullanicilar', 'icon' => 'users',    'perm' => 'users_read'],
+                        ['label' => 'Roller & Yetkiler', 'url' => '/panel/admin/roller',       'icon' => 'report',   'perm' => 'roles_read'],
+                        ['label' => 'Dönemler',          'url' => '/panel/admin/donemler',     'icon' => 'calendar', 'perm' => 'settings_read'],
+                        ['label' => 'Ayarlar',           'url' => '/panel/admin/ayarlar',      'icon' => 'settings', 'perm' => 'settings_read'],
+                        ['label' => 'Web Sitesi',        'url' => '/panel/website',            'icon' => 'globe',    'perm' => 'website_read'],
+                    ],
+                ],
+                [
+                    'section' => 'Akademik',
+                    'items'   => [
+                        ['label' => 'Ödevler',         'url' => '/panel/odevler',          'icon' => 'assignment', 'perm' => 'assignments_read'],
+                        ['label' => 'Devamsızlık',     'url' => '/panel/devamsizlik',      'icon' => 'attendance', 'perm' => 'attendance_read'],
+                        ['label' => 'Sınavlar',        'url' => '/panel/sinavlar',         'icon' => 'exam',       'perm' => 'exams_read'],
+                        ['label' => 'Rehberlik',       'url' => '/panel/rehberlik',        'icon' => 'guidance',   'perm' => 'guidance_read'],
+                        ['label' => 'Görüşme Notları', 'url' => '/panel/rehberlik/notlar', 'icon' => 'guidance',   'perm' => 'guidance_read'],
+                    ],
+                ],
+                [
+                    'section' => 'Bursluluk',
+                    'items'   => [
+                        ['label' => 'Bursluluk Özet',    'url' => '/panel/bursluluk',               'icon' => 'bursluluk', 'exact' => true],
+                        ['label' => 'Öğrenci Bul',       'url' => '/panel/bursluluk/ara',           'icon' => 'users'],
+                        ['label' => 'Öğrenci Listesi',   'url' => '/panel/bursluluk/ogrenciler',    'icon' => 'class'],
+                        ['label' => 'Bursluluk Raporlar','url' => '/panel/bursluluk/raporlar',      'icon' => 'report'],
+                        ['label' => 'Excel Yükle',       'url' => '/panel/bursluluk/excel-yukle',   'icon' => 'assignment'],
+                        ['label' => 'Sınıf Adı Düzenle', 'url' => '/panel/bursluluk/sinif-duzenle', 'icon' => 'settings'],
+                    ],
+                ],
+                [
+                    'section' => 'Finans',
+                    'items'   => [
+                        ['label' => 'Gelir / Gider', 'url' => '/panel/ortak/gelir-gider',   'icon' => 'finance',     'perm' => 'finance_read'],
+                        ['label' => 'Sözleşmeler',   'url' => '/panel/sozlesmeler',         'icon' => 'contract',    'perm' => 'finance_read'],
+                        ['label' => 'Taksitler',     'url' => '/panel/taksitler',           'icon' => 'installment', 'perm' => 'finance_read'],
+                        ['label' => 'Giderler',      'url' => '/panel/giderler',            'icon' => 'expense',     'perm' => 'expenses_read'],
+                        ['label' => 'Maaşlar',       'url' => '/panel/maaslar',             'icon' => 'salary',      'perm' => 'salaries_read'],
+                        ['label' => 'İstatistikler', 'url' => '/panel/ortak/istatistikler', 'icon' => 'chart',       'perm' => 'reports_read'],
+                        ['label' => 'Raporlar',      'url' => '/panel/raporlar',            'icon' => 'report',      'perm' => 'reports_read'],
+                    ],
+                ],
+                [
+                    'section' => 'İletişim',
+                    'items'   => [
+                        ['label' => 'Duyurular',      'url' => '/panel/duyurular',     'icon' => 'bell',     'perm' => 'announcements_read'],
+                        ['label' => 'SMS / WhatsApp', 'url' => '/panel/sms/gonder',    'icon' => 'message',  'perm' => 'messages_create'],
+                        ['label' => 'SMS Şablonlar',  'url' => '/panel/sms/sablonlar', 'icon' => 'log',      'perm' => 'settings_update'],
+                        ['label' => 'SMS Loglar',     'url' => '/panel/sms/loglar',    'icon' => 'report',   'perm' => 'settings_read'],
+                        ['label' => 'SMS Ayarları',   'url' => '/panel/sms/ayarlar',   'icon' => 'settings', 'perm' => 'settings_update'],
+                        ['label' => 'Mesajlar',       'url' => '/panel/mesajlar',      'icon' => 'message',  'perm' => 'messages_read'],
+                        ['label' => 'Bildirimler',    'url' => '/panel/bildirimler',   'icon' => 'bell',     'badge' => true],
+                    ],
+                ],
+            ],
+        };
+    }
 
     // Admin God Mode — filtre uygulanmaz
     if ($role === 'admin') {
@@ -345,7 +437,7 @@ function get_navigation(string $role): array
 }
 
 // ── Bottom Navigation (mobil) ────────────────────────────────────
-function get_bottom_nav(string $role): array
+function get_bottom_nav(string $role, ?string $portalType = null): array
 {
     $bnav = [
         'admin'     => [
@@ -403,7 +495,23 @@ function get_bottom_nav(string $role): array
         ],
     ];
 
-    $items = $bnav[$role] ?? $bnav['ogrenci'];
+    if (isset($bnav[$role])) {
+        $items = $bnav[$role];
+    } else {
+        $portalType = $portalType ?? Portal::forRole($role);
+        $items = match ($portalType) {
+            Portal::OGRETMEN => $bnav['ogretmen'],
+            Portal::OGRENCI  => $bnav['ogrenci'],
+            Portal::VELI     => $bnav['veli'],
+            default          => [
+                ['label' => 'Ana',      'url' => Portal::defaultDashboard($role, $portalType), 'icon' => 'dashboard', 'exact' => true],
+                ['label' => 'Öğrenci',  'url' => '/panel/ogrenciler',  'icon' => 'users',       'perm' => 'students_read'],
+                ['label' => 'Sınavlar', 'url' => '/panel/sinavlar',    'icon' => 'exam',        'perm' => 'exams_read'],
+                ['label' => 'Taksit',   'url' => '/panel/taksitler',   'icon' => 'installment', 'perm' => 'finance_read'],
+                ['label' => 'Profil',   'url' => '/panel/profil',      'icon' => 'profile'],
+            ],
+        };
+    }
 
     // Admin filtre uygulanmaz
     if ($role === 'admin') return $items;

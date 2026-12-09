@@ -118,6 +118,35 @@ class PaymentController extends PanelController
 
             $db->commit();
 
+            if (class_exists('AuditService')) {
+                AuditService::log(
+                    'PAYMENT_CREATE',
+                    'finance',
+                    'payment',
+                    $paymentId ?: null,
+                    [
+                        'installment_id'   => $installmentId,
+                        'contract_id'      => (int) $installment['contract_id'],
+                        'student_id'       => (int) $installment['student_id'],
+                        'paid_amount'      => (float) $installment['paid_amount'],
+                        'remaining_amount' => $remaining,
+                        'status'           => $installment['status'],
+                    ],
+                    [
+                        'installment_id' => $installmentId,
+                        'contract_id'    => (int) $installment['contract_id'],
+                        'student_id'     => (int) $installment['student_id'],
+                        'amount_paid'    => $amountPaid,
+                        'payment_date'   => $paymentDate,
+                        'payment_method' => $method,
+                        'receipt_number' => $receiptNumber,
+                        'is_partial'     => $isPartial,
+                        'new_remaining'  => $newRemaining,
+                        'new_status'     => $newStatus,
+                    ]
+                );
+            }
+
             // 5. Günlük özet cache güncelle (hata ana akışı durdurmasın)
             try { ReceiptService::updateDailySummary($db, $paymentDate); } catch (\Exception $e) {}
 
@@ -227,6 +256,35 @@ class PaymentController extends PanelController
             }
 
             $db->commit();
+
+            if (class_exists('AuditService')) {
+                AuditService::log(
+                    'PAYMENT_UPDATE',
+                    'finance',
+                    'payment',
+                    $paymentId,
+                    [
+                        'installment_id' => (int) $payment['installment_id'],
+                        'contract_id'    => (int) $payment['contract_id'],
+                        'amount_paid'    => (float) $payment['amount_paid'],
+                        'payment_date'   => $payment['payment_date'],
+                        'payment_method' => $payment['payment_method'],
+                        'receipt_no'     => $payment['receipt_no'],
+                        'notes'          => $payment['notes'],
+                    ],
+                    [
+                        'installment_id' => (int) $payment['installment_id'],
+                        'contract_id'    => (int) $payment['contract_id'],
+                        'amount_paid'    => $amountPaid,
+                        'payment_date'   => $paymentDate,
+                        'payment_method' => $method,
+                        'receipt_no'     => $receiptNo,
+                        'notes'          => $notes,
+                        'inst_status'    => $newStatus,
+                    ]
+                );
+            }
+
             try {
                 ReceiptService::updateDailySummary($db, $paymentDate);
                 if (!empty($payment['payment_date']) && $payment['payment_date'] !== $paymentDate) {
@@ -290,6 +348,30 @@ class PaymentController extends PanelController
                ->execute([$payment['contract_id']]);
 
             $db->commit();
+
+            if (class_exists('AuditService')) {
+                AuditService::log(
+                    'PAYMENT_DELETE',
+                    'finance',
+                    'payment',
+                    $paymentId,
+                    [
+                        'installment_id' => (int) $payment['installment_id'],
+                        'contract_id'    => (int) $payment['contract_id'],
+                        'amount_paid'    => (float) $payment['amount_paid'],
+                        'payment_date'   => $payment['payment_date'],
+                        'payment_method' => $payment['payment_method'],
+                        'receipt_no'     => $payment['receipt_no'],
+                        'receipt_number' => $payment['receipt_number'] ?? null,
+                    ],
+                    [
+                        'deleted'         => true,
+                        'new_inst_paid'   => $remainingPaid,
+                        'new_inst_status' => $newStatus,
+                    ]
+                );
+            }
+
             try { ReceiptService::updateDailySummary($db, $payment['payment_date']); } catch (\Exception $e) {}
 
             $this->flash('success', 'Ödeme silindi.');

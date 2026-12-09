@@ -12,9 +12,12 @@ require_once APP_ROOT . '/core/BurslulukDatabase.php';
 
 class BurslulukController extends PanelController
 {
-    private const STAFF_ROLES  = ['admin', 'yonetici', 'rehberlik', 'ogretmen', 'ortak'];
+    private const STAFF_ROLES  = ['admin', 'yonetici', 'muhasebe', 'rehberlik', 'ogretmen', 'ortak'];
     private const ACTION_ROLES = ['admin', 'yonetici', 'rehberlik', 'ogretmen'];
     private const ADMIN_ROLES  = ['admin', 'yonetici'];
+
+    /** @var array<string, bool> */
+    private static array $_managedPermCache = [];
 
     private const SINIF_DERSLER_IMPORT = [
         '9.SINIF'  => ['TURKCE', 'TARIH', 'COGRAFYA', 'DIN', 'MATEMATIK', 'FIZIK', 'KIMYA', 'BIYOLOJI'],
@@ -45,14 +48,72 @@ class BurslulukController extends PanelController
         return BurslulukDatabase::getInstance()->getConnection();
     }
 
+    private function isPermissionManaged(string $permission): bool
+    {
+        if (array_key_exists($permission, self::$_managedPermCache)) {
+            return self::$_managedPermCache[$permission];
+        }
+
+        $managed = false;
+        try {
+            $mainDb = Database::getInstance()->getConnection();
+            $stmt   = $mainDb->prepare("
+                SELECT p.id,
+                       (SELECT COUNT(*) FROM role_permissions rp WHERE rp.permission_id = p.id)
+                     + (SELECT COUNT(*) FROM user_permissions up
+                        WHERE up.permission_id = p.id
+                          AND (up.expires_at IS NULL OR up.expires_at > NOW())) AS assign_cnt
+                FROM permissions p
+                WHERE CONCAT(p.module, '_', p.action) = ?
+                LIMIT 1
+            ");
+            $stmt->execute([$permission]);
+            $row     = $stmt->fetch();
+            $managed = ($row && (int) $row['assign_cnt'] > 0);
+        } catch (Throwable $e) {
+            $managed = false;
+        }
+
+        self::$_managedPermCache[$permission] = $managed;
+        return $managed;
+    }
+
+    private function hasBursPermission(string $permission, array $fallbackRoles): bool
+    {
+        if (!Auth::check()) {
+            return false;
+        }
+        if (Auth::role() === 'admin') {
+            return true;
+        }
+        if ($this->isPermissionManaged($permission)) {
+            return Auth::can($permission);
+        }
+        return Auth::hasRole($fallbackRoles);
+    }
+
+    private function requireBursPermission(string $permission, array $fallbackRoles): void
+    {
+        Auth::require();
+        if (Auth::role() === 'admin') {
+            return;
+        }
+        if ($this->isPermissionManaged($permission)) {
+            Auth::requirePermission($permission);
+            return;
+        }
+        Auth::requireRole($fallbackRoles);
+    }
+
     private function isBursAdmin(): bool
     {
-        return Auth::hasRole(self::ADMIN_ROLES);
+        return $this->hasBursPermission('bursluluk_import', self::ADMIN_ROLES)
+            || $this->hasBursPermission('bursluluk_delete', self::ADMIN_ROLES);
     }
 
     private function canModifyInterview(): bool
     {
-        return Auth::hasRole(self::ACTION_ROLES);
+        return $this->hasBursPermission('bursluluk_update', self::ACTION_ROLES);
     }
 
     private function extraCss(): string
@@ -125,7 +186,7 @@ class BurslulukController extends PanelController
     // ================================================================
     public function index(array $params = []): void
     {
-        Auth::requireRole(self::STAFF_ROLES);
+        $this->requireBursPermission('bursluluk_read', self::STAFF_ROLES);
 
         try {
             $pdo = $this->db();
@@ -201,7 +262,7 @@ class BurslulukController extends PanelController
     // ================================================================
     public function search(array $params = []): void
     {
-        Auth::requireRole(self::STAFF_ROLES);
+        $this->requireBursPermission('bursluluk_read', self::STAFF_ROLES);
 
         try {
             $pdo = $this->db();
@@ -249,7 +310,7 @@ class BurslulukController extends PanelController
     // ================================================================
     public function show(array $params = []): void
     {
-        Auth::requireRole(self::STAFF_ROLES);
+        $this->requireBursPermission('bursluluk_read', self::STAFF_ROLES);
 
         try {
             $pdo = $this->db();
@@ -308,8 +369,11 @@ class BurslulukController extends PanelController
 
     public function handleAction(array $params = []): void
     {
-        Auth::requireRole(self::ACTION_ROLES);
+        $this->requireBursPermission('bursluluk_update', self::ACTION_ROLES);
         CSRF::verifyOrFail();
+        if ((string) ($_POST['action'] ?? 'save') === 'unregister') {
+            $this->requireBursPermission('bursluluk_delete', self::ACTION_ROLES);
+        }
 
         try {
             $pdo = $this->db();
@@ -367,11 +431,53 @@ class BurslulukController extends PanelController
             $pdo->prepare("UPDATE students SET kayit_durumu=1, kayit_ucreti=?, kayit_turu=?, goruldu=1 WHERE id=?")
                 ->execute([$kUcret, $kTuru, $id]);
 
+            if (class_exists('AuditService')) {
+                AuditService::log(
+                    'BURSLULUK_REGISTER',
+                    'bursluluk',
+                    'bursluluk_student',
+                    $id,
+                    [
+                        'kayit_durumu' => (int) ($s['kayit_durumu'] ?? 0),
+                        'kayit_ucreti' => (float) ($s['kayit_ucreti'] ?? 0),
+                        'kayit_turu'   => $s['kayit_turu'] ?? null,
+                    ],
+                    [
+                        'ad_soyad'     => $s['ad_soyad'],
+                        'sinif'        => $s['sinif'],
+                        'kayit_durumu' => 1,
+                        'kayit_ucreti' => $kUcret,
+                        'kayit_turu'   => $kTuru,
+                    ]
+                );
+            }
+
             $this->flash('success', 'Tebrikler! Öğrenci kaydı başarıyla oluşturuldu.');
         } elseif ($action === 'unregister') {
             $this->recordInterview($pdo, $id, $teacherId, $teacherName, '❌ ÖĞRENCİ KAYDI İPTAL EDİLDİ');
             $pdo->prepare("UPDATE students SET kayit_durumu=0, kayit_ucreti=0, kayit_turu=NULL WHERE id=?")
                 ->execute([$id]);
+
+            if (class_exists('AuditService')) {
+                AuditService::log(
+                    'BURSLULUK_UNREGISTER',
+                    'bursluluk',
+                    'bursluluk_student',
+                    $id,
+                    [
+                        'ad_soyad'     => $s['ad_soyad'],
+                        'sinif'        => $s['sinif'],
+                        'kayit_durumu' => (int) ($s['kayit_durumu'] ?? 0),
+                        'kayit_ucreti' => (float) ($s['kayit_ucreti'] ?? 0),
+                        'kayit_turu'   => $s['kayit_turu'] ?? null,
+                    ],
+                    [
+                        'kayit_durumu' => 0,
+                        'kayit_ucreti' => 0,
+                        'kayit_turu'   => null,
+                    ]
+                );
+            }
 
             $this->flash('info', 'Öğrencinin kaydı başarıyla iptal edildi.');
         } elseif ($action === 'save') {
@@ -414,6 +520,34 @@ class BurslulukController extends PanelController
                      WHERE id=?"
                 )->execute([$kis, $burs, $uk, $yaz, $yayin, $uh, $uyh, $talep !== '' ? $talep : null, $id]);
 
+                if (class_exists('AuditService')) {
+                    AuditService::log(
+                        'BURSLULUK_UPDATE',
+                        'bursluluk',
+                        'bursluluk_student',
+                        $id,
+                        [
+                            'kis_ucreti'   => (float) $s['kis_ucreti'],
+                            'burs_orani'   => (float) $s['burs_orani'],
+                            'yaz_ucreti'   => (float) $s['yaz_ucreti'],
+                            'yayin_ucreti' => (float) $s['yayin_ucreti'],
+                            'ucret_hepsi'  => (float) $s['ucret_hepsi'],
+                            'talep_turu'   => $s['talep_turu'] ?? null,
+                        ],
+                        [
+                            'ad_soyad'     => $s['ad_soyad'],
+                            'sinif'        => $s['sinif'],
+                            'kis_ucreti'   => $kis,
+                            'burs_orani'   => $burs,
+                            'yaz_ucreti'   => $yaz,
+                            'yayin_ucreti' => $yayin,
+                            'ucret_hepsi'  => $uh,
+                            'talep_turu'   => $talep !== '' ? $talep : null,
+                            'has_note'     => $yeniNot !== '',
+                        ]
+                    );
+                }
+
                 $this->flash('success', 'Değişiklikler kaydedildi.');
             }
         }
@@ -426,7 +560,7 @@ class BurslulukController extends PanelController
     // ================================================================
     public function reports(array $params = []): void
     {
-        Auth::requireRole(self::STAFF_ROLES);
+        $this->requireBursPermission('bursluluk_read', self::STAFF_ROLES);
 
         try {
             $pdo = $this->db();
@@ -591,7 +725,7 @@ class BurslulukController extends PanelController
     // ================================================================
     public function students(array $params = []): void
     {
-        Auth::requireRole(self::ADMIN_ROLES);
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
 
         try {
             $pdo = $this->db();
@@ -624,7 +758,7 @@ class BurslulukController extends PanelController
             'page_title'    => 'Bursluluk — Öğrenci Listesi',
             'extra_css'     => $this->extraCss(),
             'burs_tab'      => 'students',
-            'is_burs_admin' => true,
+            'is_burs_admin' => $this->isBursAdmin(),
             'sinif'         => $sinif,
             'search'        => $search,
             'students'      => $students,
@@ -634,7 +768,7 @@ class BurslulukController extends PanelController
 
     public function bulkUpdatePrices(array $params = []): void
     {
-        Auth::requireRole(self::ADMIN_ROLES);
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
         CSRF::verifyOrFail();
 
         try {
@@ -670,6 +804,26 @@ class BurslulukController extends PanelController
         ");
         $stmt->execute(array_merge([$kis, $burs, $uk, $yaz, $yayin, $uh, $uyh], $ids));
 
+        if (class_exists('AuditService')) {
+            AuditService::log(
+                'BURSLULUK_BULK_PRICE',
+                'bursluluk',
+                'bursluluk_student',
+                null,
+                null,
+                [
+                    'student_ids'  => $ids,
+                    'count'        => count($ids),
+                    'sinif'        => $sinif !== '' ? $sinif : null,
+                    'kis_ucreti'   => $kis,
+                    'burs_orani'   => $burs,
+                    'yaz_ucreti'   => $yaz,
+                    'yayin_ucreti' => $yayin,
+                    'ucret_hepsi'  => $uh,
+                ]
+            );
+        }
+
         $this->flash('success', count($ids) . ' öğrencinin fiyatları güncellendi.');
         $this->redirect('/panel/bursluluk/ogrenciler' . ($sinif !== '' ? '?sinif=' . urlencode($sinif) : ''));
     }
@@ -679,7 +833,7 @@ class BurslulukController extends PanelController
     // ================================================================
     public function edit(array $params = []): void
     {
-        Auth::requireRole(self::ADMIN_ROLES);
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
 
         try {
             $pdo = $this->db();
@@ -704,7 +858,7 @@ class BurslulukController extends PanelController
             'page_title'    => 'Bursluluk Düzenle — ' . $student['ad_soyad'],
             'extra_css'     => $this->extraCss(),
             'burs_tab'      => 'students',
-            'is_burs_admin' => true,
+            'is_burs_admin' => $this->isBursAdmin(),
             's'             => $student,
             'dersler'       => $dersler,
         ]);
@@ -712,7 +866,7 @@ class BurslulukController extends PanelController
 
     public function update(array $params = []): void
     {
-        Auth::requireRole(self::ADMIN_ROLES);
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
         CSRF::verifyOrFail();
 
         try {
@@ -735,12 +889,40 @@ class BurslulukController extends PanelController
         $detay   = trim((string) ($_POST['detay'] ?? ''));
         $teklif  = trim((string) ($_POST['teklif'] ?? ''));
 
+        $oldStmt = $pdo->prepare("
+            SELECT ad_soyad, sinif, kis_ucreti, burs_orani, yaz_ucreti, yayin_ucreti,
+                   ucret_hepsi, goruldu, detay, teklif
+            FROM students WHERE id = ? LIMIT 1
+        ");
+        $oldStmt->execute([$id]);
+        $oldStudent = $oldStmt->fetch() ?: null;
+
         $pdo->prepare(
             "UPDATE students
              SET kis_ucreti=?, burs_orani=?, ucret_kis=?, yaz_ucreti=?, yayin_ucreti=?,
                  ucret_hepsi=?, ucret_yaz_haric=?, goruldu=?, detay=?, teklif=?
              WHERE id=?"
         )->execute([$kis, $burs, $uk, $yaz, $yayin, $uh, $uyh, $goruldu, $detay, $teklif, $id]);
+
+        if (class_exists('AuditService')) {
+            AuditService::log(
+                'BURSLULUK_ADMIN_UPDATE',
+                'bursluluk',
+                'bursluluk_student',
+                $id,
+                $oldStudent,
+                [
+                    'kis_ucreti'   => $kis,
+                    'burs_orani'   => $burs,
+                    'yaz_ucreti'   => $yaz,
+                    'yayin_ucreti' => $yayin,
+                    'ucret_hepsi'  => $uh,
+                    'goruldu'      => $goruldu,
+                    'detay'        => $detay,
+                    'teklif'       => $teklif,
+                ]
+            );
+        }
 
         $this->flash('success', 'Öğrenci bilgileri kaydedildi.');
         $this->redirect('/panel/bursluluk/ogrenci/' . $id . '/duzenle');
@@ -751,20 +933,23 @@ class BurslulukController extends PanelController
     // ================================================================
     public function importForm(array $params = []): void
     {
-        Auth::requireRole(self::ADMIN_ROLES);
+        $this->requireBursPermission('bursluluk_import', self::ADMIN_ROLES);
 
         $this->view('bursluluk/import', [
             'page_title'    => 'Bursluluk — Excel Yükle',
             'extra_css'     => $this->extraCss(),
             'burs_tab'      => 'import',
-            'is_burs_admin' => true,
+            'is_burs_admin' => $this->isBursAdmin(),
         ]);
     }
 
     public function importUpload(array $params = []): void
     {
-        Auth::requireRole(self::ADMIN_ROLES);
+        $this->requireBursPermission('bursluluk_import', self::ADMIN_ROLES);
         CSRF::verifyOrFail();
+        if (isset($_POST['clear_first'])) {
+            $this->requireBursPermission('bursluluk_delete', self::ADMIN_ROLES);
+        }
 
         try {
             $pdo = $this->db();
@@ -968,6 +1153,22 @@ class BurslulukController extends PanelController
                 $imported++;
             }
 
+            if (class_exists('AuditService')) {
+                AuditService::log(
+                    'BURSLULUK_IMPORT',
+                    'bursluluk',
+                    'bursluluk_import',
+                    null,
+                    null,
+                    [
+                        'sinif'       => $sinif,
+                        'clear_first' => $clearFirst,
+                        'imported'    => $imported,
+                        'file_name'   => $file['name'] ?? null,
+                    ]
+                );
+            }
+
             $this->flash('success', $imported . ' öğrenci başarıyla yüklendi.');
         } catch (Throwable $e) {
             $this->flash('error', 'Hata: ' . $e->getMessage());
@@ -981,7 +1182,7 @@ class BurslulukController extends PanelController
     // ================================================================
     public function downloadTemplate(array $params = []): void
     {
-        Auth::requireRole(self::ADMIN_ROLES);
+        $this->requireBursPermission('bursluluk_import', self::ADMIN_ROLES);
 
         $sinif   = (string) ($_GET['sinif'] ?? '9.SINIF');
         $dersler = self::SINIF_DERSLER_TEMPLATE[$sinif] ?? self::SINIF_DERSLER_TEMPLATE['9.SINIF'];
@@ -1250,7 +1451,7 @@ class BurslulukController extends PanelController
     // ================================================================
     public function classesForm(array $params = []): void
     {
-        Auth::requireRole(self::ADMIN_ROLES);
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
 
         try {
             $pdo = $this->db();
@@ -1265,14 +1466,14 @@ class BurslulukController extends PanelController
             'page_title'    => 'Bursluluk — Sınıf Adı Düzenle',
             'extra_css'     => $this->extraCss(),
             'burs_tab'      => 'classes',
-            'is_burs_admin' => true,
+            'is_burs_admin' => $this->isBursAdmin(),
             'siniflar'      => $siniflar,
         ]);
     }
 
     public function renameClass(array $params = []): void
     {
-        Auth::requireRole(self::ADMIN_ROLES);
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
         CSRF::verifyOrFail();
 
         try {
@@ -1296,6 +1497,16 @@ class BurslulukController extends PanelController
 
         if ($num > 0) {
             $pdo->prepare("UPDATE students SET sinif = ? WHERE sinif = ?")->execute([$yeni, $eski]);
+            if (class_exists('AuditService')) {
+                AuditService::log(
+                    'BURSLULUK_CLASS_RENAME',
+                    'bursluluk',
+                    'bursluluk_class',
+                    null,
+                    ['sinif' => $eski, 'student_count' => $num],
+                    ['sinif' => $yeni, 'student_count' => $num]
+                );
+            }
             $this->flash('success', "{$num} öğrencinin sınıfı '{$eski}' yerine '{$yeni}' olarak güncellendi.");
         } else {
             $this->flash('error', "'{$eski}' adında bir sınıf bulunamadı.");

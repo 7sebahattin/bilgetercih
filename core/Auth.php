@@ -9,10 +9,18 @@
  *   Auth::role()                           → rol adı (string)
  *   Auth::hasRole(['admin','yonetici'])     → rol kontrolü
  *   Auth::id()                             → kullanıcı ID'si
+ *   Auth::portal()                         → aktif portal tipi
  *   Auth::require()                        → giriş yoksa /panel/giris'e yönlendir
  *   Auth::requireRole('admin')             → rol yoksa /panel/yetkisiz'e yönlendir
  *   Auth::logout()                         → çıkış + token sil
  */
+if (!class_exists('Portal', false) && file_exists(__DIR__ . '/Portal.php')) {
+    require_once __DIR__ . '/Portal.php';
+}
+if (!class_exists('AuditService', false) && file_exists(__DIR__ . '/AuditService.php')) {
+    require_once __DIR__ . '/AuditService.php';
+}
+
 class Auth
 {
     // ----------------------------------------------------------------
@@ -50,10 +58,13 @@ class Auth
         $user = $stmt->fetch();
 
         if (!$user || !password_verify($password, $user['password_hash'])) {
-            self::auditLog(null, 'LOGIN_FAILED', 'auth', $identifier);
+            AuditService::log('LOGIN_FAILED', 'auth', mb_substr($identifier, 0, 100));
             RateLimit::recordFail($ip);
             return false;
         }
+
+        $dbPortalType = self::fetchRolePortalType($db, (int) $user['role_id']);
+        $portalType   = Portal::forRole($user['role_name'], $dbPortalType);
 
         // Oturum sabitleme saldırısını engelle
         session_regenerate_id(true);
@@ -63,10 +74,11 @@ class Auth
             'role_id'             => (int) $user['role_id'],
             'role_name'           => $user['role_name'],
             'role_label'          => $user['role_label'],
+            'portal_type'         => $portalType,
             'first_name'          => $user['first_name'],
             'last_name'           => $user['last_name'],
             'full_name'           => $user['first_name'] . ' ' . $user['last_name'],
-            'dashboard'           => $user['dashboard_path'],
+            'dashboard'           => $user['dashboard_path'] ?: Portal::defaultDashboard($user['role_name'], $portalType),
             'must_change_password'=> !empty($user['must_change_password']),
         ];
 
@@ -79,7 +91,7 @@ class Auth
         $db->prepare("UPDATE users SET last_login_at = NOW() WHERE id = ?")
            ->execute([$user['id']]);
 
-        self::auditLog((int) $user['id'], 'LOGIN', 'auth', $user['role_name']);
+        AuditService::log('LOGIN', 'auth', $user['role_name'], (int) $user['id']);
         RateLimit::clearFails($ip);
 
         return true;
@@ -92,7 +104,14 @@ class Auth
     public static function check(): bool
     {
         if (isset($_SESSION['auth']['id'])) {
-            return true;
+            if (
+                self::isImpersonating()
+                && !empty($_SESSION['impersonate_expires_at'])
+                && time() >= (int) $_SESSION['impersonate_expires_at']
+            ) {
+                self::stopImpersonation();
+            }
+            return isset($_SESSION['auth']['id']);
         }
 
         // "Beni Hatırla" cookie kontrolü
@@ -117,6 +136,121 @@ class Auth
     public static function role(): ?string
     {
         return self::check() ? ($_SESSION['auth']['role_name'] ?? null) : null;
+    }
+
+    /**
+     * Aktif oturumdaki kullanıcının portal tipini döndürür.
+     */
+    public static function portal(): string
+    {
+        if (!self::check()) {
+            return Portal::OGRENCI;
+        }
+        $sessionPortal = $_SESSION['auth']['portal_type'] ?? null;
+        if (is_string($sessionPortal) && $sessionPortal !== '') {
+            return Portal::forRole((string) ($_SESSION['auth']['role_name'] ?? ''), $sessionPortal);
+        }
+        return Portal::forRole((string) ($_SESSION['auth']['role_name'] ?? ''));
+    }
+
+    // ----------------------------------------------------------------
+    // IMPERSONATE ("Kullanıcı Gözüyle Gör")
+    // ----------------------------------------------------------------
+
+    public static function isImpersonating(): bool
+    {
+        return !empty($_SESSION['impersonator']['id']);
+    }
+
+    public static function impersonator(): ?array
+    {
+        return self::isImpersonating() ? $_SESSION['impersonator'] : null;
+    }
+
+    public static function startImpersonation(int $targetUserId, string $reason = ''): bool
+    {
+        if (self::role() !== 'admin' || self::isImpersonating()) {
+            return false;
+        }
+
+        $adminId = self::id();
+        if (!$adminId || $targetUserId <= 0 || $targetUserId === $adminId) {
+            return false;
+        }
+
+        try {
+            $db   = Database::getInstance()->getConnection();
+            $stmt = $db->prepare("
+                SELECT u.*, r.name AS role_name, r.label AS role_label, r.dashboard_path
+                FROM users u
+                JOIN roles r ON r.id = u.role_id
+                WHERE u.id = ? AND u.status = 'active'
+                LIMIT 1
+            ");
+            $stmt->execute([$targetUserId]);
+            $target = $stmt->fetch();
+        } catch (\Throwable $e) {
+            return false;
+        }
+
+        if (!$target || ($target['role_name'] ?? '') === 'admin' || (int) $target['id'] === $adminId) {
+            return false;
+        }
+
+        $cleanReason  = mb_substr(trim($reason), 0, 200);
+        $dbPortalType = self::fetchRolePortalType($db, (int) $target['role_id']);
+        $portalType   = Portal::forRole($target['role_name'], $dbPortalType);
+
+        $_SESSION['impersonator']           = $_SESSION['auth'];
+        $_SESSION['impersonate_expires_at'] = time() + 1800;
+        $_SESSION['impersonate_reason']     = $cleanReason;
+
+        $_SESSION['auth'] = [
+            'id'                   => (int) $target['id'],
+            'role_id'              => (int) $target['role_id'],
+            'role_name'            => $target['role_name'],
+            'role_label'           => $target['role_label'],
+            'portal_type'          => $portalType,
+            'first_name'           => $target['first_name'],
+            'last_name'            => $target['last_name'],
+            'full_name'            => $target['first_name'] . ' ' . $target['last_name'],
+            'dashboard'            => $target['dashboard_path'] ?: Portal::defaultDashboard($target['role_name'], $portalType),
+            'must_change_password' => false,
+        ];
+
+        self::flushPermissionCache();
+        AuditService::log(
+            'IMPERSONATE_START',
+            'super_admin',
+            'user',
+            $targetUserId,
+            null,
+            ['reason' => $cleanReason]
+        );
+
+        return true;
+    }
+
+    public static function stopImpersonation(): bool
+    {
+        if (!self::isImpersonating()) {
+            return false;
+        }
+
+        $oldTargetId = !empty($_SESSION['auth']['id']) ? (int) $_SESSION['auth']['id'] : null;
+
+        $_SESSION['auth'] = $_SESSION['impersonator'];
+        AuditService::log('IMPERSONATE_STOP', 'super_admin', 'user', $oldTargetId);
+
+        unset(
+            $_SESSION['impersonator'],
+            $_SESSION['impersonate_expires_at'],
+            $_SESSION['impersonate_reason']
+        );
+
+        self::flushPermissionCache();
+
+        return true;
     }
 
     /** Tek veya birden fazla rolü kontrol eder */
@@ -242,7 +376,7 @@ class Auth
     public static function logout(): void
     {
         if (self::check()) {
-            self::auditLog(self::id(), 'LOGOUT', 'auth');
+            AuditService::log('LOGOUT', 'auth', null, self::id());
         }
 
         // Remember me token'ı temizle
@@ -456,16 +590,20 @@ class Auth
                 return false;
             }
 
+            $dbPortalType = self::fetchRolePortalType($db, (int) $row['role_id']);
+            $portalType   = Portal::forRole($row['role_name'], $dbPortalType);
+
             session_regenerate_id(true);
             $_SESSION['auth'] = [
                 'id'                   => (int) $row['user_id'],
                 'role_id'              => (int) $row['role_id'],
                 'role_name'            => $row['role_name'],
                 'role_label'           => $row['role_label'],
+                'portal_type'          => $portalType,
                 'first_name'           => $row['first_name'],
                 'last_name'            => $row['last_name'],
                 'full_name'            => $row['first_name'] . ' ' . $row['last_name'],
-                'dashboard'            => $row['dashboard_path'],
+                'dashboard'            => $row['dashboard_path'] ?: Portal::defaultDashboard($row['role_name'], $portalType),
                 'must_change_password' => !empty($row['must_change_password']),
             ];
 
@@ -494,22 +632,15 @@ class Auth
         return $url;
     }
 
-    private static function auditLog(?int $userId, string $action, string $module, ?string $extra = null): void
+    private static function fetchRolePortalType(\PDO $db, int $roleId): ?string
     {
         try {
-            $db = Database::getInstance()->getConnection();
-            $db->prepare("
-                INSERT INTO audit_logs (user_id, role_name, action, module, target_type, ip_address, user_agent)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            ")->execute([
-                $userId,
-                $_SESSION['auth']['role_name'] ?? null,
-                $action,
-                $module,
-                $extra,
-                $_SERVER['REMOTE_ADDR'] ?? '',
-                substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500),
-            ]);
-        } catch (Exception $e) { /* log hatası sistemi durdurmamalı */ }
+            $stmt = $db->prepare("SELECT portal_type FROM roles WHERE id = ? LIMIT 1");
+            $stmt->execute([$roleId]);
+            $val = $stmt->fetchColumn();
+            return is_string($val) && $val !== '' ? $val : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 }

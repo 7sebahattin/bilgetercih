@@ -133,6 +133,18 @@ class ExpenseController extends PanelController
         $db = Database::getInstance()->getConnection();
         $db->prepare("INSERT INTO expense_categories (name, parent_id) VALUES (?, ?)")
            ->execute([$name, $parentId]);
+        $categoryId = (int) $db->lastInsertId();
+
+        if (class_exists('AuditService')) {
+            AuditService::log(
+                'EXPENSE_CATEGORY_CREATE',
+                'expenses',
+                'expense_category',
+                $categoryId ?: null,
+                null,
+                ['name' => $name, 'parent_id' => $parentId]
+            );
+        }
 
         $this->flash('success', '"' . htmlspecialchars($name) . '" kategorisi eklendi.');
         $this->redirect('/panel/admin/gider-kategorileri');
@@ -160,7 +172,21 @@ class ExpenseController extends PanelController
         } elseif ($expenseCount > 0) {
             $this->flash('error', 'Bu kategoriye bağlı gider kaydı var, silinemez.');
         } else {
+            $oldStmt = $db->prepare("SELECT id, name, parent_id FROM expense_categories WHERE id = ? LIMIT 1");
+            $oldStmt->execute([$id]);
+            $oldCat = $oldStmt->fetch() ?: null;
+
             $db->prepare("DELETE FROM expense_categories WHERE id = ?")->execute([$id]);
+            if (class_exists('AuditService') && $oldCat) {
+                AuditService::log(
+                    'EXPENSE_CATEGORY_DELETE',
+                    'expenses',
+                    'expense_category',
+                    $id,
+                    $oldCat,
+                    null
+                );
+            }
             $this->flash('success', 'Kategori silindi.');
         }
 
@@ -196,6 +222,25 @@ class ExpenseController extends PanelController
                 (category_id, amount, expense_date, description, vendor, payment_method, entered_by, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
         ")->execute([$categoryId, $amount, $expenseDate, $description, $vendor, $method, Auth::id()]);
+        $expenseId = (int) $db->lastInsertId();
+
+        if (class_exists('AuditService')) {
+            AuditService::log(
+                'EXPENSE_CREATE',
+                'expenses',
+                'expense',
+                $expenseId ?: null,
+                null,
+                [
+                    'category_id'    => $categoryId,
+                    'amount'         => $amount,
+                    'expense_date'   => $expenseDate,
+                    'description'    => $description,
+                    'vendor'         => $vendor,
+                    'payment_method' => $method,
+                ]
+            );
+        }
 
         $this->flash('success', '₺' . number_format($amount, 2, ',', '.') . ' gider kaydedildi.');
         $this->redirect('/panel/giderler');

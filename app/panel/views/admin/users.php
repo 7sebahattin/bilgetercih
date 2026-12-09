@@ -71,7 +71,7 @@
                     <th>Rol</th>
                     <th>Durum</th>
                     <th>Kayıt</th>
-                    <th style="width:220px"></th>
+                    <th style="width:320px"></th>
                 </tr>
             </thead>
             <tbody>
@@ -109,6 +109,18 @@
                             onclick="openPermModal(<?= $u['id'] ?>,'<?= htmlspecialchars(addslashes($u['first_name'].' '.$u['last_name'])) ?>','<?= htmlspecialchars(addslashes($u['role_label'] ?? '')) ?>')">
                         🔑 Yetki Ver
                     </button>
+                    <?php endif; ?>
+
+                    <?php if (Auth::role() === 'admin' && ($u['status'] ?? '') === 'active' && ($u['role_name'] ?? '') !== 'admin'): ?>
+                    <form method="post" action="<?= $base ?>/panel/super-admin/impersonate/<?= (int) $u['id'] ?>" style="display:inline"
+                          onsubmit="return confirm(<?= htmlspecialchars(json_encode(($u['first_name'] . ' ' . $u['last_name']) . ' kullanıcısının gözüyle giriş yapmak istediğinize emin misiniz?', JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)">
+                        <?= CSRF::field() ?>
+                        <button type="submit" class="btn btn-xs"
+                                style="background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;font-weight:600"
+                                title="Bu kullanıcının gözüyle paneli görüntüle">
+                            👁️ Gözüyle Gör
+                        </button>
+                    </form>
                     <?php endif; ?>
 
                     <?php if ($u['role_name'] !== 'admin'): ?>
@@ -278,22 +290,24 @@ const CSRF_TOKEN = '<?= CSRF::token() ?>';
 
 const MODULE_ICONS = {
     students: '👤', classes: '🏫', finance: '💰', expenses: '🧾',
-    salaries: '💵', exams: '📝', assignments: '📚', attendance: '✅',
+    salaries: '💵', exams: '📝', bursluluk: '🎓', assignments: '📚', attendance: '✅',
     schedule: '📅', guidance: '💙', announcements: '📢',
     reports: '📊', settings: '⚙️', users: '👥', roles: '🔒',
     messages: '✉️', website: '🌐'
 };
 const MODULE_LABELS = {
-    students:'Öğrenci Yönetimi', classes:'Sınıf Yönetimi', finance:'Finans',
-    expenses:'Giderler', salaries:'Maaşlar', exams:'Sınavlar',
+    students:'Öğrenci Yönetimi', classes:'Sınıf Yönetimi', finance:'Finans & Tahsilat',
+    expenses:'Giderler', salaries:'Maaşlar', exams:'Sınavlar', bursluluk:'Bursluluk Sistemi',
     assignments:'Ödevler', attendance:'Devamsızlık / Yoklama',
     schedule:'Ders Programı', guidance:'Rehberlik', announcements:'Duyurular',
     reports:'Raporlar', settings:'Sistem Ayarları', users:'Kullanıcı Yönetimi',
     roles:'Rol Yönetimi', messages:'Mesajlar', website:'Web Sitesi'
 };
 const ACTION_LABELS = {
-    read:'Görüntüle', create:'Ekle', update:'Düzenle',
-    delete:'Sil', export:'Dışa Aktar', print:'Yazdır'
+    read:'Gör', create:'Ekle', update:'Düzenle',
+    delete:'Sil', export:'Dışa Aktar', print:'Yazdır',
+    import:'Excel', convert:'Kayda Aktar', sms:'SMS',
+    confidential:'Gizli Not', receipt:'Makbuz', publish:'Yayınla'
 };
 
 let currentUserId  = null;

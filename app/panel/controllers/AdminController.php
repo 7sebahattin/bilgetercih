@@ -192,10 +192,35 @@ class AdminController extends PanelController
         CSRF::verifyOrFail();
         $db = Database::getInstance()->getConnection();
 
+        $oldSettingsRows = $db->query("SELECT setting_key, setting_value, is_secret FROM system_settings")->fetchAll();
+        $oldMap    = [];
+        $secretMap = [];
+        foreach ($oldSettingsRows as $sr) {
+            $oldMap[$sr['setting_key']]    = (string) ($sr['setting_value'] ?? '');
+            $secretMap[$sr['setting_key']] = !empty($sr['is_secret']);
+        }
+
+        $oldChanged = [];
+        $newChanged = [];
         foreach ($_POST as $key => $value) {
             if (str_starts_with($key, '_')) continue;
+            $val = trim((string) $value);
             $db->prepare("UPDATE system_settings SET setting_value = ?, updated_by = ? WHERE setting_key = ?")
-               ->execute([trim($value), Auth::id(), $key]);
+               ->execute([$val, Auth::id(), $key]);
+
+            if (array_key_exists($key, $oldMap) && $oldMap[$key] !== $val) {
+                if (!empty($secretMap[$key])) {
+                    $oldChanged[$key] = '***';
+                    $newChanged[$key] = '***';
+                } else {
+                    $oldChanged[$key] = $oldMap[$key];
+                    $newChanged[$key] = $val;
+                }
+            }
+        }
+
+        if (class_exists('AuditService') && !empty($newChanged)) {
+            AuditService::log('SETTINGS_UPDATE', 'settings', 'system_settings', null, $oldChanged, $newChanged);
         }
 
         $this->flash('success', 'Ayarlar kaydedildi.');
@@ -249,6 +274,18 @@ class AdminController extends PanelController
             $roleId,
             $_POST['status'] ?? 'active',
         ]);
+        $newUserId = (int) $db->lastInsertId();
+
+        if (class_exists('AuditService')) {
+            AuditService::log('USER_CREATE', 'users', 'user', $newUserId ?: null, null, [
+                'username'   => $username,
+                'first_name' => trim($_POST['first_name'] ?? ''),
+                'last_name'  => trim($_POST['last_name']  ?? ''),
+                'email'      => $email,
+                'role_id'    => $roleId,
+                'status'     => $_POST['status'] ?? 'active',
+            ]);
+        }
 
         $this->flash('success', 'Kullanıcı oluşturuldu.');
         $this->redirect('/panel/admin/kullanicilar');
@@ -303,9 +340,26 @@ class AdminController extends PanelController
             $fields['password_hash'] = password_hash($password, PASSWORD_DEFAULT);
         }
 
+        $oldStmt = $db->prepare("
+            SELECT id, username, first_name, last_name, email, phone, role_id, status
+            FROM users WHERE id = ? LIMIT 1
+        ");
+        $oldStmt->execute([$uid]);
+        $oldUser = $oldStmt->fetch() ?: null;
+
         $set = implode(', ', array_map(fn($k) => "$k = ?", array_keys($fields)));
         $db->prepare("UPDATE users SET $set WHERE id = ?")
            ->execute([...array_values($fields), $uid]);
+
+        if (class_exists('AuditService')) {
+            $newLog = $fields;
+            $pwChanged = isset($newLog['password_hash']);
+            unset($newLog['password_hash']);
+            if ($pwChanged) {
+                $newLog['password_changed'] = true;
+            }
+            AuditService::log('USER_UPDATE', 'users', 'user', $uid, $oldUser, $newLog);
+        }
 
         $this->flash('success', 'Kullanıcı güncellendi.');
         $this->redirect('/panel/admin/kullanicilar');
@@ -322,7 +376,15 @@ class AdminController extends PanelController
             return;
         }
         $db = Database::getInstance()->getConnection();
+        $oldStmt = $db->prepare("SELECT username, status, role_id FROM users WHERE id = ? LIMIT 1");
+        $oldStmt->execute([$uid]);
+        $oldUser = $oldStmt->fetch() ?: null;
+
         $db->prepare("UPDATE users SET status = 'passive' WHERE id = ?")->execute([$uid]);
+
+        if (class_exists('AuditService')) {
+            AuditService::log('USER_DEACTIVATE', 'users', 'user', $uid, $oldUser, ['status' => 'passive']);
+        }
         $this->flash('success', 'Kullanıcı pasifize edildi.');
         $this->redirect('/panel/admin/kullanicilar');
     }
@@ -334,7 +396,15 @@ class AdminController extends PanelController
         CSRF::verifyOrFail();
         $uid = (int)$p['id'];
         $db  = Database::getInstance()->getConnection();
+        $oldStmt = $db->prepare("SELECT username, status, role_id FROM users WHERE id = ? LIMIT 1");
+        $oldStmt->execute([$uid]);
+        $oldUser = $oldStmt->fetch() ?: null;
+
         $db->prepare("UPDATE users SET status = 'active' WHERE id = ?")->execute([$uid]);
+
+        if (class_exists('AuditService')) {
+            AuditService::log('USER_ACTIVATE', 'users', 'user', $uid, $oldUser, ['status' => 'active']);
+        }
         $this->flash('success', 'Kullanıcı tekrar aktif edildi.');
         $this->redirect('/panel/admin/pasif-kullanicilar');
     }
@@ -406,7 +476,7 @@ class AdminController extends PanelController
 
         // Tüm yetkiler — modüle göre grupla
         $allPerms = $db->query(
-            "SELECT id, module, action, label FROM permissions ORDER BY module, FIELD(action,'read','create','update','delete','export','print')"
+            "SELECT id, module, action, label FROM permissions ORDER BY module, CASE WHEN FIELD(action,'read','create','update','delete','export','print','import','convert','sms','confidential','receipt','publish') = 0 THEN 999 ELSE FIELD(action,'read','create','update','delete','export','print','import','convert','sms','confidential','receipt','publish') END"
         )->fetchAll();
         $grouped = [];
         foreach ($allPerms as $perm) {
@@ -525,6 +595,15 @@ class AdminController extends PanelController
         $grants = array_values(array_filter($grants, fn($id) => isset($permSlugMap[$id])));
         $denies = array_values(array_filter($denies, fn($id) => isset($permSlugMap[$id])));
 
+        $oldUpStmt = $db->prepare("SELECT permission_id, type FROM user_permissions WHERE user_id = ? ORDER BY permission_id");
+        $oldUpStmt->execute([$uid]);
+        $oldGrants = [];
+        $oldDenies = [];
+        foreach ($oldUpStmt->fetchAll() as $row) {
+            if ($row['type'] === 'grant') $oldGrants[] = (int) $row['permission_id'];
+            else                          $oldDenies[] = (int) $row['permission_id'];
+        }
+
         $db->beginTransaction();
         try {
             // Mevcut istisnaları temizle
@@ -552,6 +631,17 @@ class AdminController extends PanelController
 
         // Bu kullanıcının cache'ini temizle
         Auth::flushPermissionCache($uid);
+
+        if (class_exists('AuditService')) {
+            AuditService::log(
+                'USER_PERMISSIONS_UPDATE',
+                'users',
+                'user',
+                $uid,
+                ['grants' => $oldGrants, 'denies' => $oldDenies],
+                ['grants' => $grants, 'denies' => $denies]
+            );
+        }
 
         $total = count($grants) + count($denies);
         $this->json([
@@ -592,10 +682,18 @@ class AdminController extends PanelController
             ['attendance',    'create', 'Yoklama — Kaydet'],
             ['schedule',      'create', 'Ders Programı — Ekle'],
             ['schedule',      'delete', 'Ders Programı — Sil'],
+            ['bursluluk',     'read',   'Bursluluk — Görüntüle'],
+            ['bursluluk',     'update', 'Bursluluk — Düzenle / Görüşme'],
+            ['bursluluk',     'import', 'Bursluluk — Excel Yükle'],
+            ['bursluluk',     'delete', 'Bursluluk — Kayıt İptal / Sil'],
         ];
+        $autoPermStmt = $db->prepare("INSERT IGNORE INTO permissions (module, action, label) VALUES (?,?,?)");
         foreach ($autoPerms as [$mod, $act, $lbl]) {
-            $db->prepare("INSERT IGNORE INTO permissions (module, action, label) VALUES (?,?,?)")
-               ->execute([$mod, $act, $lbl]);
+            try {
+                $autoPermStmt->execute([$mod, $act, $lbl]);
+            } catch (\Throwable $e) {
+                // Ön-migrasyon şemalarında ENUM uyuşmazlığı varsa sessizce atla
+            }
         }
 
         // Admin dışı tüm roller
@@ -605,11 +703,11 @@ class AdminController extends PanelController
 
         // Tüm yetkiler — modüle göre grupla
         $allPerms = $db->query(
-            "SELECT id, module, action, label FROM permissions ORDER BY module, FIELD(action,'read','create','update','delete','export','print')"
+            "SELECT id, module, action, label FROM permissions ORDER BY module, CASE WHEN FIELD(action,'read','create','update','delete','export','print','import','convert','sms','confidential','receipt','publish') = 0 THEN 999 ELSE FIELD(action,'read','create','update','delete','export','print','import','convert','sms','confidential','receipt','publish') END"
         )->fetchAll();
-        $grouped = [];
+        $groupedRaw = [];
         foreach ($allPerms as $perm) {
-            $grouped[$perm['module']][] = $perm;
+            $groupedRaw[$perm['module']][] = $perm;
         }
 
         // Rol → yetki eşlemesi: [role_id => [perm_id => true]]
@@ -619,24 +717,64 @@ class AdminController extends PanelController
             $rolePermMap[(int)$row['role_id']][(int)$row['permission_id']] = true;
         }
 
-        // Modül türkçe etiketleri
+        // Modül türkçe etiketleri (tüm modüller sırayla)
         $moduleLabels = [
             'students'      => 'Öğrenci Yönetimi',
             'classes'       => 'Sınıf Yönetimi',
-            'finance'       => 'Finans',
+            'schedule'      => 'Ders Programı',
+            'attendance'    => 'Devamsızlık / Yoklama',
+            'assignments'   => 'Ödevler',
+            'exams'         => 'Sınavlar',
+            'bursluluk'     => 'Bursluluk Sistemi',
+            'guidance'      => 'Rehberlik',
+            'finance'       => 'Finans & Tahsilat',
             'expenses'      => 'Giderler',
             'salaries'      => 'Maaşlar',
-            'exams'         => 'Sınavlar',
-            'assignments'   => 'Ödevler',
-            'attendance'    => 'Devamsızlık / Yoklama',
-            'schedule'      => 'Ders Programı',
-            'guidance'      => 'Rehberlik',
-            'announcements' => 'Duyurular',
             'reports'       => 'Raporlar',
-            'settings'      => 'Sistem Ayarları',
+            'announcements' => 'Duyurular',
+            'messages'      => 'Mesajlar',
+            'website'       => 'Web Sitesi',
             'users'         => 'Kullanıcı Yönetimi',
             'roles'         => 'Rol Yönetimi',
+            'settings'      => 'Sistem Ayarları',
         ];
+
+        // Aksiyon etiketleri
+        $actionLabels = [
+            'read'         => 'Gör',
+            'create'       => 'Ekle',
+            'update'       => 'Düzenle',
+            'delete'       => 'Sil',
+            'export'       => 'Dışa Aktar',
+            'print'        => 'Yazdır',
+            'import'       => 'Excel',
+            'convert'      => 'Kayda Aktar',
+            'sms'          => 'SMS',
+            'confidential' => 'Gizli Not',
+            'receipt'      => 'Makbuz',
+            'publish'      => 'Yayınla',
+        ];
+
+        // Modülleri mantıksal sırada diz
+        $grouped = [];
+        foreach (array_keys($moduleLabels) as $modKey) {
+            if (isset($groupedRaw[$modKey])) {
+                $grouped[$modKey] = $groupedRaw[$modKey];
+                unset($groupedRaw[$modKey]);
+            }
+        }
+        foreach ($groupedRaw as $modKey => $perms) {
+            $grouped[$modKey] = $perms;
+        }
+
+        $portals = class_exists('Portal')
+            ? Portal::allPortals()
+            : [
+                'idareci'  => 'İdareci / Yönetim Ekranı',
+                'ogretmen' => 'Öğretmen Ekranı',
+                'ogrenci'  => 'Öğrenci Ekranı',
+                'veli'     => 'Veli Ekranı',
+            ];
 
         $this->view('admin/roles', [
             'page_title'   => 'Roller & Yetkiler',
@@ -644,7 +782,141 @@ class AdminController extends PanelController
             'grouped'      => $grouped,
             'rolePermMap'  => $rolePermMap,
             'moduleLabels' => $moduleLabels,
+            'actionLabels' => $actionLabels,
+            'portals'      => $portals,
         ]);
+    }
+
+    /**
+     * POST /panel/admin/rol/olustur
+     * Yeni özel rol oluştur (isteğe bağlı şablon rolden yetki klonla)
+     */
+    public function createRole(array $p = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+
+        $db              = Database::getInstance()->getConnection();
+        $name            = strtolower(trim((string) ($_POST['name'] ?? '')));
+        $label           = trim((string) ($_POST['label'] ?? ''));
+        $portalType      = trim((string) ($_POST['portal_type'] ?? 'idareci'));
+        $cloneFromRoleId = (int) ($_POST['clone_from_role_id'] ?? 0);
+        $colorHex        = trim((string) ($_POST['color_hex'] ?? ''));
+
+        if ($label === '') {
+            $this->flash('error', 'Rol görünen adı zorunludur.');
+            $this->redirect('/panel/admin/roller');
+            return;
+        }
+
+        if ($name === '' || !preg_match('/^[a-z0-9_]{2,50}$/', $name)) {
+            $this->flash('error', 'Rol kodu yalnızca küçük harf, rakam ve alt çizgi (_) içermelidir (en az 2 karakter).');
+            $this->redirect('/panel/admin/roller');
+            return;
+        }
+
+        $validPortals = ['idareci', 'ogretmen', 'ogrenci', 'veli'];
+        if (!in_array($portalType, $validPortals, true)) {
+            $this->flash('error', 'Geçersiz ekran / portal tipi.');
+            $this->redirect('/panel/admin/roller');
+            return;
+        }
+
+        $exists = $db->prepare("SELECT id FROM roles WHERE name = ? LIMIT 1");
+        $exists->execute([$name]);
+        if ($exists->fetch()) {
+            $this->flash('error', 'Bu rol kodu zaten kullanılıyor.');
+            $this->redirect('/panel/admin/roller');
+            return;
+        }
+
+        $dashboardPath = class_exists('Portal')
+            ? Portal::defaultDashboard($name, $portalType)
+            : match ($portalType) {
+                'ogretmen' => '/panel/ogretmen',
+                'ogrenci'  => '/panel/ogrenci-panel',
+                'veli'     => '/panel/veli',
+                default    => '/panel/yonetici',
+            };
+
+        if (!preg_match('/^#[0-9a-fA-F]{6}$/', $colorHex)) {
+            $colorHex = match ($portalType) {
+                'ogretmen' => '#7c3aed',
+                'ogrenci'  => '#16a34a',
+                'veli'     => '#0891b2',
+                default    => '#2563eb',
+            };
+        }
+
+        $hasPortalTypeCol = false;
+        try {
+            $hasPortalTypeCol = (bool) $db->query("SHOW COLUMNS FROM roles LIKE 'portal_type'")->fetch();
+        } catch (\Throwable $e) {
+            $hasPortalTypeCol = false;
+        }
+
+        $nextSort = (int) $db->query("SELECT COALESCE(MAX(sort_order), 0) + 10 FROM roles")->fetchColumn();
+
+        $db->beginTransaction();
+        try {
+            if ($hasPortalTypeCol) {
+                $db->prepare("
+                    INSERT INTO roles (name, label, portal_type, dashboard_path, color_hex, sort_order)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                ")->execute([$name, $label, $portalType, $dashboardPath, $colorHex, $nextSort]);
+            } else {
+                $db->prepare("
+                    INSERT INTO roles (name, label, dashboard_path, color_hex, sort_order)
+                    VALUES (?, ?, ?, ?, ?)
+                ")->execute([$name, $label, $dashboardPath, $colorHex, $nextSort]);
+            }
+
+            $newRoleId = (int) $db->lastInsertId();
+            $clonedCount = 0;
+
+            if ($cloneFromRoleId > 0) {
+                $srcPerms = $db->prepare("SELECT permission_id FROM role_permissions WHERE role_id = ?");
+                $srcPerms->execute([$cloneFromRoleId]);
+                $permIds = $srcPerms->fetchAll(\PDO::FETCH_COLUMN);
+                if (!empty($permIds)) {
+                    $insPerm = $db->prepare("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)");
+                    foreach ($permIds as $pid) {
+                        $insPerm->execute([$newRoleId, (int) $pid]);
+                        $clonedCount++;
+                    }
+                }
+            }
+
+            $db->commit();
+        } catch (\Throwable $e) {
+            $db->rollBack();
+            $this->flash('error', 'Rol oluşturulurken hata oluştu: ' . $e->getMessage());
+            $this->redirect('/panel/admin/roller');
+            return;
+        }
+
+        Auth::flushPermissionCache();
+
+        if (class_exists('AuditService')) {
+            AuditService::log(
+                'ROLE_CREATE',
+                'roles',
+                'role',
+                $newRoleId,
+                null,
+                [
+                    'name'               => $name,
+                    'label'              => $label,
+                    'portal_type'        => $portalType,
+                    'dashboard_path'     => $dashboardPath,
+                    'clone_from_role_id' => $cloneFromRoleId > 0 ? $cloneFromRoleId : null,
+                ]
+            );
+        }
+
+        $msg = "\"{$label}\" rolü oluşturuldu" . ($clonedCount > 0 ? " ({$clonedCount} yetki klonlandı)." : '.');
+        $this->flash('success', $msg);
+        $this->redirect('/panel/admin/roller?rol=' . $newRoleId);
     }
 
     /**
@@ -663,7 +935,8 @@ class AdminController extends PanelController
         // Admin rolü korunuyor
         $role = $db->prepare("SELECT name FROM roles WHERE id = ? AND name != 'admin' LIMIT 1");
         $role->execute([$roleId]);
-        if (!$role->fetch()) {
+        $roleRow = $role->fetch();
+        if (!$roleRow) {
             $msg = 'Geçersiz rol veya admin rolü değiştirilemez.';
             if ($isAjax) {
                 $this->json(['success' => false, 'error' => $msg], 422);
@@ -674,7 +947,11 @@ class AdminController extends PanelController
             return;
         }
 
-        $permIds = array_filter(array_map('intval', $_POST['permissions'] ?? []));
+        $permIds = array_values(array_unique(array_filter(array_map('intval', $_POST['permissions'] ?? []), fn($v) => $v > 0)));
+
+        $oldPermStmt = $db->prepare("SELECT permission_id FROM role_permissions WHERE role_id = ? ORDER BY permission_id");
+        $oldPermStmt->execute([$roleId]);
+        $oldPermIds = array_map('intval', $oldPermStmt->fetchAll(\PDO::FETCH_COLUMN));
 
         $db->beginTransaction();
         try {
@@ -702,6 +979,17 @@ class AdminController extends PanelController
 
         // Tüm oturumdaki cache temizle (rol değişikliği herkesi etkiler)
         Auth::flushPermissionCache();
+
+        if (class_exists('AuditService')) {
+            AuditService::log(
+                'ROLE_PERMISSIONS_UPDATE',
+                'roles',
+                'role',
+                $roleId,
+                ['role_name' => $roleRow['name'], 'permission_ids' => $oldPermIds],
+                ['role_name' => $roleRow['name'], 'permission_ids' => $permIds]
+            );
+        }
 
         $msg = 'Rol yetkileri güncellendi (' . count($permIds) . ' yetki).';
         if ($isAjax) {
@@ -753,6 +1041,15 @@ class AdminController extends PanelController
                 INSERT INTO courses (name, code, color_hex, weekly_hours, is_active)
                 VALUES (:name, :code, :color, :hours, 1)
             ")->execute([':name' => $name, ':code' => $code, ':color' => $color, ':hours' => $hours]);
+            $courseId = (int) $db->lastInsertId();
+            if (class_exists('AuditService')) {
+                AuditService::log('COURSE_CREATE', 'settings', 'course', $courseId ?: null, null, [
+                    'name'         => $name,
+                    'code'         => $code,
+                    'color_hex'    => $color,
+                    'weekly_hours' => $hours,
+                ]);
+            }
             $this->flash('success', "\"$name\" dersi eklendi.");
         } catch (\PDOException $e) {
             $this->flash('error', 'Bu ders kodu zaten kayıtlı.');
@@ -775,7 +1072,14 @@ class AdminController extends PanelController
             $this->redirect('/panel/admin/dersler');
         }
 
+        $oldStmt = $db->prepare("SELECT id, name, code FROM courses WHERE id = ? LIMIT 1");
+        $oldStmt->execute([$id]);
+        $oldCourse = $oldStmt->fetch() ?: null;
+
         $db->prepare("DELETE FROM courses WHERE id=?")->execute([$id]);
+        if (class_exists('AuditService') && $oldCourse) {
+            AuditService::log('COURSE_DELETE', 'settings', 'course', $id, $oldCourse, null);
+        }
         $this->flash('success', 'Ders silindi.');
         $this->redirect('/panel/admin/dersler');
     }

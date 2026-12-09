@@ -92,6 +92,15 @@ class SalaryController extends PanelController
         }
 
         try {
+            $oldStmt = $db->prepare("
+                SELECT id, base_salary, bonus, deduction, net_salary, paid, paid_date, notes
+                FROM staff_salaries
+                WHERE user_id = ? AND month = ?
+                LIMIT 1
+            ");
+            $oldStmt->execute([$userId, $month]);
+            $oldSalary = $oldStmt->fetch() ?: null;
+
             $db->prepare("
                 INSERT INTO staff_salaries
                     (user_id, month, base_salary, bonus, deduction, net_salary,
@@ -106,6 +115,29 @@ class SalaryController extends PanelController
                 $userId, $month, $base, $bonus, $deduction, $net,
                 $paid, $paidDate, Auth::id(), $notes,
             ]);
+            $salaryId = $oldSalary ? (int) $oldSalary['id'] : (int) $db->lastInsertId();
+
+            if (class_exists('AuditService')) {
+                AuditService::log(
+                    $oldSalary ? 'SALARY_UPDATE' : 'SALARY_CREATE',
+                    'salaries',
+                    'staff_salary',
+                    $salaryId ?: null,
+                    $oldSalary,
+                    [
+                        'user_id'     => $userId,
+                        'month'       => $month,
+                        'base_salary' => $base,
+                        'bonus'       => $bonus,
+                        'deduction'   => $deduction,
+                        'net_salary'  => $net,
+                        'paid'        => $paid,
+                        'paid_date'   => $paidDate,
+                        'notes'       => $notes,
+                    ]
+                );
+            }
+
             $this->flash('success', 'Maaş kaydı oluşturuldu.');
         } catch (\Exception $e) {
             $this->flash('error', 'Hata: ' . $e->getMessage());

@@ -43,10 +43,32 @@ Router::get( '/panel/admin/kullanici/{id}/yetkiler',    'AdminController@userPer
 Router::post('/panel/admin/kullanici/{id}/yetkiler',    'AdminController@saveUserPermissions',    ['auth', 'role:admin,yonetici']);
 // ACL — Rol yetki yönetimi
 Router::get( '/panel/admin/roller',                     'AdminController@roles',                  ['auth', 'role:admin']);
+Router::post('/panel/admin/rol/olustur',                'AdminController@createRole',             ['auth', 'role:admin']);
 Router::post('/panel/admin/rol/{id}/yetkiler',          'AdminController@updateRolePermissions',  ['auth', 'role:admin']);
 Router::get('/panel/admin/loglar',              'AdminController@logs',             ['auth', 'role:admin']);
 Router::get('/panel/admin/ayarlar',             'AdminController@settings',         ['auth', 'role:admin']);
 Router::post('/panel/admin/ayarlar',            'AdminController@updateSettings',   ['auth', 'role:admin']);
+
+// ================================================================
+// SÜPER ADMIN — Kontrol Kulesi, Sağlık, Migrasyon, Yedek, Çöp, Oturum
+// ================================================================
+Router::get( '/panel/super-admin',                      'SuperAdminController@index',             ['auth', 'role:admin']);
+Router::get( '/panel/super-admin/saglik',               'SuperAdminController@health',            ['auth', 'role:admin']);
+Router::post('/panel/super-admin/opcache-temizle',      'SuperAdminController@clearOpcache',      ['auth', 'role:admin']);
+Router::post('/panel/super-admin/error-log-temizle',    'SuperAdminController@clearErrorLog',     ['auth', 'role:admin']);
+Router::post('/panel/super-admin/bakim-modu',           'SuperAdminController@toggleMaintenance', ['auth', 'role:admin']);
+Router::get( '/panel/super-admin/migrasyon',            'SuperAdminController@migrations',        ['auth', 'role:admin']);
+Router::post('/panel/super-admin/migrasyon/calistir',   'SuperAdminController@runMigration',      ['auth', 'role:admin']);
+Router::get( '/panel/super-admin/yedek',                'SuperAdminController@backups',           ['auth', 'role:admin']);
+Router::post('/panel/super-admin/yedek/indir',          'SuperAdminController@downloadBackup',    ['auth', 'role:admin']);
+Router::get( '/panel/super-admin/cop',                  'SuperAdminController@trash',             ['auth', 'role:admin']);
+Router::post('/panel/super-admin/cop/geri-yukle',       'SuperAdminController@restoreTrash',      ['auth', 'role:admin']);
+Router::post('/panel/super-admin/cop/kalici-sil',       'SuperAdminController@purgeTrash',        ['auth', 'role:admin']);
+Router::get( '/panel/super-admin/oturumlar',            'SuperAdminController@sessions',          ['auth', 'role:admin']);
+Router::post('/panel/super-admin/oturum/iptal',         'SuperAdminController@revokeSession',     ['auth', 'role:admin']);
+Router::post('/panel/super-admin/oturum/tumunu-iptal',  'SuperAdminController@revokeAllSessions', ['auth', 'role:admin']);
+Router::post('/panel/super-admin/impersonate/{id}',     'SuperAdminController@startImpersonate',  ['auth', 'role:admin']);
+Router::post('/panel/impersonate/cikis',                'SuperAdminController@stopImpersonate',   ['auth']);
 
 // ================================================================
 // DÖNEM YÖNETİMİ
@@ -187,7 +209,7 @@ Router::post('/panel/sinav/{id}/basvuru-ekle',               'SinavController@ad
 // ================================================================
 // BURSLULUK SONUÇ & GÖRÜŞME SİSTEMİ (eski bilgetercih.derspros.com.tr)
 // ================================================================
-$bursStaff  = ['auth', 'role:admin,yonetici,rehberlik,ogretmen,ortak'];
+$bursStaff  = ['auth', 'role:admin,yonetici,muhasebe,rehberlik,ogretmen,ortak'];
 $bursAction = ['auth', 'role:admin,yonetici,rehberlik,ogretmen'];
 $bursAdmin  = ['auth', 'role:admin,yonetici'];
 
@@ -240,7 +262,7 @@ Router::get('/panel/veli/finans',               'VeliController@finance',       
 // ================================================================
 // İLETİŞİM — Duyurular & Mesajlaşma
 // ================================================================
-$allRoles = ['auth', 'role:admin,yonetici,ogretmen,rehberlik,muhasebe,ogrenci,veli'];
+$allRoles = ['auth', 'role:admin,yonetici,ortak,ogretmen,rehberlik,muhasebe,ogrenci,veli'];
 $staffRoles = ['auth', 'role:admin,yonetici,ogretmen'];
 
 Router::get( '/panel/duyurular',                 'AnnouncementController@index',   $allRoles);

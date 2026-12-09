@@ -117,6 +117,38 @@ if (file_exists(APP_ROOT . '/app/panel/views/admin/branches.php')) {
     $errors[] = 'Yetim admin/branches.php dosyası geri gelmiş!';
 }
 
+// 8. Faz 1 doğrulamaları (4+1 Portal, AuditService, Impersonate, Süper Admin Kontrol Kulesi)
+require_once APP_ROOT . '/core/Portal.php';
+require_once APP_ROOT . '/core/AuditService.php';
+require_once APP_ROOT . '/app/panel/controllers/SuperAdminController.php';
+require_once APP_ROOT . '/app/panel/controllers/AdminController.php';
+
+if (Portal::forRole('admin') !== 'super_admin' || Portal::forRole('kurucu') !== 'idareci' || Portal::forRole('ogretmen') !== 'ogretmen') {
+    $errors[] = 'Portal::forRole() eşlemesi hatalı!';
+}
+$masked = AuditService::maskSensitive(['user' => 'test', 'password_hash' => 'secret123', 'nested' => ['_csrf_token' => 'abc']]);
+if (($masked['password_hash'] ?? '') !== '[MASKED]' || ($masked['nested']['_csrf_token'] ?? '') !== '[MASKED]') {
+    $errors[] = 'AuditService::maskSensitive() hassas alanları maskelemedi!';
+}
+foreach (['isImpersonating', 'impersonator', 'startImpersonation', 'stopImpersonation', 'portal'] as $am) {
+    if (!method_exists(Auth::class, $am)) {
+        $errors[] = "Auth::{$am}() eksik!";
+    }
+}
+foreach (['index', 'health', 'clearOpcache', 'clearErrorLog', 'toggleMaintenance', 'migrations', 'runMigration', 'backups', 'downloadBackup', 'trash', 'restoreTrash', 'purgeTrash', 'sessions', 'revokeSession', 'revokeAllSessions', 'startImpersonate', 'stopImpersonate'] as $sm) {
+    if (!method_exists(SuperAdminController::class, $sm)) {
+        $errors[] = "SuperAdminController::{$sm}() eksik!";
+    }
+}
+if (!method_exists(AdminController::class, 'createRole')) {
+    $errors[] = 'AdminController::createRole() eksik!';
+}
+foreach (['_nav', 'index', 'health', 'migrations', 'backups', 'trash', 'sessions'] as $sv) {
+    if (!file_exists(APP_ROOT . "/app/panel/views/super_admin/{$sv}.php")) {
+        $errors[] = "View eksik: super_admin/{$sv}.php";
+    }
+}
+
 if (!empty($errors)) {
     foreach ($errors as $err) {
         fwrite(STDERR, "FAIL: {$err}\n");
