@@ -183,10 +183,27 @@ document.querySelectorAll('form[data-submit-once]').forEach(form => {
 
 /* ── BİLDİRİM SAYISI GÜNCELLE ──────────────────────────────────── */
 function updateNotifBadge(count) {
+  if (count > 0) {
+    document.querySelectorAll('a.tb-btn[href$="/panel/bildirimler"]').forEach(link => {
+      if (!link.querySelector('.notif-count')) {
+        const b = document.createElement('span');
+        b.className = 'tb-badge notif-count';
+        link.appendChild(b);
+      }
+    });
+    document.querySelectorAll('a.nav-item[href$="/panel/bildirimler"]').forEach(link => {
+      if (!link.querySelector('.notif-count')) {
+        const b = document.createElement('span');
+        b.className = 'nav-badge notif-count';
+        link.appendChild(b);
+      }
+    });
+  }
+
   const badges = document.querySelectorAll('.notif-count');
   badges.forEach(b => {
     if (count > 0) {
-      b.textContent = count > 99 ? '99+' : count;
+      b.textContent = count > 99 ? '99+' : String(count);
       b.style.display = '';
     } else {
       b.style.display = 'none';
@@ -196,15 +213,19 @@ function updateNotifBadge(count) {
 
 /* ── OKUNMADI BİLDİRİMLERİ YÜKLE (60 saniyede bir) ────────────── */
 (function pollNotifications() {
+  const notifLink = document.querySelector('a.tb-btn[href$="/panel/bildirimler"], a.nav-item[href$="/panel/bildirimler"]');
   const badge = document.querySelector('.notif-count');
-  if (!badge) return;
+  if (!notifLink && !badge) return;
+
+  const baseHref = notifLink ? notifLink.getAttribute('href').split('?')[0] : '/panel/bildirimler';
+  const countUrl = baseHref + '?ajax=count';
 
   function fetch_notifs() {
-    fetch('/panel/bildirimler?ajax=count', {
+    fetch(countUrl, {
       headers: { 'X-Requested-With': 'XMLHttpRequest' }
     })
-    .then(r => r.json())
-    .then(d => { if (typeof d.count === 'number') updateNotifBadge(d.count); })
+    .then(r => (r.ok ? r.json() : null))
+    .then(d => { if (d && typeof d.count === 'number') updateNotifBadge(d.count); })
     .catch(() => {}); // sessiz hata
   }
 

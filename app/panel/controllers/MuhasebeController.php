@@ -1,10 +1,13 @@
 <?php
+require_once (defined('APP_ROOT') ? APP_ROOT : dirname(__DIR__, 3)) . '/core/FinanceHelper.php';
+
 class MuhasebeController extends PanelController
 {
     public function index(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'muhasebe']);
         $db = Database::getInstance()->getConnection();
+        FinanceHelper::syncOverdueInstallments($db);
 
         // Bu ay tahsilat
         $monthlyIncome = (float) $db->query("
@@ -14,21 +17,43 @@ class MuhasebeController extends PanelController
               AND MONTH(p.payment_date) = MONTH(CURDATE())
         ")->fetchColumn();
 
-        // Bekleyen taksit toplamı
+        // Bekleyen taksit toplamı (kısmi ödenenlerin kalan tutarları dahil)
         $pendingTotal = (float) $db->query("
-            SELECT COALESCE(SUM(amount), 0) FROM installments WHERE status = 'pending'
+            SELECT COALESCE(SUM(GREATEST(0, amount - COALESCE(paid_amount, 0))), 0)
+            FROM installments
+            WHERE status IN ('pending', 'partial')
         ")->fetchColumn();
 
-        // Geciken taksit sayısı ve toplamı
+        // Geciken taksit sayısı ve kalan toplamı
         $overdueCount = (int) $db->query("SELECT COUNT(*) FROM installments WHERE status='overdue'")->fetchColumn();
-        $overdueTotal = (float) $db->query("SELECT COALESCE(SUM(amount),0) FROM installments WHERE status='overdue'")->fetchColumn();
+        $overdueTotal = (float) $db->query("
+            SELECT COALESCE(SUM(GREATEST(0, amount - COALESCE(paid_amount, 0))), 0)
+            FROM installments
+            WHERE status='overdue'
+        ")->fetchColumn();
 
-        // Bu ay giderler
-        $monthlyExpense = (float) $db->query("
+        // Bu ay işletme giderleri
+        $monthlyOperatingExpense = (float) $db->query("
             SELECT COALESCE(SUM(amount), 0) FROM expenses
             WHERE YEAR(expense_date) = YEAR(CURDATE())
               AND MONTH(expense_date) = MONTH(CURDATE())
         ")->fetchColumn();
+
+        // Bu ay ödenmiş maaşlar
+        $monthlySalary = 0.0;
+        try {
+            $monthlySalary = (float) $db->query("
+                SELECT COALESCE(SUM(net_salary), 0)
+                FROM staff_salaries
+                WHERE paid = 1
+                  AND YEAR(COALESCE(paid_date, CONCAT(month, '-01')))  = YEAR(CURDATE())
+                  AND MONTH(COALESCE(paid_date, CONCAT(month, '-01'))) = MONTH(CURDATE())
+            ")->fetchColumn();
+        } catch (\Throwable $e) {
+            $monthlySalary = 0.0;
+        }
+
+        $monthlyExpense = $monthlyOperatingExpense + $monthlySalary;
 
         // Son ödemeler (10 kayıt)
         $recentPayments = $db->query("
@@ -39,13 +64,17 @@ class MuhasebeController extends PanelController
             JOIN users u ON u.id = i.student_id
             ORDER BY p.created_at DESC LIMIT 10
         ")->fetchAll();
+        foreach ($recentPayments as &$rp) {
+            $rp['payment_method'] = FinanceHelper::paymentMethodLabel($rp['payment_method'] ?? null);
+        }
+        unset($rp);
 
         // Geciken öğrenciler (ilk 8)
         $overdueStudents = $db->query("
             SELECT CONCAT(u.first_name,' ',u.last_name) AS student_name,
                    COUNT(i.id) AS geciken_sayi,
-                   SUM(i.amount) AS geciken_tutar,
-                   MAX(i.days_overdue) AS max_gun
+                   SUM(GREATEST(0, i.amount - COALESCE(i.paid_amount, 0))) AS geciken_tutar,
+                   MAX(GREATEST(0, DATEDIFF(CURDATE(), i.due_date))) AS max_gun
             FROM installments i
             JOIN users u ON u.id = i.student_id
             WHERE i.status = 'overdue'
@@ -54,15 +83,17 @@ class MuhasebeController extends PanelController
         ")->fetchAll();
 
         $this->view('muhasebe/dashboard', [
-            'page_title'      => 'Muhasebe',
-            'monthlyIncome'   => $monthlyIncome,
-            'pendingTotal'    => $pendingTotal,
-            'overdueCount'    => $overdueCount,
-            'overdueTotal'    => $overdueTotal,
-            'monthlyExpense'  => $monthlyExpense,
-            'netMonth'        => $monthlyIncome - $monthlyExpense,
-            'recentPayments'  => $recentPayments,
-            'overdueStudents' => $overdueStudents,
+            'page_title'              => 'Muhasebe',
+            'monthlyIncome'           => $monthlyIncome,
+            'pendingTotal'            => $pendingTotal,
+            'overdueCount'            => $overdueCount,
+            'overdueTotal'            => $overdueTotal,
+            'monthlyExpense'          => $monthlyExpense,
+            'monthlyOperatingExpense' => $monthlyOperatingExpense,
+            'monthlySalary'           => $monthlySalary,
+            'netMonth'                => $monthlyIncome - $monthlyExpense,
+            'recentPayments'          => $recentPayments,
+            'overdueStudents'         => $overdueStudents,
         ]);
     }
 }

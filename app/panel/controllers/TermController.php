@@ -155,6 +155,9 @@ class TermController extends PanelController
     /** POST /panel/donem-degistir — AJAX veya form ile dönem değiştir */
     public function switchTerm(): void
     {
+        Auth::require();
+        CSRF::verifyOrFail();
+
         $role = Auth::user()['role_name'] ?? '';
         if (in_array($role, ['ogrenci', 'veli'])) {
             $this->redirect('/panel');

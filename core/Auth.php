@@ -357,6 +357,7 @@ class Auth
                 FROM user_permissions up
                 JOIN permissions p ON p.id = up.permission_id
                 WHERE up.user_id = ?
+                  AND (up.expires_at IS NULL OR up.expires_at > NOW())
             ");
             $stmt->execute([$userId]);
             foreach ($stmt->fetchAll() as $row) {
@@ -438,6 +439,7 @@ class Auth
             $db   = Database::getInstance()->getConnection();
             $stmt = $db->prepare("
                 SELECT us.user_id, u.status, u.first_name, u.last_name, u.role_id,
+                       u.must_change_password,
                        r.name AS role_name, r.label AS role_label, r.dashboard_path
                 FROM user_sessions us
                 JOIN users u ON u.id = us.user_id
@@ -456,14 +458,15 @@ class Auth
 
             session_regenerate_id(true);
             $_SESSION['auth'] = [
-                'id'         => (int) $row['user_id'],
-                'role_id'    => (int) $row['role_id'],
-                'role_name'  => $row['role_name'],
-                'role_label' => $row['role_label'],
-                'first_name' => $row['first_name'],
-                'last_name'  => $row['last_name'],
-                'full_name'  => $row['first_name'] . ' ' . $row['last_name'],
-                'dashboard'  => $row['dashboard_path'],
+                'id'                   => (int) $row['user_id'],
+                'role_id'              => (int) $row['role_id'],
+                'role_name'            => $row['role_name'],
+                'role_label'           => $row['role_label'],
+                'first_name'           => $row['first_name'],
+                'last_name'            => $row['last_name'],
+                'full_name'            => $row['first_name'] . ' ' . $row['last_name'],
+                'dashboard'            => $row['dashboard_path'],
+                'must_change_password' => !empty($row['must_change_password']),
             ];
 
             $db->prepare("UPDATE user_sessions SET last_used_at = NOW() WHERE session_token = ?")

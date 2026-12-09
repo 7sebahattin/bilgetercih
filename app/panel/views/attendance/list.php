@@ -25,13 +25,13 @@
         <div class="list-item-body">
             <div class="list-item-title"><?= htmlspecialchars($p['course_name']) ?> — <?= htmlspecialchars($p['class_name']) ?></div>
             <div class="list-item-sub">
-                <?= $dayNames[(int)$p['day_of_week']] ?> ·
+                <?= htmlspecialchars($dayNames[(int)$p['day_of_week']] ?? '') ?> ·
                 <?= date('d.m.Y', strtotime($p['session_date'])) ?> ·
                 <?= date('H:i', strtotime($p['time_start'])) ?>
             </div>
         </div>
         <div class="list-item-right">
-            <a href="<?= $base ?>/panel/yoklama?program_id=<?= $p['schedule_id'] ?>&tarih=<?= $p['session_date'] ?>"
+            <a href="<?= $base ?>/panel/yoklama?program_id=<?= $p['schedule_id'] ?>&tarih=<?= htmlspecialchars($p['session_date']) ?>"
                class="btn btn-warning btn-sm">Yoklama Al</a>
         </div>
     </div>
@@ -53,9 +53,7 @@
             <p>Seçili tarihte programlanmış ders bulunamadı.</p>
         </div>
     <?php else: foreach ($schedules as $s):
-        $done  = !empty($s['session_id']);
-        $todayDayOfWeek = (int) date('N');
-        $isToday = ($todayDow == (int)$s['day_of_week']);
+        $done = !empty($s['session_id']);
     ?>
         <div class="list-item">
             <div style="width:4px;height:52px;background:<?= htmlspecialchars($s['color_hex'] ?? '#2563eb') ?>;border-radius:2px;flex-shrink:0"></div>
@@ -73,10 +71,10 @@
             <div class="list-item-right d-flex" style="gap:.375rem;align-items:center">
                 <?php if ($done): ?>
                     <span class="badge badge-green no-dot">Alındı</span>
-                    <a href="<?= $base ?>/panel/yoklama?program_id=<?= $s['schedule_id'] ?>&tarih=<?= $date ?>"
+                    <a href="<?= $base ?>/panel/yoklama?program_id=<?= $s['schedule_id'] ?>&tarih=<?= htmlspecialchars($date) ?>"
                        class="btn btn-secondary btn-sm">Görüntüle</a>
                 <?php else: ?>
-                    <a href="<?= $base ?>/panel/yoklama?program_id=<?= $s['schedule_id'] ?>&tarih=<?= $date ?>"
+                    <a href="<?= $base ?>/panel/yoklama?program_id=<?= $s['schedule_id'] ?>&tarih=<?= htmlspecialchars($date) ?>"
                        class="btn btn-primary btn-sm">Yoklama Al</a>
                 <?php endif; ?>
             </div>

@@ -316,9 +316,12 @@ function openPermModal(userId, userName, userRole) {
     fetch(PERM_BASE + '/panel/admin/kullanici/' + userId + '/yetkiler', {
         headers: { 'X-Requested-With': 'XMLHttpRequest' }
     })
-    .then(r => r.json())
+    .then(async r => {
+        const data = await r.json();
+        if (!r.ok || data.error) throw new Error(data.error || 'Yetkiler yüklenemedi.');
+        return data;
+    })
     .then(data => {
-        if (data.error) throw new Error(data.error);
         permData = data;
         renderPermissions(data);
         document.getElementById('permLoading').style.display = 'none';
@@ -414,11 +417,10 @@ function updateCheckboxStyle(cb) {
 
 /* ── Kaydet ────────────────────────────────────────────────── */
 async function savePermissions() {
+    if (!permData) return;
     const btn = document.getElementById('permSaveBtn');
     btn.disabled = true;
     btn.textContent = 'Kaydediliyor…';
-
-    if (!permData) return;
     const roleSet = new Set(permData.role_perm_ids);
     const grants  = [];
     const denies  = [];
@@ -444,7 +446,7 @@ async function savePermissions() {
         });
 
         const data = await res.json();
-        if (!data.success) throw new Error(data.error || 'Kayıt başarısız.');
+        if (!res.ok || !data.success) throw new Error(data.error || 'Kayıt başarısız.');
 
         closePermModal();
 

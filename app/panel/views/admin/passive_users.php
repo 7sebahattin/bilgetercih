@@ -57,15 +57,16 @@
     </div>
 
     <?php if ($page['total_pages'] > 1): ?>
+    <?php $currentPage = (int) ($page['page'] ?? $page['current'] ?? 1); ?>
     <div class="card-footer d-flex justify-between align-center">
         <div class="text-sm text-muted">Toplam <?= $total ?> pasif kullanıcı</div>
         <div class="d-flex" style="gap:.375rem">
-            <?php if ($page['current'] > 1): ?>
-            <a href="?sayfa=<?= $page['current'] - 1 ?>" class="btn btn-secondary btn-sm">‹ Önceki</a>
+            <?php if ($currentPage > 1): ?>
+            <a href="?sayfa=<?= $currentPage - 1 ?>" class="btn btn-secondary btn-sm">‹ Önceki</a>
             <?php endif; ?>
-            <span class="btn btn-secondary btn-sm" style="cursor:default"><?= $page['current'] ?> / <?= $page['total_pages'] ?></span>
-            <?php if ($page['current'] < $page['total_pages']): ?>
-            <a href="?sayfa=<?= $page['current'] + 1 ?>" class="btn btn-secondary btn-sm">Sonraki ›</a>
+            <span class="btn btn-secondary btn-sm" style="cursor:default"><?= $currentPage ?> / <?= $page['total_pages'] ?></span>
+            <?php if ($currentPage < $page['total_pages']): ?>
+            <a href="?sayfa=<?= $currentPage + 1 ?>" class="btn btn-secondary btn-sm">Sonraki ›</a>
             <?php endif; ?>
         </div>
     </div>

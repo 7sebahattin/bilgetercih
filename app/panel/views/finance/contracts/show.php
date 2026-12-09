@@ -1,10 +1,10 @@
 <?php /* Sözleşme Detayı */ ?>
 <?php
+require_once (defined('APP_ROOT') ? APP_ROOT : dirname(__DIR__, 4)) . '/core/FinanceHelper.php';
 $statusMap = ['active'=>['Aktif','green'],'completed'=>['Tamamlandı','blue'],'cancelled'=>['İptal','gray']];
 [$sl, $sc] = $statusMap[$contract['status']] ?? ['—','gray'];
 $totalPaid2 = array_sum(array_filter(array_column($installments, 'paid_amount')));
 $pct = $contract['net_amount'] > 0 ? round($totalPaid2 / $contract['net_amount'] * 100) : 0;
-$methodMap = ['nakit'=>'Nakit','kart'=>'Kart','havale'=>'Havale','eft'=>'EFT','diger'=>'Diğer'];
 ?>
 
 <!-- Breadcrumb + Başlık -->
@@ -105,8 +105,10 @@ $methodMap = ['nakit'=>'Nakit','kart'=>'Kart','havale'=>'Havale','eft'=>'EFT','d
             ];
             foreach ($installments as $inst):
                 [$il, $ic] = $instMap[$inst['status']] ?? ['—','gray'];
+                $instPaidAmt   = (float) ($inst['paid_amount'] ?? 0);
+                $instRemainAmt = (float) ($inst['remaining_amount'] ?? 0);
                 $isOverdue = $inst['status'] === 'overdue'
-                    || (in_array($inst['status'], ['pending','partial']) && strtotime($inst['due_date']) < time());
+                    || (in_array($inst['status'], ['pending','partial']) && strtotime($inst['due_date']) < strtotime('today'));
             ?>
                 <tr <?= $isOverdue && $inst['status'] !== 'paid' ? 'style="background:rgba(239,68,68,.04)"' : '' ?>>
                     <td class="text-muted fw-600"><?= $inst['installment_no'] ?>.</td>
@@ -115,58 +117,62 @@ $methodMap = ['nakit'=>'Nakit','kart'=>'Kart','havale'=>'Havale','eft'=>'EFT','d
                     </td>
                     <td class="fw-700">
                         ₺<?= number_format($inst['amount'], 2, ',', '.') ?>
-                        <?php if ($inst['status'] === 'partial' && $inst['paid_amount'] > 0): ?>
-                            <br><span class="text-xs" style="color:#16a34a">+₺<?= number_format((float)$inst['paid_amount'],2,',','.') ?> ödendi</span>
+                        <?php if ($inst['status'] !== 'paid' && $instPaidAmt > 0): ?>
+                            <br><span class="text-xs" style="color:#16a34a">+₺<?= number_format($instPaidAmt,2,',','.') ?> ödendi<?= (int)($inst['payment_count'] ?? 0) > 1 ? ' (' . (int)$inst['payment_count'] . ' ödeme)' : '' ?></span>
                         <?php endif; ?>
                     </td>
-                    <td><span class="badge badge-<?= $ic ?> no-dot"><?= $il ?></span></td>
+                    <td>
+                        <span class="badge badge-<?= $ic ?> no-dot"><?= $il ?></span>
+                        <?php if ($inst['status'] !== 'paid' && $inst['status'] !== 'cancelled' && $instPaidAmt > 0 && $instRemainAmt > 0): ?>
+                            <div class="text-xs" style="color:#b45309;margin-top:.2rem">Kalan: ₺<?= number_format($instRemainAmt,2,',','.') ?></div>
+                        <?php endif; ?>
+                    </td>
                     <td class="text-muted nowrap">
                         <?= $inst['payment_date'] ? date('d.m.Y', strtotime($inst['payment_date'])) : '—' ?>
                     </td>
                     <td class="text-muted text-sm">
-                        <?= $inst['payment_method'] ? ($methodMap[$inst['payment_method']] ?? $inst['payment_method']) : '—' ?>
+                        <?= htmlspecialchars(FinanceHelper::paymentMethodLabel($inst['payment_method'] ?? null)) ?>
                     </td>
                     <td class="text-muted text-sm">
                         <?php if (!empty($inst['receipt_no'])): ?>
                             <?= htmlspecialchars($inst['receipt_no']) ?>
                         <?php else: ?>—<?php endif; ?>
-                        <?php if ($inst['status'] === 'partial' && !empty($inst['remaining_amount'])): ?>
-                            <br><span class="text-xs" style="color:#f59e0b">Kalan: ₺<?= number_format((float)$inst['remaining_amount'],2,',','.') ?></span>
-                        <?php endif; ?>
                     </td>
                     <?php if ($canCreate || $canUpdate || $canDelete || $canPrint): ?>
-                    <td style="white-space:nowrap">
-                        <?php if (in_array($inst['status'], ['pending','overdue','partial'])): ?>
-                            <?php if ($canCreate): ?>
+                    <td>
+                        <div style="display:flex;gap:.25rem;flex-wrap:wrap;align-items:center">
+                        <?php $hasAction = false; ?>
+                        <?php if (in_array($inst['status'], ['pending','overdue','partial']) && $canCreate): $hasAction = true; ?>
+                            <?php $payTarget = $instRemainAmt > 0 ? $instRemainAmt : (float) $inst['amount']; ?>
                             <button class="btn btn-primary btn-sm"
-                                    onclick="openPayModal(<?= $inst['id'] ?>,<?= $inst['remaining_amount'] > 0 ? $inst['remaining_amount'] : $inst['amount'] ?>,'<?= addslashes(date('d.m.Y', strtotime($inst['due_date']))) ?>')">
-                                <?= $inst['status'] === 'partial' ? 'Kalan Al' : 'Ödeme Al' ?>
+                                    onclick="openPayModal(<?= (int) $inst['id'] ?>,<?= $payTarget ?>,<?= htmlspecialchars(json_encode(date('d.m.Y', strtotime($inst['due_date'])), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)">
+                                <?= ($inst['status'] === 'partial' || $instPaidAmt > 0) ? 'Kalan Al' : 'Ödeme Al' ?>
                             </button>
-                            <?php else: ?>
-                            <span class="text-muted text-sm">—</span>
-                            <?php endif; ?>
-                        <?php elseif ($inst['status'] === 'paid' && !empty($inst['payment_id'])): ?>
-                            <?php if ($canUpdate): ?>
+                        <?php endif; ?>
+                        <?php if (!empty($inst['payment_id'])): ?>
+                            <?php if ($canUpdate): $hasAction = true; ?>
                             <button class="btn btn-secondary btn-sm"
-                                    onclick="openEditModal(<?= $inst['payment_id'] ?>,<?= $inst['amount_paid'] ?>,'<?= $inst['payment_date'] ?>','<?= $inst['payment_method'] ?>','<?= addslashes($inst['receipt_no'] ?? '') ?>','<?= addslashes($inst['payment_notes'] ?? '') ?>')">
+                                    onclick="openEditModal(<?= (int) $inst['payment_id'] ?>,<?= (float) $inst['amount_paid'] ?>,<?= htmlspecialchars(json_encode((string) ($inst['payment_date'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>,<?= htmlspecialchars(json_encode((string) ($inst['payment_method'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>,<?= htmlspecialchars(json_encode((string) ($inst['payment_receipt_no'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>,<?= htmlspecialchars(json_encode((string) ($inst['payment_notes'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)">
                                 Düzenle
                             </button>
                             <?php endif; ?>
-                            <?php if ($canDelete): ?>
+                            <?php if ($canDelete): $hasAction = true; ?>
                             <button class="btn btn-sm" style="background:rgba(239,68,68,.1);color:#dc2626;border:1px solid rgba(239,68,68,.2)"
-                                    onclick="openDeleteModal(<?= $inst['payment_id'] ?>,<?= $inst['installment_no'] ?>)">
+                                    onclick="openDeleteModal(<?= (int) $inst['payment_id'] ?>,<?= (int) $inst['installment_no'] ?>)">
                                 Sil
                             </button>
                             <?php endif; ?>
-                            <?php if ($canPrint): ?>
-                            <a href="<?= $base ?>/panel/yazdir?type=receipt&id=<?= $inst['payment_id'] ?>" target="_blank"
+                            <?php if ($canPrint): $hasAction = true; ?>
+                            <a href="<?= $base ?>/panel/yazdir?type=receipt&id=<?= (int) $inst['payment_id'] ?>" target="_blank"
                                class="btn btn-sm" style="background:rgba(37,99,235,.1);color:#2563eb;border:1px solid rgba(37,99,235,.2)">
                                 Makbuz
                             </a>
                             <?php endif; ?>
-                        <?php else: ?>
+                        <?php endif; ?>
+                        <?php if (!$hasAction): ?>
                             <span class="text-muted text-sm">—</span>
                         <?php endif; ?>
+                        </div>
                     </td>
                     <?php endif; ?>
                 </tr>

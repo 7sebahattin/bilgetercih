@@ -173,16 +173,16 @@ $gridCols = $statCards > 0 ? $statCards : 1;
     <?php
     $presentCount = (int)($attendance['present_count'] ?? 0);
     $absentCount  = (int)($attendance['absent_count']  ?? 0);
-    $totalCount   = (int)($attendance['total_count']   ?? 1);
-    $rate = $totalCount > 0 ? round($presentCount / $totalCount * 100) : 0;
+    $totalCount   = (int)($attendance['total_count']   ?? 0);
+    $rateDisplay  = $totalCount > 0 ? round($presentCount / $totalCount * 100) . '%' : '—';
     $pendingAsgn  = count($pendingAssignments);
     $recentExam   = count($recentResults) > 0 ? $recentResults[0]['net_score'] : '—';
     ?>
     <?php if (Auth::can('attendance_read')): ?>
     <div class="stat-card green" style="text-align:center">
         <div class="stat-card-label">Devam Oranı</div>
-        <div class="stat-card-value"><?= $rate ?>%</div>
-        <div class="stat-card-sub"><?= $presentCount ?>/<?= $totalCount ?> ders</div>
+        <div class="stat-card-value"><?= $rateDisplay ?></div>
+        <div class="stat-card-sub"><?= $totalCount > 0 ? $presentCount . '/' . $totalCount . ' ders' : 'Henüz yoklama yok' ?></div>
     </div>
     <?php endif; ?>
     <?php if (Auth::can('assignments_read')): ?>

@@ -68,9 +68,9 @@ class ProfileController extends PanelController
         ")->execute([$firstName, $lastName, $phone, $email, $userId]);
 
         // Session'daki full_name güncelle
-        $_SESSION['BT_PANEL']['full_name']   = $firstName . ' ' . $lastName;
-        $_SESSION['BT_PANEL']['first_name']  = $firstName;
-        $_SESSION['BT_PANEL']['last_name']   = $lastName;
+        $_SESSION['auth']['full_name']   = $firstName . ' ' . $lastName;
+        $_SESSION['auth']['first_name']  = $firstName;
+        $_SESSION['auth']['last_name']   = $lastName;
 
         $this->flash('success', 'Profil güncellendi.');
         $this->redirect('/panel/profil');
@@ -105,16 +105,16 @@ class ProfileController extends PanelController
         }
 
         // Mevcut şifreyi doğrula
-        $stmt = $db->prepare("SELECT password FROM users WHERE id=? LIMIT 1");
+        $stmt = $db->prepare("SELECT password_hash FROM users WHERE id=? LIMIT 1");
         $stmt->execute([$userId]);
         $row  = $stmt->fetch();
 
-        if (!$row || !password_verify($current, $row['password'])) {
+        if (!$row || !password_verify($current, $row['password_hash'])) {
             $this->flash('error', 'Mevcut şifre hatalı.');
             $this->redirect('/panel/profil');
         }
 
-        $db->prepare("UPDATE users SET password=? WHERE id=?")
+        $db->prepare("UPDATE users SET password_hash=? WHERE id=?")
            ->execute([password_hash($new, PASSWORD_DEFAULT), $userId]);
 
         $this->flash('success', 'Şifre başarıyla değiştirildi.');
@@ -135,49 +135,77 @@ class ProfileController extends PanelController
         $userId = Auth::id();
         $db     = Database::getInstance()->getConnection();
 
-        if (empty($_FILES['photo']['tmp_name'])) {
-            echo json_encode(['success' => false, 'error' => 'Dosya seçilmedi.']);
+        $file = $_FILES['photo'] ?? null;
+        if (!$file || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
+            || empty($file['tmp_name']) || !is_uploaded_file($file['tmp_name'])) {
+            $msg = in_array($file['error'] ?? null, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)
+                ? 'Dosya 2MB\'dan büyük olamaz.'
+                : 'Dosya seçilmedi veya yüklenemedi.';
+            echo json_encode(['success' => false, 'error' => $msg]);
             exit;
         }
 
         $allowed = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
-        $mime    = mime_content_type($_FILES['photo']['tmp_name']);
-        if (!isset($allowed[$mime])) {
+        $mime    = function_exists('mime_content_type') ? (string) mime_content_type($file['tmp_name']) : '';
+        if (!isset($allowed[$mime]) || @getimagesize($file['tmp_name']) === false) {
             echo json_encode(['success' => false, 'error' => 'Sadece JPG, PNG veya WebP yükleyebilirsiniz.']);
             exit;
         }
-        if ($_FILES['photo']['size'] > 2 * 1024 * 1024) {
+        if (($file['size'] ?? 0) > 2 * 1024 * 1024) {
             echo json_encode(['success' => false, 'error' => 'Dosya 2MB\'dan büyük olamaz.']);
             exit;
         }
 
-        // Eski fotoğrafı sil
-        $old = $db->prepare("SELECT photo_path FROM student_profiles WHERE user_id = ?");
-        $old->execute([$userId]);
-        $oldRow = $old->fetch();
-        if ($oldRow && $oldRow['photo_path']) {
-            $oldFile = APP_ROOT . '/' . $oldRow['photo_path'];
-            if (file_exists($oldFile)) @unlink($oldFile);
+        $uploadDir = APP_ROOT . '/uploads/students';
+        if (!is_dir($uploadDir) && !@mkdir($uploadDir, 0755, true)) {
+            echo json_encode(['success' => false, 'error' => 'Yükleme dizini oluşturulamadı.']);
+            exit;
         }
 
-        $uploadDir = APP_ROOT . '/uploads/students';
-        if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
-        // Dosya adı: öğrenci adı (küçük harf, Türkçe normalize, boşluk → _)
-        $rawName  = Auth::user()['first_name'] ?? 'ogrenci';
+        // Dosya adı: kullanıcı adı (küçük harf, Türkçe normalize, boşluk → _) + userId
+        $rawName  = Auth::user()['first_name'] ?? 'kullanici';
         $safeName = mb_strtolower(trim($rawName), 'UTF-8');
         $safeName = str_replace(['ı','ğ','ü','ş','ö','ç'], ['i','g','u','s','o','c'], $safeName);
         $safeName = preg_replace('/[^a-z0-9]+/', '_', $safeName);
-        $safeName = trim($safeName, '_') ?: 'ogrenci';
-        $fileName  = $safeName . '_' . time() . '.' . $allowed[$mime];
-        move_uploaded_file($_FILES['photo']['tmp_name'], $uploadDir . '/' . $fileName);
+        $safeName = trim($safeName, '_') ?: 'kullanici';
+        $fileName  = $safeName . '_' . $userId . '_' . time() . '.' . $allowed[$mime];
+        $destFile  = $uploadDir . '/' . $fileName;
+
+        if (!move_uploaded_file($file['tmp_name'], $destFile)) {
+            echo json_encode(['success' => false, 'error' => 'Dosya kaydedilemedi.']);
+            exit;
+        }
         $photoPath = 'uploads/students/' . $fileName;
 
-        // student_profiles satırı yoksa oluştur
-        $db->prepare("
-            INSERT INTO student_profiles (user_id, photo_path)
-            VALUES (?, ?)
-            ON DUPLICATE KEY UPDATE photo_path = VALUES(photo_path)
-        ")->execute([$userId, $photoPath]);
+        // Mevcut profil satırını kontrol et (gereksiz çoklu satır oluşmasını önle)
+        try {
+            $old = $db->prepare("SELECT user_id, photo_path FROM student_profiles WHERE user_id = ? LIMIT 1");
+            $old->execute([$userId]);
+            $oldRow = $old->fetch();
+
+            if ($oldRow) {
+                $db->prepare("UPDATE student_profiles SET photo_path = ? WHERE user_id = ?")
+                   ->execute([$photoPath, $userId]);
+            } else {
+                // layouts/main.php:43 tüm rollerin fotosunu student_profiles.photo_path üzerinden okur
+                $db->prepare("INSERT INTO student_profiles (user_id, photo_path) VALUES (?, ?)")
+                   ->execute([$userId, $photoPath]);
+            }
+        } catch (\Throwable $e) {
+            @unlink($destFile);
+            error_log('ProfileController::updatePhoto DB error: ' . $e->getMessage());
+            echo json_encode(['success' => false, 'error' => 'Fotoğraf veritabanına kaydedilemedi.']);
+            exit;
+        }
+
+        // DB güncellendikten sonra eski fotoğrafı sil
+        if (!empty($oldRow['photo_path']) && $oldRow['photo_path'] !== $photoPath) {
+            $oldRel = ltrim((string) $oldRow['photo_path'], '/');
+            if (str_starts_with($oldRel, 'uploads/') && !str_contains($oldRel, '..')) {
+                $oldFile = APP_ROOT . '/' . $oldRel;
+                if (is_file($oldFile)) @unlink($oldFile);
+            }
+        }
 
         $base = defined('APP_BASE') ? APP_BASE : '';
         echo json_encode(['success' => true, 'url' => $base . '/' . $photoPath]);
@@ -194,16 +222,26 @@ class ProfileController extends PanelController
         $userId = Auth::id();
         $db     = Database::getInstance()->getConnection();
 
-        $old = $db->prepare("SELECT photo_path FROM student_profiles WHERE user_id = ?");
-        $old->execute([$userId]);
-        $row = $old->fetch();
-        if ($row && $row['photo_path']) {
-            $file = APP_ROOT . '/' . $row['photo_path'];
-            if (file_exists($file)) @unlink($file);
-        }
+        try {
+            $old = $db->prepare("SELECT photo_path FROM student_profiles WHERE user_id = ?");
+            $old->execute([$userId]);
+            foreach ($old->fetchAll() as $row) {
+                if (!empty($row['photo_path'])) {
+                    $rel = ltrim((string) $row['photo_path'], '/');
+                    if (str_starts_with($rel, 'uploads/') && !str_contains($rel, '..')) {
+                        $file = APP_ROOT . '/' . $rel;
+                        if (is_file($file)) @unlink($file);
+                    }
+                }
+            }
 
-        $db->prepare("UPDATE student_profiles SET photo_path = NULL WHERE user_id = ?")
-           ->execute([$userId]);
+            $db->prepare("UPDATE student_profiles SET photo_path = NULL WHERE user_id = ?")
+               ->execute([$userId]);
+        } catch (\Throwable $e) {
+            error_log('ProfileController::deletePhoto DB error: ' . $e->getMessage());
+            echo json_encode(['success' => false, 'error' => 'Fotoğraf silinemedi.']);
+            exit;
+        }
 
         echo json_encode(['success' => true]);
         exit;

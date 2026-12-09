@@ -80,15 +80,16 @@ $statusColors = ['new' => '#dc2626', 'read' => '#d97706', 'resolved' => '#16a34a
 </div>
 
 <?php if ($page['total_pages'] > 1): ?>
+<?php $currentPage = (int) ($page['page'] ?? $page['current'] ?? 1); ?>
 <div class="d-flex justify-between align-center" style="margin-top:1rem">
     <div class="text-sm text-muted">Toplam <?= $total ?></div>
     <div class="d-flex" style="gap:.375rem">
-        <?php if ($page['current'] > 1): ?>
-        <a href="?durum=<?= $status ?>&sayfa=<?= $page['current'] - 1 ?>" class="btn btn-secondary btn-sm">‹</a>
+        <?php if ($currentPage > 1): ?>
+        <a href="?durum=<?= urlencode((string) $status) ?>&sayfa=<?= $currentPage - 1 ?>" class="btn btn-secondary btn-sm">‹</a>
         <?php endif; ?>
-        <span class="btn btn-secondary btn-sm" style="cursor:default"><?= $page['current'] ?>/<?= $page['total_pages'] ?></span>
-        <?php if ($page['current'] < $page['total_pages']): ?>
-        <a href="?durum=<?= $status ?>&sayfa=<?= $page['current'] + 1 ?>" class="btn btn-secondary btn-sm">›</a>
+        <span class="btn btn-secondary btn-sm" style="cursor:default"><?= $currentPage ?>/<?= $page['total_pages'] ?></span>
+        <?php if ($currentPage < $page['total_pages']): ?>
+        <a href="?durum=<?= urlencode((string) $status) ?>&sayfa=<?= $currentPage + 1 ?>" class="btn btn-secondary btn-sm">›</a>
         <?php endif; ?>
     </div>
 </div>

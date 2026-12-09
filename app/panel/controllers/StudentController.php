@@ -36,6 +36,12 @@ class StudentController extends PanelController
         $search       = trim($this->query('ara', ''));
         $classId      = (int) $this->query('sinif', 0);
         $status       = $this->query('durum', 'active');
+        if ($status === 'inactive') {
+            $status = 'passive';
+        }
+        if (!in_array($status, ['active', 'passive', 'suspended', 'all'], true)) {
+            $status = 'active';
+        }
         $filterTermId = (int) $this->query('donem', 0);
         $pag          = $this->paginate(20);
 
@@ -47,8 +53,12 @@ class StudentController extends PanelController
         if ($filterTermId) $binds[':term_id'] = $filterTermId;
 
         if ($status !== 'all') {
-            $where[] = "u.status = :status";
-            $binds[':status'] = $status;
+            if ($status === 'passive') {
+                $where[] = "u.status IN ('passive', 'inactive')";
+            } else {
+                $where[] = "u.status = :status";
+                $binds[':status'] = $status;
+            }
         }
         if ($search !== '') {
             $where[] = "(u.first_name LIKE :s OR u.last_name LIKE :s
@@ -438,6 +448,14 @@ class StudentController extends PanelController
 
         $db->beginTransaction();
         try {
+            $status = trim((string)($_POST['status'] ?? 'active'));
+            if ($status === 'inactive') {
+                $status = 'passive';
+            }
+            if (!in_array($status, ['active', 'passive', 'suspended'], true)) {
+                $status = 'active';
+            }
+
             // Kullanıcı güncelle
             $db->prepare("
                 UPDATE users
@@ -446,7 +464,7 @@ class StudentController extends PanelController
             ")->execute([
                 $firstName, $lastName, $tcNo, $tcNo, $phone,
                 trim($_POST['email'] ?? '') ?: null,
-                $_POST['status'] ?? 'active',
+                $status,
                 $id,
             ]);
 
@@ -544,6 +562,7 @@ class StudentController extends PanelController
     public function updatePhoto(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('students_update');
         CSRF::verifyOrFail();
         $id = (int)($params['id'] ?? 0);
 
@@ -580,6 +599,7 @@ class StudentController extends PanelController
     public function deletePhoto(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('students_update');
         CSRF::verifyOrFail();
         $id = (int)($params['id'] ?? 0);
 
@@ -597,6 +617,7 @@ class StudentController extends PanelController
     public function lookupGuardian(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('students_read');
         header('Content-Type: application/json; charset=utf-8');
 
         $phone = preg_replace('/\D/', '', $this->query('telefon', ''));
@@ -632,6 +653,7 @@ class StudentController extends PanelController
     public function downloadSample(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('students_read');
         require_once APP_ROOT . '/core/XlsxHelper.php';
 
         $headers = [
@@ -660,6 +682,7 @@ class StudentController extends PanelController
     public function importExcel(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('students_create');
         CSRF::verifyOrFail();
         header('Content-Type: application/json; charset=utf-8');
 
@@ -773,6 +796,7 @@ class StudentController extends PanelController
     public function exportExcel(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('students_read');
         require_once APP_ROOT . '/core/XlsxHelper.php';
 
         $db = Database::getInstance()->getConnection();
@@ -818,6 +842,7 @@ class StudentController extends PanelController
     public function updateFromExcel(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('students_update');
         CSRF::verifyOrFail();
         header('Content-Type: application/json; charset=utf-8');
 
@@ -942,6 +967,7 @@ class StudentController extends PanelController
     public function excelSyncPage(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('students_read');
         $this->view('students/excel_sync', [
             'page_title' => 'Excel ile Eşleştir & Güncelle',
         ]);
@@ -954,6 +980,7 @@ class StudentController extends PanelController
     public function downloadSyncSample(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('students_read');
         require_once APP_ROOT . '/core/XlsxHelper.php';
 
         $db = Database::getInstance()->getConnection();
@@ -1040,6 +1067,7 @@ class StudentController extends PanelController
     public function excelSyncPreview(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('students_update');
         CSRF::verifyOrFail();
         header('Content-Type: application/json; charset=utf-8');
 
@@ -1201,6 +1229,7 @@ class StudentController extends PanelController
     public function excelSyncApply(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('students_update');
         CSRF::verifyOrFail();
         header('Content-Type: application/json; charset=utf-8');
 
@@ -1433,12 +1462,16 @@ class StudentController extends PanelController
 
     private function fetchGuidanceNotes(\PDO $db, int $id): array
     {
+        $confFilter = Auth::hasRole(['admin', 'rehberlik'])
+            ? ''
+            : ' AND (gn.is_confidential = 0 OR gn.is_confidential IS NULL)';
+
         $stmt = $db->prepare("
             SELECT gn.category, gn.session_type, gn.session_date, gn.note,
                    gn.follow_up_date, u.first_name AS counselor_first, u.last_name AS counselor_last
             FROM guidance_notes gn
             LEFT JOIN users u ON gn.counselor_id = u.id
-            WHERE gn.student_id = ?
+            WHERE gn.student_id = ?{$confFilter}
             ORDER BY gn.session_date DESC
         ");
         $stmt->execute([$id]);

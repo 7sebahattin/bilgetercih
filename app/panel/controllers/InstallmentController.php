@@ -1,4 +1,6 @@
 <?php
+require_once (defined('APP_ROOT') ? APP_ROOT : dirname(__DIR__, 3)) . '/core/FinanceHelper.php';
+
 /**
  * InstallmentController — Taksit Listesi
  *
@@ -12,6 +14,7 @@ class InstallmentController extends PanelController
         Auth::requireRole(['admin', 'yonetici', 'muhasebe']);
         Auth::requirePermission('finance_read');
         $db  = Database::getInstance()->getConnection();
+        FinanceHelper::syncOverdueInstallments($db);
         $pag = $this->paginate(30);
 
         $status = $this->query('durum', '');
@@ -56,12 +59,32 @@ class InstallmentController extends PanelController
             SELECT i.*,
                    u.first_name, u.last_name,
                    sp.student_number,
-                   p.amount_paid, p.payment_date, p.payment_method
+                   COALESCE(p_agg.total_paid_via_payments, i.paid_amount, 0) AS total_paid_via_payments,
+                   p_agg.payment_count,
+                   p_agg.last_payment_id AS payment_id,
+                   COALESCE(p_agg.total_paid_via_payments,
+                            CASE WHEN i.status = 'paid' THEN COALESCE(NULLIF(i.paid_amount, 0), i.amount) ELSE COALESCE(i.paid_amount, 0) END) AS amount_paid,
+                   CASE
+                       WHEN i.status IN ('pending','partial','overdue')
+                       THEN GREATEST(0, i.amount - COALESCE(p_agg.total_paid_via_payments, i.paid_amount, 0))
+                       ELSE 0
+                   END AS remaining_due,
+                   COALESCE(p_agg.last_payment_date, i.payment_date) AS payment_date,
+                   COALESCE(p.payment_method, i.payment_method) AS payment_method
             FROM installments i
             JOIN contracts ct ON ct.id = i.contract_id
             JOIN users u ON u.id = i.student_id
             LEFT JOIN student_profiles sp ON sp.user_id = i.student_id
-            LEFT JOIN payments p ON p.installment_id = i.id
+            LEFT JOIN (
+                SELECT installment_id,
+                       SUM(amount_paid) AS total_paid_via_payments,
+                       COUNT(*) AS payment_count,
+                       MAX(id) AS last_payment_id,
+                       MAX(payment_date) AS last_payment_date
+                FROM payments
+                GROUP BY installment_id
+            ) p_agg ON p_agg.installment_id = i.id
+            LEFT JOIN payments p ON p.id = p_agg.last_payment_id
             $whereStr
             ORDER BY i.due_date ASC
             LIMIT :limit OFFSET :offset
@@ -76,15 +99,35 @@ class InstallmentController extends PanelController
 
         $totalPages = (int) ceil($total / $pag['limit']);
 
-        // Özet (aktif döneme göre)
+        // Özet (aktif döneme göre — kısmi ödemelerin ödenen kısmı ödenene, kalanı bekleyene dahil)
         $summaryStmt = $db->prepare("
             SELECT
-                SUM(CASE WHEN i.status='pending'  THEN i.amount ELSE 0 END) AS pending,
-                SUM(CASE WHEN i.status='overdue'  THEN i.amount ELSE 0 END) AS overdue,
-                SUM(CASE WHEN i.status='paid'     THEN i.amount ELSE 0 END) AS paid,
-                COUNT(CASE WHEN i.status='overdue' THEN 1 END)              AS overdue_count
+                COALESCE(SUM(CASE
+                    WHEN i.status IN ('pending', 'partial')
+                    THEN GREATEST(0, i.amount - COALESCE(p_agg.total_paid_via_payments, i.paid_amount, 0))
+                    ELSE 0
+                END), 0) AS pending,
+                COALESCE(SUM(CASE
+                    WHEN i.status = 'overdue'
+                    THEN GREATEST(0, i.amount - COALESCE(p_agg.total_paid_via_payments, i.paid_amount, 0))
+                    ELSE 0
+                END), 0) AS overdue,
+                COALESCE(SUM(CASE
+                    WHEN i.status = 'paid'
+                    THEN COALESCE(p_agg.total_paid_via_payments, NULLIF(i.paid_amount, 0), i.amount)
+                    WHEN i.status IN ('partial', 'overdue', 'pending')
+                    THEN COALESCE(p_agg.total_paid_via_payments, i.paid_amount, 0)
+                    ELSE 0
+                END), 0) AS paid,
+                COUNT(CASE WHEN i.status = 'overdue' THEN 1 END) AS overdue_count,
+                COUNT(CASE WHEN i.status = 'partial' THEN 1 END) AS partial_count
             FROM installments i
             JOIN contracts ct ON ct.id = i.contract_id
+            LEFT JOIN (
+                SELECT installment_id, SUM(amount_paid) AS total_paid_via_payments
+                FROM payments
+                GROUP BY installment_id
+            ) p_agg ON p_agg.installment_id = i.id
             WHERE (:tid IS NULL OR ct.term_id = :tid2)
         ");
         $summaryStmt->execute([':tid' => $termId, ':tid2' => $termId]);

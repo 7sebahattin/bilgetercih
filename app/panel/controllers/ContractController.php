@@ -1,4 +1,6 @@
 <?php
+require_once (defined('APP_ROOT') ? APP_ROOT : dirname(__DIR__, 3)) . '/core/FinanceHelper.php';
+
 /**
  * ContractController — Sözleşme Yönetimi
  *
@@ -15,6 +17,7 @@ class ContractController extends PanelController
         Auth::requireRole(['admin', 'yonetici', 'muhasebe']);
         Auth::requirePermission('finance_read');
         $db  = Database::getInstance()->getConnection();
+        FinanceHelper::syncOverdueInstallments($db);
         $pag = $this->paginate(25);
 
         $search = trim($this->query('ara', ''));
@@ -154,6 +157,13 @@ class ContractController extends PanelController
         $errors = [];
         if (!$studentId)   $errors['student_id']   = 'Öğrenci seçilmedi.';
         if ($totalAmount <= 0) $errors['total_amount'] = 'Toplam tutar geçersiz.';
+        if ($discountAmount < 0) {
+            $errors['discount_amount'] = 'İndirim tutarı negatif olamaz.';
+            $errors['general'] = 'İndirim tutarı negatif olamaz.';
+        } elseif ($discountAmount > $totalAmount) {
+            $errors['discount_amount'] = 'İndirim tutarı toplam tutardan büyük olamaz.';
+            $errors['general'] = 'İndirim tutarı toplam tutardan büyük olamaz.';
+        }
         if (!$startDate)   $errors['start_date']   = 'Başlangıç tarihi zorunludur.';
 
         if ($errors) {
@@ -207,6 +217,7 @@ class ContractController extends PanelController
         Auth::requirePermission('finance_read');
         $id = (int) ($params['id'] ?? 0);
         $db = Database::getInstance()->getConnection();
+        FinanceHelper::syncOverdueInstallments($db);
 
         $stmt = $db->prepare("
             SELECT c.*,
@@ -229,11 +240,27 @@ class ContractController extends PanelController
 
         $installStmt = $db->prepare("
             SELECT i.*,
-                   p.id AS payment_id, p.amount_paid, p.payment_date, p.payment_method,
-                   p.receipt_no, p.notes AS payment_notes,
+                   p_agg.total_paid_via_payments,
+                   p_agg.payment_count,
+                   p_agg.last_payment_id AS payment_id,
+                   p.amount_paid,
+                   COALESCE(p_agg.last_payment_date, i.payment_date) AS payment_date,
+                   COALESCE(p.payment_method, i.payment_method) AS payment_method,
+                   p.receipt_no AS payment_receipt_no,
+                   COALESCE(p.receipt_number, p.receipt_no, i.receipt_no) AS receipt_no,
+                   p.notes AS payment_notes,
                    pcb.first_name AS p_collector_first, pcb.last_name AS p_collector_last
             FROM installments i
-            LEFT JOIN payments p ON p.installment_id = i.id
+            LEFT JOIN (
+                SELECT installment_id,
+                       SUM(amount_paid) AS total_paid_via_payments,
+                       COUNT(*) AS payment_count,
+                       MAX(id) AS last_payment_id,
+                       MAX(payment_date) AS last_payment_date
+                FROM payments
+                GROUP BY installment_id
+            ) p_agg ON p_agg.installment_id = i.id
+            LEFT JOIN payments p ON p.id = p_agg.last_payment_id
             LEFT JOIN users pcb ON pcb.id = p.collected_by
             WHERE i.contract_id = ?
             ORDER BY i.installment_no
@@ -241,13 +268,30 @@ class ContractController extends PanelController
         $installStmt->execute([$id]);
         $installments = $installStmt->fetchAll();
 
-        $totalPaid    = array_sum(array_column($installments, 'paid_amount'));
-        $totalPending = array_sum(array_map(
-            fn($i) => in_array($i['status'], ['pending','overdue'])
-                ? (float)$i['amount']
-                : ($i['status'] === 'partial' ? (float)$i['remaining_amount'] : 0),
-            $installments
-        ));
+        $totalPaid    = 0.0;
+        $totalPending = 0.0;
+        foreach ($installments as &$inst) {
+            if ($inst['status'] === 'cancelled') {
+                $inst['paid_amount']      = (float) ($inst['total_paid_via_payments'] ?? $inst['paid_amount'] ?? 0);
+                $inst['remaining_amount'] = 0.0;
+                continue;
+            }
+            $instPaid = $inst['total_paid_via_payments'] !== null
+                ? (float) $inst['total_paid_via_payments']
+                : ($inst['status'] === 'paid'
+                    ? (float) (($inst['paid_amount'] ?? 0) > 0 ? $inst['paid_amount'] : $inst['amount'])
+                    : (float) ($inst['paid_amount'] ?? 0));
+            $instRemaining = $inst['status'] === 'paid'
+                ? 0.0
+                : max(0.0, (float) $inst['amount'] - $instPaid);
+
+            $inst['paid_amount']      = $instPaid;
+            $inst['remaining_amount'] = $instRemaining;
+
+            $totalPaid    += $instPaid;
+            $totalPending += $instRemaining;
+        }
+        unset($inst);
 
         $this->view('finance/contracts/show', [
             'page_title'    => 'Sözleşme #' . $id,
@@ -273,9 +317,9 @@ class ContractController extends PanelController
             $dueDate = date('Y-m-d', strtotime("$startDate +$i month"));
             $amount  = ($i === $count) ? $remainder : $perInstall;
             $db->prepare("
-                INSERT INTO installments (contract_id, student_id, installment_no, due_date, amount, status)
-                VALUES (?, ?, ?, ?, ?, 'pending')
-            ")->execute([$contractId, $studentId, $i, $dueDate, $amount]);
+                INSERT INTO installments (contract_id, student_id, installment_no, due_date, amount, paid_amount, remaining_amount, status)
+                VALUES (?, ?, ?, ?, ?, 0, ?, 'pending')
+            ")->execute([$contractId, $studentId, $i, $dueDate, $amount, $amount]);
         }
     }
 }

@@ -1,4 +1,6 @@
 <?php
+require_once (defined('APP_ROOT') ? APP_ROOT : dirname(__DIR__, 3)) . '/core/FinanceHelper.php';
+
 /**
  * VeliController — Veli Paneli
  *
@@ -17,6 +19,7 @@ class VeliController extends PanelController
     {
         Auth::requireRole(['admin', 'veli']);
         $db         = Database::getInstance()->getConnection();
+        FinanceHelper::syncOverdueInstallments($db);
         $guardianId = Auth::id();
 
         // Veliye bağlı öğrenciler
@@ -34,19 +37,26 @@ class VeliController extends PanelController
         $stStmt->execute([$guardianId]);
         $students = $stStmt->fetchAll();
 
-        // İlk öğrencinin yaklaşan ödemeleri
+        // Bağlı tüm çocukların yaklaşan / geciken ödemeleri
         $upcomingPayments = [];
         if (!empty($students)) {
-            $sid = $students[0]['id'];
+            $studentIds   = array_values(array_unique(array_map(fn($s) => (int) $s['id'], $students)));
+            $placeholders = implode(',', array_fill(0, count($studentIds), '?'));
             $pStmt = $db->prepare("
-                SELECT i.id, i.amount, i.due_date, i.status,
-                       c.notes AS service_description
+                SELECT i.id, i.student_id, i.amount, i.paid_amount, i.remaining_amount,
+                       GREATEST(0, i.amount - COALESCE(i.paid_amount, 0)) AS remaining_due,
+                       i.due_date, i.status,
+                       c.notes AS service_description,
+                       CONCAT(u.first_name, ' ', u.last_name) AS student_name
                 FROM installments i
                 JOIN contracts c ON c.id = i.contract_id
-                WHERE i.student_id = ? AND i.status IN ('pending','overdue')
-                ORDER BY i.due_date ASC LIMIT 3
+                JOIN users u ON u.id = i.student_id
+                WHERE i.student_id IN ($placeholders)
+                  AND i.status IN ('pending', 'partial', 'overdue')
+                ORDER BY i.due_date ASC
+                LIMIT 10
             ");
-            $pStmt->execute([$sid]);
+            $pStmt->execute($studentIds);
             $upcomingPayments = $pStmt->fetchAll();
         }
 
@@ -215,6 +225,7 @@ class VeliController extends PanelController
     {
         Auth::requireRole(['admin', 'veli']);
         $db         = Database::getInstance()->getConnection();
+        FinanceHelper::syncOverdueInstallments($db);
         $guardianId = Auth::id();
 
         // Veli'nin öğrencileri
@@ -228,21 +239,39 @@ class VeliController extends PanelController
         $stStmt->execute([$guardianId]);
         $students = $stStmt->fetchAll();
 
-        // Her öğrencinin taksit durumu
+        // Her öğrencinin taksit durumu (GROUP BY installment_id ile satır çoğalması engellenir)
         $installmentsByStudent = [];
-        foreach ($students as $st) {
+        if (!empty($students)) {
+            $studentIds   = array_values(array_unique(array_map(fn($s) => (int) $s['id'], $students)));
+            $placeholders = implode(',', array_fill(0, count($studentIds), '?'));
             $iStmt = $db->prepare("
-                SELECT i.id, i.amount, i.due_date, i.status,
+                SELECT i.id, i.student_id, i.amount, i.paid_amount, i.remaining_amount,
+                       i.due_date, i.status,
                        c.notes AS service_description, c.net_amount,
-                       p.amount_paid, p.payment_date, p.payment_method
+                       COALESCE(p_agg.total_paid_via_payments, i.paid_amount, 0) AS total_paid_via_payments,
+                       COALESCE(p_agg.total_paid_via_payments,
+                                CASE WHEN i.status = 'paid' THEN COALESCE(NULLIF(i.paid_amount, 0), i.amount) ELSE COALESCE(i.paid_amount, 0) END) AS amount_paid,
+                       GREATEST(0, i.amount - COALESCE(p_agg.total_paid_via_payments, i.paid_amount, 0)) AS remaining_due,
+                       COALESCE(p_agg.last_payment_date, i.payment_date) AS payment_date,
+                       COALESCE(p.payment_method, i.payment_method) AS payment_method
                 FROM installments i
                 JOIN contracts c ON c.id = i.contract_id
-                LEFT JOIN payments p ON p.installment_id = i.id
-                WHERE i.student_id=?
+                LEFT JOIN (
+                    SELECT installment_id,
+                           SUM(amount_paid) AS total_paid_via_payments,
+                           MAX(id) AS last_payment_id,
+                           MAX(payment_date) AS last_payment_date
+                    FROM payments
+                    GROUP BY installment_id
+                ) p_agg ON p_agg.installment_id = i.id
+                LEFT JOIN payments p ON p.id = p_agg.last_payment_id
+                WHERE i.student_id IN ($placeholders)
                 ORDER BY i.due_date ASC
             ");
-            $iStmt->execute([$st['id']]);
-            $installmentsByStudent[$st['id']] = $iStmt->fetchAll();
+            $iStmt->execute($studentIds);
+            foreach ($iStmt->fetchAll() as $row) {
+                $installmentsByStudent[$row['student_id']][] = $row;
+            }
         }
 
         $this->view('veli/finance', [

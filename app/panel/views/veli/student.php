@@ -21,8 +21,8 @@
         <div style="width:64px;height:64px;border-radius:50%;background:#2563eb;
                     color:#fff;display:flex;align-items:center;justify-content:center;
                     font-size:1.5rem;font-weight:700;flex-shrink:0">
-            <?php if ($student['photo_path'] && file_exists(APP_ROOT.'/'.$student['photo_path'])): ?>
-            <img src="/<?= htmlspecialchars($student['photo_path']) ?>" alt=""
+            <?php if (!empty($student['photo_path']) && file_exists(APP_ROOT.'/'.ltrim($student['photo_path'], '/'))): ?>
+            <img src="<?= $base ?>/<?= htmlspecialchars(ltrim($student['photo_path'], '/')) ?>" alt=""
                  style="width:64px;height:64px;border-radius:50%;object-fit:cover">
             <?php else: ?>
             <?= $initials ?>

@@ -23,7 +23,7 @@ class AttendanceController extends PanelController
         $date       = $this->query('tarih', date('Y-m-d'));
 
         // Geçerli tarih formatı kontrolü
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
             $date = date('Y-m-d');
         }
 
@@ -55,7 +55,7 @@ class AttendanceController extends PanelController
         }
 
         // Yalnızca kendi dersi mi? (admin hariç)
-        if (!Auth::hasRole(['admin']) && $schedule['teacher_id'] !== Auth::id()) {
+        if (!Auth::hasRole(['admin']) && (int) $schedule['teacher_id'] !== Auth::id()) {
             $this->redirect('/panel/yetkisiz');
         }
 
@@ -150,7 +150,7 @@ class AttendanceController extends PanelController
             $this->flash('error', 'Ders programı bulunamadı.');
             $this->redirect('/panel/yoklama');
         }
-        if (!Auth::hasRole(['admin']) && $schedule['teacher_id'] !== Auth::id()) {
+        if (!Auth::hasRole(['admin']) && (int) $schedule['teacher_id'] !== Auth::id()) {
             $this->redirect('/panel/yetkisiz');
         }
 
@@ -307,8 +307,9 @@ class AttendanceController extends PanelController
 
     private function showPendingList(\PDO $db, string $date): void
     {
-        $teacherId = Auth::id();
-        $isAdmin   = Auth::hasRole(['admin']);
+        $teacherId   = Auth::id();
+        $isAdmin     = Auth::hasRole(['admin']);
+        $selectedDow = (int) date('N', strtotime($date) ?: time());
 
         $baseQuery = "
             SELECT cs.id AS schedule_id, cs.time_start, cs.time_end, cs.day_of_week,
@@ -324,6 +325,7 @@ class AttendanceController extends PanelController
             JOIN courses co  ON co.id  = cs.course_id
             JOIN users u     ON u.id   = cs.teacher_id
             WHERE cs.is_active = 1
+              AND cs.day_of_week = :dow
         ";
 
         if (!$isAdmin) {
@@ -334,6 +336,7 @@ class AttendanceController extends PanelController
 
         $stmt = $db->prepare($baseQuery);
         $stmt->bindValue(':date', $date);
+        $stmt->bindValue(':dow', $selectedDow, \PDO::PARAM_INT);
         if (!$isAdmin) {
             $stmt->bindValue(':tid', $teacherId, \PDO::PARAM_INT);
         }
@@ -353,22 +356,12 @@ class AttendanceController extends PanelController
             JOIN classes cl  ON cl.id  = cs.class_id
             JOIN courses co  ON co.id  = cs.course_id
             JOIN (
-                SELECT CURDATE() - INTERVAL n DAY AS d,
-                       DAYOFWEEK(CURDATE() - INTERVAL n DAY) AS mysql_dow
+                SELECT CURDATE() - INTERVAL n DAY AS d
                 FROM (
                     SELECT 1 n UNION SELECT 2 UNION SELECT 3
                     UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7
                 ) t
-            ) dates ON dates.mysql_dow - 1 = " . ($isAdmin ? "" : "") . "
-                CASE cs.day_of_week
-                    WHEN 1 THEN 2  -- Pazartesi
-                    WHEN 2 THEN 3  -- Salı
-                    WHEN 3 THEN 4  -- Çarşamba
-                    WHEN 4 THEN 5  -- Perşembe
-                    WHEN 5 THEN 6  -- Cuma
-                    WHEN 6 THEN 7  -- Cumartesi
-                    WHEN 7 THEN 1  -- Pazar
-                END
+            ) dates ON WEEKDAY(dates.d) + 1 = cs.day_of_week
             WHERE cs.is_active = 1
               " . (!$isAdmin ? "AND cs.teacher_id = :tid" : "") . "
               AND NOT EXISTS (

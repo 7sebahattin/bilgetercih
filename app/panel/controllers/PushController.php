@@ -12,6 +12,7 @@ class PushController extends PanelController
     {
         Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak', 'rehberlik',
                            'ogretmen', 'ogrenci', 'veli']);
+        CSRF::verifyOrFail();
         header('Content-Type: application/json');
 
         $raw = file_get_contents('php://input');
@@ -47,6 +48,7 @@ class PushController extends PanelController
     {
         Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak', 'rehberlik',
                            'ogretmen', 'ogrenci', 'veli']);
+        CSRF::verifyOrFail();
         header('Content-Type: application/json');
 
         $raw  = file_get_contents('php://input');

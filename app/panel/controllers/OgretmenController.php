@@ -30,7 +30,7 @@ class OgretmenController extends PanelController
             JOIN classes c  ON c.id  = cs.class_id
             JOIN courses co ON co.id = cs.course_id
             JOIN (
-                SELECT CURDATE() - INTERVAL n DAY AS d, DAYOFWEEK(CURDATE() - INTERVAL n DAY) - 1 AS dow
+                SELECT CURDATE() - INTERVAL n DAY AS d, WEEKDAY(CURDATE() - INTERVAL n DAY) + 1 AS dow
                 FROM (SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6) t
             ) dates ON dates.dow = cs.day_of_week
             WHERE cs.teacher_id = ?

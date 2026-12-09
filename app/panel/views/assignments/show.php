@@ -32,18 +32,20 @@
     <?php else: ?>
     <div class="table-wrap">
         <table class="table">
-            <thead><tr><th>Öğrenci</th><th>Durum</th><th>Puan</th><th>Tarih</th></tr></thead>
+            <thead><tr><th>Öğrenci</th><th>Durum</th><th>Yanıt / Not</th><th>Puan</th><th>Tarih</th></tr></thead>
             <tbody>
             <?php
             $sMap = ['submitted'=>['Teslim Edildi','green'],'graded'=>['Notlandı','blue'],'late'=>['Geç','amber'],'not_submitted'=>['Teslim Edilmedi','gray']];
             foreach ($submissions as $s):
                 [$sl,$sc] = $sMap[$s['status']] ?? [$s['status'],'gray'];
+                $subText = $s['content'] ?? $s['submission_text'] ?? null;
             ?>
             <tr>
                 <td><?= htmlspecialchars($s['student_name']) ?>
                     <?php if ($s['student_number']): ?><div class="text-xs text-muted"><?= htmlspecialchars($s['student_number']) ?></div><?php endif; ?>
                 </td>
                 <td><span class="badge badge-<?= $sc ?> no-dot"><?= $sl ?></span></td>
+                <td class="text-sm" style="max-width:320px;white-space:pre-wrap"><?= $subText !== null && $subText !== '' ? nl2br(htmlspecialchars($subText)) : '<span class="text-muted">—</span>' ?></td>
                 <td class="text-sm"><?= $s['score'] !== null ? $s['score'].' / '.$assignment['max_score'] : '—' ?></td>
                 <td class="text-sm text-muted nowrap"><?= $s['submitted_at'] ? date('d.m.Y H:i', strtotime($s['submitted_at'])) : '—' ?></td>
             </tr>
@@ -68,11 +70,18 @@ $isSubmitted = in_array($ms, ['submitted','graded','late']);
             <?php $sMap = ['submitted'=>['Teslim Edildi','green'],'graded'=>['Notlandı','blue'],'late'=>['Geç Teslim','amber']]; ?>
             <?php [$sl,$sc] = $sMap[$ms] ?? [$ms,'gray']; ?>
             <span class="badge badge-<?= $sc ?> no-dot"><?= $sl ?></span>
-            <?php if ($mySubmission['score'] !== null): ?>
+            <?php if (isset($mySubmission['score']) && $mySubmission['score'] !== null): ?>
             <span style="font-weight:700;font-size:1.125rem"><?= $mySubmission['score'] ?> / <?= $assignment['max_score'] ?></span>
             <?php endif; ?>
         </div>
-        <?php if ($mySubmission['feedback']): ?>
+        <?php $submittedText = $mySubmission['content'] ?? $mySubmission['submission_text'] ?? null; ?>
+        <?php if (!empty($submittedText)): ?>
+        <div class="text-sm" style="border-top:1px solid var(--border);padding-top:.75rem;margin-bottom:.75rem;line-height:1.6">
+            <strong>Teslim Metnim:</strong><br>
+            <?= nl2br(htmlspecialchars($submittedText)) ?>
+        </div>
+        <?php endif; ?>
+        <?php if (!empty($mySubmission['feedback'])): ?>
         <div class="text-sm" style="border-top:1px solid var(--border);padding-top:.75rem;line-height:1.6">
             <strong>Öğretmen Geri Bildirimi:</strong><br>
             <?= nl2br(htmlspecialchars($mySubmission['feedback'])) ?>
@@ -85,6 +94,11 @@ $isSubmitted = in_array($ms, ['submitted','graded','late']);
         <?php endif; ?>
         <form method="POST" action="<?= $base ?>/panel/odev/<?= $assignment['id'] ?>/teslim">
             <?= CSRF::field() ?>
+            <div class="form-group mb-3">
+                <label class="form-label" for="submissionContent">Teslim Notu / Yanıt</label>
+                <textarea id="submissionContent" name="content" class="form-control" rows="4"
+                          placeholder="Ödev yanıtınızı veya açıklamanızı yazabilirsiniz..."></textarea>
+            </div>
             <div class="d-flex justify-end">
                 <button type="submit" class="btn btn-primary"
                         onclick="return confirm('Ödevi teslim etmek istediğinize emin misiniz?')">

@@ -163,6 +163,11 @@ class AssignmentController extends PanelController
 
         $isTeacher = Auth::hasRole(['admin', 'yonetici', 'ogretmen']);
 
+        // Öğrenci rolü yalnızca aktif kayıtlı olduğu sınıfın ödevini görebilir (IDOR koruması)
+        if (!$isTeacher && !$this->isStudentEnrolled($db, (int) $assignment['class_id'], $userId)) {
+            $this->redirect('/panel/yetkisiz');
+        }
+
         // Teslimler (öğretmen görür)
         $submissions = [];
         if ($isTeacher) {
@@ -206,22 +211,92 @@ class AssignmentController extends PanelController
         $db     = Database::getInstance()->getConnection();
         $userId = Auth::id();
 
-        $stmt = $db->prepare("SELECT id, due_date FROM assignments WHERE id=? LIMIT 1");
+        $stmt = $db->prepare("SELECT id, class_id, due_date FROM assignments WHERE id=? LIMIT 1");
         $stmt->execute([$id]);
         $assignment = $stmt->fetch();
         if (!$assignment) $this->redirect('/panel/odevler');
 
+        if (!$this->isStudentEnrolled($db, (int) $assignment['class_id'], $userId)) {
+            $this->redirect('/panel/yetkisiz');
+        }
+
+        // Notlandırılmış ödev tekrar teslim edilip üzerine yazılamaz
+        $existingStmt = $db->prepare("SELECT status FROM assignment_submissions WHERE assignment_id=? AND student_id=? LIMIT 1");
+        $existingStmt->execute([$id, $userId]);
+        if ($existingStmt->fetchColumn() === 'graded') {
+            $this->flash('error', 'Notlandırılmış ödev güncellenemez.');
+            $this->redirect('/panel/odev/' . $id);
+        }
+
         $isLate  = date('Y-m-d') > $assignment['due_date'];
+        $status  = $isLate ? 'late' : 'submitted';
         $content = trim($_POST['content'] ?? '') ?: null;
+
+        $this->saveSubmission($db, $id, $userId, $status, $content);
+
+        $this->flash('success', $isLate ? 'Ödev geç teslim edildi.' : 'Ödev teslim edildi.');
+        $this->redirect('/panel/odev/' . $id);
+    }
+
+    /**
+     * Öğrencinin ilgili sınıfa aktif kaydının olup olmadığını doğrular.
+     */
+    private function isStudentEnrolled(\PDO $db, int $classId, int $studentId): bool
+    {
+        $stmt = $db->prepare("
+            SELECT 1 FROM class_enrollments
+            WHERE class_id = ? AND student_id = ? AND left_at IS NULL
+            LIMIT 1
+        ");
+        $stmt->execute([$classId, $studentId]);
+        return (bool) $stmt->fetchColumn();
+    }
+
+    /**
+     * Ödev teslimini mevcut tablo şemasına göre kaydeder (content / submission_text fallback).
+     */
+    private function saveSubmission(\PDO $db, int $assignmentId, int $studentId, string $status, ?string $content): void
+    {
+        $textCol   = null;
+        $allowNull = true;
+
+        try {
+            $cols   = $db->query("SHOW COLUMNS FROM assignment_submissions")->fetchAll(\PDO::FETCH_ASSOC);
+            $colMap = [];
+            foreach ($cols as $col) {
+                $colMap[$col['Field']] = $col;
+            }
+            foreach (['content', 'submission_text'] as $candidate) {
+                if (isset($colMap[$candidate])) {
+                    $textCol   = $candidate;
+                    $allowNull = (($colMap[$candidate]['Null'] ?? 'YES') === 'YES');
+                    break;
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('AssignmentController::saveSubmission column inspect error: ' . $e->getMessage());
+        }
+
+        if ($textCol !== null) {
+            $value = ($content === null && !$allowNull) ? '' : $content;
+            try {
+                $db->prepare("
+                    INSERT INTO assignment_submissions (assignment_id, student_id, {$textCol}, status, submitted_at)
+                    VALUES (?, ?, ?, ?, NOW())
+                    ON DUPLICATE KEY UPDATE
+                        {$textCol}=VALUES({$textCol}), status=VALUES(status), submitted_at=NOW()
+                ")->execute([$assignmentId, $studentId, $value, $status]);
+                return;
+            } catch (\PDOException $e) {
+                error_log('AssignmentController::saveSubmission text insert fallback: ' . $e->getMessage());
+            }
+        }
 
         $db->prepare("
             INSERT INTO assignment_submissions (assignment_id, student_id, status, submitted_at)
             VALUES (?, ?, ?, NOW())
             ON DUPLICATE KEY UPDATE
                 status=VALUES(status), submitted_at=NOW()
-        ")->execute([$id, $userId, $isLate ? 'late' : 'submitted']);
-
-        $this->flash('success', $isLate ? 'Ödev geç teslim edildi.' : 'Ödev teslim edildi.');
-        $this->redirect('/panel/odev/' . $id);
+        ")->execute([$assignmentId, $studentId, $status]);
     }
 }

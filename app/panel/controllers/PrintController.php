@@ -1,4 +1,6 @@
 <?php
+require_once (defined('APP_ROOT') ? APP_ROOT : dirname(__DIR__, 3)) . '/core/FinanceHelper.php';
+
 /**
  * PrintController — Evrensel Yazdırma Motoru
  *
@@ -69,7 +71,7 @@ class PrintController extends PanelController
                    i.installment_no, i.due_date,
                    i.amount        AS inst_amount,
                    i.remaining_amount,
-                   i.is_partial,
+                   p.is_partial,
                    u.first_name, u.last_name,
                    sp.student_number,
                    cl.name  AS class_name,
@@ -94,6 +96,7 @@ class PrintController extends PanelController
     // ── FİNANSAL EKSTRE ──────────────────────────────────────────────
     private function dataEkstre(\PDO $db): array
     {
+        FinanceHelper::syncOverdueInstallments($db);
         $studentId = (int)($_GET['student_id'] ?? 0);
         if ($studentId <= 0) $this->abort404('Geçersiz öğrenci ID.');
 
@@ -115,11 +118,24 @@ class PrintController extends PanelController
         $stmtC = $db->prepare("
             SELECT c.id, c.start_date, c.status,
                    c.total_amount, c.discount_amount, c.net_amount,
-                   COUNT(i.id)             AS taksit_sayi,
-                   SUM(i.paid_amount)      AS toplam_odenen,
-                   SUM(i.remaining_amount) AS toplam_kalan
+                   COUNT(i.id) AS taksit_sayi,
+                   COALESCE(SUM(CASE
+                       WHEN i.status = 'cancelled' THEN COALESCE(p_agg.total_paid_via_payments, i.paid_amount, 0)
+                       WHEN i.status = 'paid' THEN COALESCE(p_agg.total_paid_via_payments, NULLIF(i.paid_amount, 0), i.amount)
+                       ELSE COALESCE(p_agg.total_paid_via_payments, i.paid_amount, 0)
+                   END), 0) AS toplam_odenen,
+                   COALESCE(SUM(CASE
+                       WHEN i.status IN ('pending','partial','overdue')
+                       THEN GREATEST(0, i.amount - COALESCE(p_agg.total_paid_via_payments, i.paid_amount, 0))
+                       ELSE 0
+                   END), 0) AS toplam_kalan
             FROM contracts c
             LEFT JOIN installments i ON i.contract_id = c.id
+            LEFT JOIN (
+                SELECT installment_id, SUM(amount_paid) AS total_paid_via_payments
+                FROM payments
+                GROUP BY installment_id
+            ) p_agg ON p_agg.installment_id = i.id
             WHERE c.student_id = ?
             GROUP BY c.id
             ORDER BY c.created_at DESC
@@ -127,18 +143,36 @@ class PrintController extends PanelController
         $stmtC->execute([$studentId]);
         $contracts = $stmtC->fetchAll();
 
-        // Tüm taksit + ödeme detayı
+        // Tüm taksit + ödeme detayı (GROUP BY installment_id ile satır çoğalması engellenir)
         $stmtI = $db->prepare("
             SELECT i.id, i.contract_id, i.installment_no,
                    i.due_date, i.amount, i.status,
-                   i.paid_amount, i.remaining_amount,
-                   p.id AS payment_id, p.amount_paid,
-                   p.payment_date, p.payment_method,
-                   p.receipt_no
+                   COALESCE(p_agg.total_paid_via_payments, i.paid_amount, 0) AS paid_amount,
+                   CASE
+                       WHEN i.status IN ('pending','partial','overdue')
+                       THEN GREATEST(0, i.amount - COALESCE(p_agg.total_paid_via_payments, i.paid_amount, 0))
+                       ELSE 0
+                   END AS remaining_amount,
+                   p_agg.last_payment_id AS payment_id,
+                   COALESCE(p_agg.total_paid_via_payments,
+                            CASE WHEN i.status = 'paid' THEN COALESCE(NULLIF(i.paid_amount, 0), i.amount) ELSE COALESCE(i.paid_amount, 0) END) AS amount_paid,
+                   COALESCE(p_agg.last_payment_date, i.payment_date) AS payment_date,
+                   COALESCE(p.payment_method, i.payment_method) AS payment_method,
+                   p.receipt_no,
+                   COALESCE(p.receipt_number, p.receipt_no, i.receipt_no) AS receipt_number
             FROM installments i
-            LEFT JOIN payments p ON p.installment_id = i.id
+            LEFT JOIN (
+                SELECT installment_id,
+                       SUM(amount_paid) AS total_paid_via_payments,
+                       COUNT(*) AS payment_count,
+                       MAX(id) AS last_payment_id,
+                       MAX(payment_date) AS last_payment_date
+                FROM payments
+                GROUP BY installment_id
+            ) p_agg ON p_agg.installment_id = i.id
+            LEFT JOIN payments p ON p.id = p_agg.last_payment_id
             WHERE i.student_id = ?
-            ORDER BY i.due_date ASC, p.payment_date ASC
+            ORDER BY i.due_date ASC, i.installment_no ASC
         ");
         $stmtI->execute([$studentId]);
         $installments = $stmtI->fetchAll();
@@ -272,6 +306,33 @@ class PrintController extends PanelController
         $expenses = $stmtE->fetchAll();
         $totalExpense = array_sum(array_column($expenses, 'tutar'));
 
+        // Ödenmiş personel maaşları (dönem içi)
+        $totalSalary = 0.0;
+        $salaryCount = 0;
+        try {
+            $stmtSal = $db->prepare("
+                SELECT COALESCE(SUM(net_salary), 0) AS tutar, COUNT(id) AS adet
+                FROM staff_salaries
+                WHERE paid = 1
+                  AND COALESCE(paid_date, CONCAT(month, '-01')) BETWEEN ? AND ?
+            ");
+            $stmtSal->execute([$baslangic, $bitis]);
+            $salRow      = $stmtSal->fetch();
+            $totalSalary = (float) ($salRow['tutar'] ?? 0);
+            $salaryCount = (int) ($salRow['adet'] ?? 0);
+        } catch (\Throwable $e) {
+            // staff_salaries tablosu yoksa sessizce devam et
+        }
+
+        if ($totalSalary > 0) {
+            $expenses[] = [
+                'kategori' => 'Personel Maaşları',
+                'tutar'    => $totalSalary,
+                'adet'     => $salaryCount,
+            ];
+            $totalExpense += $totalSalary;
+        }
+
         // Bireysel ödeme satırları
         $stmtP = $db->prepare("
             SELECT p.id, p.payment_date, p.amount_paid, p.payment_method,
@@ -291,7 +352,7 @@ class PrintController extends PanelController
         $stmtP->execute([$baslangic, $bitis]);
         $payments = $stmtP->fetchAll();
 
-        return compact('dailyRows', 'totals', 'expenses', 'totalExpense',
+        return compact('dailyRows', 'totals', 'expenses', 'totalExpense', 'totalSalary',
                        'payments', 'baslangic', 'bitis');
     }
 

@@ -18,6 +18,46 @@ date_default_timezone_set('Europe/Istanbul');
 define('APP_ROOT',  dirname(__DIR__));
 define('APP_DEBUG', false);
 
+// ── Üretim Hata Yakalayıcı (ham stack trace ekrana basılmaz) ────
+if (PHP_SAPI !== 'cli' && !APP_DEBUG) {
+    @ini_set('display_errors', '0');
+    @ini_set('log_errors', '1');
+    $errLogDir = APP_ROOT . '/storage';
+    if (is_dir($errLogDir) || @mkdir($errLogDir, 0755, true)) {
+        @ini_set('error_log', $errLogDir . '/error.log');
+    }
+    set_exception_handler(static function (Throwable $e): void {
+        $entry = json_encode([
+            'ts'   => date('c'),
+            'type' => get_class($e),
+            'msg'  => $e->getMessage(),
+            'file' => str_replace(APP_ROOT, '', $e->getFile()),
+            'line' => $e->getLine(),
+            'uri'  => (string) ($_SERVER['REQUEST_URI'] ?? ''),
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        error_log('[uncaught] ' . ($entry ?: $e->getMessage()));
+
+        if (!headers_sent()) {
+            http_response_code(500);
+            $isAjax = strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest'
+                || str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json');
+            if ($isAjax) {
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['success' => false, 'error' => 'Sunucu hatası oluştu.'], JSON_UNESCAPED_UNICODE);
+                return;
+            }
+            header('Content-Type: text/html; charset=utf-8');
+        }
+        echo '<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sunucu Hatası — Bilge Tercih</title></head>'
+           . '<body style="font-family:system-ui,sans-serif;padding:2rem;max-width:520px;margin:3rem auto;color:#0f172a;background:#f8fafc">'
+           . '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:1.5rem">'
+           . '<h2 style="margin:0 0 .5rem;color:#dc2626">Beklenmeyen bir hata oluştu</h2>'
+           . '<p style="color:#475569;margin:0 0 1rem">İşlem tamamlanamadı ve hata teknik günlüğe kaydedildi. Lütfen geri dönüp tekrar deneyin.</p>'
+           . '<a href="javascript:history.back()" style="display:inline-block;padding:.5rem 1rem;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px;font-weight:600">Geri Dön</a>'
+           . '</div></body></html>';
+    });
+}
+
 // Subdirectory desteği: script /bilgetercihcom/panel/index.php ise
 // SCRIPT_NAME = /bilgetercihcom/panel/index.php → base = /bilgetercihcom
 $_scriptDir = dirname(dirname($_SERVER['SCRIPT_NAME'] ?? ''));
