@@ -1,0 +1,146 @@
+<?php /* Veli — Ödeme Bilgileri */ ?>
+
+<h1 style="font-size:1.375rem;font-weight:700;margin:0 0 1.5rem">Ödeme Bilgileri</h1>
+
+<?php if (empty($students)): ?>
+<div class="card"><div class="empty-state">
+    <h3>Kayıtlı öğrenci yok</h3>
+    <p class="text-muted">Hesabınıza bağlı öğrenci bulunamadı.</p>
+</div></div>
+<?php else: ?>
+
+<?php foreach ($students as $st):
+    $installments = $installmentsByStudent[$st['id']] ?? [];
+
+    // Özet hesapla
+    $totalAmount = 0;
+    $totalPaid   = 0;
+    $totalPending = 0;
+    $totalOverdue = 0;
+    foreach ($installments as $ins) {
+        $totalAmount += (float)$ins['amount'];
+        if ($ins['status'] === 'paid') {
+            $totalPaid += (float)($ins['amount_paid'] ?? $ins['amount']);
+        } elseif ($ins['status'] === 'overdue') {
+            $totalOverdue += (float)$ins['amount'];
+            $totalPending += (float)$ins['amount'];
+        } elseif ($ins['status'] === 'pending') {
+            $totalPending += (float)$ins['amount'];
+        }
+    }
+    $paidCount    = count(array_filter($installments, fn($i) => $i['status'] === 'paid'));
+    $overdueCount = count(array_filter($installments, fn($i) => $i['status'] === 'overdue'));
+?>
+
+<div class="card mb-4">
+    <div class="card-header d-flex justify-between align-center" style="flex-wrap:wrap;gap:.5rem">
+        <h3 class="card-title" style="margin:0">
+            <?= htmlspecialchars($st['name']) ?>
+            <?php if ($st['student_number']): ?>
+            <span class="text-sm text-muted" style="font-weight:400">· No: <?= htmlspecialchars($st['student_number']) ?></span>
+            <?php endif; ?>
+        </h3>
+        <?php if ($overdueCount > 0): ?>
+        <span class="badge badge-danger"><?= $overdueCount ?> Gecikmiş</span>
+        <?php endif; ?>
+    </div>
+
+    <!-- Özet kartlar -->
+    <div class="card-body" style="border-bottom:1px solid var(--border);padding-bottom:1rem">
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:.75rem">
+            <div style="text-align:center;padding:.75rem;background:var(--surface-2,#f8fafc);border-radius:.5rem">
+                <div style="font-size:1.25rem;font-weight:800;color:var(--primary)"><?= number_format($totalAmount, 0, ',', '.') ?> ₺</div>
+                <div class="text-xs text-muted">Toplam</div>
+            </div>
+            <div style="text-align:center;padding:.75rem;background:#ecfdf5;border-radius:.5rem">
+                <div style="font-size:1.25rem;font-weight:800;color:#10b981"><?= number_format($totalPaid, 0, ',', '.') ?> ₺</div>
+                <div class="text-xs text-muted">Ödendi</div>
+            </div>
+            <div style="text-align:center;padding:.75rem;background:#fffbeb;border-radius:.5rem">
+                <div style="font-size:1.25rem;font-weight:800;color:#f59e0b"><?= number_format($totalPending, 0, ',', '.') ?> ₺</div>
+                <div class="text-xs text-muted">Bekleyen</div>
+            </div>
+            <?php if ($totalAmount > 0): ?>
+            <div style="text-align:center;padding:.75rem;background:var(--surface-2,#f8fafc);border-radius:.5rem">
+                <div style="font-size:1.25rem;font-weight:800;color:var(--primary)"><?= round($totalPaid / $totalAmount * 100) ?>%</div>
+                <div class="text-xs text-muted">Tamamlanan</div>
+            </div>
+            <?php endif; ?>
+        </div>
+
+        <?php if ($totalAmount > 0): ?>
+        <div style="background:var(--border);border-radius:999px;height:8px;overflow:hidden;margin-top:.875rem">
+            <?php $paidPct = min(100, round($totalPaid / $totalAmount * 100)); ?>
+            <div style="height:8px;border-radius:999px;width:<?= $paidPct ?>%;background:#10b981;transition:width .3s"></div>
+        </div>
+        <?php endif; ?>
+    </div>
+
+    <!-- Taksit tablosu -->
+    <?php if (empty($installments)): ?>
+    <div class="card-body text-sm text-muted">Bu öğrenci için taksit kaydı yok.</div>
+    <?php else: ?>
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Hizmet</th>
+                    <th>Tutar</th>
+                    <th>Son Ödeme</th>
+                    <th>Durum</th>
+                    <th>Ödeme Tarihi</th>
+                    <th>Ödeme Yöntemi</th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($installments as $ins):
+                $isOverdue = $ins['status'] === 'overdue';
+                $isPaid    = $ins['status'] === 'paid';
+                $statusLabels = [
+                    'pending'   => ['Bekliyor',  '#f59e0b', '#fffbeb'],
+                    'paid'      => ['Ödendi',    '#10b981', '#ecfdf5'],
+                    'overdue'   => ['Gecikmiş',  '#ef4444', '#fef2f2'],
+                    'cancelled' => ['İptal',     '#6b7280', '#f3f4f6'],
+                ];
+                [$label, $color, $bg] = $statusLabels[$ins['status']] ?? ['—', '#6b7280', '#f9fafb'];
+                $methodLabels = [
+                    'cash'         => 'Nakit',
+                    'credit_card'  => 'Kredi Kartı',
+                    'bank_transfer'=> 'Banka Transferi',
+                    'eft'          => 'EFT',
+                ];
+            ?>
+            <tr style="<?= $isOverdue ? 'background:#fef2f2' : '' ?>">
+                <td style="font-size:.875rem;max-width:200px">
+                    <?= htmlspecialchars($ins['service_description'] ?? '—') ?>
+                </td>
+                <td style="font-weight:700;white-space:nowrap">
+                    <?= number_format((float)$ins['amount'], 2, ',', '.') ?> ₺
+                </td>
+                <td class="text-sm nowrap" style="color:<?= $isOverdue ? '#ef4444' : 'var(--text-muted)' ?>">
+                    <?= date('d.m.Y', strtotime($ins['due_date'])) ?>
+                    <?= $isOverdue ? ' ⚠️' : '' ?>
+                </td>
+                <td>
+                    <span style="display:inline-block;padding:.2rem .6rem;border-radius:999px;
+                                 font-size:.75rem;font-weight:600;
+                                 color:<?= $color ?>;background:<?= $bg ?>">
+                        <?= $label ?>
+                    </span>
+                </td>
+                <td class="text-sm text-muted nowrap">
+                    <?= $ins['payment_date'] ? date('d.m.Y', strtotime($ins['payment_date'])) : '—' ?>
+                </td>
+                <td class="text-sm text-muted">
+                    <?= $ins['payment_method'] ? htmlspecialchars($methodLabels[$ins['payment_method']] ?? $ins['payment_method']) : '—' ?>
+                </td>
+            </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+    <?php endif; ?>
+</div>
+
+<?php endforeach; ?>
+<?php endif; ?>

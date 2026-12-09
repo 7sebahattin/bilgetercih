@@ -1,0 +1,190 @@
+<?php /* Devamsızlık Özeti */ ?>
+
+<div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
+    <div>
+        <h1 style="font-size:1.375rem;font-weight:700;margin:0">Devamsızlık Özeti</h1>
+        <div class="text-sm text-muted">
+            <?= date('d.m.Y', strtotime($startDate)) ?> – <?= date('d.m.Y', strtotime($endDate)) ?>
+        </div>
+    </div>
+    <?php if (!empty($atRisk)): ?>
+    <span class="badge badge-red no-dot" style="font-size:.875rem;padding:.375rem .875rem">
+        <?= count($atRisk) ?> öğrenci risk grubunda
+    </span>
+    <?php endif; ?>
+</div>
+
+<!-- Filtre -->
+<form method="GET" action="<?= $base ?>/panel/devamsizlik" class="card mb-4" style="padding:1rem">
+    <div class="d-flex" style="gap:.75rem;flex-wrap:wrap;align-items:flex-end">
+        <div style="flex:1;min-width:140px">
+            <label class="form-label">Başlangıç</label>
+            <input type="date" name="baslangic" value="<?= htmlspecialchars($startDate) ?>" class="form-control">
+        </div>
+        <div style="flex:1;min-width:140px">
+            <label class="form-label">Bitiş</label>
+            <input type="date" name="bitis" value="<?= htmlspecialchars($endDate) ?>" class="form-control">
+        </div>
+        <div style="flex:1;min-width:140px">
+            <label class="form-label">Sınıf</label>
+            <select name="sinif" class="form-control">
+                <option value="0">Tüm Sınıflar</option>
+                <?php foreach ($classes as $c): ?>
+                <option value="<?= $c['id'] ?>" <?= $classId == $c['id'] ? 'selected' : '' ?>>
+                    <?= htmlspecialchars($c['name']) ?>
+                </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <div style="flex:0;min-width:120px">
+            <label class="form-label">Risk Eşiği (gün)</label>
+            <input type="number" name="esik" value="<?= $threshold ?>" class="form-control"
+                   min="1" max="30" style="width:80px">
+        </div>
+        <div>
+            <button type="submit" class="btn btn-primary">Filtrele</button>
+        </div>
+    </div>
+</form>
+
+<!-- Genel Özet Kartlar -->
+<div class="stats-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:1rem">
+    <div class="stat-card green">
+        <div class="stat-card-label">Toplam Katılım</div>
+        <div class="stat-card-value"><?= $totals['present'] ?></div>
+    </div>
+    <div class="stat-card red">
+        <div class="stat-card-label">Toplam Devamsızlık</div>
+        <div class="stat-card-value"><?= $totals['absent'] ?></div>
+    </div>
+    <div class="stat-card amber">
+        <div class="stat-card-label">Geç Geliş</div>
+        <div class="stat-card-value"><?= $totals['late'] ?></div>
+    </div>
+    <div class="stat-card blue">
+        <div class="stat-card-label">Mazeretli</div>
+        <div class="stat-card-value"><?= $totals['excused'] ?></div>
+    </div>
+</div>
+
+<?php if (!empty($atRisk)): ?>
+<!-- Risk Grubu -->
+<div class="card mb-4">
+    <div class="card-header">
+        <h2 class="card-title">Risk Grubu</h2>
+        <span class="badge badge-red no-dot"><?= $threshold ?>+ devamsızlık</span>
+    </div>
+    <?php foreach ($atRisk as $s):
+        $total = max(1, $s['total_sessions']);
+        $pct   = round($s['absent_count'] / $total * 100);
+    ?>
+    <div class="list-item">
+        <div class="avatar avatar-sm avatar-amber"><?= strtoupper(mb_substr($s['first_name'],0,1)) ?></div>
+        <div class="list-item-body">
+            <div class="list-item-title">
+                <a href="<?= $base ?>/panel/ogrenci/<?= $s['student_id'] ?>?sekme=devamsizlik" style="color:inherit">
+                    <?= htmlspecialchars($s['first_name'].' '.$s['last_name']) ?>
+                </a>
+            </div>
+            <div class="list-item-sub">
+                <?= $s['class_name'] ? htmlspecialchars($s['class_name']).' · ' : '' ?>
+                <strong class="text-danger"><?= $s['absent_count'] ?> devamsızlık</strong>
+                · %<?= $pct ?> oran
+            </div>
+        </div>
+        <div class="list-item-right d-flex" style="gap:.375rem;align-items:center">
+            <div style="width:60px">
+                <div class="progress">
+                    <div class="progress-bar red" style="width:<?= min(100,$pct) ?>%"></div>
+                </div>
+            </div>
+            <a href="<?= $base ?>/panel/ogrenci/<?= $s['student_id'] ?>?sekme=devamsizlik"
+               class="btn btn-secondary btn-sm">Profil</a>
+        </div>
+    </div>
+    <?php endforeach; ?>
+</div>
+<?php endif; ?>
+
+<!-- Tüm Öğrenciler Tablosu -->
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">Öğrenci Bazlı Devamsızlık</h2>
+        <span class="text-sm text-muted"><?= count($students) ?> öğrenci</span>
+    </div>
+    <?php if (empty($students)): ?>
+        <div class="empty-state">
+            <p>Seçilen tarih aralığında yoklama verisi bulunamadı.</p>
+        </div>
+    <?php else: ?>
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Öğrenci</th>
+                    <th>Sınıf</th>
+                    <th class="text-center">Toplam Ders</th>
+                    <th class="text-center">Katıldı</th>
+                    <th class="text-center">Gelmedi</th>
+                    <th class="text-center">Geç</th>
+                    <th class="text-center">Mazeretli</th>
+                    <th>Devam Oranı</th>
+                    <th style="width:60px"></th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($students as $s):
+                $total  = max(1, $s['total_sessions']);
+                $pct    = round($s['present_count'] / $total * 100);
+                $color  = $pct >= 80 ? 'green' : ($pct >= 60 ? 'amber' : 'red');
+                $isRisk = $s['absent_count'] >= $threshold;
+            ?>
+                <tr <?= $isRisk ? 'style="background:rgba(239,68,68,.04)"' : '' ?>>
+                    <td>
+                        <div class="d-flex align-center" style="gap:.5rem">
+                            <div class="avatar avatar-sm avatar-<?= $isRisk ? 'amber' : 'blue' ?>">
+                                <?= strtoupper(mb_substr($s['first_name'],0,1)) ?>
+                            </div>
+                            <div>
+                                <div class="fw-600 text-sm">
+                                    <a href="<?= $base ?>/panel/ogrenci/<?= $s['student_id'] ?>?sekme=devamsizlik"
+                                       style="color:inherit">
+                                        <?= htmlspecialchars($s['first_name'].' '.$s['last_name']) ?>
+                                    </a>
+                                </div>
+                                <?php if ($s['student_number']): ?>
+                                <div class="text-xs text-muted"><?= htmlspecialchars($s['student_number']) ?></div>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    </td>
+                    <td class="text-muted text-sm"><?= $s['class_name'] ? htmlspecialchars($s['class_name']) : '—' ?></td>
+                    <td class="text-center text-muted"><?= $s['total_sessions'] ?></td>
+                    <td class="text-center fw-600" style="color:var(--success)"><?= $s['present_count'] ?></td>
+                    <td class="text-center fw-700 <?= $s['absent_count'] >= $threshold ? 'text-danger' : '' ?>">
+                        <?= $s['absent_count'] ?>
+                        <?php if ($s['absent_count'] >= $threshold): ?>
+                        <span class="badge badge-red no-dot" style="margin-left:.25rem;font-size:.65rem">!</span>
+                        <?php endif; ?>
+                    </td>
+                    <td class="text-center text-muted"><?= $s['late_count'] ?></td>
+                    <td class="text-center text-muted"><?= $s['excused_count'] ?></td>
+                    <td>
+                        <div class="d-flex align-center" style="gap:.5rem">
+                            <div class="progress" style="width:60px">
+                                <div class="progress-bar <?= $color ?>" style="width:<?= $pct ?>%"></div>
+                            </div>
+                            <span class="text-xs text-muted">%<?= $pct ?></span>
+                        </div>
+                    </td>
+                    <td>
+                        <a href="<?= $base ?>/panel/ogrenci/<?= $s['student_id'] ?>?sekme=devamsizlik"
+                           class="btn btn-secondary btn-sm">Detay</a>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+    <?php endif; ?>
+</div>

@@ -1,0 +1,312 @@
+<?php
+/**
+ * ReportController — Merkezi Raporlar Modülü
+ *
+ * GET /panel/raporlar?tab=kasa&baslangic=...&bitis=...
+ * GET /panel/raporlar?tab=alacaklar
+ * GET /panel/raporlar?tab=ogrenciler&class_id=5&status=active
+ * GET /panel/raporlar?tab=devamsizlik&class_id=5&baslangic=...&bitis=...&min_yuzde=20
+ * GET /panel/raporlar?tab=kasa&export=csv&...   → CSV indir
+ */
+class ReportController extends PanelController
+{
+    private const VALID_TABS = ['kasa', 'alacaklar', 'ogrenciler', 'devamsizlik'];
+
+    public function index(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak']);
+        Auth::requirePermission('reports_read');
+        $db  = Database::getInstance()->getConnection();
+
+        $tab = in_array($_GET['tab'] ?? '', self::VALID_TABS)
+               ? $_GET['tab'] : 'kasa';
+
+        // CSV export isteği
+        if (isset($_GET['export']) && $_GET['export'] === 'csv') {
+            $this->exportCsv($db, $tab);
+            return;
+        }
+
+        $base    = defined('APP_BASE') ? APP_BASE : '';
+        $classes = $db->query(
+            "SELECT id, name FROM classes WHERE is_active = 1 ORDER BY name"
+        )->fetchAll();
+
+        $tabData = [];
+        switch ($tab) {
+            case 'kasa':        $tabData = $this->tabKasa($db);        break;
+            case 'alacaklar':   $tabData = $this->tabAlacaklar($db);   break;
+            case 'ogrenciler':  $tabData = $this->tabOgrenciler($db);  break;
+            case 'devamsizlik': $tabData = $this->tabDevamsizlik($db); break;
+        }
+
+        $this->view('reports/index', array_merge(
+            compact('tab', 'base', 'classes'),
+            $tabData
+        ));
+    }
+
+    // ── KASA ─────────────────────────────────────────────────────────
+    private function tabKasa(\PDO $db): array
+    {
+        $baslangic = trim($_GET['baslangic'] ?? date('Y-m-01'));
+        $bitis     = trim($_GET['bitis']     ?? date('Y-m-d'));
+        if (!strtotime($baslangic)) $baslangic = date('Y-m-01');
+        if (!strtotime($bitis))     $bitis     = date('Y-m-d');
+
+        $stmt = $db->prepare("
+            SELECT
+                p.payment_date,
+                COUNT(p.id) AS islem,
+                SUM(p.amount_paid) AS toplam,
+                SUM(CASE WHEN p.payment_method='nakit'          THEN p.amount_paid ELSE 0 END) AS nakit,
+                SUM(CASE WHEN p.payment_method='kart'           THEN p.amount_paid ELSE 0 END) AS kart,
+                SUM(CASE WHEN p.payment_method IN('havale','eft') THEN p.amount_paid ELSE 0 END) AS havale,
+                SUM(CASE WHEN p.payment_method='diger'          THEN p.amount_paid ELSE 0 END) AS diger
+            FROM payments p
+            WHERE p.payment_date BETWEEN ? AND ?
+            GROUP BY p.payment_date
+            ORDER BY p.payment_date DESC
+        ");
+        $stmt->execute([$baslangic, $bitis]);
+        $rows = $stmt->fetchAll();
+
+        $kasa_totals = ['toplam' => 0.0, 'nakit' => 0.0, 'kart' => 0.0,
+                        'havale' => 0.0, 'diger' => 0.0, 'islem' => 0];
+        foreach ($rows as $r) {
+            $kasa_totals['toplam'] += $r['toplam'];
+            $kasa_totals['nakit']  += $r['nakit'];
+            $kasa_totals['kart']   += $r['kart'];
+            $kasa_totals['havale'] += $r['havale'];
+            $kasa_totals['diger']  += $r['diger'];
+            $kasa_totals['islem']  += $r['islem'];
+        }
+
+        // Son 12 ay trendi (chart verisi — spark için)
+        $trend = $db->query("
+            SELECT DATE_FORMAT(payment_date,'%Y-%m') AS ay,
+                   SUM(amount_paid) AS toplam
+            FROM payments
+            WHERE payment_date >= DATE_SUB(CURDATE(), INTERVAL 12 MONTH)
+            GROUP BY ay ORDER BY ay ASC
+        ")->fetchAll();
+
+        return compact('rows', 'kasa_totals', 'baslangic', 'bitis', 'trend');
+    }
+
+    // ── ALACAKLAR ────────────────────────────────────────────────────
+    private function tabAlacaklar(\PDO $db): array
+    {
+        $stmt = $db->prepare("
+            SELECT
+                u.id AS student_id,
+                CONCAT(u.first_name,' ',u.last_name) AS ogrenci_adi,
+                sp.student_number,
+                cl.name    AS sinif,
+                u.phone,
+                COUNT(i.id)                        AS geciken_taksit,
+                SUM(i.remaining_amount)            AS kalan_borc,
+                MIN(i.due_date)                    AS en_eski_vade,
+                DATEDIFF(CURDATE(), MIN(i.due_date)) AS max_gecikme_gun
+            FROM installments i
+            JOIN users u                ON u.id  = i.student_id
+            LEFT JOIN student_profiles sp ON sp.user_id = u.id
+            LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
+            LEFT JOIN classes cl           ON cl.id = ce.class_id
+            WHERE i.status IN('overdue','partial')
+              AND i.due_date < CURDATE()
+              AND i.remaining_amount > 0
+            GROUP BY i.student_id
+            ORDER BY kalan_borc DESC
+        ");
+        $stmt->execute();
+        $alacaklar = $stmt->fetchAll();
+
+        $alacak_totals = [
+            'toplam_borc'    => array_sum(array_column($alacaklar, 'kalan_borc')),
+            'toplam_ogrenci' => count($alacaklar),
+            'toplam_taksit'  => array_sum(array_column($alacaklar, 'geciken_taksit')),
+        ];
+
+        return compact('alacaklar', 'alacak_totals');
+    }
+
+    // ── ÖĞRENCİLER ───────────────────────────────────────────────────
+    private function tabOgrenciler(\PDO $db): array
+    {
+        $filterClass  = (int)($_GET['class_id'] ?? 0);
+        $filterStatus = in_array($_GET['ostatus'] ?? '', ['active', 'passive'])
+                        ? ($_GET['ostatus'] ?? '') : '';
+
+        $stmt = $db->prepare("
+            SELECT
+                u.id, u.first_name, u.last_name, u.phone, u.status,
+                u.created_at AS kayit_tarihi,
+                sp.student_number, sp.school_grade,
+                cl.name AS sinif_adi,
+                ce.enrolled_at
+            FROM users u
+            JOIN roles r ON r.id = u.role_id AND r.name = 'ogrenci'
+            LEFT JOIN student_profiles  sp ON sp.user_id = u.id
+            LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
+            LEFT JOIN classes           cl ON cl.id = ce.class_id
+            WHERE (:class_id = 0 OR ce.class_id = :class_id)
+              AND (:status = '' OR u.status = :status)
+            ORDER BY cl.name, u.last_name, u.first_name
+        ");
+        $stmt->execute([
+            ':class_id' => $filterClass,
+            ':status'   => $filterStatus,
+        ]);
+        $ogr_rows = $stmt->fetchAll();
+
+        $ogr_summary = [
+            'toplam' => count($ogr_rows),
+            'aktif'  => count(array_filter($ogr_rows, fn($r) => $r['status'] === 'active')),
+            'pasif'  => count(array_filter($ogr_rows, fn($r) => $r['status'] !== 'active')),
+        ];
+
+        return compact('ogr_rows', 'ogr_summary', 'filterClass', 'filterStatus');
+    }
+
+    // ── DEVAMSIZLIK ───────────────────────────────────────────────────
+    private function tabDevamsizlik(\PDO $db): array
+    {
+        $filterClass     = (int)($_GET['class_id'] ?? 0);
+        $filterBaslangic = trim($_GET['dbaslangic'] ?? date('Y-m-01'));
+        $filterBitis     = trim($_GET['dbitis']     ?? date('Y-m-d'));
+        $filterMinYuzde  = max(0, min(100, (int)($_GET['min_yuzde'] ?? 0)));
+
+        if (!strtotime($filterBaslangic)) $filterBaslangic = date('Y-m-01');
+        if (!strtotime($filterBitis))     $filterBitis     = date('Y-m-d');
+
+        $stmt = $db->prepare("
+            SELECT
+                ar.student_id,
+                CONCAT(u.first_name,' ',u.last_name) AS ogrenci_adi,
+                sp.student_number,
+                cl.name AS sinif,
+                COUNT(ar.id)                                        AS toplam_ders,
+                SUM(ar.status = 'present')                          AS katildi,
+                SUM(ar.status = 'absent')                           AS devamsiz,
+                SUM(ar.status = 'late')                             AS gec_geldi,
+                SUM(ar.status = 'excused')                          AS mazeret,
+                ROUND(SUM(ar.status='absent') / COUNT(ar.id)*100,1) AS devamsizlik_yuzde
+            FROM attendance_records ar
+            JOIN attendance_sessions s ON s.id = ar.session_id
+            JOIN users u               ON u.id = ar.student_id
+            LEFT JOIN student_profiles sp ON sp.user_id = u.id
+            LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
+            LEFT JOIN classes cl           ON cl.id = (
+                CASE WHEN :class_id > 0 THEN :class_id ELSE s.class_id END
+            )
+            WHERE s.session_date BETWEEN :bas AND :bit
+              AND (:class_id2 = 0 OR s.class_id = :class_id2)
+            GROUP BY ar.student_id
+            HAVING devamsizlik_yuzde >= :min_yuzde
+            ORDER BY devamsizlik_yuzde DESC
+        ");
+        $stmt->execute([
+            ':class_id'  => $filterClass,
+            ':class_id2' => $filterClass,
+            ':bas'        => $filterBaslangic,
+            ':bit'        => $filterBitis,
+            ':min_yuzde'  => $filterMinYuzde,
+        ]);
+        $dev_rows = $stmt->fetchAll();
+
+        return compact('dev_rows', 'filterClass', 'filterBaslangic', 'filterBitis', 'filterMinYuzde');
+    }
+
+    // ── CSV EXPORT ────────────────────────────────────────────────────
+    private function exportCsv(\PDO $db, string $tab): void
+    {
+        $filename = 'rapor_' . $tab . '_' . date('Ymd_His') . '.csv';
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Pragma: no-cache');
+        echo "\xEF\xBB\xBF";   // UTF-8 BOM for Excel
+
+        $out = fopen('php://output', 'w');
+
+        switch ($tab) {
+            case 'kasa':
+                $d = $this->tabKasa($db);
+                fputcsv($out, ['Tarih','İşlem Sayısı','Toplam (₺)','Nakit','Kart','Havale/EFT','Diğer'], ';');
+                foreach ($d['rows'] as $r) {
+                    fputcsv($out, [
+                        $r['payment_date'], $r['islem'],
+                        number_format($r['toplam'],2,',','.'),
+                        number_format($r['nakit'],2,',','.'),
+                        number_format($r['kart'],2,',','.'),
+                        number_format($r['havale'],2,',','.'),
+                        number_format($r['diger'],2,',','.'),
+                    ], ';');
+                }
+                $t = $d['kasa_totals'];
+                fputcsv($out, ['TOPLAM', $t['islem'],
+                    number_format($t['toplam'],2,',','.'),
+                    number_format($t['nakit'],2,',','.'),
+                    number_format($t['kart'],2,',','.'),
+                    number_format($t['havale'],2,',','.'),
+                    number_format($t['diger'],2,',','.'),
+                ], ';');
+                break;
+
+            case 'alacaklar':
+                $d = $this->tabAlacaklar($db);
+                fputcsv($out, ['Öğrenci','Öğrenci No','Sınıf','Telefon',
+                               'Geciken Taksit','Kalan Borç (₺)','En Eski Vade','Max Gecikme (Gün)'], ';');
+                foreach ($d['alacaklar'] as $r) {
+                    fputcsv($out, [
+                        $r['ogrenci_adi'], $r['student_number'] ?? '',
+                        $r['sinif'] ?? '', $r['phone'] ?? '',
+                        $r['geciken_taksit'],
+                        number_format($r['kalan_borc'],2,',','.'),
+                        $r['en_eski_vade'],
+                        $r['max_gecikme_gun'],
+                    ], ';');
+                }
+                break;
+
+            case 'ogrenciler':
+                $d = $this->tabOgrenciler($db);
+                fputcsv($out, ['Öğrenci No','Ad Soyad','Sınıf','Sınıf Seviyesi',
+                               'Telefon','Durum','Kayıt Tarihi'], ';');
+                foreach ($d['ogr_rows'] as $r) {
+                    fputcsv($out, [
+                        $r['student_number'] ?? '',
+                        $r['first_name'] . ' ' . $r['last_name'],
+                        $r['sinif_adi'] ?? '',
+                        $r['school_grade'] ?? '',
+                        $r['phone'] ?? '',
+                        $r['status'] === 'active' ? 'Aktif' : 'Pasif',
+                        date('d.m.Y', strtotime($r['kayit_tarihi'])),
+                    ], ';');
+                }
+                break;
+
+            case 'devamsizlik':
+                $d = $this->tabDevamsizlik($db);
+                fputcsv($out, ['Öğrenci','Öğrenci No','Sınıf','Toplam Ders',
+                               'Katıldı','Devamsız','Geç Geldi','Mazeret','Devamsızlık %'], ';');
+                foreach ($d['dev_rows'] as $r) {
+                    fputcsv($out, [
+                        $r['ogrenci_adi'],
+                        $r['student_number'] ?? '',
+                        $r['sinif'] ?? '',
+                        $r['toplam_ders'],
+                        $r['katildi'],
+                        $r['devamsiz'],
+                        $r['gec_geldi'],
+                        $r['mazeret'],
+                        $r['devamsizlik_yuzde'] . '%',
+                    ], ';');
+                }
+                break;
+        }
+
+        fclose($out);
+        exit;
+    }
+}

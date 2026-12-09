@@ -1,0 +1,38 @@
+# Sunucuya özgü deploy ve sır dosyaları (canlı DB şifreleri asla repoya girmez)
+deploy.php
+deploy.log
+config/bursluluk.local.php
+.env
+.env.*
+
+# Storage (deploy logları ve kilit dosyaları sunucuda üretilir)
+storage/*
+!storage/.htaccess
+
+# Kullanıcı yüklemeleri (sunucuda kalır; .htaccess korunur)
+uploads/exams/*
+uploads/students/*
+uploads/website/*
+!uploads/.htaccess
+
+# Loglar, çerezler ve geçici dosyalar
+error_log
+**/error_log
+*.log
+cookies.txt
+*.sql
+*.sqlite
+*.sqlite3
+.well-known/
+
+# Kişisel AI / IDE yerel dosyaları
+.claude/settings.local.json
+.claude/*.local.json
+.claude/worktrees/
+CLAUDE.local.md
+.vscode/
+.idea/
+
+# İşletim sistemi artıkları
+.DS_Store
+Thumbs.db

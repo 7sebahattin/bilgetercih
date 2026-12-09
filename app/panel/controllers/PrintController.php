@@ -1,0 +1,306 @@
+<?php
+/**
+ * PrintController — Evrensel Yazdırma Motoru
+ *
+ * GET /panel/yazdir?type=receipt&id=15
+ * GET /panel/yazdir?type=ekstre&student_id=7
+ * GET /panel/yazdir?type=yoklama&class_id=3&tarih=2026-03&mode=blank
+ * GET /panel/yazdir?type=kasa&baslangic=2026-03-01&bitis=2026-03-31
+ *
+ * Her çıktı layout=false ile standalone HTML belgesidir.
+ */
+class PrintController extends PanelController
+{
+    public function render(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak', 'ogretmen', 'rehberlik']);
+
+        $type = trim($_GET['type'] ?? '');
+        $db   = Database::getInstance()->getConnection();
+        $base = defined('APP_BASE') ? APP_BASE : '';
+
+        // Letterhead için kurum ayarları
+        $sStmt = $db->query("SELECT setting_key, setting_value FROM system_settings");
+        $settings = [];
+        if ($sStmt) {
+            foreach ($sStmt->fetchAll() as $row) {
+                $settings[$row['setting_key']] = $row['setting_value'];
+            }
+        }
+
+        $data = compact('settings', 'base');
+
+        switch ($type) {
+            case 'receipt':
+                $data += $this->dataReceipt($db);
+                $tpl = 'receipt';
+                break;
+            case 'ekstre':
+                $data += $this->dataEkstre($db);
+                $tpl = 'ekstre';
+                break;
+            case 'yoklama':
+                $data += $this->dataYoklama($db);
+                $tpl = 'yoklama';
+                break;
+            case 'kasa':
+                $data += $this->dataKasa($db);
+                $tpl = 'kasa';
+                break;
+            default:
+                http_response_code(404);
+                echo '<!DOCTYPE html><html lang="tr"><body style="font-family:sans-serif;padding:40px">'
+                   . '<h2>Geçersiz rapor tipi: <code>' . htmlspecialchars($type) . '</code></h2>'
+                   . '<p>Geçerli tipler: receipt, ekstre, yoklama, kasa</p></body></html>';
+                exit;
+        }
+
+        $this->view('print/' . $tpl, $data, false);
+    }
+
+    // ── TAHSİLAT MAKBUZU ─────────────────────────────────────────────
+    private function dataReceipt(\PDO $db): array
+    {
+        $id = (int)($_GET['id'] ?? 0);
+        if ($id <= 0) $this->abort404('Geçersiz ödeme ID.');
+
+        $stmt = $db->prepare("
+            SELECT p.*,
+                   i.installment_no, i.due_date,
+                   i.amount        AS inst_amount,
+                   i.remaining_amount,
+                   i.is_partial,
+                   u.first_name, u.last_name,
+                   sp.student_number,
+                   cl.name  AS class_name,
+                   CONCAT(col.first_name,' ',col.last_name) AS collector_name
+            FROM payments p
+            JOIN installments i   ON i.id  = p.installment_id
+            JOIN users        u   ON u.id  = i.student_id
+            LEFT JOIN student_profiles  sp  ON sp.user_id  = u.id
+            LEFT JOIN class_enrollments ce  ON ce.student_id = u.id AND ce.left_at IS NULL
+            LEFT JOIN classes            cl  ON cl.id = ce.class_id
+            LEFT JOIN users              col ON col.id = p.collected_by
+            WHERE p.id = ?
+            LIMIT 1
+        ");
+        $stmt->execute([$id]);
+        $payment = $stmt->fetch();
+        if (!$payment) $this->abort404('Ödeme kaydı bulunamadı.');
+
+        return compact('payment');
+    }
+
+    // ── FİNANSAL EKSTRE ──────────────────────────────────────────────
+    private function dataEkstre(\PDO $db): array
+    {
+        $studentId = (int)($_GET['student_id'] ?? 0);
+        if ($studentId <= 0) $this->abort404('Geçersiz öğrenci ID.');
+
+        $stmtS = $db->prepare("
+            SELECT u.id, u.first_name, u.last_name, u.phone, u.email,
+                   sp.student_number, sp.school_name, sp.school_grade,
+                   cl.name AS class_name
+            FROM users u
+            LEFT JOIN student_profiles  sp ON sp.user_id  = u.id
+            LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
+            LEFT JOIN classes           cl ON cl.id = ce.class_id
+            WHERE u.id = ? LIMIT 1
+        ");
+        $stmtS->execute([$studentId]);
+        $student = $stmtS->fetch();
+        if (!$student) $this->abort404('Öğrenci bulunamadı.');
+
+        // Sözleşme özeti
+        $stmtC = $db->prepare("
+            SELECT c.id, c.start_date, c.status,
+                   c.total_amount, c.discount_amount, c.net_amount,
+                   COUNT(i.id)             AS taksit_sayi,
+                   SUM(i.paid_amount)      AS toplam_odenen,
+                   SUM(i.remaining_amount) AS toplam_kalan
+            FROM contracts c
+            LEFT JOIN installments i ON i.contract_id = c.id
+            WHERE c.student_id = ?
+            GROUP BY c.id
+            ORDER BY c.created_at DESC
+        ");
+        $stmtC->execute([$studentId]);
+        $contracts = $stmtC->fetchAll();
+
+        // Tüm taksit + ödeme detayı
+        $stmtI = $db->prepare("
+            SELECT i.id, i.contract_id, i.installment_no,
+                   i.due_date, i.amount, i.status,
+                   i.paid_amount, i.remaining_amount,
+                   p.id AS payment_id, p.amount_paid,
+                   p.payment_date, p.payment_method,
+                   p.receipt_no
+            FROM installments i
+            LEFT JOIN payments p ON p.installment_id = i.id
+            WHERE i.student_id = ?
+            ORDER BY i.due_date ASC, p.payment_date ASC
+        ");
+        $stmtI->execute([$studentId]);
+        $installments = $stmtI->fetchAll();
+
+        $totalContract = array_sum(array_column($contracts, 'net_amount'));
+        $totalPaid     = array_sum(array_column($contracts, 'toplam_odenen'));
+        $totalRemain   = array_sum(array_column($contracts, 'toplam_kalan'));
+
+        return compact('student', 'contracts', 'installments',
+                       'totalContract', 'totalPaid', 'totalRemain');
+    }
+
+    // ── YOKLAMA LİSTESİ ──────────────────────────────────────────────
+    private function dataYoklama(\PDO $db): array
+    {
+        $classId = (int)($_GET['class_id'] ?? 0);
+        $tarih   = trim($_GET['tarih'] ?? date('Y-m'));        // YYYY-MM
+        $mode    = ($_GET['mode'] ?? 'blank') === 'filled' ? 'filled' : 'blank';
+
+        if ($classId <= 0) $this->abort404('Geçersiz sınıf ID.');
+        if (!preg_match('/^\d{4}-\d{2}$/', $tarih)) $tarih = date('Y-m');
+
+        $stmtCl = $db->prepare("SELECT * FROM classes WHERE id = ? LIMIT 1");
+        $stmtCl->execute([$classId]);
+        $classInfo = $stmtCl->fetch();
+        if (!$classInfo) $this->abort404('Sınıf bulunamadı.');
+
+        $stmtSt = $db->prepare("
+            SELECT u.id, u.first_name, u.last_name, sp.student_number
+            FROM class_enrollments ce
+            JOIN users u ON u.id = ce.student_id
+            LEFT JOIN student_profiles sp ON sp.user_id = u.id
+            WHERE ce.class_id = ? AND ce.left_at IS NULL
+            ORDER BY u.last_name, u.first_name
+        ");
+        $stmtSt->execute([$classId]);
+        $students = $stmtSt->fetchAll();
+
+        [$yr, $mn] = explode('-', $tarih);
+        $firstDay  = mktime(0, 0, 0, (int)$mn, 1, (int)$yr);
+        $lastDay   = mktime(0, 0, 0, (int)$mn + 1, 0, (int)$yr);
+
+        $attendanceMap = [];
+
+        if ($mode === 'filled') {
+            // Sadece gerçek seans tarihlerini kullan
+            $startDate = $tarih . '-01';
+            $endDate   = date('Y-m-t', strtotime($startDate));
+
+            $stmtSD = $db->prepare("
+                SELECT DISTINCT session_date FROM attendance_sessions
+                WHERE class_id = ? AND session_date BETWEEN ? AND ?
+                ORDER BY session_date
+            ");
+            $stmtSD->execute([$classId, $startDate, $endDate]);
+            $dates = array_column($stmtSD->fetchAll(), 'session_date');
+
+            if (!empty($students)) {
+                $stmtAR = $db->prepare("
+                    SELECT ar.student_id, s.session_date, ar.status
+                    FROM attendance_records ar
+                    JOIN attendance_sessions s ON s.id = ar.session_id
+                    WHERE s.class_id = ? AND s.session_date BETWEEN ? AND ?
+                ");
+                $stmtAR->execute([$classId, $startDate, $endDate]);
+                foreach ($stmtAR->fetchAll() as $rec) {
+                    $attendanceMap[$rec['student_id']][$rec['session_date']] = $rec['status'];
+                }
+            }
+        } else {
+            // Boş liste: ayın tüm hafta içi günleri
+            $dates = [];
+            for ($d = $firstDay; $d <= $lastDay; $d += 86400) {
+                if ((int)date('N', $d) <= 6) {   // 1=Pzt … 6=Cmt
+                    $dates[] = date('Y-m-d', $d);
+                }
+            }
+        }
+
+        return compact('classInfo', 'students', 'dates', 'tarih', 'mode', 'attendanceMap');
+    }
+
+    // ── KASA RAPORU ──────────────────────────────────────────────────
+    private function dataKasa(\PDO $db): array
+    {
+        $baslangic = trim($_GET['baslangic'] ?? date('Y-m-01'));
+        $bitis     = trim($_GET['bitis']     ?? date('Y-m-d'));
+        if (!strtotime($baslangic)) $baslangic = date('Y-m-01');
+        if (!strtotime($bitis))     $bitis     = date('Y-m-d');
+
+        // Günlük tahsilat kırılımı
+        $stmtD = $db->prepare("
+            SELECT
+                p.payment_date,
+                COUNT(p.id) AS islem,
+                SUM(p.amount_paid) AS toplam,
+                SUM(CASE WHEN p.payment_method = 'nakit'           THEN p.amount_paid ELSE 0 END) AS nakit,
+                SUM(CASE WHEN p.payment_method = 'kart'            THEN p.amount_paid ELSE 0 END) AS kart,
+                SUM(CASE WHEN p.payment_method IN('havale','eft')  THEN p.amount_paid ELSE 0 END) AS havale,
+                SUM(CASE WHEN p.payment_method = 'diger'           THEN p.amount_paid ELSE 0 END) AS diger
+            FROM payments p
+            WHERE p.payment_date BETWEEN ? AND ?
+            GROUP BY p.payment_date
+            ORDER BY p.payment_date ASC
+        ");
+        $stmtD->execute([$baslangic, $bitis]);
+        $dailyRows = $stmtD->fetchAll();
+
+        // Toplam
+        $totals = ['toplam' => 0.0, 'nakit' => 0.0, 'kart' => 0.0,
+                   'havale' => 0.0, 'diger' => 0.0, 'islem' => 0];
+        foreach ($dailyRows as $r) {
+            $totals['toplam'] += $r['toplam'];
+            $totals['nakit']  += $r['nakit'];
+            $totals['kart']   += $r['kart'];
+            $totals['havale'] += $r['havale'];
+            $totals['diger']  += $r['diger'];
+            $totals['islem']  += $r['islem'];
+        }
+
+        // Gider özeti
+        $stmtE = $db->prepare("
+            SELECT ec.name AS kategori, SUM(e.amount) AS tutar, COUNT(e.id) AS adet
+            FROM expenses e
+            LEFT JOIN expense_categories ec ON ec.id = e.category_id
+            WHERE e.expense_date BETWEEN ? AND ?
+            GROUP BY e.category_id
+            ORDER BY tutar DESC
+        ");
+        $stmtE->execute([$baslangic, $bitis]);
+        $expenses = $stmtE->fetchAll();
+        $totalExpense = array_sum(array_column($expenses, 'tutar'));
+
+        // Bireysel ödeme satırları
+        $stmtP = $db->prepare("
+            SELECT p.id, p.payment_date, p.amount_paid, p.payment_method,
+                   COALESCE(p.receipt_number, p.receipt_no, '—') AS makbuz_no,
+                   CONCAT(u.first_name,' ',u.last_name) AS ogrenci_adi,
+                   sp.student_number,
+                   i.installment_no,
+                   CONCAT(col.first_name,' ',col.last_name) AS tahsil_eden
+            FROM payments p
+            JOIN installments i   ON i.id  = p.installment_id
+            JOIN users        u   ON u.id  = i.student_id
+            LEFT JOIN student_profiles sp  ON sp.user_id = u.id
+            LEFT JOIN users           col  ON col.id = p.collected_by
+            WHERE p.payment_date BETWEEN ? AND ?
+            ORDER BY p.payment_date ASC, p.created_at ASC
+        ");
+        $stmtP->execute([$baslangic, $bitis]);
+        $payments = $stmtP->fetchAll();
+
+        return compact('dailyRows', 'totals', 'expenses', 'totalExpense',
+                       'payments', 'baslangic', 'bitis');
+    }
+
+    // ── YARDIMCI ─────────────────────────────────────────────────────
+    private function abort404(string $msg): never
+    {
+        http_response_code(404);
+        echo '<!DOCTYPE html><html lang="tr"><body style="font-family:sans-serif;padding:40px">'
+           . '<h2>' . htmlspecialchars($msg) . '</h2></body></html>';
+        exit;
+    }
+}

@@ -1,0 +1,32 @@
+<?php
+/**
+ * AuthMiddleware — Giriş Yapılmış mı Kontrolü
+ *
+ * Giriş yapılmamışsa:
+ *  - Normal istek: /panel/giris'e yönlendir (intended_url saklanır)
+ *  - AJAX isteği: 401 JSON yanıt
+ */
+class AuthMiddleware
+{
+    public static function handle(): void
+    {
+        if (!Auth::check()) {
+            $isAjax = strtolower($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'xmlhttprequest';
+
+            if ($isAjax) {
+                http_response_code(401);
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode([
+                    'error'    => 'Oturum süresi doldu.',
+                    'redirect' => (defined('APP_BASE') ? APP_BASE : '') . '/panel/giris',
+                ], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+
+            $_SESSION['intended_url'] = $_SERVER['REQUEST_URI'] ?? '';
+            $base = defined('APP_BASE') ? APP_BASE : '';
+            header('Location: ' . $base . '/panel/giris');
+            exit;
+        }
+    }
+}

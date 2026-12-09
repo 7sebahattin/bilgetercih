@@ -1,0 +1,12 @@
+# uploads dizininde PHP çalıştırmayı engelle
+<FilesMatch "\.ph(p[3457]?|t|tml)$">
+    Require all denied
+</FilesMatch>
+
+# Dizin listelemeyi kapat
+Options -Indexes
+
+# Sadece resim ve belge dosyalarına izin ver
+<FilesMatch "\.(jpe?g|png|gif|webp|svg|pdf|xls|xlsx|csv|doc|docx)$">
+    Require all granted
+</FilesMatch>

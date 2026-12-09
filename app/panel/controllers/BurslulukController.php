@@ -1,0 +1,1397 @@
+<?php
+/**
+ * BurslulukController — BilgeTercih Bursluluk Sonuç & Görüşme Sistemi Modülü
+ *
+ * Eski bilgetercih.derspros.com.tr uygulamasının tüm işlevlerini
+ * bilgetercih.com paneli içinde (/panel/bursluluk/...) tek çatı altında sunar.
+ *
+ * Veritabanı: core/BurslulukDatabase.php → derspros_bilgetercih (mevcut canlı DB)
+ */
+
+require_once APP_ROOT . '/core/BurslulukDatabase.php';
+
+class BurslulukController extends PanelController
+{
+    private const STAFF_ROLES  = ['admin', 'yonetici', 'rehberlik', 'ogretmen', 'ortak'];
+    private const ACTION_ROLES = ['admin', 'yonetici', 'rehberlik', 'ogretmen'];
+    private const ADMIN_ROLES  = ['admin', 'yonetici'];
+
+    private const SINIF_DERSLER_IMPORT = [
+        '9.SINIF'  => ['TURKCE', 'TARIH', 'COGRAFYA', 'DIN', 'MATEMATIK', 'FIZIK', 'KIMYA', 'BIYOLOJI'],
+        '10.SINIF' => ['TURKCE', 'TARIH', 'COGRAFYA', 'FELSEFE', 'DIN', 'MATEMATIK', 'FIZIK', 'KIMYA', 'BIYOLOJI'],
+        '11SAY'    => ['TURKCE', 'MATEMATIK', 'FIZIK', 'KIMYA', 'BIYOLOJI'],
+        '11TM'     => ['TURKCE', 'TARIH', 'COGRAFYA', 'FELSEFE', 'DIN', 'MATEMATIK'],
+        '8.SINIF'  => ['TURKCE', 'INK', 'DIN', 'ING', 'MATEMATIK', 'FEN'],
+    ];
+
+    private const SINIF_DERSLER_TEMPLATE = [
+        '9.SINIF'  => ['TURKCE' => 'Türkçe', 'TARIH' => 'Tarih', 'COGRAFYA' => 'Coğrafya', 'DIN' => 'Din', 'MATEMATIK' => 'Matematik', 'FIZIK' => 'Fizik', 'KIMYA' => 'Kimya', 'BIYOLOJI' => 'Biyoloji'],
+        '10.SINIF' => ['TURKCE' => 'Türkçe', 'TARIH' => 'Tarih', 'COGRAFYA' => 'Coğrafya', 'FELSEFE' => 'Felsefe', 'DIN' => 'Din', 'MATEMATIK' => 'Matematik', 'FIZIK' => 'Fizik', 'KIMYA' => 'Kimya', 'BIYOLOJI' => 'Biyoloji'],
+        '11SAY'    => ['TURKCE' => 'Türkçe', 'MATEMATIK' => 'Matematik', 'FIZIK' => 'Fizik', 'KIMYA' => 'Kimya', 'BIYOLOJI' => 'Biyoloji'],
+        '11TM'     => ['TURKCE' => 'Türkçe', 'TARIH' => 'Tarih', 'COGRAFYA' => 'Coğrafya', 'FELSEFE' => 'Felsefe', 'DIN' => 'Din', 'MATEMATIK' => 'Matematik'],
+        '8.SINIF'  => ['TURKCE' => 'Türkçe', 'INK' => 'İnk.Dev', 'DIN' => 'Din', 'ING' => 'İngilizce', 'MATEMATIK' => 'Matematik', 'FEN' => 'Fen'],
+    ];
+
+    private const TALEP_SECENEKLERI = [
+        'Sadece Yaz',
+        'Sadece Kış',
+        'Sadece Deneme Sınavı',
+        'Sadece Yayın',
+        'Yaz + Kış',
+    ];
+
+    private function db(): PDO
+    {
+        return BurslulukDatabase::getInstance()->getConnection();
+    }
+
+    private function isBursAdmin(): bool
+    {
+        return Auth::hasRole(self::ADMIN_ROLES);
+    }
+
+    private function canModifyInterview(): bool
+    {
+        return Auth::hasRole(self::ACTION_ROLES);
+    }
+
+    private function extraCss(): string
+    {
+        $base = defined('APP_BASE') ? APP_BASE : '';
+        $file = APP_ROOT . '/assets/panel/css/bursluluk.css';
+        $ver  = file_exists($file) ? filemtime($file) : 1;
+        return '<link rel="stylesheet" href="' . htmlspecialchars($base, ENT_QUOTES, 'UTF-8')
+             . '/assets/panel/css/bursluluk.css?v=' . $ver . '">';
+    }
+
+    public static function money(float|int|string|null $n): string
+    {
+        return number_format((float) ($n ?? 0), 0, ',', '.') . ' TL';
+    }
+
+    /**
+     * Görüşme kaydı ekler.
+     * derspros_bilgetercih.interviews.user_id üzerinde FK varsa ve panel user_id
+     * eski users tablosunda bulunmuyorsa ad eşleştirmesi / fallback ile güvenli kayıt yapar.
+     */
+    private function recordInterview(PDO $pdo, int $studentId, int $panelUserId, string $teacherName, string $note): void
+    {
+        $stmt = $pdo->prepare(
+            "INSERT INTO interviews (student_id, user_id, teacher_name, note) VALUES (?, ?, ?, ?)"
+        );
+        try {
+            $stmt->execute([$studentId, $panelUserId, $teacherName, $note]);
+            return;
+        } catch (PDOException $e) {
+            if ($e->getCode() !== '23000') {
+                throw $e;
+            }
+        }
+
+        // FK uyumu: eski users tablosunda isimle veya ilk kullanıcı ile eşleştir
+        $fallbackId = null;
+        try {
+            $uStmt = $pdo->prepare("SELECT id FROM users WHERE name = ? LIMIT 1");
+            $uStmt->execute([$teacherName]);
+            $found = $uStmt->fetchColumn();
+            if ($found !== false) {
+                $fallbackId = (int) $found;
+            } else {
+                $first = $pdo->query("SELECT id FROM users ORDER BY id ASC LIMIT 1")->fetchColumn();
+                if ($first !== false) {
+                    $fallbackId = (int) $first;
+                }
+            }
+        } catch (Throwable $ignore) {
+            $fallbackId = null;
+        }
+
+        $stmt->execute([$studentId, $fallbackId, $teacherName, $note]);
+    }
+
+    private function renderDbError(Throwable $e): void
+    {
+        $this->view('bursluluk/db_error', [
+            'page_title' => 'Bursluluk — Bağlantı Hatası',
+            'extra_css'  => $this->extraCss(),
+            'error_msg'  => (defined('APP_DEBUG') && APP_DEBUG) ? $e->getMessage() : 'Bursluluk veritabanına (derspros_bilgetercih) bağlanılamadı.',
+            'burs_tab'   => 'index',
+            'is_burs_admin' => $this->isBursAdmin(),
+        ]);
+    }
+
+    // ================================================================
+    // 1. DASHBOARD / ÖZET (/panel/bursluluk)
+    // ================================================================
+    public function index(array $params = []): void
+    {
+        Auth::requireRole(self::STAFF_ROLES);
+
+        try {
+            $pdo = $this->db();
+        } catch (Throwable $e) {
+            $this->renderDbError($e);
+            return;
+        }
+
+        $user        = Auth::user();
+        $userId      = (int) ($user['id'] ?? 0);
+        $teacherName = trim((string) ($user['full_name'] ?? ''));
+
+        $totalStudents      = (int) $pdo->query("SELECT COUNT(*) FROM students")->fetchColumn();
+        $totalInteractions  = (int) $pdo->query("SELECT COUNT(DISTINCT student_id) FROM interviews")->fetchColumn();
+        $gorulduCount       = (int) $pdo->query("SELECT COUNT(*) FROM students WHERE goruldu = 1")->fetchColumn();
+        $registeredStudents = (int) $pdo->query("SELECT COUNT(*) FROM students WHERE kayit_durumu = 1")->fetchColumn();
+
+        $myStmt = $pdo->prepare(
+            "SELECT COUNT(DISTINCT student_id) FROM interviews WHERE user_id = ? OR (teacher_name <> '' AND teacher_name = ?)"
+        );
+        $myStmt->execute([$userId, $teacherName]);
+        $myInteractions = (int) $myStmt->fetchColumn();
+
+        $sinifler = $pdo->query(
+            "SELECT sinif, COUNT(*) AS cnt FROM students GROUP BY sinif ORDER BY sinif"
+        )->fetchAll();
+
+        // ONLY_FULL_GROUP_BY uyumlu son 50 görüşülen öğrenci listesi
+        $gorusmeler = [];
+        try {
+            $gorusmeler = $pdo->query("
+                SELECT
+                    agg.last_contact,
+                    s.id,
+                    s.ad_soyad,
+                    s.sinif,
+                    s.ucret_hepsi,
+                    s.burs_orani,
+                    s.toplam_net,
+                    s.talep_turu,
+                    s.kayit_durumu,
+                    s.kayit_turu
+                FROM (
+                    SELECT student_id, MAX(created_at) AS last_contact
+                    FROM interviews
+                    GROUP BY student_id
+                ) agg
+                JOIN students s ON s.id = agg.student_id
+                ORDER BY agg.last_contact DESC
+                LIMIT 50
+            ")->fetchAll();
+        } catch (Throwable $e) {
+            error_log('Bursluluk index gorusmeler error: ' . $e->getMessage());
+        }
+
+        $this->view('bursluluk/index', [
+            'page_title'         => 'Bursluluk Özet',
+            'extra_css'          => $this->extraCss(),
+            'burs_tab'           => 'index',
+            'is_burs_admin'      => $this->isBursAdmin(),
+            'totalStudents'      => $totalStudents,
+            'totalInteractions'  => $totalInteractions,
+            'gorulduCount'       => $gorulduCount,
+            'myInteractions'     => $myInteractions,
+            'registeredStudents' => $registeredStudents,
+            'sinifler'           => $sinifler,
+            'gorusmeler'         => $gorusmeler,
+        ]);
+    }
+
+    // ================================================================
+    // 2. ÖĞRENCİ BUL (/panel/bursluluk/ara)
+    // ================================================================
+    public function search(array $params = []): void
+    {
+        Auth::requireRole(self::STAFF_ROLES);
+
+        try {
+            $pdo = $this->db();
+        } catch (Throwable $e) {
+            $this->renderDbError($e);
+            return;
+        }
+
+        $sinif    = trim((string) ($_GET['sinif'] ?? ''));
+        $q        = trim((string) ($_GET['q'] ?? ''));
+        $students = [];
+
+        if ($sinif !== '' || mb_strlen($q) >= 1) {
+            $where  = '1=1';
+            $qParam = [];
+            if ($sinif !== '') {
+                $where   .= ' AND sinif = ?';
+                $qParam[] = $sinif;
+            }
+            if ($q !== '') {
+                $where   .= ' AND ad_soyad LIKE ?';
+                $qParam[] = '%' . $q . '%';
+            }
+            $st = $pdo->prepare("SELECT * FROM students WHERE {$where} ORDER BY sira, ad_soyad");
+            $st->execute($qParam);
+            $students = $st->fetchAll();
+        }
+
+        $sinifler = $pdo->query("SELECT DISTINCT sinif FROM students ORDER BY sinif")->fetchAll(PDO::FETCH_COLUMN);
+
+        $this->view('bursluluk/search', [
+            'page_title'    => 'Bursluluk — Öğrenci Bul',
+            'extra_css'     => $this->extraCss(),
+            'burs_tab'      => 'search',
+            'is_burs_admin' => $this->isBursAdmin(),
+            'sinif'         => $sinif,
+            'q'             => $q,
+            'students'      => $students,
+            'sinifler'      => $sinifler,
+        ]);
+    }
+
+    // ================================================================
+    // 3. ÖĞRENCİ DETAY & GÖRÜŞME CRM (/panel/bursluluk/ogrenci/{id})
+    // ================================================================
+    public function show(array $params = []): void
+    {
+        Auth::requireRole(self::STAFF_ROLES);
+
+        try {
+            $pdo = $this->db();
+        } catch (Throwable $e) {
+            $this->renderDbError($e);
+            return;
+        }
+
+        $id = (int) ($params['id'] ?? 0);
+        $st = $pdo->prepare("SELECT * FROM students WHERE id = ?");
+        $st->execute([$id]);
+        $student = $st->fetch();
+
+        if (!$student) {
+            $this->flash('error', 'Bursluluk öğrencisi bulunamadı.');
+            $this->redirect('/panel/bursluluk/ara');
+        }
+
+        $histStmt = $pdo->prepare("SELECT * FROM interviews WHERE student_id = ? ORDER BY created_at DESC");
+        $histStmt->execute([$id]);
+        $allInterviews = $histStmt->fetchAll();
+
+        $notlarListesi = [];
+        $islemLoglari  = [];
+        foreach ($allInterviews as $row) {
+            $n = (string) ($row['note'] ?? '');
+            if (
+                str_contains($n, 'Değişiklikler:') ||
+                str_contains($n, 'Fiyat Değişimi') ||
+                str_contains($n, 'KAYDEDİLDİ') ||
+                str_contains($n, 'İPTAL EDİLDİ')
+            ) {
+                $islemLoglari[] = $row;
+            } else {
+                $notlarListesi[] = $row;
+            }
+        }
+
+        $dersler  = json_decode((string) ($student['dersler'] ?? '{}'), true) ?: [];
+        $rawTotal = (float) $student['kis_ucreti'] + (float) $student['yaz_ucreti'] + (float) $student['yayin_ucreti'];
+
+        $this->view('bursluluk/student_view', [
+            'page_title'       => 'Bursluluk — ' . $student['ad_soyad'],
+            'extra_css'        => $this->extraCss(),
+            'burs_tab'         => 'search',
+            'is_burs_admin'    => $this->isBursAdmin(),
+            'can_modify'       => $this->canModifyInterview(),
+            's'                => $student,
+            'rawTotal'         => $rawTotal,
+            'dersler'          => $dersler,
+            'notlarListesi'    => $notlarListesi,
+            'islemLoglari'     => $islemLoglari,
+            'talepSecenekleri' => self::TALEP_SECENEKLERI,
+        ]);
+    }
+
+    public function handleAction(array $params = []): void
+    {
+        Auth::requireRole(self::ACTION_ROLES);
+        CSRF::verifyOrFail();
+
+        try {
+            $pdo = $this->db();
+        } catch (Throwable $e) {
+            $this->renderDbError($e);
+            return;
+        }
+
+        $id = (int) ($params['id'] ?? 0);
+        $st = $pdo->prepare("SELECT * FROM students WHERE id = ?");
+        $st->execute([$id]);
+        $s = $st->fetch();
+
+        if (!$s) {
+            $this->flash('error', 'Öğrenci bulunamadı.');
+            $this->redirect('/panel/bursluluk/ara');
+        }
+
+        $user        = Auth::user();
+        $teacherName = trim((string) ($user['full_name'] ?? 'Sistem'));
+        $teacherId   = (int) ($user['id'] ?? 0);
+        $action      = (string) ($_POST['action'] ?? 'save');
+
+        $kis   = (float) str_replace(['.', ' '], '', (string) ($_POST['kis_ucreti'] ?? $s['kis_ucreti']));
+        $burs  = (float) ($_POST['burs_orani'] ?? $s['burs_orani']);
+        $yaz   = (float) str_replace(['.', ' '], '', (string) ($_POST['yaz_ucreti'] ?? $s['yaz_ucreti']));
+        $yayin = (float) str_replace(['.', ' '], '', (string) ($_POST['yayin_ucreti'] ?? $s['yayin_ucreti']));
+        $talep = trim((string) ($_POST['talep_turu'] ?? ($s['talep_turu'] ?? '')));
+
+        $uk  = $kis - ($kis * $burs / 100);
+        $uh  = $uk + $yaz + $yayin;
+        $uyh = $uk + $yayin;
+
+        if ($action === 'seen') {
+            $this->recordInterview($pdo, $id, $teacherId, $teacherName, 'Görüşüldü (Bilgi Amaçlı)');
+            $pdo->prepare(
+                "UPDATE students
+                 SET kis_ucreti=?, burs_orani=?, ucret_kis=?, yaz_ucreti=?, yayin_ucreti=?,
+                     ucret_hepsi=?, ucret_yaz_haric=?, talep_turu=?, goruldu=1
+                 WHERE id=?"
+            )->execute([$kis, $burs, $uk, $yaz, $yayin, $uh, $uyh, $talep !== '' ? $talep : null, $id]);
+
+            $this->flash('success', 'Görüşme kaydı eklendi.');
+        } elseif ($action === 'register') {
+            $kUcret = (float) str_replace(['.', ' '], '', (string) ($_POST['kayit_ucreti'] ?? '0'));
+            $kTuru  = trim((string) ($_POST['kayit_turu'] ?? ''));
+            $kNot   = trim((string) ($_POST['new_note'] ?? ''));
+
+            $logNot = "🎉 ÖĞRENCİ KAYDEDİLDİ! [Tür: {$kTuru}] - [Ücret: " . number_format($kUcret, 0, '', '.') . " TL]";
+            if ($kNot !== '') {
+                $logNot .= " - Not: {$kNot}";
+            }
+
+            $this->recordInterview($pdo, $id, $teacherId, $teacherName, $logNot);
+            $pdo->prepare("UPDATE students SET kayit_durumu=1, kayit_ucreti=?, kayit_turu=?, goruldu=1 WHERE id=?")
+                ->execute([$kUcret, $kTuru, $id]);
+
+            $this->flash('success', 'Tebrikler! Öğrenci kaydı başarıyla oluşturuldu.');
+        } elseif ($action === 'unregister') {
+            $this->recordInterview($pdo, $id, $teacherId, $teacherName, '❌ ÖĞRENCİ KAYDI İPTAL EDİLDİ');
+            $pdo->prepare("UPDATE students SET kayit_durumu=0, kayit_ucreti=0, kayit_turu=NULL WHERE id=?")
+                ->execute([$id]);
+
+            $this->flash('info', 'Öğrencinin kaydı başarıyla iptal edildi.');
+        } elseif ($action === 'save') {
+            $changes = [];
+            if ((string) ($s['talep_turu'] ?? '') !== $talep) {
+                $changes[] = 'Talep: ' . (($s['talep_turu'] ?? '') ?: 'Belirsiz') . ' -> ' . ($talep ?: 'Belirsiz');
+            }
+            $eskiKis = (float) $s['kis_ucreti'];
+            if (abs($eskiKis - $kis) > 0.01) {
+                $changes[] = 'Kış Ücreti: ' . number_format($eskiKis, 0, '', '.') . ' -> ' . number_format($kis, 0, '', '.');
+            }
+            $eskiBurs = (float) $s['burs_orani'];
+            if (abs($eskiBurs - $burs) > 0.01) {
+                $changes[] = 'Burs Oranı: %' . $eskiBurs . ' -> %' . $burs;
+            }
+            $eskiYaz = (float) $s['yaz_ucreti'];
+            if (abs($eskiYaz - $yaz) > 0.01) {
+                $changes[] = 'Yaz Ücreti: ' . number_format($eskiYaz, 0, '', '.') . ' -> ' . number_format($yaz, 0, '', '.');
+            }
+            $eskiYayin = (float) $s['yayin_ucreti'];
+            if (abs($eskiYayin - $yayin) > 0.01) {
+                $changes[] = 'Yayın Ücreti: ' . number_format($eskiYayin, 0, '', '.') . ' -> ' . number_format($yayin, 0, '', '.');
+            }
+
+            $yeniNot = trim((string) ($_POST['new_note'] ?? ''));
+
+            if (empty($changes) && $yeniNot === '') {
+                $this->flash('info', 'Herhangi bir değişiklik yapılmadı.');
+            } else {
+                if (!empty($changes)) {
+                    $this->recordInterview($pdo, $id, $teacherId, $teacherName, 'Değişiklikler: ' . implode(', ', $changes));
+                }
+                if ($yeniNot !== '') {
+                    $this->recordInterview($pdo, $id, $teacherId, $teacherName, $yeniNot);
+                }
+                $pdo->prepare(
+                    "UPDATE students
+                     SET kis_ucreti=?, burs_orani=?, ucret_kis=?, yaz_ucreti=?, yayin_ucreti=?,
+                         ucret_hepsi=?, ucret_yaz_haric=?, talep_turu=?, goruldu=1
+                     WHERE id=?"
+                )->execute([$kis, $burs, $uk, $yaz, $yayin, $uh, $uyh, $talep !== '' ? $talep : null, $id]);
+
+                $this->flash('success', 'Değişiklikler kaydedildi.');
+            }
+        }
+
+        $this->redirect('/panel/bursluluk/ogrenci/' . $id);
+    }
+
+    // ================================================================
+    // 4. RAPORLAR (/panel/bursluluk/raporlar)
+    // ================================================================
+    public function reports(array $params = []): void
+    {
+        Auth::requireRole(self::STAFF_ROLES);
+
+        try {
+            $pdo = $this->db();
+        } catch (Throwable $e) {
+            $this->renderDbError($e);
+            return;
+        }
+
+        $tab           = (string) ($_GET['tab'] ?? 'all');
+        $tname         = trim((string) ($_GET['tname'] ?? ''));
+        $selectedSinif = trim((string) ($_GET['sinif'] ?? ''));
+
+        $allowedTabs = ['all', 'contacted', 'uncontacted', 'my_contacts', 'registered', 'teachers', 'teacher_detail'];
+        if (!in_array($tab, $allowedTabs, true)) {
+            $tab = 'all';
+        }
+
+        $sinifler = $pdo->query("SELECT DISTINCT sinif FROM students ORDER BY sinif")->fetchAll(PDO::FETCH_COLUMN);
+
+        $students    = [];
+        $teachers    = [];
+        $reportTitle = 'Tüm Öğrenciler';
+        $user        = Auth::user();
+        $userId      = (int) ($user['id'] ?? 0);
+        $teacherName = trim((string) ($user['full_name'] ?? ''));
+
+        if ($tab === 'all') {
+            $reportTitle = 'Tüm Öğrenciler';
+            $sql         = "SELECT * FROM students WHERE 1=1";
+            $qParams     = [];
+            if ($selectedSinif !== '') {
+                $sql .= " AND sinif = ?";
+                $qParams[] = $selectedSinif;
+                $reportTitle .= " ({$selectedSinif})";
+            }
+            $sql .= " ORDER BY ad_soyad";
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($qParams);
+            $students = $stmt->fetchAll();
+        } elseif ($tab === 'contacted') {
+            $reportTitle = 'Görüşülen Öğrenciler';
+            $sql         = "SELECT * FROM students WHERE goruldu = 1";
+            $qParams     = [];
+            if ($selectedSinif !== '') {
+                $sql .= " AND sinif = ?";
+                $qParams[] = $selectedSinif;
+                $reportTitle .= " ({$selectedSinif})";
+            }
+            $sql .= " ORDER BY ad_soyad";
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($qParams);
+            $students = $stmt->fetchAll();
+        } elseif ($tab === 'uncontacted') {
+            $reportTitle = 'Henüz Görüşülmeyen Öğrenciler';
+            $sql         = "SELECT * FROM students WHERE (goruldu = 0 OR goruldu IS NULL)";
+            $qParams     = [];
+            if ($selectedSinif !== '') {
+                $sql .= " AND sinif = ?";
+                $qParams[] = $selectedSinif;
+                $reportTitle .= " ({$selectedSinif})";
+            }
+            $sql .= " ORDER BY ad_soyad";
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($qParams);
+            $students = $stmt->fetchAll();
+        } elseif ($tab === 'registered') {
+            $reportTitle = 'Kayıt Olan Öğrenciler';
+            $sql         = "SELECT * FROM students WHERE kayit_durumu = 1";
+            $qParams     = [];
+            if ($selectedSinif !== '') {
+                $sql .= " AND sinif = ?";
+                $qParams[] = $selectedSinif;
+                $reportTitle .= " ({$selectedSinif})";
+            }
+            $sql .= " ORDER BY ad_soyad";
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($qParams);
+            $students = $stmt->fetchAll();
+        } elseif ($tab === 'my_contacts') {
+            $reportTitle = 'Kendi Görüştüğüm Öğrenciler';
+            $sql = "
+                SELECT s.*
+                FROM students s
+                JOIN (
+                    SELECT student_id, MAX(created_at) AS last_contact
+                    FROM interviews
+                    WHERE user_id = ? OR (teacher_name <> '' AND teacher_name = ?)
+                    GROUP BY student_id
+                ) agg ON agg.student_id = s.id
+                WHERE 1=1
+            ";
+            $qParams = [$userId, $teacherName];
+            if ($selectedSinif !== '') {
+                $sql .= " AND s.sinif = ?";
+                $qParams[] = $selectedSinif;
+                $reportTitle .= " ({$selectedSinif})";
+            }
+            $sql .= " ORDER BY agg.last_contact DESC";
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($qParams);
+            $students = $stmt->fetchAll();
+        } elseif ($tab === 'teachers') {
+            $reportTitle = 'Öğretmen Görüşme Analizi';
+            $sql = "
+                SELECT i.teacher_name, COUNT(DISTINCT i.student_id) AS total_contact
+                FROM interviews i
+                JOIN students s ON i.student_id = s.id
+                WHERE 1=1
+            ";
+            $qParams = [];
+            if ($selectedSinif !== '') {
+                $sql .= " AND s.sinif = ?";
+                $qParams[] = $selectedSinif;
+                $reportTitle .= " ({$selectedSinif})";
+            }
+            $sql .= " GROUP BY i.teacher_name ORDER BY total_contact DESC";
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($qParams);
+            $teachers = $stmt->fetchAll();
+        } elseif ($tab === 'teacher_detail') {
+            $reportTitle = ($tname !== '' ? $tname : 'Sistem/İsimsiz') . ' Tarafından Görüşülen Öğrenciler';
+            $sql = "
+                SELECT s.*
+                FROM students s
+                JOIN (
+                    SELECT student_id, MAX(created_at) AS last_contact
+                    FROM interviews
+                    WHERE teacher_name = ?
+                    GROUP BY student_id
+                ) agg ON agg.student_id = s.id
+                WHERE 1=1
+            ";
+            $qParams = [$tname];
+            if ($selectedSinif !== '') {
+                $sql .= " AND s.sinif = ?";
+                $qParams[] = $selectedSinif;
+                $reportTitle .= " ({$selectedSinif})";
+            }
+            $sql .= " ORDER BY agg.last_contact DESC";
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($qParams);
+            $students = $stmt->fetchAll();
+        }
+
+        $this->view('bursluluk/reports', [
+            'page_title'    => 'Bursluluk — Raporlar',
+            'extra_css'     => $this->extraCss(),
+            'burs_tab'      => 'reports',
+            'is_burs_admin' => $this->isBursAdmin(),
+            'tab'           => $tab,
+            'tname'         => $tname,
+            'selectedSinif' => $selectedSinif,
+            'sinifler'      => $sinifler,
+            'students'      => $students,
+            'teachers'      => $teachers,
+            'reportTitle'   => $reportTitle,
+        ]);
+    }
+
+    // ================================================================
+    // 5. ÖĞRENCİ LİSTESİ & TOPLU FİYAT (/panel/bursluluk/ogrenciler)
+    // ================================================================
+    public function students(array $params = []): void
+    {
+        Auth::requireRole(self::ADMIN_ROLES);
+
+        try {
+            $pdo = $this->db();
+        } catch (Throwable $e) {
+            $this->renderDbError($e);
+            return;
+        }
+
+        $sinif  = trim((string) ($_GET['sinif'] ?? ''));
+        $search = trim((string) ($_GET['q'] ?? ''));
+
+        $where   = '1=1';
+        $qParams = [];
+        if ($sinif !== '') {
+            $where    .= ' AND sinif = ?';
+            $qParams[] = $sinif;
+        }
+        if ($search !== '') {
+            $where    .= ' AND ad_soyad LIKE ?';
+            $qParams[] = '%' . $search . '%';
+        }
+
+        $st = $pdo->prepare("SELECT * FROM students WHERE {$where} ORDER BY sira, ad_soyad");
+        $st->execute($qParams);
+        $students = $st->fetchAll();
+
+        $sinifler = $pdo->query("SELECT DISTINCT sinif FROM students ORDER BY sinif")->fetchAll(PDO::FETCH_COLUMN);
+
+        $this->view('bursluluk/students', [
+            'page_title'    => 'Bursluluk — Öğrenci Listesi',
+            'extra_css'     => $this->extraCss(),
+            'burs_tab'      => 'students',
+            'is_burs_admin' => true,
+            'sinif'         => $sinif,
+            'search'        => $search,
+            'students'      => $students,
+            'sinifler'      => $sinifler,
+        ]);
+    }
+
+    public function bulkUpdatePrices(array $params = []): void
+    {
+        Auth::requireRole(self::ADMIN_ROLES);
+        CSRF::verifyOrFail();
+
+        try {
+            $pdo = $this->db();
+        } catch (Throwable $e) {
+            $this->renderDbError($e);
+            return;
+        }
+
+        $rawIds = $_POST['ids'] ?? [];
+        $ids    = array_values(array_filter(array_map('intval', is_array($rawIds) ? $rawIds : []), fn($v) => $v > 0));
+        $sinif  = trim((string) ($_POST['sinif'] ?? ''));
+
+        if (empty($ids)) {
+            $this->flash('error', 'Lütfen en az bir öğrenci seçin.');
+            $this->redirect('/panel/bursluluk/ogrenciler' . ($sinif !== '' ? '?sinif=' . urlencode($sinif) : ''));
+        }
+
+        $kis   = (float) ($_POST['kis_ucreti'] ?? 0);
+        $burs  = (float) ($_POST['burs_orani'] ?? 0);
+        $yaz   = (float) ($_POST['yaz_ucreti'] ?? 0);
+        $yayin = (float) ($_POST['yayin_ucreti'] ?? 0);
+        $uk    = $kis - ($kis * $burs / 100);
+        $uh    = $uk + $yaz + $yayin;
+        $uyh   = $uk + $yayin;
+
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $pdo->prepare("
+            UPDATE students
+            SET kis_ucreti = ?, burs_orani = ?, ucret_kis = ?,
+                yaz_ucreti = ?, yayin_ucreti = ?, ucret_hepsi = ?, ucret_yaz_haric = ?
+            WHERE id IN ({$placeholders})
+        ");
+        $stmt->execute(array_merge([$kis, $burs, $uk, $yaz, $yayin, $uh, $uyh], $ids));
+
+        $this->flash('success', count($ids) . ' öğrencinin fiyatları güncellendi.');
+        $this->redirect('/panel/bursluluk/ogrenciler' . ($sinif !== '' ? '?sinif=' . urlencode($sinif) : ''));
+    }
+
+    // ================================================================
+    // 6. ADMİN ÖĞRENCİ DÜZENLEME (/panel/bursluluk/ogrenci/{id}/duzenle)
+    // ================================================================
+    public function edit(array $params = []): void
+    {
+        Auth::requireRole(self::ADMIN_ROLES);
+
+        try {
+            $pdo = $this->db();
+        } catch (Throwable $e) {
+            $this->renderDbError($e);
+            return;
+        }
+
+        $id = (int) ($params['id'] ?? 0);
+        $st = $pdo->prepare("SELECT * FROM students WHERE id = ?");
+        $st->execute([$id]);
+        $student = $st->fetch();
+
+        if (!$student) {
+            $this->flash('error', 'Öğrenci bulunamadı.');
+            $this->redirect('/panel/bursluluk/ogrenciler');
+        }
+
+        $dersler = json_decode((string) ($student['dersler'] ?? '{}'), true) ?: [];
+
+        $this->view('bursluluk/student_edit', [
+            'page_title'    => 'Bursluluk Düzenle — ' . $student['ad_soyad'],
+            'extra_css'     => $this->extraCss(),
+            'burs_tab'      => 'students',
+            'is_burs_admin' => true,
+            's'             => $student,
+            'dersler'       => $dersler,
+        ]);
+    }
+
+    public function update(array $params = []): void
+    {
+        Auth::requireRole(self::ADMIN_ROLES);
+        CSRF::verifyOrFail();
+
+        try {
+            $pdo = $this->db();
+        } catch (Throwable $e) {
+            $this->renderDbError($e);
+            return;
+        }
+
+        $id = (int) ($params['id'] ?? 0);
+
+        $kis     = (float) ($_POST['kis_ucreti'] ?? 0);
+        $burs    = (float) ($_POST['burs_orani'] ?? 0);
+        $yaz     = (float) ($_POST['yaz_ucreti'] ?? 0);
+        $yayin   = (float) ($_POST['yayin_ucreti'] ?? 0);
+        $uk      = $kis - ($kis * $burs / 100);
+        $uh      = $uk + $yaz + $yayin;
+        $uyh     = $uk + $yayin;
+        $goruldu = isset($_POST['goruldu']) ? 1 : 0;
+        $detay   = trim((string) ($_POST['detay'] ?? ''));
+        $teklif  = trim((string) ($_POST['teklif'] ?? ''));
+
+        $pdo->prepare(
+            "UPDATE students
+             SET kis_ucreti=?, burs_orani=?, ucret_kis=?, yaz_ucreti=?, yayin_ucreti=?,
+                 ucret_hepsi=?, ucret_yaz_haric=?, goruldu=?, detay=?, teklif=?
+             WHERE id=?"
+        )->execute([$kis, $burs, $uk, $yaz, $yayin, $uh, $uyh, $goruldu, $detay, $teklif, $id]);
+
+        $this->flash('success', 'Öğrenci bilgileri kaydedildi.');
+        $this->redirect('/panel/bursluluk/ogrenci/' . $id . '/duzenle');
+    }
+
+    // ================================================================
+    // 7. EXCEL YÜKLE (/panel/bursluluk/excel-yukle)
+    // ================================================================
+    public function importForm(array $params = []): void
+    {
+        Auth::requireRole(self::ADMIN_ROLES);
+
+        $this->view('bursluluk/import', [
+            'page_title'    => 'Bursluluk — Excel Yükle',
+            'extra_css'     => $this->extraCss(),
+            'burs_tab'      => 'import',
+            'is_burs_admin' => true,
+        ]);
+    }
+
+    public function importUpload(array $params = []): void
+    {
+        Auth::requireRole(self::ADMIN_ROLES);
+        CSRF::verifyOrFail();
+
+        try {
+            $pdo = $this->db();
+        } catch (Throwable $e) {
+            $this->renderDbError($e);
+            return;
+        }
+
+        $sinif      = trim((string) ($_POST['sinif'] ?? ''));
+        $clearFirst = isset($_POST['clear_first']);
+        $file       = $_FILES['excel'] ?? null;
+
+        if (!$file || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            $code = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+            $this->flash('error', 'Dosya yükleme hatası! Kod: ' . $code);
+            $this->redirect('/panel/bursluluk/excel-yukle');
+        }
+
+        if ($sinif === '') {
+            $this->flash('error', 'Lütfen sınıf seçin!');
+            $this->redirect('/panel/bursluluk/excel-yukle');
+        }
+
+        try {
+            $allSheets = $this->readXlsx($file['tmp_name']);
+
+            $sheetRows = null;
+            foreach ($allSheets as $sName => $rows) {
+                if ($this->normalizeHeader($sName) === $this->normalizeHeader($sinif)) {
+                    $sheetRows = $rows;
+                    break;
+                }
+            }
+            if ($sheetRows === null && !empty($allSheets)) {
+                $sheetRows = array_values($allSheets)[0];
+            }
+            if (empty($sheetRows)) {
+                throw new RuntimeException('Excel sayfası boş.');
+            }
+
+            $headerIdx = null;
+            $rawHeader = [];
+            foreach ($sheetRows as $i => $row) {
+                foreach ($row as $val) {
+                    if (stripos((string) $val, 'AD VE SOYAD') !== false) {
+                        $headerIdx = $i;
+                        $rawHeader = $row;
+                        break 2;
+                    }
+                }
+            }
+            if ($headerIdx === null) {
+                throw new RuntimeException('"AD VE SOYAD" başlığı bulunamadı. Şablon Excel\'i kullanın.');
+            }
+
+            $maxCol = !empty($rawHeader) ? max(array_keys($rawHeader)) + 1 : 0;
+            $hdr    = [];
+            for ($ci = 0; $ci < $maxCol; $ci++) {
+                $hdr[$ci] = $this->normalizeHeader((string) ($rawHeader[$ci] ?? ''));
+            }
+
+            $colMap = [];
+            foreach ($hdr as $ci => $h) {
+                if (!isset($colMap[$h])) {
+                    $colMap[$h] = $ci;
+                }
+            }
+
+            $dersListesi  = self::SINIF_DERSLER_IMPORT[$sinif] ?? [];
+            $dersKolonlar = [];
+            foreach ($dersListesi as $ders) {
+                $dD = null;
+                $dY = null;
+                $dN = null;
+                foreach ($hdr as $ci => $h) {
+                    if ($dD === null && str_contains($h, $ders) && str_contains($h, 'DOGRU')) $dD = $ci;
+                    if ($dY === null && str_contains($h, $ders) && str_contains($h, 'YANLIS')) $dY = $ci;
+                    if ($dN === null && str_contains($h, $ders) && str_contains($h, 'NET')) $dN = $ci;
+                }
+                if ($dD !== null || $dY !== null || $dN !== null) {
+                    $dersKolonlar[$ders] = ['dogru' => $dD, 'yanlis' => $dY, 'net' => $dN];
+                }
+            }
+
+            $topDogruCol = null;
+            $topYanlisCol = null;
+            $topNetCol = null;
+            foreach ($hdr as $ci => $h) {
+                if (str_contains($h, 'TOPLAM')) {
+                    if (str_contains($h, 'DOGRU')) $topDogruCol = $ci;
+                    elseif (str_contains($h, 'YANLIS')) $topYanlisCol = $ci;
+                    elseif (str_contains($h, 'NET')) $topNetCol = $ci;
+                }
+            }
+
+            $kisCol = null;
+            $bursCol = null;
+            $yazCol = null;
+            $yayinCol = null;
+            foreach ($hdr as $ci => $h) {
+                if ($h === 'KIS' || $h === 'KIS UCRETI') $kisCol = $ci;
+                if ($h === 'BURS%') $bursCol = $ci;
+                if ($h === 'YAZ' || $h === 'YAZ UCRETI') $yazCol = $ci;
+                if ($h === 'YAYIN' || $h === 'YAYIN UCRETI') $yayinCol = $ci;
+            }
+
+            if ($clearFirst) {
+                $pdo->prepare("DELETE FROM students WHERE sinif = ?")->execute([$sinif]);
+            }
+
+            $stmt = $pdo->prepare("
+                INSERT INTO students
+                  (sinif, sira, ad_soyad, telefon, dersler,
+                   toplam_dogru, toplam_yanlis, toplam_net,
+                   kis_ucreti, burs_orani, ucret_kis,
+                   yaz_ucreti, yayin_ucreti, ucret_hepsi, ucret_yaz_haric,
+                   teklif, detay, goruldu)
+                VALUES
+                  (?, ?, ?, ?, ?,
+                   ?, ?, ?,
+                   ?, ?, ?,
+                   ?, ?, ?, ?,
+                   ?, ?, ?)
+            ");
+
+            $siraNo   = 0;
+            $imported = 0;
+            $rowCount = count($sheetRows);
+
+            for ($ri = $headerIdx + 1; $ri < $rowCount; $ri++) {
+                $row     = $sheetRows[$ri];
+                $adIdx   = $colMap['AD VE SOYAD'] ?? null;
+                $adSoyad = trim((string) ($row[$adIdx] ?? ''));
+                if ($adSoyad === '' || strtoupper($adSoyad) === 'AD VE SOYAD') {
+                    continue;
+                }
+                $siraNo++;
+
+                $sira    = $siraNo;
+                $siraIdx = $colMap['SIRALAMA'] ?? $colMap['SIRA'] ?? $colMap['NO'] ?? 0;
+                $sv      = $row[$siraIdx] ?? '';
+                if (is_numeric($sv) && (float) $sv > 0) {
+                    $sira = (int) $sv;
+                }
+
+                $telIdx = null;
+                foreach (['TELEFON', 'TEL', 'TELEOFN'] as $tk) {
+                    if (isset($colMap[$tk])) {
+                        $telIdx = $colMap[$tk];
+                        break;
+                    }
+                }
+                $tel = $telIdx !== null ? (string) ($row[$telIdx] ?? '') : '';
+
+                $dersData = [];
+                foreach ($dersListesi as $ders) {
+                    $kol = $dersKolonlar[$ders] ?? ['dogru' => null, 'yanlis' => null, 'net' => null];
+                    $d   = $kol['dogru'] !== null ? (float) ($row[$kol['dogru']] ?? 0) : 0;
+                    $y   = $kol['yanlis'] !== null ? (float) ($row[$kol['yanlis']] ?? 0) : 0;
+                    $n   = $kol['net'] !== null ? (float) ($row[$kol['net']] ?? 0) : round($d - ($y / 3), 2);
+                    $dersData[$ders] = ['dogru' => (int) $d, 'yanlis' => (int) $y, 'net' => $n];
+                }
+
+                $topD = ($topDogruCol !== null && isset($row[$topDogruCol]))
+                    ? (int) $row[$topDogruCol]
+                    : (int) array_sum(array_column($dersData, 'dogru'));
+                $topY = ($topYanlisCol !== null && isset($row[$topYanlisCol]))
+                    ? (int) $row[$topYanlisCol]
+                    : (int) array_sum(array_column($dersData, 'yanlis'));
+                $topN = ($topNetCol !== null && isset($row[$topNetCol]))
+                    ? (float) $row[$topNetCol]
+                    : (float) array_sum(array_column($dersData, 'net'));
+
+                $kis   = $kisCol !== null ? (float) ($row[$kisCol] ?? 0) : 0;
+                $burs  = $bursCol !== null ? (float) ($row[$bursCol] ?? 0) : 0;
+                $yaz   = $yazCol !== null ? (float) ($row[$yazCol] ?? 0) : 0;
+                $yayin = $yayinCol !== null ? (float) ($row[$yayinCol] ?? 0) : 0;
+                $uk    = $kis - ($kis * $burs / 100);
+                $uh    = $uk + $yaz + $yayin;
+                $uyh   = $uk + $yayin;
+
+                $teklifIdx = $colMap['TEKLIF'] ?? null;
+                $detayIdx  = $colMap['DETAY'] ?? null;
+                $teklif    = $teklifIdx !== null ? (string) ($row[$teklifIdx] ?? '') : '';
+                $detay     = $detayIdx !== null ? (string) ($row[$detayIdx] ?? '') : '';
+
+                $goruldu = 0;
+                $aVal    = $row[0] ?? '';
+                if ($aVal === '1' || strtolower((string) $aVal) === 'true') {
+                    $goruldu = 1;
+                }
+
+                $stmt->execute([
+                    $sinif, $sira, $adSoyad, $tel,
+                    json_encode($dersData, JSON_UNESCAPED_UNICODE),
+                    $topD, $topY, round($topN, 2),
+                    $kis, $burs, round($uk, 2),
+                    $yaz, $yayin, round($uh, 2), round($uyh, 2),
+                    $teklif, $detay, $goruldu,
+                ]);
+                $imported++;
+            }
+
+            $this->flash('success', $imported . ' öğrenci başarıyla yüklendi.');
+        } catch (Throwable $e) {
+            $this->flash('error', 'Hata: ' . $e->getMessage());
+        }
+
+        $this->redirect('/panel/bursluluk/excel-yukle');
+    }
+
+    // ================================================================
+    // 8. ŞABLON EXCEL İNDİR (/panel/bursluluk/sablon-indir?sinif=...)
+    // ================================================================
+    public function downloadTemplate(array $params = []): void
+    {
+        Auth::requireRole(self::ADMIN_ROLES);
+
+        $sinif   = (string) ($_GET['sinif'] ?? '9.SINIF');
+        $dersler = self::SINIF_DERSLER_TEMPLATE[$sinif] ?? self::SINIF_DERSLER_TEMPLATE['9.SINIF'];
+        if (!isset(self::SINIF_DERSLER_TEMPLATE[$sinif])) {
+            $sinif = '9.SINIF';
+        }
+
+        $contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
+<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>';
+
+        $rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>';
+
+        $wbRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>
+<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>';
+
+        $workbook = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheets><sheet name="' . htmlspecialchars($sinif, ENT_XML1, 'UTF-8') . '" sheetId="1" r:id="rId1"/></sheets>
+</workbook>';
+
+        $strings = [];
+        $addStr  = static function (string $str) use (&$strings): int {
+            $idx = array_search($str, $strings, true);
+            if ($idx === false) {
+                $strings[] = $str;
+                return count($strings) - 1;
+            }
+            return (int) $idx;
+        };
+
+        $idxSira  = $addStr('Sıralama');
+        $idxAd    = $addStr('AD VE SOYAD');
+        $idxSinif = $addStr('SINIF');
+        $idxTel   = $addStr('TELEFON');
+
+        $dersHeaders = [];
+        foreach ($dersler as $key => $label) {
+            $dersHeaders[$key] = [
+                'dogru'  => $addStr($label . ' DOĞRU'),
+                'yanlis' => $addStr($label . ' YANLIŞ'),
+                'net'    => $addStr($label . ' Net'),
+            ];
+        }
+
+        $idxTopD   = $addStr('Toplam DOĞRU');
+        $idxTopY   = $addStr('Toplam YANLIŞ');
+        $idxTopN   = $addStr('Toplam Net');
+        $idxKis    = $addStr('KIŞ');
+        $idxBurs   = $addStr('BURS%');
+        $idxUcretK = $addStr('KIŞ-BURS ÜCRETİ');
+        $idxYaz    = $addStr('YAZ');
+        $idxYayin  = $addStr('YAYIN');
+        $idxKisY   = $addStr('KIŞ+YAYIN');
+        $idxTop    = $addStr('GENEL TOPLAM');
+        $idxTek    = $addStr('TEKLİF');
+        $idxDet    = $addStr('DETAY');
+        $idxOrn1   = $addStr('ÖRNEK ÖĞRENCİ');
+        $idxSinifV = $addStr($sinif);
+
+        $ssXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="' . count($strings) . '" uniqueCount="' . count($strings) . '">';
+        foreach ($strings as $s) {
+            $ssXml .= '<si><t xml:space="preserve">' . htmlspecialchars($s, ENT_XML1, 'UTF-8') . '</t></si>';
+        }
+        $ssXml .= '</sst>';
+
+        $styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<fonts count="4">
+  <font><sz val="10"/><name val="Arial"/></font>
+  <font><sz val="10"/><b/><color rgb="FFFFFFFF"/><name val="Arial"/></font>
+  <font><sz val="10"/><b/><color rgb="FF1565C0"/><name val="Arial"/></font>
+  <font><sz val="10"/><b/><name val="Arial"/></font>
+</fonts>
+<fills count="10">
+  <fill><patternFill patternType="none"/></fill>
+  <fill><patternFill patternType="gray125"/></fill>
+  <fill><patternFill patternType="solid"><fgColor rgb="FF0D1B4B"/></patternFill></fill>
+  <fill><patternFill patternType="solid"><fgColor rgb="FF1B5E20"/></patternFill></fill>
+  <fill><patternFill patternType="solid"><fgColor rgb="FFB71C1C"/></patternFill></fill>
+  <fill><patternFill patternType="solid"><fgColor rgb="FF1565C0"/></patternFill></fill>
+  <fill><patternFill patternType="solid"><fgColor rgb="FF4A148C"/></patternFill></fill>
+  <fill><patternFill patternType="solid"><fgColor rgb="FFE65100"/></patternFill></fill>
+  <fill><patternFill patternType="solid"><fgColor rgb="FF2E7D32"/></patternFill></fill>
+  <fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFD"/></patternFill></fill>
+</fills>
+<borders count="2">
+  <border><left/><right/><top/><bottom/><diagonal/></border>
+  <border><left style="thin"><color rgb="FFCCCCCC"/></left><right style="thin"><color rgb="FFCCCCCC"/></right><top style="thin"><color rgb="FFCCCCCC"/></top><bottom style="thin"><color rgb="FFCCCCCC"/></bottom><diagonal/></border>
+</borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="10">
+  <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+  <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+  <xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+  <xf numFmtId="0" fontId="1" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+  <xf numFmtId="0" fontId="1" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+  <xf numFmtId="0" fontId="1" fillId="6" borderId="1" xfId="0" applyFont="1" applyFill="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+  <xf numFmtId="0" fontId="1" fillId="7" borderId="1" xfId="0" applyFont="1" applyFill="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+  <xf numFmtId="0" fontId="1" fillId="8" borderId="1" xfId="0" applyFont="1" applyFill="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+  <xf numFmtId="2" fontId="3" fillId="9" borderId="1" xfId="0" applyFont="1" applyFill="1"><alignment horizontal="center" vertical="center"/></xf>
+  <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0"><alignment horizontal="left" vertical="center"/></xf>
+</cellXfs>
+</styleSheet>';
+
+        $colLetter = static function (int $n): string {
+            $s = '';
+            $n++;
+            while ($n > 0) {
+                $n--;
+                $s = chr(65 + ($n % 26)) . $s;
+                $n = intdiv($n, 26);
+            }
+            return $s;
+        };
+
+        $sharedCell = static fn(int $c, int $r, int $sIdx, int $st): string =>
+            '<c r="' . $colLetter($c) . $r . '" t="s" s="' . $st . '"><v>' . $sIdx . '</v></c>';
+        $numCell = static fn(int $c, int $r, int|float $val, int $st = 0): string =>
+            '<c r="' . $colLetter($c) . $r . '" s="' . $st . '"><v>' . $val . '</v></c>';
+        $formulaCell = static fn(int $c, int $r, string $f, int $st = 0): string =>
+            '<c r="' . $colLetter($c) . $r . '" s="' . $st . '"><f>' . htmlspecialchars($f, ENT_XML1, 'UTF-8') . '</f></c>';
+
+        $cols = [
+            ['hdr' => $idxSira,  'style' => 1, 'w' => 8],
+            ['hdr' => $idxAd,    'style' => 1, 'w' => 22],
+            ['hdr' => $idxSinif, 'style' => 1, 'w' => 10],
+            ['hdr' => $idxTel,   'style' => 1, 'w' => 14],
+        ];
+        foreach ($dersler as $key => $label) {
+            $cols[] = ['hdr' => $dersHeaders[$key]['dogru'],  'style' => 2, 'w' => 9];
+            $cols[] = ['hdr' => $dersHeaders[$key]['yanlis'], 'style' => 3, 'w' => 9];
+            $cols[] = ['hdr' => $dersHeaders[$key]['net'],    'style' => 4, 'w' => 9];
+        }
+        $cols[] = ['hdr' => $idxTopD,   'style' => 5, 'w' => 11];
+        $cols[] = ['hdr' => $idxTopY,   'style' => 5, 'w' => 11];
+        $cols[] = ['hdr' => $idxTopN,   'style' => 5, 'w' => 11];
+        $cols[] = ['hdr' => $idxKis,    'style' => 6, 'w' => 11];
+        $cols[] = ['hdr' => $idxBurs,   'style' => 7, 'w' => 8];
+        $cols[] = ['hdr' => $idxUcretK, 'style' => 4, 'w' => 13];
+        $cols[] = ['hdr' => $idxYaz,    'style' => 6, 'w' => 11];
+        $cols[] = ['hdr' => $idxYayin,  'style' => 6, 'w' => 11];
+        $cols[] = ['hdr' => $idxKisY,   'style' => 4, 'w' => 12];
+        $cols[] = ['hdr' => $idxTop,    'style' => 7, 'w' => 14];
+        $cols[] = ['hdr' => $idxTek,    'style' => 6, 'w' => 18];
+        $cols[] = ['hdr' => $idxDet,    'style' => 6, 'w' => 22];
+
+        $totalCols   = count($cols);
+        $colWidthXml = '<cols>';
+        foreach ($cols as $i => $col) {
+            $colWidthXml .= '<col min="' . ($i + 1) . '" max="' . ($i + 1) . '" width="' . $col['w'] . '" customWidth="1"/>';
+        }
+        $colWidthXml .= '</cols>';
+
+        $row1 = '<row r="1" ht="36" customHeight="1">';
+        foreach ($cols as $i => $col) {
+            $row1 .= $sharedCell($i, 1, $col['hdr'], $col['style']);
+        }
+        $row1 .= '</row>';
+
+        $r    = 2;
+        $row2 = '<row r="2" ht="20">';
+        $row2 .= $numCell(0, 2, 1, 8);
+        $row2 .= $sharedCell(1, 2, $idxOrn1, 9);
+        $row2 .= $sharedCell(2, 2, $idxSinifV, 8);
+
+        $ci      = 4;
+        $dogCols = [];
+        $yanCols = [];
+        $netCols = [];
+        foreach ($dersler as $key => $label) {
+            $dogCols[] = $ci;
+            $row2 .= $numCell($ci, $r, 10, 8);
+            $ci++;
+            $yanCols[] = $ci;
+            $row2 .= $numCell($ci, $r, 2, 8);
+            $ci++;
+            $netCols[] = $ci;
+            $dL = $colLetter($ci - 2);
+            $yL = $colLetter($ci - 1);
+            $row2 .= $formulaCell($ci, $r, "{$dL}{$r}-({$yL}{$r}/3)", 8);
+            $ci++;
+        }
+
+        $topDcols = implode('+', array_map(static fn($c) => $colLetter($c) . $r, $dogCols));
+        $row2 .= $formulaCell($ci++, $r, $topDcols, 8);
+        $topYcols = implode('+', array_map(static fn($c) => $colLetter($c) . $r, $yanCols));
+        $row2 .= $formulaCell($ci++, $r, $topYcols, 8);
+        $topNcols = implode('+', array_map(static fn($c) => $colLetter($c) . $r, $netCols));
+        $row2 .= $formulaCell($ci++, $r, $topNcols, 8);
+
+        $kisR = $ci;
+        $row2 .= $numCell($ci++, $r, 60000, 8);
+        $bursR = $ci;
+        $row2 .= $numCell($ci++, $r, 50, 8);
+        $kL = $colLetter($kisR);
+        $bL = $colLetter($bursR);
+        $ukR = $ci;
+        $row2 .= $formulaCell($ci++, $r, "{$kL}{$r}-({$kL}{$r}/100*{$bL}{$r})", 8);
+        $yazR = $ci;
+        $row2 .= $numCell($ci++, $r, 30000, 8);
+        $yayinR = $ci;
+        $row2 .= $numCell($ci++, $r, 20000, 8);
+        $ukL    = $colLetter($ukR);
+        $yayinL = $colLetter($yayinR);
+        $row2 .= $formulaCell($ci++, $r, "{$ukL}{$r}+{$yayinL}{$r}", 8);
+        $yazL = $colLetter($yazR);
+        $row2 .= $formulaCell($ci++, $r, "{$ukL}{$r}+{$yazL}{$r}+{$yayinL}{$r}", 8);
+        $row2 .= '</row>';
+
+        $row3 = '<row r="3" ht="20">' . $numCell(0, 3, 2, 8);
+        for ($i = 1; $i < $totalCols; $i++) {
+            $row3 .= '<c r="' . $colLetter($i) . '3" s="8"/>';
+        }
+        $row3 .= '</row>';
+
+        $sheetXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane xSplit="4" ySplit="1" topLeftCell="E2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>
+' . $colWidthXml . '
+<sheetData>
+' . $row1 . '
+' . $row2 . '
+' . $row3 . '
+</sheetData>
+</worksheet>';
+
+        $tmpFile = tempnam(sys_get_temp_dir(), 'burs_xlsx_');
+        $zip     = new ZipArchive();
+        $zip->open($tmpFile, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        $zip->addFromString('[Content_Types].xml', $contentTypes);
+        $zip->addFromString('_rels/.rels', $rels);
+        $zip->addFromString('xl/workbook.xml', $workbook);
+        $zip->addFromString('xl/_rels/workbook.xml.rels', $wbRels);
+        $zip->addFromString('xl/sharedStrings.xml', $ssXml);
+        $zip->addFromString('xl/styles.xml', $styles);
+        $zip->addFromString('xl/worksheets/sheet1.xml', $sheetXml);
+        $zip->close();
+
+        $filename = $sinif . '_SABLON.xlsx';
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Content-Length: ' . filesize($tmpFile));
+        header('Cache-Control: no-cache');
+        readfile($tmpFile);
+        @unlink($tmpFile);
+        exit;
+    }
+
+    // ================================================================
+    // 9. SINIF ADI DÜZENLE (/panel/bursluluk/sinif-duzenle)
+    // ================================================================
+    public function classesForm(array $params = []): void
+    {
+        Auth::requireRole(self::ADMIN_ROLES);
+
+        try {
+            $pdo = $this->db();
+        } catch (Throwable $e) {
+            $this->renderDbError($e);
+            return;
+        }
+
+        $siniflar = $pdo->query("SELECT sinif, COUNT(*) AS sayi FROM students GROUP BY sinif ORDER BY sinif")->fetchAll();
+
+        $this->view('bursluluk/classes', [
+            'page_title'    => 'Bursluluk — Sınıf Adı Düzenle',
+            'extra_css'     => $this->extraCss(),
+            'burs_tab'      => 'classes',
+            'is_burs_admin' => true,
+            'siniflar'      => $siniflar,
+        ]);
+    }
+
+    public function renameClass(array $params = []): void
+    {
+        Auth::requireRole(self::ADMIN_ROLES);
+        CSRF::verifyOrFail();
+
+        try {
+            $pdo = $this->db();
+        } catch (Throwable $e) {
+            $this->renderDbError($e);
+            return;
+        }
+
+        $eski = trim((string) ($_POST['eski_ad'] ?? ''));
+        $yeni = trim((string) ($_POST['yeni_ad'] ?? ''));
+
+        if ($eski === '' || $yeni === '' || $eski === $yeni) {
+            $this->flash('error', 'Geçerli bir eski ve yeni sınıf adı girin.');
+            $this->redirect('/panel/bursluluk/sinif-duzenle');
+        }
+
+        $cStmt = $pdo->prepare("SELECT COUNT(*) FROM students WHERE sinif = ?");
+        $cStmt->execute([$eski]);
+        $num = (int) $cStmt->fetchColumn();
+
+        if ($num > 0) {
+            $pdo->prepare("UPDATE students SET sinif = ? WHERE sinif = ?")->execute([$yeni, $eski]);
+            $this->flash('success', "{$num} öğrencinin sınıfı '{$eski}' yerine '{$yeni}' olarak güncellendi.");
+        } else {
+            $this->flash('error', "'{$eski}' adında bir sınıf bulunamadı.");
+        }
+
+        $this->redirect('/panel/bursluluk/sinif-duzenle');
+    }
+
+    // ================================================================
+    // PRIVATE HELPERS (XLSX Reader)
+    // ================================================================
+    private function normalizeHeader(string $str): string
+    {
+        $str = mb_strtoupper(trim($str), 'UTF-8');
+        return strtr($str, [
+            'Ç' => 'C', 'ç' => 'c', 'Ğ' => 'G', 'ğ' => 'g',
+            'İ' => 'I', 'ı' => 'i', 'Ö' => 'O', 'ö' => 'o',
+            'Ş' => 'S', 'ş' => 's', 'Ü' => 'U', 'ü' => 'u',
+        ]);
+    }
+
+    private function readXlsx(string $filepath): array
+    {
+        $zip = new ZipArchive();
+        if ($zip->open($filepath) !== true) {
+            throw new RuntimeException('Excel dosyası açılamadı.');
+        }
+
+        $shared = [];
+        $ssRaw  = $zip->getFromName('xl/sharedStrings.xml');
+        if ($ssRaw) {
+            $ss = new SimpleXMLElement($ssRaw);
+            foreach ($ss->si as $si) {
+                if (isset($si->t)) {
+                    $shared[] = (string) $si->t;
+                } else {
+                    $t = '';
+                    foreach ($si->r as $r) {
+                        if (isset($r->t)) $t .= (string) $r->t;
+                    }
+                    $shared[] = $t;
+                }
+            }
+        }
+
+        $wbRaw     = $zip->getFromName('xl/workbook.xml');
+        $wb        = new SimpleXMLElement($wbRaw);
+        $sheetRIds = [];
+        foreach ($wb->sheets->sheet as $sh) {
+            $rAttr = $sh->attributes('r', true);
+            $sheetRIds[(string) $sh['name']] = (string) $rAttr['id'];
+        }
+
+        $relRaw  = $zip->getFromName('xl/_rels/workbook.xml.rels');
+        $relXml  = new SimpleXMLElement($relRaw);
+        $rIdPath = [];
+        foreach ($relXml->Relationship as $r) {
+            $t = (string) $r['Target'];
+            if (str_contains($t, 'worksheets/') && !str_contains($t, 'xl/')) {
+                $t = 'xl/' . $t;
+            }
+            $rIdPath[(string) $r['Id']] = $t;
+        }
+
+        $result = [];
+        foreach ($sheetRIds as $shName => $rId) {
+            $path = $rIdPath[$rId] ?? null;
+            if (!$path) continue;
+            $raw = $zip->getFromName($path);
+            if (!$raw) continue;
+
+            $shXml = new SimpleXMLElement($raw);
+            $rows  = [];
+            foreach ($shXml->sheetData->row as $rowEl) {
+                $rowArr = [];
+                foreach ($rowEl->c as $cell) {
+                    $ref = (string) $cell['r'];
+                    preg_match('/^([A-Z]+)/i', $ref, $m);
+                    $colLetter = strtoupper($m[1] ?? 'A');
+                    $idx       = 0;
+                    for ($i = 0; $i < strlen($colLetter); $i++) {
+                        $idx = $idx * 26 + (ord($colLetter[$i]) - 64);
+                    }
+                    $idx--;
+                    $t = (string) $cell['t'];
+                    $v = isset($cell->v) ? (string) $cell->v : '';
+                    if ($t === 's') {
+                        $v = $shared[(int) $v] ?? '';
+                    }
+                    $rowArr[$idx] = $v;
+                }
+                $rows[] = $rowArr;
+            }
+            $result[$shName] = $rows;
+        }
+        $zip->close();
+        return $result;
+    }
+}

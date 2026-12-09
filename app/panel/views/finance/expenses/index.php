@@ -1,0 +1,192 @@
+<?php /* Gider Listesi */ ?>
+
+<div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
+    <div>
+        <h1 style="font-size:1.375rem;font-weight:700;margin:0">Giderler</h1>
+        <div class="text-sm text-muted"><?= $total ?> kayıt</div>
+    </div>
+    <?php if ($canCreate): ?>
+    <button class="btn btn-primary" data-modal-open="addExpenseModal">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        Gider Ekle
+    </button>
+    <?php endif; ?>
+</div>
+
+<!-- Filtre -->
+<form method="GET" action="<?= $base ?>/panel/giderler" class="card mb-4" style="padding:1rem">
+    <div class="d-flex" style="gap:.75rem;flex-wrap:wrap;align-items:flex-end">
+        <div style="flex:2;min-width:160px">
+            <label class="form-label">Ara</label>
+            <input type="text" name="ara" value="<?= htmlspecialchars($search) ?>"
+                   class="form-control" placeholder="Açıklama, tedarikçi...">
+        </div>
+        <div style="flex:1;min-width:140px">
+            <label class="form-label">Kategori</label>
+            <select name="kategori" class="form-control">
+                <option value="0">Tüm Kategoriler</option>
+                <?php foreach ($categories as $cat): ?>
+                <option value="<?= $cat['id'] ?>" <?= $categoryId == $cat['id'] ? 'selected' : '' ?>>
+                    <?= htmlspecialchars($cat['name']) ?>
+                </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <div style="flex:1;min-width:120px">
+            <label class="form-label">Ay</label>
+            <input type="month" name="ay" value="<?= htmlspecialchars($month) ?>" class="form-control">
+        </div>
+        <div>
+            <button type="submit" class="btn btn-primary">Filtrele</button>
+            <a href="<?= $base ?>/panel/giderler" class="btn btn-secondary">Temizle</a>
+        </div>
+    </div>
+</form>
+
+<!-- Son 12 Ay Mini Bar -->
+<?php if (!empty($monthlySums)): ?>
+<div class="card mb-4">
+    <div class="card-header"><h2 class="card-title">Aylık Gider Trendi</h2></div>
+    <div class="card-body">
+        <?php
+        $maxSum = max(array_values($monthlySums)) ?: 1;
+        $sums   = array_reverse($monthlySums, true);
+        ?>
+        <div style="display:flex;gap:.75rem;align-items:flex-end;height:80px;overflow-x:auto">
+        <?php foreach ($sums as $ay => $toplam):
+            $h = round($toplam / $maxSum * 64);
+        ?>
+            <div style="flex:1;min-width:32px;display:flex;flex-direction:column;align-items:center;gap:.25rem">
+                <div style="font-size:.6rem;color:var(--text-muted)">₺<?= number_format($toplam/1000,0)?>K</div>
+                <div title="<?= $ay ?>: ₺<?= number_format($toplam,0,',','.') ?>"
+                     style="width:100%;height:<?= max(4,$h) ?>px;background:var(--danger);border-radius:3px 3px 0 0;min-height:4px"></div>
+                <div style="font-size:.6rem;color:var(--text-muted)"><?= substr($ay,5) ?></div>
+            </div>
+        <?php endforeach; ?>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
+<!-- Tablo -->
+<div class="card">
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Tarih</th>
+                    <th>Kategori</th>
+                    <th>Açıklama</th>
+                    <th>Tedarikçi</th>
+                    <th>Tutar</th>
+                    <th>Yöntem</th>
+                    <th>Kaydeden</th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php
+            $methodMap = ['nakit'=>'Nakit','kart'=>'Kart','havale'=>'Havale','eft'=>'EFT','diger'=>'Diğer'];
+            if (empty($expenses)): ?>
+                <tr><td colspan="7">
+                    <div class="empty-state"><p>Gider kaydı bulunamadı.</p></div>
+                </td></tr>
+            <?php else: foreach ($expenses as $e): ?>
+                <tr>
+                    <td class="nowrap"><?= date('d.m.Y', strtotime($e['expense_date'])) ?></td>
+                    <td>
+                        <?php if ($e['category_name']): ?>
+                        <span class="badge badge-purple no-dot"><?= htmlspecialchars($e['category_name']) ?></span>
+                        <?php else: ?>
+                        <span class="text-muted">—</span>
+                        <?php endif; ?>
+                    </td>
+                    <td class="text-sm"><?= htmlspecialchars($e['description'] ?? '—') ?></td>
+                    <td class="text-muted text-sm"><?= htmlspecialchars($e['vendor'] ?? '—') ?></td>
+                    <td class="fw-700">₺<?= number_format($e['amount'], 2, ',', '.') ?></td>
+                    <td class="text-muted text-sm">
+                        <?= $e['payment_method'] ? ($methodMap[$e['payment_method']] ?? $e['payment_method']) : '—' ?>
+                    </td>
+                    <td class="text-muted text-sm">
+                        <?= $e['entered_by_first'] ? htmlspecialchars($e['entered_by_first'].' '.$e['entered_by_last']) : '—' ?>
+                    </td>
+                </tr>
+            <?php endforeach; endif; ?>
+            </tbody>
+        </table>
+    </div>
+
+    <?php if ($totalPages > 1): ?>
+    <div class="card-footer d-flex align-center justify-between">
+        <div class="text-sm text-muted">Sayfa <?= $page ?> / <?= $totalPages ?></div>
+        <div class="d-flex" style="gap:.375rem">
+            <?php for ($p = max(1,$page-2); $p <= min($totalPages,$page+2); $p++): ?>
+            <a href="<?= $base ?>/panel/giderler?sayfa=<?= $p ?>&kategori=<?= $categoryId ?>&ay=<?= $month ?>&ara=<?= urlencode($search) ?>"
+               class="btn btn-sm <?= $p === $page ? 'btn-primary' : 'btn-secondary' ?>"><?= $p ?></a>
+            <?php endfor; ?>
+        </div>
+    </div>
+    <?php endif; ?>
+</div>
+
+<!-- Modal: Gider Ekle -->
+<?php if ($canCreate): ?>
+<div id="addExpenseModal" class="modal-backdrop">
+    <div class="modal" style="max-width:480px">
+        <div class="modal-header">
+            <h3 class="modal-title">Yeni Gider Ekle</h3>
+            <button class="modal-close" data-modal-close="addExpenseModal">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+        </div>
+        <form method="POST" action="<?= $base ?>/panel/gider/kaydet">
+            <?= CSRF::field() ?>
+            <div class="modal-body" style="display:flex;flex-direction:column;gap:.875rem">
+                <div class="form-row cols-2">
+                    <div class="form-group">
+                        <label class="form-label">Tutar (₺) <span class="req">*</span></label>
+                        <input type="number" name="amount" class="form-control" step="0.01" min="0.01" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Tarih</label>
+                        <input type="date" name="expense_date" class="form-control" value="<?= date('Y-m-d') ?>">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Kategori</label>
+                    <select name="category_id" class="form-control">
+                        <option value="">— Seçiniz —</option>
+                        <?php foreach ($categories as $cat): ?>
+                        <option value="<?= $cat['id'] ?>"><?= htmlspecialchars($cat['name']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Açıklama</label>
+                    <input type="text" name="description" class="form-control" placeholder="Gider açıklaması...">
+                </div>
+                <div class="form-row cols-2">
+                    <div class="form-group">
+                        <label class="form-label">Tedarikçi / Kişi</label>
+                        <input type="text" name="vendor" class="form-control">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Ödeme Yöntemi</label>
+                        <select name="payment_method" class="form-control">
+                            <option value="">— Seçiniz —</option>
+                            <option value="nakit">Nakit</option>
+                            <option value="kart">Kart</option>
+                            <option value="havale">Havale</option>
+                            <option value="eft">EFT</option>
+                            <option value="diger">Diğer</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-modal-close="addExpenseModal">İptal</button>
+                <button type="submit" class="btn btn-primary">Kaydet</button>
+            </div>
+        </form>
+    </div>
+</div>
+<?php endif; ?>

@@ -1,0 +1,36 @@
+# .claudeignore
+
+# Versiyon Kontrol
+.git/
+.gitignore
+
+# Bağımlılıklar (İleride eklenirse diye)
+node_modules/
+vendor/
+
+# Hassas Veriler ve Yapılandırmalar
+.env
+config/database.php
+*.pem
+*.key
+
+# Medya ve Yüklemeler (AI'nin resimleri okumasına gerek yok)
+assets/uploads/
+assets/images/
+assets/videos/
+*.jpg
+*.jpeg
+*.png
+*.gif
+*.mp4
+*.pdf
+
+# Loglar ve Çıktılar
+*.log
+error_log
+logs/
+*.sql
+
+# İşletim Sistemi Dosyaları
+.DS_Store
+Thumbs.db

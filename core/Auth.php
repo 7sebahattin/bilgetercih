@@ -1,0 +1,512 @@
+<?php
+/**
+ * Auth — Kimlik Doğrulama ve Yetkilendirme
+ *
+ * Kullanım:
+ *   Auth::attempt($identifier, $password)  → giriş dene
+ *   Auth::check()                          → oturum var mı?
+ *   Auth::user()                           → mevcut kullanıcı dizisi
+ *   Auth::role()                           → rol adı (string)
+ *   Auth::hasRole(['admin','yonetici'])     → rol kontrolü
+ *   Auth::id()                             → kullanıcı ID'si
+ *   Auth::require()                        → giriş yoksa /panel/giris'e yönlendir
+ *   Auth::requireRole('admin')             → rol yoksa /panel/yetkisiz'e yönlendir
+ *   Auth::logout()                         → çıkış + token sil
+ */
+class Auth
+{
+    // ----------------------------------------------------------------
+    // ACL — Request-scope permission cache
+    // ----------------------------------------------------------------
+
+    /** [userId => ['module_action' => bool]] */
+    private static array $_permCache = [];
+
+    // ----------------------------------------------------------------
+    // GİRİŞ DENEME
+    // ----------------------------------------------------------------
+
+    /**
+     * @return true|false|'rate_limited'
+     */
+    public static function attempt(string $identifier, string $password, bool $remember = false): bool|string
+    {
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+
+        if (RateLimit::isBlocked($ip)) {
+            return 'rate_limited';
+        }
+
+        $db   = Database::getInstance()->getConnection();
+        $stmt = $db->prepare("
+            SELECT u.*, r.name AS role_name, r.label AS role_label, r.dashboard_path
+            FROM users u
+            JOIN roles r ON r.id = u.role_id
+            WHERE (u.tc_no = :id OR u.username = :id2 OR u.email = :id3)
+              AND u.status = 'active'
+            LIMIT 1
+        ");
+        $stmt->execute([':id' => $identifier, ':id2' => $identifier, ':id3' => $identifier]);
+        $user = $stmt->fetch();
+
+        if (!$user || !password_verify($password, $user['password_hash'])) {
+            self::auditLog(null, 'LOGIN_FAILED', 'auth', $identifier);
+            RateLimit::recordFail($ip);
+            return false;
+        }
+
+        // Oturum sabitleme saldırısını engelle
+        session_regenerate_id(true);
+
+        $_SESSION['auth'] = [
+            'id'                  => (int) $user['id'],
+            'role_id'             => (int) $user['role_id'],
+            'role_name'           => $user['role_name'],
+            'role_label'          => $user['role_label'],
+            'first_name'          => $user['first_name'],
+            'last_name'           => $user['last_name'],
+            'full_name'           => $user['first_name'] . ' ' . $user['last_name'],
+            'dashboard'           => $user['dashboard_path'],
+            'must_change_password'=> !empty($user['must_change_password']),
+        ];
+
+        // "Beni Hatırla" token
+        if ($remember) {
+            self::createRememberToken((int) $user['id']);
+        }
+
+        // Son giriş güncelle
+        $db->prepare("UPDATE users SET last_login_at = NOW() WHERE id = ?")
+           ->execute([$user['id']]);
+
+        self::auditLog((int) $user['id'], 'LOGIN', 'auth', $user['role_name']);
+        RateLimit::clearFails($ip);
+
+        return true;
+    }
+
+    // ----------------------------------------------------------------
+    // OTURUM KONTROL
+    // ----------------------------------------------------------------
+
+    public static function check(): bool
+    {
+        if (isset($_SESSION['auth']['id'])) {
+            return true;
+        }
+
+        // "Beni Hatırla" cookie kontrolü
+        if (!empty($_COOKIE['bt_remember'])) {
+            return self::loginFromCookie($_COOKIE['bt_remember']);
+        }
+
+        return false;
+    }
+
+    /** Mevcut kullanıcı verisini döndürür (check() çağrısından sonra güvenli) */
+    public static function user(): ?array
+    {
+        return self::check() ? ($_SESSION['auth'] ?? null) : null;
+    }
+
+    public static function id(): ?int
+    {
+        return self::check() ? (int) $_SESSION['auth']['id'] : null;
+    }
+
+    public static function role(): ?string
+    {
+        return self::check() ? ($_SESSION['auth']['role_name'] ?? null) : null;
+    }
+
+    /** Tek veya birden fazla rolü kontrol eder */
+    public static function hasRole(string|array $roles): bool
+    {
+        if (!self::check()) {
+            return false;
+        }
+        return in_array($_SESSION['auth']['role_name'], (array) $roles, true);
+    }
+
+    // ----------------------------------------------------------------
+    // GUARD HELPERları (Controller'larda kısa kullanım)
+    // ----------------------------------------------------------------
+
+    /** Giriş yoksa login sayfasına yönlendir */
+    public static function require(string $redirect = '/panel/giris'): void
+    {
+        if (!self::check()) {
+            if (!self::isAjax()) {
+                $_SESSION['intended_url'] = $_SERVER['REQUEST_URI'] ?? '';
+                header('Location: ' . self::prefixBase($redirect));
+            } else {
+                http_response_code(401);
+                header('Content-Type: application/json');
+                echo json_encode(['error' => 'Oturum süresi doldu.', 'redirect' => $redirect]);
+            }
+            exit;
+        }
+    }
+
+    /** Belirli rol(ler) yoksa yetkisiz sayfasına yönlendir */
+    public static function requireRole(string|array $roles, string $redirect = '/panel/yetkisiz'): void
+    {
+        self::require();
+        if (!self::hasRole($roles)) {
+            if (!self::isAjax()) {
+                header('Location: ' . self::prefixBase($redirect));
+            } else {
+                http_response_code(403);
+                header('Content-Type: application/json');
+                echo json_encode(['error' => 'Bu işlem için yetkiniz yok.']);
+            }
+            exit;
+        }
+    }
+
+    /**
+     * Rol VEYA bireysel GRANT yetkisi varsa erişim izni verir.
+     *
+     * Kullanım: Admin panelinden belirli bir kullanıcıya ekstra yetki
+     * verildiğinde requireRole bloğunu aşmasını sağlar.
+     *
+     * Örnek: Auth::requireRoleOrGrant(['admin','yonetici'], 'exams_create');
+     */
+    public static function requireRoleOrGrant(
+        string|array $roles,
+        string       $permission,
+        string       $redirect = '/panel/yetkisiz'
+    ): void {
+        self::require();
+        if (self::hasRole($roles)) return;
+        if (self::hasExplicitGrant($permission)) return;
+
+        if (!self::isAjax()) {
+            header('Location: ' . self::prefixBase($redirect));
+        } else {
+            http_response_code(403);
+            header('Content-Type: application/json');
+            echo json_encode(['error' => 'Bu işlem için yetkiniz yok.']);
+        }
+        exit;
+    }
+
+    /**
+     * Kullanıcının user_permissions tablosunda aktif GRANT kaydı var mı?
+     * (Rol bazlı yetkiler sayılmaz — yalnızca bireysel atamalar)
+     */
+    public static function hasExplicitGrant(string $permission, ?int $userId = null): bool
+    {
+        $userId ??= self::id();
+        if (!$userId) return false;
+
+        try {
+            $db   = Database::getInstance()->getConnection();
+            $stmt = $db->prepare("
+                SELECT COUNT(*) FROM user_permissions up
+                JOIN permissions p ON p.id = up.permission_id
+                WHERE up.user_id = ?
+                  AND CONCAT(p.module,'_',p.action) = ?
+                  AND up.type = 'grant'
+                  AND (up.expires_at IS NULL OR up.expires_at > NOW())
+            ");
+            $stmt->execute([$userId, $permission]);
+            return (int) $stmt->fetchColumn() > 0;
+        } catch (\Exception $e) {
+            return false;
+        }
+    }
+
+    /**
+     * Granüler yetki yoksa yetkisiz sayfasına yönlendir.
+     * Controller action başında Auth::requireRole() sonrasında kullanılır.
+     */
+    public static function requirePermission(string $permission, string $redirect = '/panel/yetkisiz'): void
+    {
+        if (!self::can($permission)) {
+            if (!self::isAjax()) {
+                header('Location: ' . self::prefixBase($redirect));
+            } else {
+                http_response_code(403);
+                header('Content-Type: application/json');
+                echo json_encode(['error' => 'Bu işlem için yetkiniz yok.']);
+            }
+            exit;
+        }
+    }
+
+    // ----------------------------------------------------------------
+    // ÇIKIŞ
+    // ----------------------------------------------------------------
+
+    public static function logout(): void
+    {
+        if (self::check()) {
+            self::auditLog(self::id(), 'LOGOUT', 'auth');
+        }
+
+        // Remember me token'ı temizle
+        if (!empty($_COOKIE['bt_remember'])) {
+            try {
+                $db = Database::getInstance()->getConnection();
+                $db->prepare("DELETE FROM user_sessions WHERE session_token = ?")
+                   ->execute([$_COOKIE['bt_remember']]);
+            } catch (Exception $e) { /* devam et */ }
+
+            setcookie('bt_remember', '', [
+                'expires'  => time() - 3600,
+                'path'     => '/',
+                'httponly' => true,
+                'samesite' => 'Lax',
+            ]);
+        }
+
+        $_SESSION = [];
+        if (ini_get('session.use_cookies')) {
+            $params = session_get_cookie_params();
+            setcookie(session_name(), '', time() - 42000,
+                $params['path'], $params['domain'],
+                $params['secure'], $params['httponly']
+            );
+        }
+        session_destroy();
+    }
+
+    // ----------------------------------------------------------------
+    // ACL — GRANULAR PERMISSION CHECK
+    // ----------------------------------------------------------------
+
+    /**
+     * Kullanıcının belirtilen yetkiye sahip olup olmadığını kontrol eder.
+     *
+     * Değerlendirme sırası:
+     *   1. Giriş yoksa                                   → false
+     *   2. Rol = 'admin'                                 → true  (God Mode)
+     *   3. user_permissions'da DENY kaydı varsa          → false (rol yetki verse bile)
+     *   4. user_permissions'da GRANT kaydı varsa         → true  (role bakılmaz)
+     *   5. role_permissions'da bu rol yetkisi varsa      → true
+     *   6. Hiçbiri                                       → false
+     *
+     * @param string   $permission  'module_action' biçimi, örn: 'finance_delete'
+     * @param int|null $userId      NULL ise oturumdaki kullanıcı
+     */
+    public static function can(string $permission, ?int $userId = null): bool
+    {
+        $userId ??= self::id();
+        if (!$userId) return false;
+
+        // Admin her zaman yetkili (DB sorgusu yok)
+        $role = ($userId === self::id())
+            ? self::role()
+            : self::roleOf($userId);
+
+        if ($role === 'admin') return true;
+
+        // Cache hit
+        if (array_key_exists($permission, self::$_permCache[$userId] ?? [])) {
+            return self::$_permCache[$userId][$permission];
+        }
+
+        // Tüm yetkileri yükle (request başına 1 kez)
+        self::loadPermissions($userId);
+
+        return self::$_permCache[$userId][$permission] ?? false;
+    }
+
+    /** Alias — view template'lerinde daha okunabilir */
+    public static function hasPermission(string $permission, ?int $userId = null): bool
+    {
+        return self::can($permission, $userId);
+    }
+
+    /**
+     * Kullanıcının tüm yetkilerini tek bir DB turu ile cache'e yükler.
+     * Aynı request içinde aynı userId için en fazla 1 kez çalışır.
+     */
+    public static function loadPermissions(int $userId): void
+    {
+        if (isset(self::$_permCache[$userId])) return;
+
+        self::$_permCache[$userId] = [];
+
+        try {
+            $db = Database::getInstance()->getConnection();
+
+            // 1. Rol bazlı yetkiler
+            $stmt = $db->prepare("
+                SELECT CONCAT(p.module,'_',p.action) AS slug
+                FROM role_permissions rp
+                JOIN permissions p ON p.id = rp.permission_id
+                JOIN users u       ON u.role_id = rp.role_id
+                WHERE u.id = ?
+            ");
+            $stmt->execute([$userId]);
+            foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) as $slug) {
+                self::$_permCache[$userId][$slug] = true;
+            }
+        } catch (\Exception $e) {
+            error_log('Auth::loadPermissions role query error: ' . $e->getMessage());
+        }
+
+        try {
+            $db = Database::getInstance()->getConnection();
+
+            // 2. Kullanıcıya özel istisnalar
+            $stmt = $db->prepare("
+                SELECT CONCAT(p.module,'_',p.action) AS slug, up.type
+                FROM user_permissions up
+                JOIN permissions p ON p.id = up.permission_id
+                WHERE up.user_id = ?
+            ");
+            $stmt->execute([$userId]);
+            foreach ($stmt->fetchAll() as $row) {
+                self::$_permCache[$userId][$row['slug']] = ($row['type'] === 'grant');
+            }
+        } catch (\Exception $e) {
+            error_log('Auth::loadPermissions user_permissions query error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Permission cache'ini temizle.
+     * Yetki kaydet/sil/rol-değişikliği sonrası çağrılmalı.
+     *
+     * @param int|null $userId  NULL = tüm cache temizle
+     */
+    public static function flushPermissionCache(?int $userId = null): void
+    {
+        if ($userId !== null) {
+            unset(self::$_permCache[$userId]);
+        } else {
+            self::$_permCache = [];
+        }
+    }
+
+    /**
+     * Kullanıcı başka bir kullanıcının rolünü kontrol etmek için.
+     * (Örn: Admin bir öğretmenin yetkisini sorgularken)
+     */
+    private static function roleOf(int $userId): ?string
+    {
+        try {
+            $db   = Database::getInstance()->getConnection();
+            $stmt = $db->prepare(
+                "SELECT r.name FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? LIMIT 1"
+            );
+            $stmt->execute([$userId]);
+            return $stmt->fetchColumn() ?: null;
+        } catch (\Exception $e) {
+            return null;
+        }
+    }
+
+    // ----------------------------------------------------------------
+    // PRIVATE — YARDIMCI METODLAR
+    // ----------------------------------------------------------------
+
+    private static function createRememberToken(int $userId): void
+    {
+        try {
+            $token   = bin2hex(random_bytes(32));
+            $expires = date('Y-m-d H:i:s', strtotime('+30 days'));
+
+            $db = Database::getInstance()->getConnection();
+            $db->prepare("
+                INSERT INTO user_sessions (user_id, session_token, ip_address, user_agent, expires_at)
+                VALUES (?, ?, ?, ?, ?)
+            ")->execute([
+                $userId,
+                $token,
+                $_SERVER['REMOTE_ADDR'] ?? '',
+                substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500),
+                $expires,
+            ]);
+
+            setcookie('bt_remember', $token, [
+                'expires'  => strtotime('+30 days'),
+                'path'     => '/',
+                'httponly' => true,
+                'samesite' => 'Lax',
+                'secure'   => isset($_SERVER['HTTPS']),
+            ]);
+        } catch (Exception $e) { /* token oluşturulamazsa devam et */ }
+    }
+
+    private static function loginFromCookie(string $token): bool
+    {
+        try {
+            $db   = Database::getInstance()->getConnection();
+            $stmt = $db->prepare("
+                SELECT us.user_id, u.status, u.first_name, u.last_name, u.role_id,
+                       r.name AS role_name, r.label AS role_label, r.dashboard_path
+                FROM user_sessions us
+                JOIN users u ON u.id = us.user_id
+                JOIN roles r ON r.id = u.role_id
+                WHERE us.session_token = ?
+                  AND us.expires_at > NOW()
+                  AND u.status = 'active'
+                LIMIT 1
+            ");
+            $stmt->execute([$token]);
+            $row = $stmt->fetch();
+
+            if (!$row) {
+                return false;
+            }
+
+            session_regenerate_id(true);
+            $_SESSION['auth'] = [
+                'id'         => (int) $row['user_id'],
+                'role_id'    => (int) $row['role_id'],
+                'role_name'  => $row['role_name'],
+                'role_label' => $row['role_label'],
+                'first_name' => $row['first_name'],
+                'last_name'  => $row['last_name'],
+                'full_name'  => $row['first_name'] . ' ' . $row['last_name'],
+                'dashboard'  => $row['dashboard_path'],
+            ];
+
+            $db->prepare("UPDATE user_sessions SET last_used_at = NOW() WHERE session_token = ?")
+               ->execute([$token]);
+            $db->prepare("UPDATE users SET last_login_at = NOW() WHERE id = ?")
+               ->execute([$row['user_id']]);
+
+            return true;
+
+        } catch (Exception $e) {
+            return false;
+        }
+    }
+
+    private static function isAjax(): bool
+    {
+        return strtolower($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'xmlhttprequest';
+    }
+
+    private static function prefixBase(string $url): string
+    {
+        if (str_starts_with($url, '/') && defined('APP_BASE') && APP_BASE !== '') {
+            return APP_BASE . $url;
+        }
+        return $url;
+    }
+
+    private static function auditLog(?int $userId, string $action, string $module, ?string $extra = null): void
+    {
+        try {
+            $db = Database::getInstance()->getConnection();
+            $db->prepare("
+                INSERT INTO audit_logs (user_id, role_name, action, module, target_type, ip_address, user_agent)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            ")->execute([
+                $userId,
+                $_SESSION['auth']['role_name'] ?? null,
+                $action,
+                $module,
+                $extra,
+                $_SERVER['REMOTE_ADDR'] ?? '',
+                substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500),
+            ]);
+        } catch (Exception $e) { /* log hatası sistemi durdurmamalı */ }
+    }
+}

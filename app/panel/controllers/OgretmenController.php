@@ -1,0 +1,70 @@
+<?php
+class OgretmenController extends PanelController
+{
+    public function index(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'ogretmen']);
+        $db        = Database::getInstance()->getConnection();
+        $teacherId = Auth::id();
+
+        // Bugünkü dersler
+        $dayOfWeek = (int) date('N'); // 1=Pzt
+        $todaySchedule = $db->prepare("
+            SELECT cs.*, c.name AS class_name, co.name AS course_name, co.color_hex
+            FROM class_schedules cs
+            JOIN classes c  ON c.id  = cs.class_id
+            JOIN courses co ON co.id = cs.course_id
+            WHERE cs.teacher_id   = ?
+              AND cs.day_of_week   = ?
+              AND cs.is_active     = 1
+              AND cs.academic_year = (SELECT setting_value FROM system_settings WHERE setting_key='academic_year')
+            ORDER BY cs.time_start
+        ");
+        $todaySchedule->execute([$teacherId, $dayOfWeek]);
+
+        // Bekleyen yoklama (son 7 gün, henüz alınmamış)
+        $pendingAttendance = $db->prepare("
+            SELECT cs.id AS schedule_id, c.name AS class_name, co.name AS course_name,
+                   DATE_FORMAT(dates.d,'%d.%m.%Y') AS session_date_str, dates.d
+            FROM class_schedules cs
+            JOIN classes c  ON c.id  = cs.class_id
+            JOIN courses co ON co.id = cs.course_id
+            JOIN (
+                SELECT CURDATE() - INTERVAL n DAY AS d, DAYOFWEEK(CURDATE() - INTERVAL n DAY) - 1 AS dow
+                FROM (SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6) t
+            ) dates ON dates.dow = cs.day_of_week
+            WHERE cs.teacher_id = ?
+              AND cs.is_active   = 1
+              AND NOT EXISTS (
+                  SELECT 1 FROM attendance_sessions ast
+                  WHERE ast.schedule_id = cs.id AND ast.session_date = dates.d
+              )
+            ORDER BY dates.d DESC, cs.time_start
+            LIMIT 10
+        ");
+        $pendingAttendance->execute([$teacherId]);
+
+        // Yaklaşan ödevler (öğretmenin kendi ödevi)
+        $myAssignments = $db->prepare("
+            SELECT a.*, c.name AS class_name, co.name AS course_name,
+                   COUNT(s.id) AS submitted_count,
+                   (SELECT COUNT(*) FROM class_enrollments ce WHERE ce.class_id=a.class_id AND ce.left_at IS NULL) AS total_students
+            FROM assignments a
+            JOIN classes c  ON c.id  = a.class_id
+            JOIN courses co ON co.id = a.course_id
+            LEFT JOIN assignment_submissions s ON s.assignment_id = a.id AND s.status IN ('submitted','graded')
+            WHERE a.teacher_id = ? AND a.due_date >= CURDATE()
+            GROUP BY a.id
+            ORDER BY a.due_date ASC LIMIT 5
+        ");
+        $myAssignments->execute([$teacherId]);
+
+        $this->view('ogretmen/dashboard', [
+            'page_title'        => 'Öğretmen Paneli',
+            'todaySchedule'     => $todaySchedule->fetchAll(),
+            'pendingAttendance' => $pendingAttendance->fetchAll(),
+            'myAssignments'     => $myAssignments->fetchAll(),
+            'dayName'           => ['', 'Pazartesi','Salı','Çarşamba','Perşembe','Cuma','Cumartesi','Pazar'][$dayOfWeek],
+        ]);
+    }
+}

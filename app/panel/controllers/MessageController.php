@@ -1,0 +1,390 @@
+<?php
+/**
+ * MessageController — Dahili Mesajlaşma
+ *
+ * Routes:
+ *   GET  /panel/mesajlar             → index()   (gelen kutusu)
+ *   GET  /panel/mesaj/yeni           → create()
+ *   POST /panel/mesaj/gonder         → send()
+ *   GET  /panel/mesaj/{id}           → show()
+ *   POST /panel/mesaj/{id}/yanıtla   → reply()
+ *   POST /panel/mesaj/{id}/sil       → destroy()
+ */
+class MessageController extends PanelController
+{
+    // ────────────────────────────────────────────────────────────────
+    // GELEN KUTUSU
+    // ────────────────────────────────────────────────────────────────
+
+    private function ensurePermissions(\PDO $db): void
+    {
+        foreach ([
+            ['messages', 'read',   'Mesajlar — Görüntüle'],
+            ['messages', 'create', 'Mesajlar — Gönder / Yanıtla'],
+            ['messages', 'delete', 'Mesajlar — Sil'],
+        ] as [$mod, $act, $lbl]) {
+            $db->prepare("INSERT IGNORE INTO permissions (module, action, label) VALUES (?,?,?)")
+               ->execute([$mod, $act, $lbl]);
+        }
+    }
+
+    public function index(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'ogretmen', 'rehberlik',
+                           'muhasebe', 'ogrenci', 'veli']);
+        $db    = Database::getInstance()->getConnection();
+        $this->ensurePermissions($db);
+        Auth::requirePermission('messages_read');
+        $pag   = $this->paginate(25);
+        $userId = Auth::id();
+        $tab    = $this->query('kutu', 'gelen');
+
+        if ($tab === 'gonderilen') {
+            // Gönderilen mesajlar
+            $countStmt = $db->prepare("
+                SELECT COUNT(*) FROM messages m
+                WHERE m.sender_id = ? AND m.parent_id IS NULL
+            ");
+            $countStmt->execute([$userId]);
+            $total = (int) $countStmt->fetchColumn();
+
+            $stmt = $db->prepare("
+                SELECT m.*,
+                       CONCAT(u.first_name,' ',u.last_name) AS sender_name,
+                       COUNT(mr.id) AS recipient_count,
+                       SUM(mr.is_read) AS read_count
+                FROM messages m
+                JOIN users u ON u.id = m.sender_id
+                LEFT JOIN message_recipients mr ON mr.message_id = m.id
+                WHERE m.sender_id = :uid AND m.parent_id IS NULL
+                GROUP BY m.id
+                ORDER BY m.created_at DESC
+                LIMIT :limit OFFSET :offset
+            ");
+            $stmt->bindValue(':uid', $userId, \PDO::PARAM_INT);
+        } else {
+            // Gelen kutusu
+            $countStmt = $db->prepare("
+                SELECT COUNT(*) FROM message_recipients mr
+                JOIN messages m ON m.id = mr.message_id
+                WHERE mr.recipient_id = ? AND mr.is_deleted = 0 AND m.parent_id IS NULL
+            ");
+            $countStmt->execute([$userId]);
+            $total = (int) $countStmt->fetchColumn();
+
+            $stmt = $db->prepare("
+                SELECT m.*,
+                       CONCAT(u.first_name,' ',u.last_name) AS sender_name,
+                       mr.is_read, mr.read_at
+                FROM message_recipients mr
+                JOIN messages m ON m.id = mr.message_id
+                JOIN users u ON u.id = m.sender_id
+                WHERE mr.recipient_id = :uid AND mr.is_deleted = 0 AND m.parent_id IS NULL
+                ORDER BY m.created_at DESC
+                LIMIT :limit OFFSET :offset
+            ");
+            $stmt->bindValue(':uid', $userId, \PDO::PARAM_INT);
+        }
+
+        $stmt->bindValue(':limit',  $pag['limit'],  \PDO::PARAM_INT);
+        $stmt->bindValue(':offset', $pag['offset'], \PDO::PARAM_INT);
+        $stmt->execute();
+        $messages = $stmt->fetchAll();
+
+        // Okunmamış sayısı
+        $unread = (int) $db->prepare("
+            SELECT COUNT(*) FROM message_recipients mr
+            JOIN messages m ON m.id = mr.message_id
+            WHERE mr.recipient_id=? AND mr.is_read=0 AND mr.is_deleted=0
+        ")->execute([$userId]) ? $db->query("SELECT FOUND_ROWS()")->fetchColumn() : 0;
+
+        $unreadStmt = $db->prepare("
+            SELECT COUNT(*) FROM message_recipients mr
+            JOIN messages m ON m.id = mr.message_id
+            WHERE mr.recipient_id=? AND mr.is_read=0 AND mr.is_deleted=0 AND m.parent_id IS NULL
+        ");
+        $unreadStmt->execute([$userId]);
+        $unread = (int) $unreadStmt->fetchColumn();
+
+        $totalPages = (int) ceil($total / $pag['limit']);
+
+        $this->view('messages/index', [
+            'page_title' => 'Mesajlar',
+            'messages'   => $messages,
+            'total'      => $total,
+            'totalPages' => $totalPages,
+            'page'       => $pag['page'],
+            'tab'        => $tab,
+            'unread'     => $unread,
+        ]);
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // YENİ MESAJ FORMU
+    // ────────────────────────────────────────────────────────────────
+
+    public function create(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'ogretmen', 'rehberlik',
+                           'muhasebe', 'ogrenci', 'veli']);
+        Auth::requirePermission('messages_create');
+        $db = Database::getInstance()->getConnection();
+
+        // Mesaj gönderebileceği kullanıcılar (kendisi hariç, aktif)
+        $users = $db->prepare("
+            SELECT u.id,
+                   CONCAT(u.first_name,' ',u.last_name) AS name,
+                   r.label AS role_name, r.name AS role_slug
+            FROM users u
+            JOIN roles r ON r.id = u.role_id
+            WHERE u.status='active' AND u.id != ?
+            ORDER BY r.id, u.first_name, u.last_name
+        ");
+        $users->execute([Auth::id()]);
+        $users = $users->fetchAll();
+
+        // Sınıflar ve öğrenci eşleştirmesi
+        $classes = $db->query("
+            SELECT c.id, c.name,
+                   GROUP_CONCAT(ce.student_id) AS student_ids
+            FROM classes c
+            LEFT JOIN class_enrollments ce ON ce.class_id = c.id AND ce.left_at IS NULL
+            GROUP BY c.id
+            ORDER BY c.name
+        ")->fetchAll();
+
+        $replyToId = (int) $this->query('yanit', 0);
+        $replyTo   = null;
+        if ($replyToId) {
+            $rStmt = $db->prepare("SELECT id, subject FROM messages WHERE id=? LIMIT 1");
+            $rStmt->execute([$replyToId]);
+            $replyTo = $rStmt->fetch();
+        }
+
+        $this->view('messages/compose', [
+            'page_title' => $replyTo ? 'Yanıtla' : 'Yeni Mesaj',
+            'users'      => $users,
+            'classes'    => $classes,
+            'replyTo'    => $replyTo,
+        ]);
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // MESAJ GÖNDER
+    // ────────────────────────────────────────────────────────────────
+
+    public function send(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'ogretmen', 'rehberlik',
+                           'muhasebe', 'ogrenci', 'veli']);
+        Auth::requirePermission('messages_create');
+        CSRF::verifyOrFail();
+
+        $db          = Database::getInstance()->getConnection();
+        $senderId    = Auth::id();
+        $subject     = trim($_POST['subject'] ?? '') ?: null;
+        $body        = trim($_POST['body']    ?? '');
+        $parentId    = (int)($_POST['parent_id'] ?? 0) ?: null;
+        $recipientIds = array_map('intval', (array)($_POST['recipient_id'] ?? []));
+        $recipientIds = array_filter($recipientIds);
+
+        if (!$body || empty($recipientIds)) {
+            $this->flash('error', 'Mesaj içeriği ve en az bir alıcı gereklidir.');
+            $this->redirect('/panel/mesaj/yeni');
+        }
+
+        // XSS: sadece newline ve temel karakterlere izin ver
+        $body = htmlspecialchars($body, ENT_QUOTES, 'UTF-8');
+
+        $db->beginTransaction();
+        try {
+            $db->prepare("
+                INSERT INTO messages (sender_id, subject, body, parent_id)
+                VALUES (?, ?, ?, ?)
+            ")->execute([$senderId, $subject, $body, $parentId]);
+            $msgId = (int) $db->lastInsertId();
+
+            $ins = $db->prepare("
+                INSERT INTO message_recipients (message_id, recipient_id)
+                VALUES (?, ?)
+                ON DUPLICATE KEY UPDATE is_deleted=0
+            ");
+            foreach ($recipientIds as $rid) {
+                if ($rid === $senderId) continue;
+                $ins->execute([$msgId, $rid]);
+
+                // Bildirim
+                $db->prepare("
+                    INSERT INTO notifications (user_id, type, title, action_url)
+                    VALUES (?, 'message', ?, ?)
+                ")->execute([$rid, 'Yeni mesaj: ' . ($subject ?: '(Konusuz)'), '/panel/mesaj/' . $msgId]);
+            }
+
+            $db->commit();
+        } catch (\Exception $e) {
+            $db->rollBack();
+            $this->flash('error', 'Mesaj gönderilemedi.');
+            $this->redirect('/panel/mesaj/yeni');
+        }
+
+        $this->flash('success', 'Mesaj gönderildi.');
+        $this->redirect('/panel/mesaj/' . $msgId);
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // MESAJ DETAY
+    // ────────────────────────────────────────────────────────────────
+
+    public function show(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'ogretmen', 'rehberlik',
+                           'muhasebe', 'ogrenci', 'veli']);
+        Auth::requirePermission('messages_read');
+        $id     = (int) ($params['id'] ?? 0);
+        $userId = Auth::id();
+        $db     = Database::getInstance()->getConnection();
+
+        // Mesajı getir — ya gönderen ya alıcı
+        $stmt = $db->prepare("
+            SELECT m.*,
+                   CONCAT(u.first_name,' ',u.last_name) AS sender_name,
+                   mr.is_read, mr.read_at
+            FROM messages m
+            JOIN users u ON u.id = m.sender_id
+            LEFT JOIN message_recipients mr ON mr.message_id = m.id AND mr.recipient_id = :me
+            WHERE m.id = :id AND (m.sender_id = :me2 OR mr.recipient_id = :me3)
+            LIMIT 1
+        ");
+        $stmt->execute([':id'=>$id, ':me'=>$userId, ':me2'=>$userId, ':me3'=>$userId]);
+        $message = $stmt->fetch();
+        if (!$message) $this->redirect('/panel/mesajlar');
+
+        // Okundu işaretle
+        if ($message['sender_id'] !== $userId && !$message['is_read']) {
+            $db->prepare("
+                UPDATE message_recipients SET is_read=1, read_at=NOW()
+                WHERE message_id=? AND recipient_id=?
+            ")->execute([$id, $userId]);
+        }
+
+        // Alıcılar
+        $recipients = $db->prepare("
+            SELECT u.id, CONCAT(u.first_name,' ',u.last_name) AS name,
+                   mr.is_read, mr.read_at
+            FROM message_recipients mr
+            JOIN users u ON u.id = mr.recipient_id
+            WHERE mr.message_id=?
+        ");
+        $recipients->execute([$id]);
+        $recipients = $recipients->fetchAll();
+
+        // Yanıtlar (thread)
+        $replies = $db->prepare("
+            SELECT m.*,
+                   CONCAT(u.first_name,' ',u.last_name) AS sender_name
+            FROM messages m
+            JOIN users u ON u.id = m.sender_id
+            WHERE m.parent_id=?
+            ORDER BY m.created_at ASC
+        ");
+        $replies->execute([$id]);
+        $replies = $replies->fetchAll();
+
+        $this->view('messages/show', [
+            'page_title' => $message['subject'] ?? '(Konusuz)',
+            'message'    => $message,
+            'recipients' => $recipients,
+            'replies'    => $replies,
+        ]);
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // YANIT
+    // ────────────────────────────────────────────────────────────────
+
+    public function reply(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'ogretmen', 'rehberlik',
+                           'muhasebe', 'ogrenci', 'veli']);
+        Auth::requirePermission('messages_create');
+        CSRF::verifyOrFail();
+
+        $parentId = (int) ($params['id'] ?? 0);
+        $db       = Database::getInstance()->getConnection();
+
+        // Üst mesaj var mı?
+        $pStmt = $db->prepare("SELECT id, sender_id, subject FROM messages WHERE id=? LIMIT 1");
+        $pStmt->execute([$parentId]);
+        $parent = $pStmt->fetch();
+        if (!$parent) $this->redirect('/panel/mesajlar');
+
+        $body = trim($_POST['body'] ?? '');
+        if (!$body) {
+            $this->flash('error', 'Mesaj içeriği boş olamaz.');
+            $this->redirect('/panel/mesaj/' . $parentId);
+        }
+
+        $body = htmlspecialchars($body, ENT_QUOTES, 'UTF-8');
+
+        $db->beginTransaction();
+        try {
+            $db->prepare("
+                INSERT INTO messages (sender_id, subject, body, parent_id)
+                VALUES (?, ?, ?, ?)
+            ")->execute([Auth::id(), 'Re: ' . ($parent['subject'] ?? ''), $body, $parentId]);
+            $replyId = (int) $db->lastInsertId();
+
+            // Üst mesajı gönderene bildir (yanıt veren kendisi değilse)
+            if ($parent['sender_id'] !== Auth::id()) {
+                $db->prepare("
+                    INSERT INTO message_recipients (message_id, recipient_id)
+                    VALUES (?, ?)
+                ")->execute([$replyId, $parent['sender_id']]);
+                $db->prepare("
+                    INSERT INTO notifications (user_id, type, title, action_url)
+                    VALUES (?, 'message', 'Yanıt aldınız', ?)
+                ")->execute([$parent['sender_id'], '/panel/mesaj/' . $parentId]);
+            }
+
+            $db->commit();
+        } catch (\Exception $e) {
+            $db->rollBack();
+            $this->flash('error', 'Yanıt gönderilemedi.');
+            $this->redirect('/panel/mesaj/' . $parentId);
+        }
+
+        $this->flash('success', 'Yanıt gönderildi.');
+        $this->redirect('/panel/mesaj/' . $parentId);
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // SİL (alıcı için "sil" = is_deleted=1)
+    // ────────────────────────────────────────────────────────────────
+
+    public function destroy(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'ogretmen', 'rehberlik',
+                           'muhasebe', 'ogrenci', 'veli']);
+        Auth::requirePermission('messages_delete');
+        CSRF::verifyOrFail();
+
+        $id     = (int) ($params['id'] ?? 0);
+        $userId = Auth::id();
+        $db     = Database::getInstance()->getConnection();
+
+        // Alıcı ise soft delete
+        $upd = $db->prepare("
+            UPDATE message_recipients SET is_deleted=1
+            WHERE message_id=? AND recipient_id=?
+        ");
+        $upd->execute([$id, $userId]);
+
+        // Gönderen admin ise hard delete
+        if (Auth::hasRole(['admin'])) {
+            $db->prepare("DELETE FROM messages WHERE id=? AND sender_id=?")->execute([$id, $userId]);
+        }
+
+        $this->flash('success', 'Mesaj silindi.');
+        $this->redirect('/panel/mesajlar');
+    }
+}

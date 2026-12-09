@@ -1,0 +1,301 @@
+<?php
+/**
+ * Panel Route Tanımları
+ *
+ * Format  : Router::{method}('{path}', '{Controller@method}', [{middleware}]);
+ * Middleware listesi:
+ *   'auth'              → giriş zorunlu
+ *   'guest'             → sadece misafirler (giriş yapmışsa dashboard'a yönlendir)
+ *   'role:rol1,rol2'    → belirtilen rollere izin ver (auth içerir)
+ *
+ * Rol adları: admin | yonetici | muhasebe | ortak | rehberlik | ogretmen | ogrenci | veli
+ */
+
+// ================================================================
+// KİMLİK DOĞRULAMA
+// ================================================================
+Router::get( '/panel/giris', 'AuthController@showLogin', ['guest']);
+Router::post('/panel/giris', 'AuthController@login',     ['guest']);
+Router::get( '/panel/cikis', 'AuthController@logout',    ['auth']);
+Router::get( '/panel/kayit', 'PublicRegistrationController@showForm',   ['guest']);
+Router::post('/panel/kayit', 'PublicRegistrationController@register',   ['guest']);
+
+// ================================================================
+// ANA PANEL (rol bazlı otomatik yönlendirme)
+// ================================================================
+Router::get('/panel',  'DashboardController@index', ['auth']);
+Router::get('/panel/', 'DashboardController@index', ['auth']);
+
+// ================================================================
+// ADMIN — Süper Yönetici
+// ================================================================
+Router::get('/panel/admin',                    'AdminController@index',            ['auth', 'role:admin']);
+Router::get('/panel/admin/kullanicilar',        'AdminController@users',            ['auth', 'role:admin']);
+Router::get('/panel/admin/kullanici/yeni',      'AdminController@createUser',       ['auth', 'role:admin']);
+Router::post('/panel/admin/kullanici/kaydet',   'AdminController@storeUser',        ['auth', 'role:admin']);
+Router::get('/panel/admin/kullanici/{id}',      'AdminController@editUser',         ['auth', 'role:admin']);
+Router::post('/panel/admin/kullanici/{id}',     'AdminController@updateUser',       ['auth', 'role:admin']);
+Router::delete('/panel/admin/kullanici/{id}',            'AdminController@deleteUser',             ['auth', 'role:admin']);
+Router::get('/panel/admin/pasif-kullanicilar',           'AdminController@passiveUsers',           ['auth', 'role:admin']);
+Router::post('/panel/admin/kullanici/{id}/aktif',        'AdminController@activateUser',           ['auth', 'role:admin']);
+// ACL — Kullanıcıya özel yetki
+Router::get( '/panel/admin/kullanici/{id}/yetkiler',    'AdminController@userPermissionsJson',    ['auth', 'role:admin,yonetici']);
+Router::post('/panel/admin/kullanici/{id}/yetkiler',    'AdminController@saveUserPermissions',    ['auth', 'role:admin,yonetici']);
+// ACL — Rol yetki yönetimi
+Router::get( '/panel/admin/roller',                     'AdminController@roles',                  ['auth', 'role:admin']);
+Router::post('/panel/admin/rol/{id}/yetkiler',          'AdminController@updateRolePermissions',  ['auth', 'role:admin']);
+Router::get('/panel/admin/loglar',              'AdminController@logs',             ['auth', 'role:admin']);
+Router::get('/panel/admin/ayarlar',             'AdminController@settings',         ['auth', 'role:admin']);
+Router::post('/panel/admin/ayarlar',            'AdminController@updateSettings',   ['auth', 'role:admin']);
+
+// ================================================================
+// DÖNEM YÖNETİMİ
+// ================================================================
+Router::get( '/panel/admin/donemler',                    'TermController@index',           ['auth', 'role:admin,yonetici']);
+Router::post('/panel/admin/donem/kaydet',                'TermController@store',           ['auth', 'role:admin,yonetici']);
+Router::post('/panel/admin/donem/{id}/guncelle',         'TermController@update',          ['auth', 'role:admin,yonetici']);
+Router::post('/panel/admin/donem/{id}/sil',              'TermController@delete',          ['auth', 'role:admin,yonetici']);
+Router::post('/panel/admin/donem/{id}/aktif',            'TermController@activate',        ['auth', 'role:admin,yonetici']);
+Router::post('/panel/admin/donem/{id}/ogrenci-ekle',     'TermController@migrateStudents', ['auth', 'role:admin,yonetici']);
+Router::post('/panel/donem-degistir',                    'TermController@switchTerm',      ['auth']);
+
+// ================================================================
+// GERİ BİLDİRİM (Tüm kullanıcılar)
+// ================================================================
+Router::post('/panel/feedback',                  'FeedbackController@store',         ['auth']);
+Router::get('/panel/admin/geribildirimler',      'FeedbackController@index',         ['auth', 'role:admin']);
+Router::post('/panel/admin/geribildirim/{id}',   'FeedbackController@update',        ['auth', 'role:admin']);
+
+// ================================================================
+// YÖNETİCİ — Kurum Müdürü
+// ================================================================
+Router::get('/panel/yonetici',                  'YoneticiController@index',         ['auth', 'role:admin,yonetici']);
+
+// Öğrenci Yönetimi
+Router::get( '/panel/ogrenciler',               'StudentController@index',          ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::get( '/panel/ogrenci/yeni',             'StudentController@create',         ['auth', 'role:admin,yonetici']);
+Router::post('/panel/ogrenci/kaydet',           'StudentController@store',          ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/ogrenci/veli-ara',         'StudentController@lookupGuardian', ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/ogrenci/{id}',             'StudentController@show',           ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::get( '/panel/ogrenci/{id}/duzenle',     'StudentController@edit',           ['auth', 'role:admin,yonetici']);
+Router::post('/panel/ogrenci/{id}/guncelle',    'StudentController@update',         ['auth', 'role:admin,yonetici']);
+Router::post('/panel/ogrenci/{id}/foto',        'StudentController@updatePhoto',     ['auth', 'role:admin,yonetici']);
+Router::post('/panel/ogrenci/{id}/foto-sil',   'StudentController@deletePhoto',     ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/ogrenciler/excel-ornek',         'StudentController@downloadSample',     ['auth', 'role:admin,yonetici']);
+Router::post('/panel/ogrenciler/excel-import',        'StudentController@importExcel',        ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/ogrenciler/excel-export',        'StudentController@exportExcel',        ['auth', 'role:admin,yonetici']);
+Router::post('/panel/ogrenciler/excel-guncelle',      'StudentController@updateFromExcel',    ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/ogrenciler/excel-eslesme',       'StudentController@excelSyncPage',      ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/ogrenciler/eslesme-ornek',       'StudentController@downloadSyncSample', ['auth', 'role:admin,yonetici']);
+Router::post('/panel/ogrenciler/excel-eslesme-onizle','StudentController@excelSyncPreview',   ['auth', 'role:admin,yonetici']);
+Router::post('/panel/ogrenciler/excel-eslesme-uygula','StudentController@excelSyncApply',     ['auth', 'role:admin,yonetici']);
+
+// Şube Yönetimi (classes tablosu şubeleri temsil eder)
+// NOT: BranchController kaldırıldı, classes tablosu şubeleri temsil ediyor
+
+// Sınıf Yönetimi (aslında şube yönetimi)
+Router::get( '/panel/siniflar',                      'ClassController@index',          ['auth', 'role:admin,yonetici']);
+Router::post('/panel/sinif/kaydet',                  'ClassController@store',          ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/sinif/{id}',                    'ClassController@show',           ['auth', 'role:admin,yonetici,ogretmen']);
+Router::post('/panel/sinif/{id}/ayarlar',             'ClassController@updateSettings', ['auth', 'role:admin,yonetici']);
+Router::post('/panel/sinif/{id}/ogrenci-ekle',       'ClassController@enroll',         ['auth', 'role:admin,yonetici']);
+Router::post('/panel/sinif/{id}/ogrenci/{sid}/cikar','ClassController@unenroll',       ['auth', 'role:admin,yonetici']);
+Router::post('/panel/sinif/{id}/program/ekle',       'ClassController@addSchedule',    ['auth', 'role:admin,yonetici']);
+Router::post('/panel/sinif/{id}/program/{pid}/sil',  'ClassController@deleteSchedule', ['auth', 'role:admin,yonetici']);
+
+// Ders Yönetimi (Admin)
+Router::get( '/panel/admin/dersler',                 'AdminController@courses',        ['auth', 'role:admin']);
+Router::post('/panel/admin/ders/kaydet',             'AdminController@storeCourse',    ['auth', 'role:admin']);
+Router::post('/panel/admin/ders/{id}/sil',           'AdminController@deleteCourse',   ['auth', 'role:admin']);
+
+// Ders Programı
+Router::get( '/panel/program',                  'ScheduleController@index',         ['auth', 'role:admin,yonetici,ogretmen,ogrenci']);
+Router::post('/panel/program/kaydet',           'ScheduleController@store',         ['auth', 'role:admin,yonetici']);
+Router::post('/panel/program/{id}/sil',         'ScheduleController@destroy',       ['auth', 'role:admin,yonetici']);
+
+// ================================================================
+// MUHASEBE
+// ================================================================
+Router::get( '/panel/muhasebe',                 'MuhasebeController@index',         ['auth', 'role:admin,yonetici,muhasebe']);
+Router::get( '/panel/sozlesmeler',              'ContractController@index',         ['auth', 'role:admin,yonetici,muhasebe']);
+Router::get( '/panel/sozlesme/yeni/{id}',       'ContractController@create',        ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/sozlesme/kaydet',          'ContractController@store',         ['auth', 'role:admin,yonetici,muhasebe']);
+Router::get( '/panel/sozlesme/{id}',            'ContractController@show',          ['auth', 'role:admin,yonetici,muhasebe,ortak']);
+Router::get( '/panel/taksitler',                'InstallmentController@index',      ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/odeme/kaydet',             'PaymentController@store',          ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/odeme/{id}/guncelle',      'PaymentController@update',         ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/odeme/{id}/sil',           'PaymentController@destroy',        ['auth', 'role:admin,yonetici,muhasebe']);
+Router::get( '/panel/makbuz/{id}',              'PaymentController@receipt',         ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/odeme/hatirlatma',         'PaymentController@reminder',        ['auth', 'role:admin,yonetici,muhasebe']);
+Router::get( '/panel/giderler',                 'ExpenseController@index',          ['auth', 'role:admin,yonetici,muhasebe,ortak']);
+Router::post('/panel/gider/kaydet',             'ExpenseController@store',          ['auth', 'role:admin,yonetici,muhasebe']);
+Router::get( '/panel/admin/gider-kategorileri', 'ExpenseController@categories',     ['auth', 'role:admin']);
+Router::post('/panel/admin/gider-kategori/kaydet', 'ExpenseController@storeCategory', ['auth', 'role:admin']);
+Router::post('/panel/admin/gider-kategori/{id}/sil', 'ExpenseController@deleteCategory', ['auth', 'role:admin']);
+Router::get( '/panel/maaslar',                  'SalaryController@index',           ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/maas/kaydet',              'SalaryController@store',            ['auth', 'role:admin,yonetici,muhasebe']);
+Router::get( '/panel/raporlar',                 'ReportController@index',           ['auth', 'role:admin,yonetici,muhasebe,ortak']);
+Router::get( '/panel/yazdir',                   'PrintController@render',           ['auth', 'role:admin,yonetici,muhasebe,ortak,ogretmen,rehberlik']);
+
+// ================================================================
+// ORTAK / YATIRIMCI — Salt Okuma + Dashboard
+// ================================================================
+Router::get('/panel/ortak',                     'OrtakController@index',            ['auth', 'role:admin,ortak,yonetici,muhasebe']);
+Router::get('/panel/ortak/gelir-gider',         'OrtakController@financials',       ['auth', 'role:admin,ortak,yonetici,muhasebe']);
+Router::get('/panel/ortak/istatistikler',       'OrtakController@statistics',       ['auth', 'role:admin,ortak,yonetici,muhasebe']);
+
+// ================================================================
+// REHBERLİK
+// ================================================================
+Router::get( '/panel/rehberlik',                    'RehberlikController@index',        ['auth', 'role:admin,yonetici,rehberlik']);
+Router::get( '/panel/rehberlik/notlar',             'RehberlikController@notesList',    ['auth', 'role:admin,yonetici,rehberlik']);
+Router::get( '/panel/rehberlik/ogrenci/{id}',       'RehberlikController@student',      ['auth', 'role:admin,yonetici,rehberlik']);
+Router::post('/panel/rehberlik/not/kaydet',         'RehberlikController@storeNote',    ['auth', 'role:admin,rehberlik']);
+Router::get( '/panel/rehberlik/not/{id}/duzenle',   'RehberlikController@editNote',     ['auth', 'role:admin,rehberlik']);
+Router::post('/panel/rehberlik/not/{id}/guncelle',  'RehberlikController@updateNote',   ['auth', 'role:admin,rehberlik']);
+Router::post('/panel/rehberlik/not/{id}/sil',       'RehberlikController@deleteNote',   ['auth', 'role:admin,rehberlik']);
+Router::get( '/panel/devamsizlik',                  'AttendanceController@summary',     ['auth', 'role:admin,yonetici,rehberlik']);
+
+// ================================================================
+// SINAV & DEĞERLENDİRME
+// ================================================================
+Router::get( '/panel/sinavlar',                              'SinavController@index',        ['auth', 'role:admin,yonetici,ogretmen,rehberlik']);
+Router::get( '/panel/sinav/yeni',                            'SinavController@create',       ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::post('/panel/sinav/kaydet',                          'SinavController@store',        ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::get( '/panel/sinav/ogrenci-ara',                     'SinavController@searchStudent',    ['auth', 'role:admin,yonetici,muhasebe,rehberlik,ogretmen']);
+Router::get( '/panel/sinav/{id}',                            'SinavController@show',         ['auth', 'role:admin,yonetici,ogretmen,rehberlik']);
+Router::get( '/panel/sinav/{id}/duzenle',                    'SinavController@edit',         ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::post('/panel/sinav/{id}/guncelle',                   'SinavController@update',       ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::post('/panel/sinav/{id}/yayinla',                    'SinavController@publish',      ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::get( '/panel/sinav/{id}/basvurular',                 'SinavController@applications',  ['auth', 'role:admin,yonetici,muhasebe,rehberlik,ogretmen']);
+Router::get( '/panel/sinav/{id}/excel-indir',                'SinavController@excelIndir',    ['auth', 'role:admin,yonetici,muhasebe,rehberlik,ogretmen']);
+Router::get( '/panel/sinav/{id}/alanlar-json',               'SinavController@examFieldsJson', ['auth', 'role:admin,yonetici,muhasebe,rehberlik,ogretmen']);
+Router::get( '/panel/sinav/{id}/yazdir',                     'SinavController@printView',    ['auth', 'role:admin,yonetici,muhasebe,rehberlik,ogretmen']);
+Router::get( '/panel/sinav/{id}/sonuclar',                   'SinavController@results',      ['auth', 'role:admin,yonetici,ogretmen,rehberlik']);
+Router::post('/panel/sinav/{id}/sonuc/kaydet',               'SinavController@storeResult',  ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::get( '/panel/sinav/{id}/sonuc/{rid}/duzenle',        'SinavController@editResult',   ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::post('/panel/sinav/{id}/sonuc/{rid}/guncelle',       'SinavController@updateResult',     ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::post('/panel/sinav/{id}/basvuru/{aid}/durum',        'SinavController@updateAppStatus',        ['auth', 'role:admin,yonetici,muhasebe,rehberlik,ogretmen']);
+Router::post('/panel/sinav/{id}/basvuru/{aid}/alan-guncelle','SinavController@updateApplicationFields', ['auth', 'role:admin,yonetici,muhasebe,rehberlik,ogretmen']);
+Router::post('/panel/sinav/{id}/basvuru/{aid}/sil',          'SinavController@deleteApplication',       ['auth', 'role:admin,yonetici,muhasebe,rehberlik,ogretmen']);
+Router::post('/panel/sinav/{id}/sil',                        'SinavController@destroy',                 ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::get( '/panel/sinav-odemeleri',                         'SinavController@payments',       ['auth', 'role:admin,yonetici,muhasebe,rehberlik,ogretmen']);
+Router::post('/panel/sinav-odemeleri/mesaj-gonder',           'SinavController@sendExamSms',    ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/sinav-yazdir',                          'SinavController@globalPrintView',  ['auth', 'role:admin,yonetici,muhasebe,rehberlik,ogretmen']);
+Router::post('/panel/sinav/{id}/basvuru-ekle',               'SinavController@addApplication',   ['auth', 'role:admin,yonetici,muhasebe,rehberlik,ogretmen']);
+
+// ================================================================
+// BURSLULUK SONUÇ & GÖRÜŞME SİSTEMİ (eski bilgetercih.derspros.com.tr)
+// ================================================================
+$bursStaff  = ['auth', 'role:admin,yonetici,rehberlik,ogretmen,ortak'];
+$bursAction = ['auth', 'role:admin,yonetici,rehberlik,ogretmen'];
+$bursAdmin  = ['auth', 'role:admin,yonetici'];
+
+Router::get( '/panel/bursluluk',                        'BurslulukController@index',            $bursStaff);
+Router::get( '/panel/bursluluk/ara',                    'BurslulukController@search',           $bursStaff);
+Router::get( '/panel/bursluluk/raporlar',               'BurslulukController@reports',          $bursStaff);
+Router::get( '/panel/bursluluk/ogrenciler',             'BurslulukController@students',         $bursAdmin);
+Router::post('/panel/bursluluk/ogrenciler/toplu-fiyat', 'BurslulukController@bulkUpdatePrices', $bursAdmin);
+Router::get( '/panel/bursluluk/excel-yukle',            'BurslulukController@importForm',       $bursAdmin);
+Router::post('/panel/bursluluk/excel-yukle',            'BurslulukController@importUpload',     $bursAdmin);
+Router::get( '/panel/bursluluk/sablon-indir',           'BurslulukController@downloadTemplate', $bursAdmin);
+Router::get( '/panel/bursluluk/sinif-duzenle',          'BurslulukController@classesForm',      $bursAdmin);
+Router::post('/panel/bursluluk/sinif-duzenle',          'BurslulukController@renameClass',      $bursAdmin);
+Router::get( '/panel/bursluluk/ogrenci/{id}/duzenle',   'BurslulukController@edit',             $bursAdmin);
+Router::post('/panel/bursluluk/ogrenci/{id}/duzenle',   'BurslulukController@update',           $bursAdmin);
+Router::get( '/panel/bursluluk/ogrenci/{id}',           'BurslulukController@show',             $bursStaff);
+Router::post('/panel/bursluluk/ogrenci/{id}',           'BurslulukController@handleAction',     $bursAction);
+
+// ================================================================
+// ÖĞRETMEN
+// ================================================================
+Router::get( '/panel/ogretmen',                 'OgretmenController@index',         ['auth', 'role:admin,yonetici,ogretmen']);
+Router::get( '/panel/yoklama',                  'AttendanceController@index',       ['auth', 'role:admin,ogretmen']);
+Router::post('/panel/yoklama/kaydet',           'AttendanceController@store',       ['auth', 'role:admin,ogretmen']);
+Router::get( '/panel/odevler',                  'AssignmentController@index',       ['auth', 'role:admin,yonetici,ogretmen,ogrenci']);
+Router::post('/panel/odev/kaydet',              'AssignmentController@store',       ['auth', 'role:admin,ogretmen']);
+Router::get( '/panel/odev/{id}',                'AssignmentController@show',        ['auth', 'role:admin,yonetici,ogretmen,ogrenci']);
+Router::post('/panel/odev/{id}/teslim',         'AssignmentController@submit',      ['auth', 'role:ogrenci']);
+
+// ================================================================
+// ÖĞRENCİ
+// ================================================================
+Router::get('/panel/ogrenci-panel',             'OgrenciController@index',          ['auth', 'role:admin,ogrenci']);
+Router::get('/panel/ogrenci',                   'OgrenciController@index',          ['auth', 'role:admin,ogrenci']);
+Router::get('/panel/sinav-basvuru',                          'ExamController@index',         ['auth', 'role:admin,ogrenci']);
+Router::post('/panel/sinav-basvuru/kaydet',                  'ExamController@apply',         ['auth', 'role:admin,ogrenci']);
+Router::post('/panel/sinav-basvuru/{appId}/odeme-bildir',    'ExamController@notifyPayment',    ['auth', 'role:admin,ogrenci']);
+Router::post('/panel/sinav-basvuru/{appId}/guncelle',        'ExamController@updateApplication', ['auth', 'role:admin,ogrenci']);
+Router::post('/panel/sinav-basvuru/{appId}/iptal',           'ExamController@cancelApplication', ['auth', 'role:admin,ogrenci']);
+Router::get('/panel/sinav-sonuclarim',                       'ExamController@myResults',     ['auth', 'role:admin,ogrenci']);
+Router::get('/panel/notlarim',                  'GradeController@index',            ['auth', 'role:admin,ogrenci']);
+
+// ================================================================
+// VELİ
+// ================================================================
+Router::get('/panel/veli',                      'VeliController@index',             ['auth', 'role:admin,veli']);
+Router::get('/panel/veli/ogrenci/{id}',         'VeliController@student',           ['auth', 'role:admin,veli']);
+Router::get('/panel/veli/finans',               'VeliController@finance',           ['auth', 'role:admin,veli']);
+
+// ================================================================
+// İLETİŞİM — Duyurular & Mesajlaşma
+// ================================================================
+$allRoles = ['auth', 'role:admin,yonetici,ogretmen,rehberlik,muhasebe,ogrenci,veli'];
+$staffRoles = ['auth', 'role:admin,yonetici,ogretmen'];
+
+Router::get( '/panel/duyurular',                 'AnnouncementController@index',   $allRoles);
+Router::get( '/panel/duyuru/yeni',               'AnnouncementController@create',  $staffRoles);
+Router::post('/panel/duyuru/kaydet',             'AnnouncementController@store',   $staffRoles);
+Router::get( '/panel/duyuru/{id}',               'AnnouncementController@show',    $allRoles);
+Router::get( '/panel/duyuru/{id}/duzenle',       'AnnouncementController@edit',    $staffRoles);
+Router::post('/panel/duyuru/{id}/guncelle',      'AnnouncementController@update',  $staffRoles);
+Router::post('/panel/duyuru/{id}/sil',           'AnnouncementController@destroy', ['auth', 'role:admin,yonetici']);
+
+Router::get( '/panel/mesajlar',                  'MessageController@index',        $allRoles);
+Router::get( '/panel/mesaj/yeni',                'MessageController@create',       $allRoles);
+Router::post('/panel/mesaj/gonder',              'MessageController@send',         $allRoles);
+Router::get( '/panel/mesaj/{id}',                'MessageController@show',         $allRoles);
+Router::post('/panel/mesaj/{id}/yanitla',        'MessageController@reply',        $allRoles);
+Router::post('/panel/mesaj/{id}/sil',            'MessageController@destroy',      $allRoles);
+
+// ================================================================
+// ORTAK — Tüm Giriş Yapmış Kullanıcılar
+// ================================================================
+Router::get( '/panel/profil',                   'ProfileController@index',          ['auth']);
+Router::post('/panel/profil/guncelle',          'ProfileController@update',         ['auth']);
+Router::post('/panel/profil/sifre',             'ProfileController@changePassword', ['auth']);
+Router::post('/panel/profil/foto',              'ProfileController@updatePhoto',     ['auth']);
+Router::post('/panel/profil/foto-sil',          'ProfileController@deletePhoto',     ['auth']);
+Router::get( '/panel/sifre-degistir',           'ProfileController@forcedChange',       ['auth']);
+Router::post('/panel/sifre-degistir',           'ProfileController@forcedChangeSubmit', ['auth']);
+// Web Sitesi İçerik Yönetimi
+Router::get( '/panel/website',                  'WebsiteController@index',          ['auth', 'role:admin,yonetici']);
+Router::post('/panel/website/ekle',             'WebsiteController@store',          ['auth', 'role:admin,yonetici']);
+Router::post('/panel/website/{id}/guncelle',    'WebsiteController@update',         ['auth', 'role:admin,yonetici']);
+Router::post('/panel/website/{id}/sil',         'WebsiteController@destroy',        ['auth', 'role:admin,yonetici']);
+
+// ================================================================
+// SMS & WHATSAPP
+// ================================================================
+Router::get( '/panel/sms/ayarlar',           'SmsController@settings',      ['auth', 'role:admin,yonetici']);
+Router::post('/panel/sms/ayarlar',           'SmsController@saveSettings',  ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/sms/loglar',            'SmsController@logs',          ['auth', 'role:admin,yonetici']);
+Router::post('/panel/sms/test',              'SmsController@testSend',      ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/sms/bakiye',            'SmsController@balance',       ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/sms/gonder',            'SmsController@compose',       ['auth', 'role:admin,yonetici']);
+Router::post('/panel/sms/gonder',            'SmsController@send',          ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/sms/sablonlar',         'SmsController@templates',     ['auth', 'role:admin,yonetici']);
+Router::post('/panel/sms/sablon/kaydet',     'SmsController@saveTemplate',  ['auth', 'role:admin,yonetici']);
+
+Router::get( '/panel/bildirimler',              'NotificationController@index',     ['auth']);
+Router::post('/panel/bildirim/{id}/oku',        'NotificationController@markRead',  ['auth']);
+Router::post('/panel/bildirimler/tumunu-oku',   'NotificationController@markAll',   ['auth']);
+
+// AJAX — Push Notification aboneliği
+Router::post('/panel/push/abone',               'PushController@subscribe',         ['auth']);
+Router::post('/panel/push/iptal',               'PushController@unsubscribe',       ['auth']);
+
+// ================================================================
+// HATA SAYFALARI
+// ================================================================
+Router::get('/panel/yetkisiz',                  'ErrorController@forbidden',        []);

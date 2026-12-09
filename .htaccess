@@ -1,0 +1,33 @@
+# ================================================================
+# BİLGE TERCİH EĞİTİM KURUMU — Apache Routing
+# ================================================================
+
+Options -Indexes
+RewriteEngine On
+
+# ── Güvenlik: Nokta ile başlayan gizli dosyaları kapat ──────────
+RewriteRule (^|/)\. - [F]
+
+# ── Favicon — Logo.png'yi favicon olarak sun ────────────────────
+RewriteRule ^favicon\.ico$ assets/Logo.png [L,R=301]
+
+# ── Gerçek dosya/dizinlerse doğrudan sun ────────────────────────
+# (assets/, uploads/, .css, .js dosyaları bu kurallardan geçer)
+
+# ── PANEL ROUTING ───────────────────────────────────────────────
+# /panel/giris  → panel/index.php?url=giris
+# /panel/a/b    → panel/index.php?url=a/b
+
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^panel/(.+)$ panel/index.php?url=$1 [QSA,L]
+
+# /panel ve /panel/ → panel/index.php (url boş)
+RewriteRule ^panel/?$ panel/index.php [QSA,L]
+
+# ── PUBLIC SITE ROUTING ─────────────────────────────────────────
+# /anasayfa, /galeri, /iletisim vs. → index.php?url=...
+
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.*)$ index.php?url=$1 [QSA,L]

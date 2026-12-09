@@ -1,0 +1,106 @@
+<?php
+/**
+ * Temel Modül ve Rota Duman Testi (DB bağlantısı gerektirmez)
+ * Kullanım: php scripts/smoke_test.php
+ */
+
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit('CLI only');
+}
+
+$_SERVER['HTTP_HOST']   = 'localhost';
+$_SERVER['SCRIPT_NAME'] = '/panel/index.php';
+
+define('APP_ROOT', dirname(__DIR__));
+define('APP_BASE', '');
+define('APP_DEBUG', true);
+
+require_once APP_ROOT . '/config/version.php';
+require_once APP_ROOT . '/config/database.php';
+require_once APP_ROOT . '/core/BurslulukDatabase.php';
+require_once APP_ROOT . '/core/Auth.php';
+require_once APP_ROOT . '/core/Router.php';
+require_once APP_ROOT . '/core/PanelController.php';
+require_once APP_ROOT . '/config/routes.php';
+require_once APP_ROOT . '/config/navigation.php';
+require_once APP_ROOT . '/app/panel/controllers/BurslulukController.php';
+
+$errors = [];
+
+// 1. Repoda DB şifresi boş olmalı
+if (DB_PASS !== '') {
+    $errors[] = 'config/database.php içinde DB_PASS boş değil!';
+}
+
+// 2. Sürüm & SW cache senkronu
+$swContent = (string) file_get_contents(APP_ROOT . '/sw.js');
+$expectedCache = "bilgetercih-" . APP_VERSION;
+if (!str_contains($swContent, $expectedCache)) {
+    $errors[] = "sw.js CACHE_NAME ({$expectedCache}) ile APP_VERSION (" . APP_VERSION . ") uyuşmuyor!";
+}
+
+// 3. BurslulukController tüm metodları mevcut olmalı
+$requiredMethods = [
+    'index', 'search', 'show', 'handleAction', 'reports',
+    'students', 'bulkUpdatePrices', 'edit', 'update',
+    'importForm', 'importUpload', 'downloadTemplate',
+    'classesForm', 'renameClass',
+];
+foreach ($requiredMethods as $m) {
+    if (!method_exists(BurslulukController::class, $m)) {
+        $errors[] = "BurslulukController::{$m}() eksik!";
+    }
+}
+
+// 4. Navigasyon ikon ve menü kontrolü
+if (!str_contains(nav_icon('bursluluk'), '<svg')) {
+    $errors[] = 'nav_icon("bursluluk") eksik!';
+}
+foreach (['admin', 'yonetici', 'rehberlik', 'ogretmen', 'ortak'] as $r) {
+    $nav   = get_navigation($r);
+    $found = false;
+    foreach ($nav as $sec) {
+        if (($sec['section'] ?? '') === 'Bursluluk') {
+            $found = true;
+            break;
+        }
+    }
+    if (!$found) {
+        $errors[] = "'{$r}' rolünde Bursluluk menüsü eksik!";
+    }
+}
+
+// 5. Tüm Bursluluk view dosyaları ve varlıkları mevcut olmalı
+$views = ['_subnav', 'db_error', 'index', 'search', 'student_view', 'reports', 'students', 'student_edit', 'import', 'classes'];
+foreach ($views as $v) {
+    if (!file_exists(APP_ROOT . "/app/panel/views/bursluluk/{$v}.php")) {
+        $errors[] = "View eksik: bursluluk/{$v}.php";
+    }
+}
+if (!file_exists(APP_ROOT . '/assets/bursluluk/bilge.png')) {
+    $errors[] = 'assets/bursluluk/bilge.png eksik!';
+}
+if (!file_exists(APP_ROOT . '/assets/panel/css/bursluluk.css')) {
+    $errors[] = 'assets/panel/css/bursluluk.css eksik!';
+}
+
+// 6. Deploy webhook şablonunda secret boş ve config/database.php korumalı olmalı
+$webhookSrc = (string) file_get_contents(APP_ROOT . '/scripts/deploy_webhook.php');
+if (!str_contains($webhookSrc, "const DEPLOY_SECRET = '';")) {
+    $errors[] = 'scripts/deploy_webhook.php içinde DEPLOY_SECRET boş bırakılmalı!';
+}
+if (!str_contains($webhookSrc, "'config/database.php'")) {
+    $errors[] = 'scripts/deploy_webhook.php koruma listesinde config/database.php eksik!';
+}
+
+if (!empty($errors)) {
+    foreach ($errors as $err) {
+        fwrite(STDERR, "FAIL: {$err}\n");
+    }
+    exit(1);
+}
+
+echo "OK: Tüm modül, rota, navigasyon, sürüm (" . APP_VERSION . ") ve güvenlik duman testleri geçti.\n";

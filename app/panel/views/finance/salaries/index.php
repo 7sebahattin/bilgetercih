@@ -1,0 +1,199 @@
+<?php /* Maaş Yönetimi */ ?>
+
+<div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
+    <div>
+        <h1 style="font-size:1.375rem;font-weight:700;margin:0">Maaşlar</h1>
+        <div class="text-sm text-muted"><?= $month ?> dönemi</div>
+    </div>
+    <?php if ($canCreate): ?>
+    <button class="btn btn-primary" data-modal-open="addSalaryModal">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        Maaş Ekle
+    </button>
+    <?php endif; ?>
+</div>
+
+<!-- Ay Seçici -->
+<form method="GET" action="<?= $base ?>/panel/maaslar" class="card mb-4" style="padding:1rem">
+    <div class="d-flex" style="gap:.75rem;flex-wrap:wrap;align-items:flex-end">
+        <div style="flex:1;min-width:140px">
+            <label class="form-label">Dönem</label>
+            <input type="month" name="ay" value="<?= htmlspecialchars($month) ?>" class="form-control">
+        </div>
+        <div style="flex:2;min-width:180px">
+            <label class="form-label">Personel Ara</label>
+            <input type="text" name="ara" value="<?= htmlspecialchars($search) ?>"
+                   class="form-control" placeholder="Ad soyad...">
+        </div>
+        <div>
+            <button type="submit" class="btn btn-primary">Göster</button>
+        </div>
+    </div>
+</form>
+
+<!-- Özet -->
+<div class="stats-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:1rem">
+    <div class="stat-card blue">
+        <div class="stat-card-label">Toplam Net Maaş</div>
+        <div class="stat-card-value">₺<?= number_format($summary['toplam_net'] ?? 0, 0, ',', '.') ?></div>
+    </div>
+    <div class="stat-card green">
+        <div class="stat-card-label">Ödenen</div>
+        <div class="stat-card-value">₺<?= number_format($summary['odenen'] ?? 0, 0, ',', '.') ?></div>
+    </div>
+    <div class="stat-card amber">
+        <div class="stat-card-label">Bekleyen</div>
+        <div class="stat-card-value">₺<?= number_format($summary['bekleyen'] ?? 0, 0, ',', '.') ?></div>
+    </div>
+    <div class="stat-card purple">
+        <div class="stat-card-label">Personel Sayısı</div>
+        <div class="stat-card-value"><?= (int)($summary['personel_sayisi'] ?? 0) ?></div>
+    </div>
+</div>
+
+<!-- Tablo -->
+<div class="card">
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Personel</th>
+                    <th>Rol</th>
+                    <th>Dönem</th>
+                    <th>Baz Maaş</th>
+                    <th>Prim</th>
+                    <th>Kesinti</th>
+                    <th>Net Maaş</th>
+                    <th>Durum</th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php if (empty($salaries)): ?>
+                <tr><td colspan="8">
+                    <div class="empty-state">
+                        <p>Bu dönem için maaş kaydı bulunamadı.</p>
+                    </div>
+                </td></tr>
+            <?php else: foreach ($salaries as $s): ?>
+                <tr>
+                    <td>
+                        <div class="fw-600"><?= htmlspecialchars($s['first_name'].' '.$s['last_name']) ?></div>
+                    </td>
+                    <td>
+                        <span class="badge badge-blue no-dot"><?= htmlspecialchars($s['role_label']) ?></span>
+                    </td>
+                    <td class="text-muted"><?= htmlspecialchars($s['month']) ?></td>
+                    <td>₺<?= number_format($s['base_salary'], 2, ',', '.') ?></td>
+                    <td class="<?= $s['bonus'] > 0 ? 'text-success' : 'text-muted' ?>">
+                        <?= $s['bonus'] > 0 ? '+₺'.number_format($s['bonus'],2,',','.') : '—' ?>
+                    </td>
+                    <td class="<?= $s['deduction'] > 0 ? 'text-danger' : 'text-muted' ?>">
+                        <?= $s['deduction'] > 0 ? '-₺'.number_format($s['deduction'],2,',','.') : '—' ?>
+                    </td>
+                    <td class="fw-700">₺<?= number_format($s['net_salary'], 2, ',', '.') ?></td>
+                    <td>
+                        <?php if ($s['paid']): ?>
+                        <span class="badge badge-green no-dot">Ödendi</span>
+                        <?php if ($s['paid_date']): ?>
+                        <div class="text-xs text-muted"><?= date('d.m.Y', strtotime($s['paid_date'])) ?></div>
+                        <?php endif; ?>
+                        <?php else: ?>
+                        <span class="badge badge-amber no-dot">Bekliyor</span>
+                        <?php endif; ?>
+                    </td>
+                </tr>
+            <?php endforeach; endif; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Modal: Maaş Ekle -->
+<?php if ($canCreate): ?>
+<div id="addSalaryModal" class="modal-backdrop">
+    <div class="modal" style="max-width:500px">
+        <div class="modal-header">
+            <h3 class="modal-title">Maaş Kaydı Ekle</h3>
+            <button class="modal-close" data-modal-close="addSalaryModal">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+        </div>
+        <form method="POST" action="<?= $base ?>/panel/maas/kaydet">
+            <?= CSRF::field() ?>
+            <div class="modal-body" style="display:flex;flex-direction:column;gap:.875rem">
+                <div class="form-group">
+                    <label class="form-label">Personel <span class="req">*</span></label>
+                    <select name="user_id" class="form-control" required>
+                        <option value="">— Seçiniz —</option>
+                        <?php foreach ($staff as $st): ?>
+                        <option value="<?= $st['id'] ?>">
+                            <?= htmlspecialchars($st['first_name'].' '.$st['last_name']) ?>
+                            (<?= htmlspecialchars($st['role_label']) ?>)
+                        </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="form-row cols-2">
+                    <div class="form-group">
+                        <label class="form-label">Dönem <span class="req">*</span></label>
+                        <input type="month" name="month" class="form-control" value="<?= $month ?>" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Baz Maaş (₺) <span class="req">*</span></label>
+                        <input type="number" name="base_salary" class="form-control" step="0.01" min="0" required
+                               oninput="calcNet()">
+                    </div>
+                </div>
+                <div class="form-row cols-2">
+                    <div class="form-group">
+                        <label class="form-label">Prim (₺)</label>
+                        <input type="number" name="bonus" class="form-control" step="0.01" min="0" value="0"
+                               oninput="calcNet()">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Kesinti (₺)</label>
+                        <input type="number" name="deduction" class="form-control" step="0.01" min="0" value="0"
+                               oninput="calcNet()">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Net Maaş</label>
+                    <div class="form-control" id="salaryNetDisplay"
+                         style="background:var(--content-bg);font-weight:700;color:var(--primary)">₺0,00</div>
+                </div>
+                <div class="form-row cols-2">
+                    <div class="form-group d-flex align-center" style="gap:.5rem;padding-top:1.5rem">
+                        <input type="checkbox" name="paid" id="salaryPaid" value="1" style="width:18px;height:18px">
+                        <label for="salaryPaid" class="form-label" style="margin:0;cursor:pointer">Ödendi olarak işaretle</label>
+                    </div>
+                    <div class="form-group" id="paidDateGroup" style="display:none">
+                        <label class="form-label">Ödeme Tarihi</label>
+                        <input type="date" name="paid_date" class="form-control" value="<?= date('Y-m-d') ?>">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Notlar</label>
+                    <input type="text" name="notes" class="form-control">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-modal-close="addSalaryModal">İptal</button>
+                <button type="submit" class="btn btn-primary">Kaydet</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+function calcNet() {
+    const base = parseFloat(document.querySelector('[name=base_salary]').value)||0;
+    const bonus = parseFloat(document.querySelector('[name=bonus]').value)||0;
+    const ded = parseFloat(document.querySelector('[name=deduction]').value)||0;
+    const net = base + bonus - ded;
+    document.getElementById('salaryNetDisplay').textContent = '₺'+net.toLocaleString('tr-TR',{minimumFractionDigits:2});
+}
+document.getElementById('salaryPaid').addEventListener('change', function() {
+    document.getElementById('paidDateGroup').style.display = this.checked ? 'block' : 'none';
+});
+</script>
+<?php endif; ?>

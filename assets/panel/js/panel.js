@@ -1,0 +1,276 @@
+/**
+ * Bilge Tercih Panel — JavaScript
+ * Vanilla JS, sıfır harici bağımlılık
+ */
+
+/* ── SIDEBAR TOGGLE ────────────────────────────────────────────── */
+const sidebar    = document.getElementById('sidebar');
+const overlay    = document.getElementById('sbOverlay');
+const hamburger  = document.getElementById('hamburgerBtn');
+const DESKTOP_BREAKPOINT = 1024;
+
+function isDesktop() {
+  return window.innerWidth >= DESKTOP_BREAKPOINT;
+}
+
+function openSidebar() {
+  sidebar?.classList.add('open');
+  overlay?.classList.add('visible');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeSidebar() {
+  sidebar?.classList.remove('open');
+  overlay?.classList.remove('visible');
+  document.body.style.overflow = '';
+}
+
+function toggleCollapse() {
+  sidebar?.classList.toggle('collapsed');
+  const isCollapsed = sidebar?.classList.contains('collapsed');
+  localStorage.setItem('bt_sidebar_collapsed', isCollapsed ? '1' : '0');
+}
+
+// Kaydedilmiş durum
+if (isDesktop() && localStorage.getItem('bt_sidebar_collapsed') === '1') {
+  sidebar?.classList.add('collapsed');
+}
+
+hamburger?.addEventListener('click', () => {
+  if (isDesktop()) {
+    toggleCollapse();
+  } else {
+    sidebar?.classList.contains('open') ? closeSidebar() : openSidebar();
+  }
+});
+
+overlay?.addEventListener('click', closeSidebar);
+
+// Escape tuşu sidebar'ı kapat
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeSidebar();
+});
+
+// Ekran boyutu değişince düzelt
+window.addEventListener('resize', () => {
+  if (isDesktop()) {
+    closeSidebar();
+    document.body.style.overflow = '';
+  }
+});
+
+/* ── DROPDOWN MENU ─────────────────────────────────────────────── */
+document.addEventListener('click', e => {
+  // Dropdown toggle
+  const trigger = e.target.closest('[data-dropdown]');
+  if (trigger) {
+    e.preventDefault();
+    const menuId = trigger.dataset.dropdown;
+    const menu   = document.getElementById(menuId);
+    if (!menu) return;
+    const isOpen = menu.classList.contains('open');
+    // Tüm açık menüleri kapat
+    document.querySelectorAll('.dropdown-menu.open').forEach(m => m.classList.remove('open'));
+    if (!isOpen) menu.classList.add('open');
+    return;
+  }
+
+  // Dışarı tıklayınca kapat
+  if (!e.target.closest('.dropdown')) {
+    document.querySelectorAll('.dropdown-menu.open').forEach(m => m.classList.remove('open'));
+  }
+});
+
+/* ── MODAL ─────────────────────────────────────────────────────── */
+function openModal(id) {
+  const modal = document.getElementById(id);
+  modal?.classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeModal(id) {
+  const modal = document.getElementById(id);
+  modal?.classList.remove('open');
+  document.body.style.overflow = '';
+}
+
+// data-modal-open / data-modal-close attribute'u olan elementler
+document.addEventListener('click', e => {
+  const opener = e.target.closest('[data-modal-open]');
+  if (opener) { openModal(opener.dataset.modalOpen); return; }
+
+  const closer = e.target.closest('[data-modal-close]');
+  if (closer) { closeModal(closer.dataset.modalClose); return; }
+
+  // Backdrop'a tıklayınca kapat
+  const backdrop = e.target.closest('.modal-backdrop');
+  if (backdrop && e.target === backdrop) {
+    backdrop.classList.remove('open');
+    document.body.style.overflow = '';
+  }
+});
+
+// Escape ile modal kapat
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    document.querySelectorAll('.modal-backdrop.open').forEach(m => {
+      m.classList.remove('open');
+      document.body.style.overflow = '';
+    });
+  }
+});
+
+/* ── TOAST BİLDİRİMLERİ ────────────────────────────────────────── */
+function showToast(message, type = 'info', duration = 3500) {
+  let container = document.querySelector('.toast-container');
+  if (!container) {
+    container = document.createElement('div');
+    container.className = 'toast-container';
+    document.body.appendChild(container);
+  }
+
+  const icons = {
+    success: `<svg width="18" height="18" fill="none" stroke="#16a34a" stroke-width="2" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>`,
+    error:   `<svg width="18" height="18" fill="none" stroke="#dc2626" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`,
+    info:    `<svg width="18" height="18" fill="none" stroke="#2563eb" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`,
+  };
+
+  const toast = document.createElement('div');
+  toast.className = `toast ${type}`;
+  toast.innerHTML = `${icons[type] || icons.info}<span class="toast-msg">${message}</span>`;
+  container.appendChild(toast);
+
+  setTimeout(() => {
+    toast.style.transition = 'opacity .3s, transform .3s';
+    toast.style.opacity    = '0';
+    toast.style.transform  = 'translateY(4px)';
+    setTimeout(() => toast.remove(), 300);
+  }, duration);
+}
+
+/* ── CSRF AJAX HELPER ──────────────────────────────────────────── */
+async function apiPost(url, data = {}) {
+  const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+  try {
+    const res = await fetch(url, {
+      method:  'POST',
+      headers: {
+        'Content-Type':     'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-CSRF-Token':     csrf,
+      },
+      body: JSON.stringify(data),
+    });
+    return await res.json();
+  } catch (err) {
+    console.error('API hatası:', err);
+    return { error: 'Bağlantı hatası.' };
+  }
+}
+
+/* ── FORM SUBMIT KORUMA (çift tıklama engeli) ──────────────────── */
+document.querySelectorAll('form[data-submit-once]').forEach(form => {
+  form.addEventListener('submit', function () {
+    this.querySelectorAll('[type="submit"]').forEach(btn => {
+      btn.disabled = true;
+      const orig   = btn.textContent;
+      btn.textContent = 'İşleniyor...';
+      // Sayfa yenilenirse tekrar aktif ol
+      setTimeout(() => { btn.disabled = false; btn.textContent = orig; }, 8000);
+    });
+  });
+});
+
+/* ── BİLDİRİM SAYISI GÜNCELLE ──────────────────────────────────── */
+function updateNotifBadge(count) {
+  const badges = document.querySelectorAll('.notif-count');
+  badges.forEach(b => {
+    if (count > 0) {
+      b.textContent = count > 99 ? '99+' : count;
+      b.style.display = '';
+    } else {
+      b.style.display = 'none';
+    }
+  });
+}
+
+/* ── OKUNMADI BİLDİRİMLERİ YÜKLE (60 saniyede bir) ────────────── */
+(function pollNotifications() {
+  const badge = document.querySelector('.notif-count');
+  if (!badge) return;
+
+  function fetch_notifs() {
+    fetch('/panel/bildirimler?ajax=count', {
+      headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    })
+    .then(r => r.json())
+    .then(d => { if (typeof d.count === 'number') updateNotifBadge(d.count); })
+    .catch(() => {}); // sessiz hata
+  }
+
+  fetch_notifs();
+  setInterval(fetch_notifs, 60_000);
+})();
+
+/* ── ACTIVE NAV ITEM ────────────────────────────────────────────── */
+(function highlightActiveNav() {
+  const path = window.location.pathname.replace(/\/+$/, '');
+
+  // Tekil ↔ çoğul yol eşlemeleri (nav item URL → eşleşen path prefixler)
+  const pathAliases = {
+    'ogrenciler': ['ogrenci'],
+    'ogretmenler': ['ogretmen'],
+    'siniflar': ['sinif'],
+    'sinavlar': ['sinav'],
+    'odevler': ['odev'],
+    'sozlesmeler': ['sozlesme'],
+    'giderler': ['gider'],
+  };
+
+  function isActive(href) {
+    if (!href) return false;
+    const h = href.replace(/\/+$/, '');
+    // Dashboard links: exact match only
+    const isDashboard = /\/panel(\/[a-z]+)?$/.test(h) && !/\/panel\/[a-z]+\//.test(h);
+    if (isDashboard) return path === h;
+    if (path === h || path.startsWith(h + '/')) return true;
+
+    // Alias kontrolü: nav URL'sindeki son segmenti bul, alias varsa kontrol et
+    const lastSeg = h.split('/').pop();
+    const aliases = pathAliases[lastSeg] || [];
+    const base    = h.slice(0, h.lastIndexOf('/'));
+    return aliases.some(alias => {
+      const alt = base + '/' + alias;
+      return path === alt || path.startsWith(alt + '/');
+    });
+  }
+
+  document.querySelectorAll('.nav-item[href]').forEach(link => {
+    if (isActive(link.getAttribute('href'))) link.classList.add('active');
+  });
+  document.querySelectorAll('.bn-item[href]').forEach(link => {
+    if (isActive(link.getAttribute('href'))) link.classList.add('active');
+  });
+})();
+
+/* ── TABLO ARAMA (client-side hızlı filtre) ────────────────────── */
+document.querySelectorAll('[data-table-search]').forEach(input => {
+  const tableId = input.dataset.tableSearch;
+  const table   = document.getElementById(tableId);
+  if (!table) return;
+
+  input.addEventListener('input', function () {
+    const q = this.value.toLowerCase().trim();
+    table.querySelectorAll('tbody tr').forEach(row => {
+      row.style.display = row.textContent.toLowerCase().includes(q) ? '' : 'none';
+    });
+  });
+});
+
+/* ── CONFIRM SİLME ─────────────────────────────────────────────── */
+document.querySelectorAll('[data-confirm]').forEach(el => {
+  el.addEventListener('click', function (e) {
+    const msg = this.dataset.confirm || 'Bu işlemi onaylıyor musunuz?';
+    if (!confirm(msg)) e.preventDefault();
+  });
+});

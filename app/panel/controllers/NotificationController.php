@@ -1,0 +1,108 @@
+<?php
+/**
+ * NotificationController — Bildirim Yönetimi
+ *
+ * Routes:
+ *   GET  /panel/bildirimler          → index()
+ *   POST /panel/bildirim/{id}/oku    → markRead()
+ *   POST /panel/bildirimler/tumunu-oku → markAll()
+ */
+class NotificationController extends PanelController
+{
+    public function index(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak', 'rehberlik',
+                           'ogretmen', 'ogrenci', 'veli']);
+        $db     = Database::getInstance()->getConnection();
+        $userId = Auth::id();
+        $pag    = $this->paginate(30);
+        $filter = $this->query('filtre', ''); // 'okunmamis' | ''
+
+        $where = ['n.user_id = :uid'];
+        $binds = [':uid' => $userId];
+
+        if ($filter === 'okunmamis') {
+            $where[] = 'n.is_read = 0';
+        }
+
+        $whereStr = 'WHERE ' . implode(' AND ', $where);
+
+        $countStmt = $db->prepare("SELECT COUNT(*) FROM notifications n $whereStr");
+        $countStmt->execute($binds);
+        $total = (int) $countStmt->fetchColumn();
+
+        $stmt = $db->prepare("
+            SELECT * FROM notifications n
+            $whereStr
+            ORDER BY n.created_at DESC
+            LIMIT :limit OFFSET :offset
+        ");
+        foreach ($binds as $k => $v) {
+            $stmt->bindValue($k, $v);
+        }
+        $stmt->bindValue(':limit',  $pag['limit'],  \PDO::PARAM_INT);
+        $stmt->bindValue(':offset', $pag['offset'], \PDO::PARAM_INT);
+        $stmt->execute();
+        $notifications = $stmt->fetchAll();
+
+        $unread = (int) $db->prepare("SELECT COUNT(*) FROM notifications WHERE user_id=? AND is_read=0")
+                            ->execute([$userId]) ? 0 : 0;
+        $unreadStmt = $db->prepare("SELECT COUNT(*) FROM notifications WHERE user_id=? AND is_read=0");
+        $unreadStmt->execute([$userId]);
+        $unread = (int) $unreadStmt->fetchColumn();
+
+        $totalPages = (int) ceil($total / $pag['limit']);
+
+        $this->view('notifications/index', [
+            'page_title'    => 'Bildirimler',
+            'notifications' => $notifications,
+            'total'         => $total,
+            'totalPages'    => $totalPages,
+            'page'          => $pag['page'],
+            'filter'        => $filter,
+            'unread'        => $unread,
+        ]);
+    }
+
+    public function markRead(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak', 'rehberlik',
+                           'ogretmen', 'ogrenci', 'veli']);
+        CSRF::verifyOrFail();
+
+        $id = (int) ($params['id'] ?? 0);
+        $db = Database::getInstance()->getConnection();
+
+        $db->prepare("
+            UPDATE notifications SET is_read=1
+            WHERE id=? AND user_id=?
+        ")->execute([$id, Auth::id()]);
+
+        // AJAX isteği ise JSON dön
+        if (!empty($_SERVER['HTTP_X_REQUESTED_WITH'])) {
+            header('Content-Type: application/json');
+            echo json_encode(['ok' => true]);
+            exit;
+        }
+
+        // Varsa action_url'ye yönlendir
+        $stmt = $db->prepare("SELECT action_url FROM notifications WHERE id=? LIMIT 1");
+        $stmt->execute([$id]);
+        $n = $stmt->fetch();
+        $this->redirect($n && $n['action_url'] ? $n['action_url'] : '/panel/bildirimler');
+    }
+
+    public function markAll(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak', 'rehberlik',
+                           'ogretmen', 'ogrenci', 'veli']);
+        CSRF::verifyOrFail();
+
+        $db = Database::getInstance()->getConnection();
+        $db->prepare("UPDATE notifications SET is_read=1 WHERE user_id=?")
+           ->execute([Auth::id()]);
+
+        $this->flash('success', 'Tüm bildirimler okundu olarak işaretlendi.');
+        $this->redirect('/panel/bildirimler');
+    }
+}

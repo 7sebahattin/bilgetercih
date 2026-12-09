@@ -1,0 +1,415 @@
+<?php
+/**
+ * Panel Navigasyon Tanımları
+ * Her rol için sidebar menüsü ve bottom navigation.
+ *
+ * Öğe başına 'perm' anahtarı: Auth::can($perm) false ise öğe gizlenir.
+ * Admin rolü God Mode — filtre uygulanmaz.
+ */
+
+// ── SVG İkon tanımları ──────────────────────────────────────────
+function nav_icon(string $name): string {
+    $icons = [
+        'dashboard'   => '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
+        'users'       => '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+        'user'        => '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+        'globe'       => '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
+        'settings'    => '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+        'log'         => '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/>',
+        'class'       => '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>',
+        'calendar'    => '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+        'finance'     => '<rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/>',
+        'contract'    => '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
+        'installment' => '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+        'expense'     => '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+        'salary'      => '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>',
+        'chart'       => '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+        'report'      => '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/><line x1="8" y1="9" x2="10" y2="9"/>',
+        'printer'     => '<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+        'guidance'    => '<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>',
+        'attendance'  => '<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+        'assignment'  => '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+        'exam'        => '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" fill="#f97316" stroke="#f97316"/>',
+        'bell'        => '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+        'logout'      => '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
+        'profile'     => '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+        'grade'       => '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
+        'message'     => '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+        'bursluluk'   => '<path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>',
+    ];
+    $path = $icons[$name] ?? $icons['dashboard'];
+    return '<svg class="sb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">'
+         . $path
+         . '</svg>';
+}
+
+// ── Navigasyon Yapısı ────────────────────────────────────────────
+function get_navigation(string $role): array
+{
+    $nav = [
+
+        // ── ADMIN ────────────────────────────────────────────────
+        // Admin = God Mode; perm anahtarı gerekmez
+        'admin' => [
+            [
+                'section' => 'Genel',
+                'items'   => [
+                    ['label' => 'Dashboard',        'url' => '/panel/admin',                     'icon' => 'dashboard'],
+                    ['label' => 'Kullanıcılar',     'url' => '/panel/admin/kullanicilar',        'icon' => 'users'],
+                    ['label' => 'Roller & Yetkiler','url' => '/panel/admin/roller',              'icon' => 'report'],
+                    ['label' => 'Geri Bildirimler', 'url' => '/panel/admin/geribildirimler',     'icon' => 'message'],
+                    ['label' => 'Dönemler',         'url' => '/panel/admin/donemler',            'icon' => 'calendar'],
+                    ['label' => 'Loglar',           'url' => '/panel/admin/loglar',              'icon' => 'log'],
+                    ['label' => 'Ayarlar',          'url' => '/panel/admin/ayarlar',             'icon' => 'settings'],
+                    ['label' => 'Web Sitesi',       'url' => '/panel/website',                   'icon' => 'globe'],
+                ],
+            ],
+            [
+                'section' => 'Yönetim',
+                'items'   => [
+                    ['label' => 'Öğrenciler',    'url' => '/panel/ogrenciler',          'icon' => 'users'],
+                    ['label' => 'Şubeler',       'url' => '/panel/siniflar',            'icon' => 'class'],
+                    ['label' => 'Dersler',       'url' => '/panel/admin/dersler',       'icon' => 'assignment'],
+                    ['label' => 'Ders Programı', 'url' => '/panel/program',             'icon' => 'calendar'],
+                    ['label' => 'Ödevler',       'url' => '/panel/odevler',             'icon' => 'assignment'],
+                    ['label' => 'Sınavlar',      'url' => '/panel/sinavlar',            'icon' => 'exam'],
+                    ['label' => 'Rehberlik',     'url' => '/panel/rehberlik',           'icon' => 'guidance'],
+                    ['label' => 'Devamsızlık',   'url' => '/panel/devamsizlik',         'icon' => 'attendance'],
+                ],
+            ],
+            [
+                'section' => 'Bursluluk',
+                'items'   => [
+                    ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',              'icon' => 'bursluluk', 'exact' => true],
+                    ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',          'icon' => 'users'],
+                    ['label' => 'Öğrenci Listesi',  'url' => '/panel/bursluluk/ogrenciler',   'icon' => 'class'],
+                    ['label' => 'Bursluluk Raporlar','url' => '/panel/bursluluk/raporlar',    'icon' => 'report'],
+                    ['label' => 'Excel Yükle',      'url' => '/panel/bursluluk/excel-yukle',  'icon' => 'assignment'],
+                    ['label' => 'Sınıf Adı Düzenle','url' => '/panel/bursluluk/sinif-duzenle','icon' => 'settings'],
+                ],
+            ],
+            [
+                'section' => 'Finans',
+                'items'   => [
+                    ['label' => 'Sözleşmeler',       'url' => '/panel/sozlesmeler',              'icon' => 'contract'],
+                    ['label' => 'Taksitler',         'url' => '/panel/taksitler',                'icon' => 'installment'],
+                    ['label' => 'Giderler',          'url' => '/panel/giderler',                 'icon' => 'expense'],
+                    ['label' => 'Gider Kategorileri','url' => '/panel/admin/gider-kategorileri', 'icon' => 'settings'],
+                    ['label' => 'Maaşlar',           'url' => '/panel/maaslar',                  'icon' => 'salary'],
+                    ['label' => 'Raporlar',          'url' => '/panel/raporlar',                 'icon' => 'report'],
+                ],
+            ],
+            [
+                'section' => 'İletişim',
+                'items'   => [
+                    ['label' => 'Duyurular',   'url' => '/panel/duyurular',   'icon' => 'bell'],
+                    ['label' => 'SMS / WhatsApp','url' => '/panel/sms/gonder','icon' => 'message'],
+                    ['label' => 'SMS Şablonlar','url' => '/panel/sms/sablonlar','icon' => 'log'],
+                    ['label' => 'SMS Loglar',  'url' => '/panel/sms/loglar',  'icon' => 'report'],
+                    ['label' => 'SMS Ayarları','url' => '/panel/sms/ayarlar', 'icon' => 'settings'],
+                    ['label' => 'Mesajlar',    'url' => '/panel/mesajlar',    'icon' => 'message', 'perm' => 'messages_read'],
+                    ['label' => 'Bildirimler', 'url' => '/panel/bildirimler', 'icon' => 'bell', 'badge' => true],
+                ],
+            ],
+        ],
+
+        // ── YÖNETİCİ ─────────────────────────────────────────────
+        'yonetici' => [
+            [
+                'section' => 'Genel',
+                'items'   => [
+                    ['label' => 'Dashboard',    'url' => '/panel/yonetici',        'icon' => 'dashboard'],
+                    ['label' => 'Öğrenciler',   'url' => '/panel/ogrenciler',      'icon' => 'users',    'perm' => 'students_read'],
+                    ['label' => 'Şubeler',      'url' => '/panel/siniflar',        'icon' => 'class',    'perm' => 'classes_read'],
+                    ['label' => 'Ders Programı','url' => '/panel/program',    'icon' => 'calendar', 'perm' => 'schedule_read'],
+                    ['label' => 'Web Sitesi',   'url' => '/panel/website',    'icon' => 'globe',    'perm' => 'website_read'],
+                ],
+            ],
+            [
+                'section' => 'Akademik',
+                'items'   => [
+                    ['label' => 'Ödevler',      'url' => '/panel/odevler',         'icon' => 'assignment', 'perm' => 'assignments_read'],
+                    ['label' => 'Devamsızlık',  'url' => '/panel/devamsizlik',     'icon' => 'attendance', 'perm' => 'attendance_read'],
+                    ['label' => 'Sınavlar',     'url' => '/panel/sinavlar',        'icon' => 'exam',       'perm' => 'exams_read'],
+                    ['label' => 'Rehberlik',    'url' => '/panel/rehberlik',       'icon' => 'guidance',   'perm' => 'guidance_read'],
+                ],
+            ],
+            [
+                'section' => 'Bursluluk',
+                'items'   => [
+                    ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',              'icon' => 'bursluluk', 'exact' => true],
+                    ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',          'icon' => 'users'],
+                    ['label' => 'Öğrenci Listesi',  'url' => '/panel/bursluluk/ogrenciler',   'icon' => 'class'],
+                    ['label' => 'Bursluluk Raporlar','url' => '/panel/bursluluk/raporlar',    'icon' => 'report'],
+                    ['label' => 'Excel Yükle',      'url' => '/panel/bursluluk/excel-yukle',  'icon' => 'assignment'],
+                    ['label' => 'Sınıf Adı Düzenle','url' => '/panel/bursluluk/sinif-duzenle','icon' => 'settings'],
+                ],
+            ],
+            [
+                'section' => 'Finans',
+                'items'   => [
+                    ['label' => 'Sözleşmeler', 'url' => '/panel/sozlesmeler', 'icon' => 'contract',    'perm' => 'finance_read'],
+                    ['label' => 'Taksitler',   'url' => '/panel/taksitler',   'icon' => 'installment', 'perm' => 'finance_read'],
+                    ['label' => 'Giderler',    'url' => '/panel/giderler',    'icon' => 'expense',     'perm' => 'expenses_read'],
+                    ['label' => 'Raporlar',    'url' => '/panel/raporlar',    'icon' => 'report',      'perm' => 'reports_read'],
+                ],
+            ],
+            [
+                'section' => 'İletişim',
+                'items'   => [
+                    ['label' => 'Duyurular',   'url' => '/panel/duyurular',     'icon' => 'bell',    'perm' => 'announcements_read'],
+                    ['label' => 'SMS / WhatsApp','url' => '/panel/sms/gonder',  'icon' => 'message'],
+                    ['label' => 'SMS Şablonlar','url' => '/panel/sms/sablonlar','icon' => 'log'],
+                    ['label' => 'SMS Loglar',  'url' => '/panel/sms/loglar',    'icon' => 'report'],
+                    ['label' => 'SMS Ayarları','url' => '/panel/sms/ayarlar',   'icon' => 'settings'],
+                    ['label' => 'Mesajlar',    'url' => '/panel/mesajlar',      'icon' => 'message', 'perm' => 'messages_read'],
+                    ['label' => 'Bildirimler', 'url' => '/panel/bildirimler',   'icon' => 'bell', 'badge' => true],
+                ],
+            ],
+        ],
+
+        // ── MUHASEBE ─────────────────────────────────────────────
+        'muhasebe' => [
+            [
+                'section' => 'Finans',
+                'items'   => [
+                    ['label' => 'Dashboard',       'url' => '/panel/muhasebe',       'icon' => 'dashboard'],
+                    ['label' => 'Sözleşmeler',     'url' => '/panel/sozlesmeler',    'icon' => 'contract',    'perm' => 'finance_read'],
+                    ['label' => 'Taksitler',       'url' => '/panel/taksitler',      'icon' => 'installment', 'perm' => 'finance_read'],
+                    ['label' => 'Giderler',        'url' => '/panel/giderler',       'icon' => 'expense',     'perm' => 'expenses_read'],
+                    ['label' => 'Maaşlar',         'url' => '/panel/maaslar',        'icon' => 'salary',      'perm' => 'salaries_read'],
+                    ['label' => 'Raporlar',        'url' => '/panel/raporlar',       'icon' => 'report',      'perm' => 'reports_read'],
+                ],
+            ],
+            [
+                'section' => 'İletişim',
+                'items'   => [
+                    ['label' => 'Duyurular',   'url' => '/panel/duyurular',   'icon' => 'bell',    'perm' => 'announcements_read'],
+                    ['label' => 'Mesajlar',    'url' => '/panel/mesajlar',    'icon' => 'message', 'perm' => 'messages_read'],
+                    ['label' => 'Bildirimler', 'url' => '/panel/bildirimler', 'icon' => 'bell', 'badge' => true],
+                ],
+            ],
+        ],
+
+        // ── ORTAK ─────────────────────────────────────────────────
+        'ortak' => [
+            [
+                'section' => 'Analiz',
+                'items'   => [
+                    ['label' => 'Dashboard',    'url' => '/panel/ortak',              'icon' => 'dashboard'],
+                    ['label' => 'Gelir / Gider','url' => '/panel/ortak/gelir-gider',  'icon' => 'finance', 'perm' => 'finance_read'],
+                    ['label' => 'İstatistikler','url' => '/panel/ortak/istatistikler','icon' => 'chart',   'perm' => 'reports_read'],
+                    ['label' => 'Raporlar',     'url' => '/panel/raporlar',           'icon' => 'report',  'perm' => 'reports_read'],
+                ],
+            ],
+            [
+                'section' => 'Bursluluk',
+                'items'   => [
+                    ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',          'icon' => 'bursluluk', 'exact' => true],
+                    ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',      'icon' => 'users'],
+                    ['label' => 'Bursluluk Raporlar','url' => '/panel/bursluluk/raporlar','icon' => 'report'],
+                ],
+            ],
+            [
+                'section' => 'İletişim',
+                'items'   => [
+                    ['label' => 'Bildirimler', 'url' => '/panel/bildirimler', 'icon' => 'bell', 'badge' => true],
+                ],
+            ],
+        ],
+
+        // ── REHBERLİK ─────────────────────────────────────────────
+        'rehberlik' => [
+            [
+                'section' => 'Rehberlik',
+                'items'   => [
+                    ['label' => 'Dashboard',      'url' => '/panel/rehberlik',        'icon' => 'dashboard'],
+                    ['label' => 'Öğrenciler',     'url' => '/panel/ogrenciler',       'icon' => 'users',      'perm' => 'students_read'],
+                    ['label' => 'Devamsızlık',    'url' => '/panel/devamsizlik',      'icon' => 'attendance', 'perm' => 'attendance_read'],
+                    ['label' => 'Görüşme Notları','url' => '/panel/rehberlik/notlar', 'icon' => 'guidance',   'perm' => 'guidance_read'],
+                    ['label' => 'Sınavlar',       'url' => '/panel/sinavlar',         'icon' => 'exam',       'perm' => 'exams_read'],
+                ],
+            ],
+            [
+                'section' => 'Bursluluk',
+                'items'   => [
+                    ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',          'icon' => 'bursluluk', 'exact' => true],
+                    ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',      'icon' => 'users'],
+                    ['label' => 'Bursluluk Raporlar','url' => '/panel/bursluluk/raporlar','icon' => 'report'],
+                ],
+            ],
+            [
+                'section' => 'İletişim',
+                'items'   => [
+                    ['label' => 'Duyurular',   'url' => '/panel/duyurular',   'icon' => 'bell',    'perm' => 'announcements_read'],
+                    ['label' => 'Mesajlar',    'url' => '/panel/mesajlar',    'icon' => 'message', 'perm' => 'messages_read'],
+                    ['label' => 'Bildirimler', 'url' => '/panel/bildirimler', 'icon' => 'bell', 'badge' => true],
+                ],
+            ],
+        ],
+
+        // ── ÖĞRETMEN ──────────────────────────────────────────────
+        'ogretmen' => [
+            [
+                'section' => 'Derslerim',
+                'items'   => [
+                    ['label' => 'Dashboard',      'url' => '/panel/ogretmen',  'icon' => 'dashboard'],
+                    ['label' => 'Ders Programım', 'url' => '/panel/program',   'icon' => 'calendar',   'perm' => 'schedule_read'],
+                    ['label' => 'Yoklama Al',     'url' => '/panel/yoklama',   'icon' => 'attendance', 'perm' => 'attendance_read'],
+                    ['label' => 'Ödevler',        'url' => '/panel/odevler',   'icon' => 'assignment', 'perm' => 'assignments_read'],
+                    ['label' => 'Sınavlar',       'url' => '/panel/sinavlar',  'icon' => 'exam',       'perm' => 'exams_read'],
+                    ['label' => 'Öğrenciler',     'url' => '/panel/ogrenciler','icon' => 'users',      'perm' => 'students_read'],
+                ],
+            ],
+            [
+                'section' => 'Bursluluk',
+                'items'   => [
+                    ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',          'icon' => 'bursluluk', 'exact' => true],
+                    ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',      'icon' => 'users'],
+                    ['label' => 'Bursluluk Raporlar','url' => '/panel/bursluluk/raporlar','icon' => 'report'],
+                ],
+            ],
+            [
+                'section' => 'İletişim',
+                'items'   => [
+                    ['label' => 'Duyurular',   'url' => '/panel/duyurular',   'icon' => 'bell',    'perm' => 'announcements_read'],
+                    ['label' => 'Mesajlar',    'url' => '/panel/mesajlar',    'icon' => 'message', 'perm' => 'messages_read'],
+                    ['label' => 'Bildirimler', 'url' => '/panel/bildirimler', 'icon' => 'bell', 'badge' => true],
+                ],
+            ],
+        ],
+
+        // ── ÖĞRENCİ ───────────────────────────────────────────────
+        'ogrenci' => [
+            [
+                'section' => 'Panelim',
+                'items'   => [
+                    ['label' => 'Anasayfa',       'url' => '/panel/ogrenci-panel',   'icon' => 'dashboard'],
+                    ['label' => 'Ders Programım', 'url' => '/panel/program',          'icon' => 'calendar',   'perm' => 'schedule_read'],
+                    ['label' => 'Ödevlerim',      'url' => '/panel/odevler',          'icon' => 'assignment', 'perm' => 'assignments_read'],
+                    ['label' => 'Sınav Başvurusu','url' => '/panel/sinav-basvuru',    'icon' => 'exam',       'perm' => 'exams_read'],
+                    ['label' => 'Sonuçlarım',     'url' => '/panel/sinav-sonuclarim', 'icon' => 'grade',      'perm' => 'exams_read'],
+                    ['label' => 'Notlarım',       'url' => '/panel/notlarim',         'icon' => 'grade',      'perm' => 'reports_read'],
+                ],
+            ],
+            [
+                'section' => 'İletişim',
+                'items'   => [
+                    ['label' => 'Duyurular',   'url' => '/panel/duyurular',   'icon' => 'bell',    'perm' => 'announcements_read'],
+                    ['label' => 'Mesajlar',    'url' => '/panel/mesajlar',    'icon' => 'message', 'perm' => 'messages_read'],
+                    ['label' => 'Bildirimler', 'url' => '/panel/bildirimler', 'icon' => 'bell', 'badge' => true],
+                ],
+            ],
+        ],
+
+        // ── VELİ ──────────────────────────────────────────────────
+        'veli' => [
+            [
+                'section' => 'Panelim',
+                'items'   => [
+                    ['label' => 'Dashboard',  'url' => '/panel/veli',           'icon' => 'dashboard'],
+                    ['label' => 'Çocuğum',    'url' => '/panel/veli/ogrenci/0', 'icon' => 'user',    'perm' => 'students_read'],
+                    ['label' => 'Ödemelerim', 'url' => '/panel/veli/finans',    'icon' => 'finance', 'perm' => 'finance_read'],
+                ],
+            ],
+            [
+                'section' => 'İletişim',
+                'items'   => [
+                    ['label' => 'Duyurular',   'url' => '/panel/duyurular',   'icon' => 'bell',    'perm' => 'announcements_read'],
+                    ['label' => 'Mesajlar',    'url' => '/panel/mesajlar',    'icon' => 'message', 'perm' => 'messages_read'],
+                    ['label' => 'Bildirimler', 'url' => '/panel/bildirimler', 'icon' => 'bell', 'badge' => true],
+                ],
+            ],
+        ],
+    ];
+
+    $sections = $nav[$role] ?? $nav['ogrenci'];
+
+    // Admin God Mode — filtre uygulanmaz
+    if ($role === 'admin') {
+        return $sections;
+    }
+
+    // Diğer roller: 'perm' anahtarı varsa Auth::can() ile filtrele
+    $filtered = [];
+    foreach ($sections as $section) {
+        $items = array_values(array_filter(
+            $section['items'],
+            fn($item) => !isset($item['perm']) || Auth::can($item['perm'])
+        ));
+        if (!empty($items)) {
+            $filtered[] = ['section' => $section['section'], 'items' => $items];
+        }
+    }
+    return $filtered;
+}
+
+// ── Bottom Navigation (mobil) ────────────────────────────────────
+function get_bottom_nav(string $role): array
+{
+    $bnav = [
+        'admin'     => [
+            ['label' => 'Ana',      'url' => '/panel/admin',              'icon' => 'dashboard'],
+            ['label' => 'Kullanıcı','url' => '/panel/admin/kullanicilar', 'icon' => 'users'],
+            ['label' => 'Log',      'url' => '/panel/admin/loglar',       'icon' => 'log'],
+            ['label' => 'Ayar',     'url' => '/panel/admin/ayarlar',      'icon' => 'settings'],
+            ['label' => 'Profil',   'url' => '/panel/profil',             'icon' => 'profile'],
+        ],
+        'yonetici'  => [
+            ['label' => 'Ana',      'url' => '/panel/yonetici',  'icon' => 'dashboard'],
+            ['label' => 'Öğrenci',  'url' => '/panel/ogrenciler','icon' => 'users', 'perm' => 'students_read'],
+            ['label' => 'Sınavlar', 'url' => '/panel/sinavlar',  'icon' => 'exam',  'perm' => 'exams_read'],
+            ['label' => 'Profil',   'url' => '/panel/profil',    'icon' => 'profile'],
+        ],
+        'muhasebe'  => [
+            ['label' => 'Ana',      'url' => '/panel/muhasebe',    'icon' => 'dashboard'],
+            ['label' => 'Sözleşme', 'url' => '/panel/sozlesmeler', 'icon' => 'contract',    'perm' => 'finance_read'],
+            ['label' => 'Taksit',   'url' => '/panel/taksitler',   'icon' => 'installment', 'perm' => 'finance_read'],
+            ['label' => 'Gider',    'url' => '/panel/giderler',    'icon' => 'expense',     'perm' => 'expenses_read'],
+            ['label' => 'Profil',   'url' => '/panel/profil',      'icon' => 'profile'],
+        ],
+        'ortak'     => [
+            ['label' => 'Ana',        'url' => '/panel/ortak',              'icon' => 'dashboard'],
+            ['label' => 'Gelir/Gider','url' => '/panel/ortak/gelir-gider',  'icon' => 'finance',  'perm' => 'finance_read'],
+            ['label' => 'İstatistik', 'url' => '/panel/ortak/istatistikler','icon' => 'chart',    'perm' => 'reports_read'],
+            ['label' => 'Profil',     'url' => '/panel/profil',             'icon' => 'profile'],
+        ],
+        'rehberlik' => [
+            ['label' => 'Ana',        'url' => '/panel/rehberlik',  'icon' => 'dashboard'],
+            ['label' => 'Öğrenci',    'url' => '/panel/ogrenciler', 'icon' => 'users',      'perm' => 'students_read'],
+            ['label' => 'Devamsızlık','url' => '/panel/devamsizlik','icon' => 'attendance', 'perm' => 'attendance_read'],
+            ['label' => 'Profil',     'url' => '/panel/profil',     'icon' => 'profile'],
+        ],
+        'ogretmen'  => [
+            ['label' => 'Ana',     'url' => '/panel/ogretmen', 'icon' => 'dashboard'],
+            ['label' => 'Program', 'url' => '/panel/program',  'icon' => 'calendar',   'perm' => 'schedule_read'],
+            ['label' => 'Yoklama', 'url' => '/panel/yoklama',  'icon' => 'attendance', 'perm' => 'attendance_read'],
+            ['label' => 'Ödev',    'url' => '/panel/odevler',  'icon' => 'assignment', 'perm' => 'assignments_read'],
+            ['label' => 'Profil',  'url' => '/panel/profil',   'icon' => 'profile'],
+        ],
+        'ogrenci'   => [
+            ['label' => 'Ana',     'url' => '/panel/ogrenci-panel',   'icon' => 'dashboard'],
+            ['label' => 'Program', 'url' => '/panel/program',          'icon' => 'calendar',   'perm' => 'schedule_read'],
+            ['label' => 'Ödev',    'url' => '/panel/odevler',          'icon' => 'assignment', 'perm' => 'assignments_read'],
+            ['label' => 'Sınav',   'url' => '/panel/sinav-basvuru',    'icon' => 'exam',       'perm' => 'exams_read'],
+            ['label' => 'Bildirim','url' => '/panel/bildirimler',      'icon' => 'bell', 'badge' => true],
+        ],
+        'veli'      => [
+            ['label' => 'Ana',     'url' => '/panel/veli',          'icon' => 'dashboard'],
+            ['label' => 'Çocuğum', 'url' => '/panel/veli/ogrenci/0','icon' => 'user',    'perm' => 'students_read'],
+            ['label' => 'Ödeme',   'url' => '/panel/veli/finans',   'icon' => 'finance', 'perm' => 'finance_read'],
+            ['label' => 'Bildirim','url' => '/panel/bildirimler',   'icon' => 'bell', 'badge' => true],
+            ['label' => 'Profil',  'url' => '/panel/profil',        'icon' => 'profile'],
+        ],
+    ];
+
+    $items = $bnav[$role] ?? $bnav['ogrenci'];
+
+    // Admin filtre uygulanmaz
+    if ($role === 'admin') return $items;
+
+    return array_values(array_filter(
+        $items,
+        fn($item) => !isset($item['perm']) || Auth::can($item['perm'])
+    ));
+}

@@ -1,0 +1,505 @@
+<?php
+/**
+ * Panel Ana Layout
+ * ─────────────────────────────────────────────────────────────
+ * Bu dosya PanelController::view() tarafından yüklenir.
+ * $content_view  → render edilecek view dosyasının tam yolu
+ * $page_title    → <title> ve topbar başlığı (controller'dan gelir)
+ *
+ * Değişkenler view() çağrısında extract() ile açılır.
+ */
+
+require_once APP_ROOT . '/config/navigation.php';
+require_once APP_ROOT . '/app/panel/controllers/TermController.php';
+
+$user      = Auth::user();
+$role      = $user['role_name'] ?? 'ogrenci';
+$fullName  = $user['full_name']  ?? 'Kullanıcı';
+$initials  = strtoupper(
+    mb_substr($user['first_name'] ?? 'K', 0, 1) .
+    mb_substr($user['last_name']  ?? '', 0, 1)
+);
+$roleLabel    = $user['role_label'] ?? ucfirst($role);
+$navSections  = get_navigation($role);
+$bottomNav    = get_bottom_nav($role);
+$currentPath  = strtok($_SERVER['REQUEST_URI'] ?? '', '?');
+$pageTitle    = $page_title ?? 'Panel';
+
+// Flash mesajı
+$flash = PanelController::getFlash();
+
+// Okunmamış bildirim sayısı (basit sorgu)
+$unreadNotif = 0;
+try {
+    $db   = Database::getInstance()->getConnection();
+    $stmt = $db->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0");
+    $stmt->execute([$user['id']]);
+    $unreadNotif = (int) $stmt->fetchColumn();
+} catch (Exception $e) {}
+
+// Kullanıcı profil fotoğrafı (varsa)
+$userPhotoPath = null;
+try {
+    $spStmt = $db->prepare("SELECT photo_path FROM student_profiles WHERE user_id = ? LIMIT 1");
+    $spStmt->execute([$user['id']]);
+    $spRow = $spStmt->fetch();
+    if ($spRow && $spRow['photo_path']) $userPhotoPath = $spRow['photo_path'];
+} catch (Exception $e) {}
+
+// Avatar arka plan rengi (role'e göre)
+$avatarColors = [
+    'admin'     => '#dc3545',
+    'yonetici'  => '#fd7e14',
+    'muhasebe'  => '#ffc107',
+    'ortak'     => '#7c3aed',
+    'rehberlik' => '#20c997',
+    'ogretmen'  => '#2563eb',
+    'ogrenci'   => '#16a34a',
+    'veli'      => '#0891b2',
+];
+$avatarColor = $avatarColors[$role] ?? '#2563eb';
+
+// Subdirectory desteği — tüm URL'ler bu prefix ile başlar
+$base = defined('APP_BASE') ? APP_BASE : '';
+?>
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0f172a">
+    <meta name="csrf-token" content="<?= CSRF::token() ?>">
+    <title><?= htmlspecialchars($pageTitle) ?> — Bilge Tercih</title>
+    <!-- Favicon -->
+    <link rel="icon" type="image/png" href="<?= $base ?>/assets/Logo.png">
+    <link rel="shortcut icon" type="image/png" href="<?= $base ?>/assets/Logo.png">
+    <link rel="apple-touch-icon" href="<?= $base ?>/assets/Logo.png">
+    <!-- PWA Manifest -->
+    <link rel="manifest" href="<?= $base ?>/manifest.json">
+    <!-- Panel CSS -->
+    <link rel="stylesheet" href="<?= $base ?>/assets/panel/css/panel.css?v=<?= filemtime(APP_ROOT . '/assets/panel/css/panel.css') ?>">
+    <!-- Sayfa özel CSS varsa -->
+    <?php if (!empty($extra_css)): echo $extra_css; endif; ?>
+</head>
+<body>
+
+<div class="panel-wrapper">
+
+    <!-- ── SİDEBAR ──────────────────────────────────────────── -->
+    <aside class="sidebar" id="sidebar">
+
+        <!-- Logo / Marka -->
+        <div class="sb-brand">
+            <?php $logo = APP_ROOT . '/assets/Logo.png'; ?>
+            <?php if (file_exists($logo)): ?>
+                <img src="<?= $base ?>/assets/Logo.png" alt="Bilge Tercih" class="sb-brand-logo">
+            <?php else: ?>
+                <div class="sb-brand-logo-ph">🎓</div>
+            <?php endif; ?>
+            <div class="sb-brand-name">
+                <strong>Bilge Tercih</strong>
+                <span>Eğitim Kurumu</span>
+            </div>
+        </div>
+
+        <!-- Navigasyon -->
+        <nav class="sb-nav">
+            <?php
+            // Tekil ↔ çoğul URL alias eşlemesi (nav item sonu → path prefix alternatifleri)
+            $navAliases = [
+                'ogrenciler' => ['ogrenci'],
+                'ogretmenler'=> ['ogretmen'],
+                'siniflar'   => ['sinif'],
+                'sinavlar'   => ['sinav-odemeleri', 'sinav'],
+                'odevler'    => ['odev'],
+                'sozlesmeler'=> ['sozlesme'],
+                'giderler'   => ['gider'],
+                'ara'        => ['ogrenci'],
+            ];
+            function navItemIsActive(string $currentPath, string $itemUrl, string $base, bool $isExact, array $aliases): bool {
+                $iUrl = $base . $itemUrl;
+                if ($isExact) return $currentPath === $iUrl || $currentPath === $iUrl . '/';
+                if ($currentPath === $iUrl || ($itemUrl !== '/panel' && str_starts_with($currentPath, $iUrl . '/'))) return true;
+                // Alias kontrolü
+                $lastSeg = basename($itemUrl);
+                $alts    = $aliases[$lastSeg] ?? [];
+                $baseUrl = $base . dirname($itemUrl);
+                foreach ($alts as $alt) {
+                    $altUrl = rtrim($baseUrl, '/') . '/' . $alt;
+                    if ($currentPath === $altUrl || str_starts_with($currentPath, $altUrl . '/')) return true;
+                }
+                return false;
+            }
+            foreach ($navSections as $si => $section):
+                // Section içindeki herhangi bir item aktif mi?
+                $sectionHasActive = false;
+                foreach ($section['items'] as $item) {
+                    if (!empty($item['perm']) && !Auth::can($item['perm'])) continue;
+                    $isExact = ($item['icon'] === 'dashboard') || !empty($item['exact']);
+                    if (navItemIsActive($currentPath, $item['url'], $base, $isExact, $navAliases)) {
+                        $sectionHasActive = true; break;
+                    }
+                }
+            ?>
+                <div class="sb-section-title <?= $sectionHasActive ? 'open' : '' ?>"
+                     data-section="sec-<?= $si ?>"
+                     onclick="btAccordion(this,'sec-<?= $si ?>')">
+                    <span><?= htmlspecialchars($section['section']) ?></span>
+                    <svg class="sb-section-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                         stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="6 9 12 15 18 9"/>
+                    </svg>
+                </div>
+                <div class="sb-section-items <?= $sectionHasActive ? 'open' : '' ?>" id="sec-<?= $si ?>">
+                <?php foreach ($section['items'] as $item):
+                    // Yetkiye bağlı item'lar: perm tanımlıysa Auth::can() kontrolü
+                    if (!empty($item['perm']) && !Auth::can($item['perm'])) continue;
+                    $itemUrl = $base . $item['url'];
+                    $isExact = ($item['icon'] === 'dashboard') || !empty($item['exact']);
+                    $isActive = navItemIsActive($currentPath, $item['url'], $base, $isExact, $navAliases);
+                ?>
+                <a href="<?= htmlspecialchars($itemUrl) ?>"
+                   class="nav-item <?= $isActive ? 'active' : '' ?> <?= !empty($item['sub']) ? 'nav-sub' : '' ?>">
+                    <?php if (!empty($item['sub'])): ?>
+                        <svg class="sb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="opacity:.45"><polyline points="9 18 15 12 9 6"/></svg>
+                    <?php else: ?>
+                        <?= nav_icon($item['icon']) ?>
+                    <?php endif; ?>
+                    <span class="sb-label"><?= htmlspecialchars($item['label']) ?></span>
+                    <?php if (!empty($item['badge']) && $unreadNotif > 0): ?>
+                        <span class="nav-badge notif-count"><?= $unreadNotif ?></span>
+                    <?php endif; ?>
+                </a>
+                <?php endforeach; ?>
+                </div>
+            <?php endforeach; ?>
+        </nav>
+
+        <!-- Sidebar Footer — Dönem Seçici + Kullanıcı -->
+        <div class="sb-footer">
+            <?php
+            $allTerms   = TermController::allTerms();
+            $activeTerm = TermController::activeTerm();
+            if (!empty($allTerms) && !in_array($role, ['ogrenci', 'veli'])):
+            ?>
+            <div class="sb-term-selector" id="termSelector">
+                <button class="sb-term-btn" onclick="document.getElementById('termDropdown').classList.toggle('open')"
+                        title="Dönem Değiştir">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">
+                        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                        <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/>
+                        <line x1="3" y1="10" x2="21" y2="10"/>
+                    </svg>
+                    <span class="sb-term-name"><?= htmlspecialchars($activeTerm['name'] ?? 'Dönem Seç') ?></span>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2.5" stroke-linecap="round" style="margin-left:auto;flex-shrink:0;opacity:.5">
+                        <polyline points="6 9 12 15 18 9"/>
+                    </svg>
+                </button>
+                <div class="sb-term-dropdown" id="termDropdown">
+                    <?php
+                    $sessionTermId = $_SESSION['active_term_id'] ?? null;
+                    foreach ($allTerms as $term):
+                        $isCurrent = $sessionTermId
+                            ? ((int)$sessionTermId === (int)$term['id'])
+                            : (bool)$term['is_active'];
+                    ?>
+                    <form method="POST" action="<?= $base ?>/panel/donem-degistir" style="margin:0"
+                          class="term-switch-form"
+                          data-term-name="<?= htmlspecialchars($term['name']) ?>"
+                          data-is-current="<?= $isCurrent ? '1' : '0' ?>">
+                        <?= CSRF::field() ?>
+                        <input type="hidden" name="term_id" value="<?= $term['id'] ?>">
+                        <button type="submit"
+                                class="sb-term-option <?= $isCurrent ? 'active' : '' ?>">
+                            <?= htmlspecialchars($term['name']) ?>
+                            <?php if ($isCurrent): ?>
+                            <span style="font-size:.65rem;background:rgba(16,185,129,.2);color:#10b981;padding:1px 6px;border-radius:999px;margin-left:auto">Aktif</span>
+                            <?php endif; ?>
+                        </button>
+                    </form>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+            <?php endif; ?>
+
+            <div class="sb-user">
+                <div class="sb-avatar" style="background:<?= $avatarColor ?>;overflow:hidden;padding:0">
+                    <?php if ($userPhotoPath): ?>
+                        <img src="<?= $base . '/' . htmlspecialchars($userPhotoPath) ?>" alt="" style="width:100%;height:100%;object-fit:cover">
+                    <?php else: ?>
+                        <?= htmlspecialchars($initials) ?>
+                    <?php endif; ?>
+                </div>
+                <div class="sb-user-info">
+                    <div class="sb-user-name"><?= htmlspecialchars($fullName) ?></div>
+                    <div class="sb-user-role">
+                        <?= htmlspecialchars($roleLabel) ?>
+                        <?php if (defined('APP_VERSION')): ?>
+                            <span style="opacity:.6;font-size:.7rem;margin-left:4px"><?= htmlspecialchars(APP_VERSION) ?></span>
+                        <?php endif; ?>
+                    </div>
+                </div>
+                <a href="<?= $base ?>/panel/cikis" class="sb-logout" title="Çıkış Yap">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                        <polyline points="16 17 21 12 16 7"/>
+                        <line x1="21" y1="12" x2="9" y2="12"/>
+                    </svg>
+                </a>
+            </div>
+        </div>
+
+    </aside>
+
+    <!-- Sidebar overlay (mobil) -->
+    <div class="sb-overlay" id="sbOverlay"></div>
+
+    <!-- ── ANA İÇERİK ───────────────────────────────────────── -->
+    <div class="panel-main">
+
+        <!-- TOPBAR -->
+        <header class="topbar">
+            <!-- Hamburger -->
+            <button class="topbar-hamburger" id="hamburgerBtn" aria-label="Menüyü aç/kapat">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="2" stroke-linecap="round">
+                    <line x1="3" y1="6"  x2="21" y2="6"/>
+                    <line x1="3" y1="12" x2="21" y2="12"/>
+                    <line x1="3" y1="18" x2="21" y2="18"/>
+                </svg>
+            </button>
+
+            <!-- Sayfa Başlığı -->
+            <span class="topbar-title"><?= htmlspecialchars($pageTitle) ?></span>
+
+            <!-- Sağ taraf aksiyonlar -->
+            <div class="topbar-actions">
+                <!-- Geri Bildirim -->
+                <button class="tb-btn" title="Hata / Öneri Bildir" onclick="document.getElementById('feedbackModal').classList.add('open')">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                        <line x1="12" y1="8" x2="12" y2="12"/>
+                        <line x1="12" y1="16" x2="12.01" y2="16"/>
+                    </svg>
+                </button>
+
+                <!-- Bildirimler -->
+                <a href="<?= $base ?>/panel/bildirimler" class="tb-btn" title="Bildirimler">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                        <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                    </svg>
+                    <?php if ($unreadNotif > 0): ?>
+                        <span class="tb-badge notif-count"><?= min($unreadNotif, 99) ?></span>
+                    <?php endif; ?>
+                </a>
+
+                <!-- Kullanıcı Dropdown -->
+                <div class="dropdown">
+                    <div class="tb-user" data-dropdown="userMenu">
+                        <div class="tb-avatar" style="background:<?= $avatarColor ?>;overflow:hidden;padding:0">
+                            <?php if ($userPhotoPath): ?>
+                                <img src="<?= $base . '/' . htmlspecialchars($userPhotoPath) ?>" alt="" style="width:100%;height:100%;object-fit:cover">
+                            <?php else: ?>
+                                <?= htmlspecialchars($initials) ?>
+                            <?php endif; ?>
+                        </div>
+                        <span class="tb-user-name"><?= htmlspecialchars($user['first_name'] ?? '') ?></span>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="2" style="color:var(--text-muted);margin-left:.125rem">
+                            <polyline points="6 9 12 15 18 9"/>
+                        </svg>
+                    </div>
+                    <div class="dropdown-menu" id="userMenu">
+                        <a class="dropdown-item" href="<?= $base ?>/panel/profil">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.75"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                            Profilim
+                        </a>
+                        <a class="dropdown-item" href="<?= $base ?>/panel/bildirimler">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.75"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                            Bildirimler
+                            <?php if ($unreadNotif > 0): ?>
+                                <span class="badge badge-red no-dot ml-auto"><?= $unreadNotif ?></span>
+                            <?php endif; ?>
+                        </a>
+                        <div class="dropdown-divider"></div>
+                        <a class="dropdown-item danger" href="<?= $base ?>/panel/cikis">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.75"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                            Çıkış Yap
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- İÇERİK ALANI -->
+        <main class="panel-content">
+
+            <!-- Flash Mesaj -->
+            <?php if ($flash): ?>
+            <div class="alert alert-<?= $flash['type'] === 'error' ? 'danger' : $flash['type'] ?> mb-4">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+                </svg>
+                <?= htmlspecialchars($flash['message']) ?>
+            </div>
+            <?php endif; ?>
+
+            <!-- Sayfa İçeriği -->
+            <?php include $content_view; ?>
+
+        </main>
+
+    </div><!-- /panel-main -->
+
+</div><!-- /panel-wrapper -->
+
+<!-- ── BOTTOM NAV (mobile) ────────────────────────────────────── -->
+<nav class="bottom-nav">
+    <?php foreach ($bottomNav as $bnItem):
+        $bnUrl    = $base . $bnItem['url'];
+        $isActive = ($currentPath === $bnUrl)
+                 || ($bnItem['url'] !== '/panel' && str_starts_with($currentPath, $bnUrl));
+    ?>
+    <a href="<?= htmlspecialchars($bnUrl) ?>"
+       class="bn-item <?= $isActive ? 'active' : '' ?>">
+        <?= nav_icon($bnItem['icon']) ?>
+        <span><?= htmlspecialchars($bnItem['label']) ?></span>
+        <?php if (!empty($bnItem['badge']) && $unreadNotif > 0): ?>
+            <span class="bn-dot"></span>
+        <?php endif; ?>
+    </a>
+    <?php endforeach; ?>
+</nav>
+
+<!-- ── GERİ BİLDİRİM MODAL ────────────────────────────────── -->
+<div id="feedbackModal" class="modal-backdrop">
+<div class="modal" style="max-width:520px">
+    <div class="modal-header">
+        <h3 class="modal-title">Geri Bildirim Gönder</h3>
+        <button class="modal-close" onclick="document.getElementById('feedbackModal').classList.remove('open')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+        </button>
+    </div>
+    <form id="feedbackForm">
+        <div class="modal-body" style="display:flex;flex-direction:column;gap:1rem">
+            <div>
+                <label class="form-label">Tür</label>
+                <select name="type" class="form-control" required>
+                    <option value="bug">Hata Bildirimi</option>
+                    <option value="suggestion">Görüş / Öneri</option>
+                    <option value="request">İstek / Talep</option>
+                </select>
+            </div>
+            <div>
+                <label class="form-label">Mesajınız</label>
+                <textarea name="message" class="form-control" rows="5" required
+                          placeholder="Lütfen detaylı açıklayın..."></textarea>
+            </div>
+            <input type="hidden" name="page_url" id="feedbackPageUrl">
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" onclick="document.getElementById('feedbackModal').classList.remove('open')">İptal</button>
+            <button type="submit" class="btn btn-primary" id="feedbackSubmitBtn">Gönder</button>
+        </div>
+    </form>
+</div>
+</div>
+<script>
+(function(){
+    const modal = document.getElementById('feedbackModal');
+    modal.addEventListener('click', function(e){ if(e.target===this) this.classList.remove('open'); });
+    document.getElementById('feedbackForm').addEventListener('submit', function(e){
+        e.preventDefault();
+        document.getElementById('feedbackPageUrl').value = window.location.href;
+        const btn = document.getElementById('feedbackSubmitBtn');
+        btn.disabled = true; btn.textContent = 'Gönderiliyor...';
+        const fd = new FormData(this);
+        fd.append('_csrf_token', document.querySelector('meta[name="csrf-token"]').content);
+        fetch('<?= $base ?>/panel/feedback', {method:'POST', body:fd, credentials:'same-origin'})
+            .then(r => r.json())
+            .then(data => {
+                if(data.success){
+                    modal.classList.remove('open');
+                    this.reset();
+                    const t = document.createElement('div');
+                    t.className='toast toast-success';
+                    t.innerHTML='Geri bildiriminiz iletildi. Teşekkürler!';
+                    document.getElementById('toastContainer').appendChild(t);
+                    setTimeout(()=>t.remove(),3500);
+                } else { alert(data.error || 'Bir hata oluştu.'); }
+            })
+            .catch(()=>alert('Bağlantı hatası.'))
+            .finally(()=>{ btn.disabled=false; btn.textContent='Gönder'; });
+    });
+})();
+</script>
+
+<!-- Toast container -->
+<div class="toast-container" id="toastContainer"></div>
+
+<!-- Panel JS -->
+<script src="<?= $base ?>/assets/panel/js/panel.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/panel.js') ?>"></script>
+<script>
+/* ── Dönem dropdown dışına tıkla → kapat ─────────────────────────── */
+document.addEventListener('click', function(e) {
+    var dd = document.getElementById('termDropdown');
+    if (dd && !e.target.closest('.sb-term-selector')) dd.classList.remove('open');
+});
+
+/* ── Dönem değiştirme uyarısı ────────────────────────────────────── */
+document.querySelectorAll('.term-switch-form').forEach(function(form) {
+    if (form.dataset.isCurrent === '1') return; // Zaten seçili, uyarı gerekmez
+    form.addEventListener('submit', function(e) {
+        var name = this.dataset.termName || 'Bu dönem';
+        if (!confirm('"' + name + '" dönemine geçmek istediğinizden emin misiniz?\nSayfadaki veriler bu döneme göre güncellenecektir.')) {
+            e.preventDefault();
+        }
+    });
+});
+
+/* ── Sidebar accordion toggle ─────────────────────────────────────── */
+function btAccordion(titleEl, secId) {
+    var isOpen = titleEl.classList.contains('open');
+
+    // Tüm section'ları kapat
+    document.querySelectorAll('.sb-section-title').forEach(function(t) {
+        t.classList.remove('open');
+    });
+    document.querySelectorAll('.sb-section-items').forEach(function(s) {
+        s.classList.remove('open');
+    });
+
+    // Tıklanan kapalıysa aç, açıksa kapalı bırak
+    if (!isOpen) {
+        titleEl.classList.add('open');
+        var sec = document.getElementById(secId);
+        if (sec) sec.classList.add('open');
+    }
+}
+</script>
+
+<!-- Sayfa özel JS varsa -->
+<?php if (!empty($extra_js)): echo $extra_js; endif; ?>
+
+<!-- PWA Service Worker -->
+<script>
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('<?= $base ?>/sw.js', {scope: '<?= $base ?>/'}).catch(() => {});
+    });
+}
+</script>
+
+</body>
+</html>

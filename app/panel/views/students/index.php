@@ -1,0 +1,549 @@
+<?php /* Öğrenci Listesi */ ?>
+
+<!-- Başlık + Ekle Butonu -->
+<div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
+    <div>
+        <h1 style="font-size:1.375rem;font-weight:700;margin:0">Öğrenciler</h1>
+        <div class="text-sm text-muted"><?= $total ?> kayıt</div>
+    </div>
+    <?php if ($canCreate): ?>
+    <div class="d-flex" style="gap:.5rem">
+        <a href="<?= $base ?>/panel/ogrenciler/excel-eslesme" class="btn btn-secondary">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+            Excel ile Eşleştir
+        </a>
+        <a href="<?= $base ?>/panel/ogrenci/yeni" class="btn btn-primary">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Yeni Öğrenci
+        </a>
+    </div>
+    <?php endif; ?>
+</div>
+
+<!-- ── Excel Import Modal ─────────────────────────────────────── -->
+<?php if ($canCreate): ?>
+<div id="excelImportModal" class="modal-backdrop">
+<div class="modal" style="max-width:680px;width:100%">
+    <div class="modal-header">
+        <h3 class="modal-title">Excel ile Toplu Öğrenci Ekle</h3>
+        <button type="button" class="modal-close" data-modal-close="excelImportModal">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+    </div>
+    <div class="modal-body" style="display:flex;flex-direction:column;gap:1rem">
+
+        <!-- Adım 1: Örnek dosya -->
+        <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:.875rem 1rem">
+            <div style="font-weight:600;margin-bottom:.375rem;color:#1d4ed8">1. Örnek dosyayı indirin</div>
+            <p class="text-sm text-muted" style="margin:0 0 .625rem">
+                Excel şablonunu indirip doldurun. <strong>*</strong> ile işaretli sütunlar zorunludur.
+                Kullanıcı adı: TC No · Şifre: Telefon son 4 hanesi · İlk girişte şifre değiştirme zorunlu.
+            </p>
+            <a href="<?= $base ?>/panel/ogrenciler/excel-ornek" class="btn btn-sm btn-primary" target="_blank">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:3px"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                Örnek Excel İndir
+            </a>
+        </div>
+
+        <!-- Adım 2: Dosya yükle -->
+        <div>
+            <div style="font-weight:600;margin-bottom:.625rem">2. Doldurulmuş dosyayı yükleyin</div>
+            <label id="xlsxDropZone"
+                   style="display:flex;flex-direction:column;align-items:center;justify-content:center;
+                          border:2px dashed #d1d5db;border-radius:8px;padding:1.5rem;cursor:pointer;
+                          background:#f9fafb;transition:border-color .15s,background .15s"
+                   ondragover="event.preventDefault();this.style.borderColor='#2563eb';this.style.background='#eff6ff'"
+                   ondragleave="this.style.borderColor='#d1d5db';this.style.background='#f9fafb'"
+                   ondrop="handleXlsxDrop(event)">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" stroke-width="1.5" style="margin-bottom:.5rem"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+                <span id="xlsxFileName" class="text-sm text-muted">Dosyayı buraya sürükleyin veya seçmek için tıklayın</span>
+                <span class="text-xs text-muted" style="margin-top:.25rem">.xls (şablon) veya .csv formatı desteklenir</span>
+                <input type="file" id="xlsxFileInput" accept=".xls,.xlsx,.csv" style="display:none"
+                       onchange="xlsxFileSelected(this)">
+            </label>
+        </div>
+
+        <!-- İlerleme çubuğu -->
+        <div id="xlsxProgress" style="display:none">
+            <div style="height:6px;background:#e5e7eb;border-radius:3px;overflow:hidden">
+                <div id="xlsxProgressBar" style="height:100%;background:#2563eb;width:0;transition:width .3s"></div>
+            </div>
+            <div id="xlsxProgressText" class="text-xs text-muted" style="margin-top:.25rem;text-align:center">Yükleniyor...</div>
+        </div>
+
+        <!-- Özet -->
+        <div id="xlsxSummary" style="display:none;border-radius:8px;padding:.75rem 1rem;font-size:.875rem"></div>
+
+        <!-- Sonuç tablosu -->
+        <div id="xlsxResultsWrap" style="display:none">
+            <div style="font-weight:600;margin-bottom:.5rem">Satır Sonuçları</div>
+            <div style="max-height:260px;overflow-y:auto;border:1px solid var(--border);border-radius:8px">
+                <table class="table" style="margin:0;font-size:.8125rem">
+                    <thead>
+                        <tr>
+                            <th style="width:50px">Satır</th>
+                            <th>Ad Soyad</th>
+                            <th style="width:90px">Durum</th>
+                            <th>Mesaj</th>
+                        </tr>
+                    </thead>
+                    <tbody id="xlsxResultsBody"></tbody>
+                </table>
+            </div>
+        </div>
+
+    </div>
+    <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-modal-close="excelImportModal">Kapat</button>
+        <button type="button" id="xlsxUploadBtn" class="btn btn-primary" onclick="uploadXlsx()" disabled>
+            Yükle ve İşle
+        </button>
+    </div>
+</div>
+</div>
+
+<!-- ── Excel Güncelle Modal ─────────────────────────────────────── -->
+<?php if ($canUpdate): ?>
+<div id="excelUpdateModal" class="modal-backdrop">
+<div class="modal" style="max-width:700px;width:100%">
+    <div class="modal-header">
+        <h3 class="modal-title">Excel ile Öğrenci Güncelle</h3>
+        <button type="button" class="modal-close" data-modal-close="excelUpdateModal">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+    </div>
+    <div class="modal-body" style="display:flex;flex-direction:column;gap:1rem">
+
+        <!-- Adım 1 -->
+        <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:.875rem 1rem">
+            <div style="font-weight:600;margin-bottom:.375rem;color:#1d4ed8">1. Mevcut listeyi indirin</div>
+            <p class="text-sm text-muted" style="margin:0 0 .625rem">
+                Tüm öğrenci verilerini Excel olarak indirin. <strong>ID sütununu silmeyin</strong> — güncelleme bu sütuna göre eşleştirilir.
+            </p>
+            <a href="<?= $base ?>/panel/ogrenciler/excel-export" class="btn btn-sm btn-primary" target="_blank">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:3px"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                Öğrenci Listesini İndir
+            </a>
+        </div>
+
+        <!-- Adım 2 -->
+        <div style="background:#fefce8;border:1px solid #fde68a;border-radius:8px;padding:.875rem 1rem;font-size:.85rem;color:#92400e">
+            <strong>2. Düzenleyin:</strong> Adı, soyadı, telefonu, e-postayı, durumu vb. değiştirebilirsiniz.
+            Boş bıraktığınız hücreler mevcut değerini korur. <strong>ID sütununu ve sütun başlıklarını silmeyin.</strong>
+        </div>
+
+        <!-- Adım 3: Dosya yükle -->
+        <div>
+            <div style="font-weight:600;margin-bottom:.625rem">3. Güncellenmiş dosyayı yükleyin</div>
+            <label id="xlsxUpdateDropZone"
+                   style="display:flex;flex-direction:column;align-items:center;justify-content:center;
+                          border:2px dashed #d1d5db;border-radius:8px;padding:1.5rem;cursor:pointer;
+                          background:#f9fafb;transition:border-color .15s,background .15s"
+                   ondragover="event.preventDefault();this.style.borderColor='#2563eb';this.style.background='#eff6ff'"
+                   ondragleave="this.style.borderColor='#d1d5db';this.style.background='#f9fafb'"
+                   ondrop="handleUpdateDrop(event)">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" stroke-width="1.5" style="margin-bottom:.5rem"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <span id="xlsxUpdateFileName" class="text-sm text-muted">Dosyayı buraya sürükleyin veya seçmek için tıklayın</span>
+                <span class="text-xs text-muted" style="margin-top:.25rem">.xls veya .csv formatı desteklenir</span>
+                <input type="file" id="xlsxUpdateFileInput" accept=".xls,.xlsx,.csv" style="display:none"
+                       onchange="updateFileSelected(this)">
+            </label>
+        </div>
+
+        <!-- İlerleme -->
+        <div id="xlsxUpdateProgress" style="display:none">
+            <div style="height:6px;background:#e5e7eb;border-radius:3px;overflow:hidden">
+                <div id="xlsxUpdateProgressBar" style="height:100%;background:#2563eb;width:0;transition:width .3s"></div>
+            </div>
+            <div id="xlsxUpdateProgressText" class="text-xs text-muted" style="margin-top:.25rem;text-align:center">Güncelleniyor...</div>
+        </div>
+
+        <!-- Özet -->
+        <div id="xlsxUpdateSummary" style="display:none;border-radius:8px;padding:.75rem 1rem;font-size:.875rem"></div>
+
+        <!-- Sonuç tablosu -->
+        <div id="xlsxUpdateResultsWrap" style="display:none">
+            <div style="font-weight:600;margin-bottom:.5rem">Satır Sonuçları</div>
+            <div style="max-height:260px;overflow-y:auto;border:1px solid var(--border);border-radius:8px">
+                <table class="table" style="margin:0;font-size:.8125rem">
+                    <thead><tr><th style="width:50px">Satır</th><th>Ad Soyad</th><th style="width:90px">Durum</th><th>Mesaj</th></tr></thead>
+                    <tbody id="xlsxUpdateResultsBody"></tbody>
+                </table>
+            </div>
+        </div>
+
+    </div>
+    <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-modal-close="excelUpdateModal">Kapat</button>
+        <button type="button" id="xlsxUpdateBtn" class="btn btn-primary" onclick="uploadUpdate()" disabled>
+            Güncelle
+        </button>
+    </div>
+</div>
+</div>
+<?php endif; ?>
+
+<script>
+(function() {
+    const CSRF = '<?= CSRF::token() ?>';
+    const BASE  = '<?= $base ?>';
+    let selectedFile = null;
+
+    window.xlsxFileSelected = function(input) {
+        const file = input.files[0];
+        if (!file) return;
+        selectedFile = file;
+        document.getElementById('xlsxFileName').textContent = file.name + ' (' + (file.size/1024).toFixed(1) + ' KB)';
+        document.getElementById('xlsxUploadBtn').disabled = false;
+        resetResults();
+    };
+
+    window.handleXlsxDrop = function(e) {
+        e.preventDefault();
+        const zone = document.getElementById('xlsxDropZone');
+        zone.style.borderColor = '#d1d5db';
+        zone.style.background  = '#f9fafb';
+        const file = e.dataTransfer.files[0];
+        if (!file) return;
+        document.getElementById('xlsxFileInput').files; // can't set directly
+        selectedFile = file;
+        document.getElementById('xlsxFileName').textContent = file.name + ' (' + (file.size/1024).toFixed(1) + ' KB)';
+        document.getElementById('xlsxUploadBtn').disabled = false;
+        resetResults();
+    };
+
+    function resetResults() {
+        document.getElementById('xlsxSummary').style.display = 'none';
+        document.getElementById('xlsxResultsWrap').style.display = 'none';
+        document.getElementById('xlsxProgress').style.display = 'none';
+    }
+
+    window.uploadXlsx = function() {
+        if (!selectedFile) return;
+        const btn = document.getElementById('xlsxUploadBtn');
+        btn.disabled = true;
+        btn.textContent = 'İşleniyor...';
+
+        const prog    = document.getElementById('xlsxProgress');
+        const progBar = document.getElementById('xlsxProgressBar');
+        const progTxt = document.getElementById('xlsxProgressText');
+        prog.style.display = 'block';
+        progBar.style.width = '30%';
+        progTxt.textContent = 'Dosya yükleniyor...';
+
+        const fd = new FormData();
+        fd.append('excel_file', selectedFile);
+        fd.append('_csrf_token', CSRF);
+
+        fetch(BASE + '/panel/ogrenciler/excel-import', {method:'POST', body:fd})
+            .then(r => r.json())
+            .then(data => {
+                progBar.style.width = '100%';
+                progTxt.textContent = 'Tamamlandı.';
+                setTimeout(() => prog.style.display = 'none', 600);
+
+                if (!data.success) {
+                    showSummary('danger', '❌ ' + data.message);
+                    btn.disabled = false;
+                    btn.textContent = 'Yükle ve İşle';
+                    return;
+                }
+
+                const total = (data.successCount || 0) + (data.failCount || 0);
+                const sumHtml = data.failCount === 0
+                    ? `<div style="background:#dcfce7;border:1px solid #86efac;border-radius:8px;padding:.75rem 1rem;color:#166534">
+                         ✅ <strong>${data.successCount}</strong> öğrenci başarıyla eklendi.
+                       </div>`
+                    : `<div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:.75rem 1rem;color:#92400e">
+                         ✅ <strong>${data.successCount}</strong> eklendi &nbsp;|&nbsp;
+                         ❌ <strong>${data.failCount}</strong> hata
+                       </div>`;
+                showSummary(null, sumHtml);
+
+                // Satır sonuçları
+                const tbody = document.getElementById('xlsxResultsBody');
+                tbody.innerHTML = '';
+                (data.results || []).forEach(r => {
+                    const isOk  = r.status === 'success';
+                    const color = isOk ? '#dcfce7' : '#fee2e2';
+                    const icon  = isOk ? '✅' : '❌';
+                    const tr    = document.createElement('tr');
+                    tr.style.background = color;
+                    tr.innerHTML = `<td>${r.row}</td><td>${r.name}</td>
+                        <td>${icon}</td><td style="font-size:.775rem">${r.msg}</td>`;
+                    tbody.appendChild(tr);
+                });
+                document.getElementById('xlsxResultsWrap').style.display = 'block';
+
+                btn.textContent = 'Yükle ve İşle';
+                if (data.successCount > 0) {
+                    btn.disabled = true; // prevent re-upload same file
+                } else {
+                    btn.disabled = false;
+                }
+            })
+            .catch(err => {
+                prog.style.display = 'none';
+                showSummary('danger', '❌ Sunucu hatası: ' + err.message);
+                btn.disabled = false;
+                btn.textContent = 'Yükle ve İşle';
+            });
+    };
+
+    function showSummary(type, html) {
+        const el = document.getElementById('xlsxSummary');
+        el.innerHTML = html;
+        el.style.display = 'block';
+    }
+})();
+
+// ── Excel Güncelle ──────────────────────────────────────────────
+(function() {
+    const CSRF = '<?= CSRF::token() ?>';
+    const BASE  = '<?= $base ?>';
+    let updateFile = null;
+
+    window.updateFileSelected = function(input) {
+        const file = input.files[0];
+        if (!file) return;
+        updateFile = file;
+        document.getElementById('xlsxUpdateFileName').textContent = file.name + ' (' + (file.size/1024).toFixed(1) + ' KB)';
+        document.getElementById('xlsxUpdateBtn').disabled = false;
+        resetUpdate();
+    };
+
+    window.handleUpdateDrop = function(e) {
+        e.preventDefault();
+        const zone = document.getElementById('xlsxUpdateDropZone');
+        zone.style.borderColor = '#d1d5db';
+        zone.style.background  = '#f9fafb';
+        const file = e.dataTransfer.files[0];
+        if (!file) return;
+        updateFile = file;
+        document.getElementById('xlsxUpdateFileName').textContent = file.name + ' (' + (file.size/1024).toFixed(1) + ' KB)';
+        document.getElementById('xlsxUpdateBtn').disabled = false;
+        resetUpdate();
+    };
+
+    function resetUpdate() {
+        document.getElementById('xlsxUpdateSummary').style.display = 'none';
+        document.getElementById('xlsxUpdateResultsWrap').style.display = 'none';
+        document.getElementById('xlsxUpdateProgress').style.display = 'none';
+    }
+
+    window.uploadUpdate = function() {
+        if (!updateFile) return;
+        const btn = document.getElementById('xlsxUpdateBtn');
+        btn.disabled = true;
+        btn.textContent = 'Güncelleniyor...';
+
+        const prog    = document.getElementById('xlsxUpdateProgress');
+        const progBar = document.getElementById('xlsxUpdateProgressBar');
+        const progTxt = document.getElementById('xlsxUpdateProgressText');
+        prog.style.display = 'block';
+        progBar.style.width = '30%';
+        progTxt.textContent = 'Dosya gönderiliyor...';
+
+        const fd = new FormData();
+        fd.append('excel_file', updateFile);
+        fd.append('_csrf_token', CSRF);
+
+        fetch(BASE + '/panel/ogrenciler/excel-guncelle', {method:'POST', body:fd})
+            .then(r => r.json())
+            .then(data => {
+                progBar.style.width = '100%';
+                progTxt.textContent = 'Tamamlandı.';
+                setTimeout(() => prog.style.display = 'none', 600);
+
+                if (!data.success) {
+                    const el = document.getElementById('xlsxUpdateSummary');
+                    el.innerHTML = `<div style="background:#fee2e2;border:1px solid #fca5a5;border-radius:8px;padding:.75rem 1rem;color:#991b1b">❌ ${data.message}</div>`;
+                    el.style.display = 'block';
+                    btn.disabled = false; btn.textContent = 'Güncelle';
+                    return;
+                }
+
+                const sumEl = document.getElementById('xlsxUpdateSummary');
+                const color = data.failCount === 0 ? '#dcfce7' : '#fef3c7';
+                const bcolor = data.failCount === 0 ? '#86efac' : '#fcd34d';
+                const tcolor = data.failCount === 0 ? '#166534' : '#92400e';
+                sumEl.innerHTML = `<div style="background:${color};border:1px solid ${bcolor};border-radius:8px;padding:.75rem 1rem;color:${tcolor}">
+                    ✅ <strong>${data.successCount}</strong> güncellendi &nbsp;|&nbsp;
+                    ❌ <strong>${data.failCount}</strong> hata &nbsp;|&nbsp;
+                    ⏭ <strong>${data.skipCount||0}</strong> atlandı
+                </div>`;
+                sumEl.style.display = 'block';
+
+                const tbody = document.getElementById('xlsxUpdateResultsBody');
+                tbody.innerHTML = '';
+                (data.results || []).forEach(r => {
+                    const isOk = r.status === 'success';
+                    const tr = document.createElement('tr');
+                    tr.style.background = isOk ? '#dcfce7' : '#fee2e2';
+                    tr.innerHTML = `<td>${r.row}</td><td>${r.name}</td>
+                        <td>${isOk ? '✅' : '❌'}</td><td style="font-size:.775rem">${r.msg}</td>`;
+                    tbody.appendChild(tr);
+                });
+                document.getElementById('xlsxUpdateResultsWrap').style.display = 'block';
+                btn.textContent = 'Güncelle';
+                if (data.successCount > 0) btn.disabled = true;
+                else btn.disabled = false;
+            })
+            .catch(err => {
+                prog.style.display = 'none';
+                const el = document.getElementById('xlsxUpdateSummary');
+                el.innerHTML = `<div style="background:#fee2e2;border:1px solid #fca5a5;border-radius:8px;padding:.75rem 1rem;color:#991b1b">❌ Sunucu hatası: ${err.message}</div>`;
+                el.style.display = 'block';
+                btn.disabled = false; btn.textContent = 'Güncelle';
+            });
+    };
+})();
+</script>
+<?php endif; ?>
+
+<!-- Filtre Formu -->
+<form method="GET" action="<?= $base ?>/panel/ogrenciler" class="card mb-4" style="padding:1rem">
+    <div class="d-flex" style="gap:.75rem;flex-wrap:wrap;align-items:flex-end">
+        <div style="flex:2;min-width:180px">
+            <label class="form-label">Ara</label>
+            <input type="text" name="ara" value="<?= htmlspecialchars($search) ?>"
+                   class="form-control" placeholder="Ad, soyad, TC, telefon...">
+        </div>
+        <div style="flex:1;min-width:140px">
+            <label class="form-label">Sınıf</label>
+            <select name="sinif" class="form-control">
+                <option value="0">Tümü</option>
+                <?php foreach ($classes as $c): ?>
+                <option value="<?= $c['id'] ?>" <?= $classId == $c['id'] ? 'selected' : '' ?>>
+                    <?= htmlspecialchars($c['name']) ?>
+                </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <div style="flex:1;min-width:120px">
+            <label class="form-label">Durum</label>
+            <select name="durum" class="form-control">
+                <option value="active"   <?= $status === 'active'   ? 'selected' : '' ?>>Aktif</option>
+                <option value="inactive" <?= $status === 'inactive' ? 'selected' : '' ?>>Pasif</option>
+                <option value="all"      <?= $status === 'all'      ? 'selected' : '' ?>>Tümü</option>
+            </select>
+        </div>
+        <div style="flex:1;min-width:140px">
+            <label class="form-label">Dönem</label>
+            <select name="donem" class="form-control">
+                <option value="0">Tüm Dönemler</option>
+                <?php foreach ($terms ?? [] as $term): ?>
+                <option value="<?= $term['id'] ?>" <?= ($filterTermId ?? 0) == $term['id'] ? 'selected' : '' ?>>
+                    <?= htmlspecialchars($term['name']) ?><?= $term['is_active'] ? ' ✓' : '' ?>
+                </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <div>
+            <button type="submit" class="btn btn-primary">Filtrele</button>
+            <a href="<?= $base ?>/panel/ogrenciler" class="btn btn-secondary">Temizle</a>
+        </div>
+    </div>
+</form>
+
+<!-- Tablo -->
+<div class="card">
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Öğrenci</th>
+                    <th>Öğrenci No</th>
+                    <th>TC / Telefon</th>
+                    <th>Sınıf</th>
+                    <th>Okul Sınıfı</th>
+                    <th>Durum</th>
+                    <th style="width:80px"></th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php if (empty($students)): ?>
+                <tr>
+                    <td colspan="7">
+                        <div class="empty-state">
+                            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+                            <h3>Öğrenci bulunamadı</h3>
+                            <p><?= $search ? 'Arama kriterlerinizi değiştirin.' : 'Henüz öğrenci eklenmemiş.' ?></p>
+                        </div>
+                    </td>
+                </tr>
+            <?php else: foreach ($students as $s):
+                $initials = strtoupper(mb_substr($s['first_name'], 0, 1) . mb_substr($s['last_name'], 0, 1));
+                $statusMap = ['active' => ['Aktif','green'], 'inactive' => ['Pasif','gray'], 'suspended' => ['Askıda','amber']];
+                [$sl, $sc] = $statusMap[$s['status']] ?? ['—','gray'];
+            ?>
+                <tr>
+                    <td>
+                        <div class="d-flex align-center" style="gap:.625rem">
+                            <?php if ($s['photo_path']): ?>
+                                <img src="<?= $base ?>/<?= htmlspecialchars($s['photo_path']) ?>"
+                                     style="width:34px;height:34px;border-radius:50%;object-fit:cover" alt="">
+                            <?php else: ?>
+                                <div class="avatar avatar-sm avatar-blue"><?= $initials ?></div>
+                            <?php endif; ?>
+                            <div>
+                                <div class="fw-600">
+                                    <a href="<?= $base ?>/panel/ogrenci/<?= $s['id'] ?>" style="color:inherit">
+                                        <?= htmlspecialchars($s['first_name'] . ' ' . $s['last_name']) ?>
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </td>
+                    <td class="text-muted text-sm"><?= htmlspecialchars($s['student_number'] ?? '—') ?></td>
+                    <td class="text-sm">
+                        <?php if ($s['tc_no']): ?>
+                            <div><?= htmlspecialchars($s['tc_no']) ?></div>
+                        <?php endif; ?>
+                        <div class="text-muted"><?= htmlspecialchars($s['phone'] ?? '—') ?></div>
+                    </td>
+                    <td><?= $s['class_name'] ? '<span class="badge badge-blue no-dot">' . htmlspecialchars($s['class_name']) . '</span>' : '<span class="text-muted">—</span>' ?></td>
+                    <td class="text-muted"><?= htmlspecialchars($s['school_grade'] ?? '—') ?></td>
+                    <td><span class="badge badge-<?= $sc ?> no-dot"><?= $sl ?></span></td>
+                    <td>
+                        <div class="d-flex" style="gap:.375rem">
+                            <a href="<?= $base ?>/panel/ogrenci/<?= $s['id'] ?>" class="btn btn-secondary btn-sm" title="Profil">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="4"/><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/></svg>
+                            </a>
+                            <?php if ($canUpdate): ?>
+                            <a href="<?= $base ?>/panel/ogrenci/<?= $s['id'] ?>/duzenle" class="btn btn-secondary btn-sm" title="Düzenle">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                            </a>
+                            <?php endif; ?>
+                        </div>
+                    </td>
+                </tr>
+            <?php endforeach; endif; ?>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Sayfalama -->
+    <?php if ($totalPages > 1): ?>
+    <div class="card-footer d-flex align-center justify-between">
+        <div class="text-sm text-muted">
+            Sayfa <?= $page ?> / <?= $totalPages ?>
+        </div>
+        <div class="d-flex" style="gap:.375rem">
+            <?php
+            $qBase = http_build_query(array_filter([
+                'ara'   => $search,
+                'sinif' => $classId ?: null,
+                'durum' => $status !== 'active' ? $status : null,
+            ]));
+            for ($p = max(1, $page-2); $p <= min($totalPages, $page+2); $p++):
+            ?>
+            <a href="<?= $base ?>/panel/ogrenciler?sayfa=<?= $p ?>&<?= $qBase ?>"
+               class="btn btn-sm <?= $p === $page ? 'btn-primary' : 'btn-secondary' ?>">
+                <?= $p ?>
+            </a>
+            <?php endfor; ?>
+        </div>
+    </div>
+    <?php endif; ?>
+</div>
