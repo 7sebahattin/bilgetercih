@@ -92,12 +92,6 @@ class MessageController extends PanelController
         $messages = $stmt->fetchAll();
 
         // Okunmamış sayısı
-        $unread = (int) $db->prepare("
-            SELECT COUNT(*) FROM message_recipients mr
-            JOIN messages m ON m.id = mr.message_id
-            WHERE mr.recipient_id=? AND mr.is_read=0 AND mr.is_deleted=0
-        ")->execute([$userId]) ? $db->query("SELECT FOUND_ROWS()")->fetchColumn() : 0;
-
         $unreadStmt = $db->prepare("
             SELECT COUNT(*) FROM message_recipients mr
             JOIN messages m ON m.id = mr.message_id
@@ -130,6 +124,12 @@ class MessageController extends PanelController
         Auth::requirePermission('messages_create');
         $db = Database::getInstance()->getConnection();
 
+        $userId       = Auth::id();
+        $isRestricted = Auth::hasRole(['ogrenci', 'veli']);
+        $roleFilter   = $isRestricted
+            ? " AND r.name IN ('admin', 'yonetici', 'rehberlik', 'ogretmen', 'muhasebe')"
+            : '';
+
         // Mesaj gönderebileceği kullanıcılar (kendisi hariç, aktif)
         $users = $db->prepare("
             SELECT u.id,
@@ -137,27 +137,38 @@ class MessageController extends PanelController
                    r.label AS role_name, r.name AS role_slug
             FROM users u
             JOIN roles r ON r.id = u.role_id
-            WHERE u.status='active' AND u.id != ?
+            WHERE u.status='active' AND u.id != ?{$roleFilter}
             ORDER BY r.id, u.first_name, u.last_name
         ");
-        $users->execute([Auth::id()]);
+        $users->execute([$userId]);
         $users = $users->fetchAll();
 
-        // Sınıflar ve öğrenci eşleştirmesi
-        $classes = $db->query("
-            SELECT c.id, c.name,
-                   GROUP_CONCAT(ce.student_id) AS student_ids
-            FROM classes c
-            LEFT JOIN class_enrollments ce ON ce.class_id = c.id AND ce.left_at IS NULL
-            GROUP BY c.id
-            ORDER BY c.name
-        ")->fetchAll();
+        // Sınıflar ve öğrenci eşleştirmesi (öğrenci ve velilere açma)
+        if ($isRestricted) {
+            $classes = [];
+        } else {
+            $classes = $db->query("
+                SELECT c.id, c.name,
+                       GROUP_CONCAT(ce.student_id) AS student_ids
+                FROM classes c
+                LEFT JOIN class_enrollments ce ON ce.class_id = c.id AND ce.left_at IS NULL
+                GROUP BY c.id
+                ORDER BY c.name
+            ")->fetchAll();
+        }
 
         $replyToId = (int) $this->query('yanit', 0);
         $replyTo   = null;
         if ($replyToId) {
-            $rStmt = $db->prepare("SELECT id, subject FROM messages WHERE id=? LIMIT 1");
-            $rStmt->execute([$replyToId]);
+            $isAdmin = Auth::hasRole('admin') ? 1 : 0;
+            $rStmt = $db->prepare("
+                SELECT m.id, m.subject
+                FROM messages m
+                LEFT JOIN message_recipients mr ON mr.message_id = m.id AND mr.recipient_id = ?
+                WHERE m.id = ? AND (? = 1 OR m.sender_id = ? OR mr.recipient_id IS NOT NULL)
+                LIMIT 1
+            ");
+            $rStmt->execute([$userId, $replyToId, $isAdmin, $userId]);
             $replyTo = $rStmt->fetch();
         }
 
@@ -186,15 +197,48 @@ class MessageController extends PanelController
         $body        = trim($_POST['body']    ?? '');
         $parentId    = (int)($_POST['parent_id'] ?? 0) ?: null;
         $recipientIds = array_map('intval', (array)($_POST['recipient_id'] ?? []));
-        $recipientIds = array_filter($recipientIds);
+        $recipientIds = array_values(array_unique(array_filter(
+            $recipientIds,
+            fn(int $id): bool => $id > 0 && $id !== $senderId
+        )));
 
         if (!$body || empty($recipientIds)) {
             $this->flash('error', 'Mesaj içeriği ve en az bir alıcı gereklidir.');
             $this->redirect('/panel/mesaj/yeni');
         }
 
-        // XSS: sadece newline ve temel karakterlere izin ver
-        $body = htmlspecialchars($body, ENT_QUOTES, 'UTF-8');
+        // Öğrenci/veli yalnızca personel rollerine mesaj gönderebilir
+        if (Auth::hasRole(['ogrenci', 'veli'])) {
+            $placeholders = implode(',', array_fill(0, count($recipientIds), '?'));
+            $allowedStmt  = $db->prepare("
+                SELECT u.id
+                FROM users u
+                JOIN roles r ON r.id = u.role_id
+                WHERE u.status = 'active'
+                  AND u.id IN ($placeholders)
+                  AND r.name IN ('admin', 'yonetici', 'rehberlik', 'ogretmen', 'muhasebe')
+            ");
+            $allowedStmt->execute($recipientIds);
+            $allowedIds = array_map('intval', $allowedStmt->fetchAll(\PDO::FETCH_COLUMN));
+
+            if (count($allowedIds) !== count($recipientIds)) {
+                $this->denyAccess();
+            }
+            $recipientIds = $allowedIds;
+        }
+
+        if ($parentId && !Auth::hasRole('admin')) {
+            $pChk = $db->prepare("
+                SELECT 1 FROM messages m
+                LEFT JOIN message_recipients mr ON mr.message_id = m.id AND mr.recipient_id = ?
+                WHERE m.id = ? AND (m.sender_id = ? OR mr.recipient_id IS NOT NULL)
+                LIMIT 1
+            ");
+            $pChk->execute([$senderId, $parentId, $senderId]);
+            if (!$pChk->fetchColumn()) {
+                $this->denyAccess();
+            }
+        }
 
         $db->beginTransaction();
         try {
@@ -260,7 +304,7 @@ class MessageController extends PanelController
         if (!$message) $this->redirect('/panel/mesajlar');
 
         // Okundu işaretle
-        if ($message['sender_id'] !== $userId && !$message['is_read']) {
+        if ((int)$message['sender_id'] !== $userId && !$message['is_read']) {
             $db->prepare("
                 UPDATE message_recipients SET is_read=1, read_at=NOW()
                 WHERE message_id=? AND recipient_id=?
@@ -310,6 +354,7 @@ class MessageController extends PanelController
         CSRF::verifyOrFail();
 
         $parentId = (int) ($params['id'] ?? 0);
+        $userId   = Auth::id();
         $db       = Database::getInstance()->getConnection();
 
         // Üst mesaj var mı?
@@ -318,24 +363,33 @@ class MessageController extends PanelController
         $parent = $pStmt->fetch();
         if (!$parent) $this->redirect('/panel/mesajlar');
 
+        // Yetki kontrolü: gönderen, alıcı veya admin olmalı
+        $isParticipant = ((int)$parent['sender_id'] === $userId);
+        if (!$isParticipant) {
+            $recStmt = $db->prepare("SELECT 1 FROM message_recipients WHERE message_id = ? AND recipient_id = ? LIMIT 1");
+            $recStmt->execute([$parentId, $userId]);
+            $isParticipant = (bool) $recStmt->fetchColumn();
+        }
+        if (!$isParticipant && !Auth::hasRole('admin')) {
+            $this->denyAccess();
+        }
+
         $body = trim($_POST['body'] ?? '');
         if (!$body) {
             $this->flash('error', 'Mesaj içeriği boş olamaz.');
             $this->redirect('/panel/mesaj/' . $parentId);
         }
 
-        $body = htmlspecialchars($body, ENT_QUOTES, 'UTF-8');
-
         $db->beginTransaction();
         try {
             $db->prepare("
                 INSERT INTO messages (sender_id, subject, body, parent_id)
                 VALUES (?, ?, ?, ?)
-            ")->execute([Auth::id(), 'Re: ' . ($parent['subject'] ?? ''), $body, $parentId]);
+            ")->execute([$userId, 'Re: ' . ($parent['subject'] ?? ''), $body, $parentId]);
             $replyId = (int) $db->lastInsertId();
 
             // Üst mesajı gönderene bildir (yanıt veren kendisi değilse)
-            if ($parent['sender_id'] !== Auth::id()) {
+            if ((int)$parent['sender_id'] !== $userId) {
                 $db->prepare("
                     INSERT INTO message_recipients (message_id, recipient_id)
                     VALUES (?, ?)
@@ -386,5 +440,13 @@ class MessageController extends PanelController
 
         $this->flash('success', 'Mesaj silindi.');
         $this->redirect('/panel/mesajlar');
+    }
+
+    private function denyAccess(): void
+    {
+        if (strtolower($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'xmlhttprequest') {
+            $this->jsonError('Bu işlem için yetkiniz yok.', 403);
+        }
+        $this->redirect('/panel/yetkisiz');
     }
 }

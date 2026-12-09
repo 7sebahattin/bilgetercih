@@ -83,11 +83,7 @@
 
     <div class="d-flex justify-between" style="gap:.5rem;flex-wrap:wrap">
         <?php if ($isEdit): ?>
-        <form method="POST" action="<?= $base ?>/panel/duyuru/<?= $announcement['id'] ?>/sil" style="margin:0"
-              onsubmit="return confirm('Bu duyuruyu silmek istediğinize emin misiniz?')">
-            <?= CSRF::field() ?>
-            <button type="submit" class="btn btn-secondary" style="color:#ef4444">Sil</button>
-        </form>
+        <button type="submit" form="deleteAnnForm" class="btn btn-secondary" style="color:#ef4444">Sil</button>
         <?php else: ?>
         <div></div>
         <?php endif; ?>
@@ -97,6 +93,13 @@
         </div>
     </div>
 </form>
+
+<?php if ($isEdit): ?>
+<form method="POST" action="<?= $base ?>/panel/duyuru/<?= $announcement['id'] ?>/sil" id="deleteAnnForm" style="margin:0"
+      onsubmit="return confirm('Bu duyuruyu silmek istediğinize emin misiniz?')">
+    <?= CSRF::field() ?>
+</form>
+<?php endif; ?>
 
 <script>
 document.getElementById('annForm').addEventListener('submit', () => {

@@ -15,6 +15,14 @@ class NotificationController extends PanelController
                            'ogretmen', 'ogrenci', 'veli']);
         $db     = Database::getInstance()->getConnection();
         $userId = Auth::id();
+
+        if (($_GET['ajax'] ?? '') === 'count') {
+            $unreadStmt = $db->prepare("SELECT COUNT(*) FROM notifications WHERE user_id=? AND is_read=0");
+            $unreadStmt->execute([$userId]);
+            $unreadCount = (int) $unreadStmt->fetchColumn();
+            $this->json(['count' => $unreadCount]);
+        }
+
         $pag    = $this->paginate(30);
         $filter = $this->query('filtre', ''); // 'okunmamis' | ''
 
@@ -45,8 +53,6 @@ class NotificationController extends PanelController
         $stmt->execute();
         $notifications = $stmt->fetchAll();
 
-        $unread = (int) $db->prepare("SELECT COUNT(*) FROM notifications WHERE user_id=? AND is_read=0")
-                            ->execute([$userId]) ? 0 : 0;
         $unreadStmt = $db->prepare("SELECT COUNT(*) FROM notifications WHERE user_id=? AND is_read=0");
         $unreadStmt->execute([$userId]);
         $unread = (int) $unreadStmt->fetchColumn();

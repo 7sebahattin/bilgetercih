@@ -1,4 +1,6 @@
 <?php
+require_once (defined('APP_ROOT') ? APP_ROOT : dirname(__DIR__, 3)) . '/core/ReceiptService.php';
+
 /**
  * PaymentController — Tahsilat Motoru
  *
@@ -51,9 +53,11 @@ class PaymentController extends PanelController
 
         // Mevcut kalan borç
         $remaining = (float) $installment['remaining_amount'];
-        if ($remaining <= 0) $remaining = (float) $installment['amount'];
+        if ($remaining <= 0) {
+            $remaining = max(0.0, (float) $installment['amount'] - (float) ($installment['paid_amount'] ?? 0));
+        }
 
-        if ($amountPaid > $remaining) {
+        if ($amountPaid > ($remaining + 0.001)) {
             $this->flash('error', sprintf(
                 'Girilen tutar (₺%s) kalan borçtan (₺%s) fazla olamaz.',
                 number_format($amountPaid, 2, ',', '.'),
@@ -63,9 +67,12 @@ class PaymentController extends PanelController
         }
 
         $newPaid      = (float) $installment['paid_amount'] + $amountPaid;
-        $newRemaining = $remaining - $amountPaid;
+        $newRemaining = max(0.0, $remaining - $amountPaid);
         $isPartial    = $newRemaining > 0.001;          // floating point toleransı
         $newStatus    = $isPartial ? 'partial' : 'paid';
+        if (!$isPartial) {
+            $newRemaining = 0.0;
+        }
 
         $db->beginTransaction();
         try {
@@ -150,10 +157,18 @@ class PaymentController extends PanelController
         $receiptNo   = trim($_POST['receipt_no'] ?? '') ?: null;
         $notes       = trim($_POST['notes']      ?? '') ?: null;
 
+        if ($amountPaid <= 0) {
+            $this->flash('error', 'Tahsilat tutarı sıfırdan büyük olmalıdır.');
+            $this->back();
+        }
+
         $db  = Database::getInstance()->getConnection();
         $pay = $db->prepare("
-            SELECT p.*, i.contract_id, i.amount AS inst_amount,
-                   i.paid_amount AS inst_paid, i.remaining_amount AS inst_remaining
+            SELECT p.*, i.contract_id, i.amount AS inst_amount, i.due_date,
+                   i.paid_amount AS inst_paid, i.remaining_amount AS inst_remaining,
+                   (SELECT IFNULL(SUM(amount_paid), 0)
+                    FROM payments
+                    WHERE installment_id = p.installment_id AND id != p.id) AS other_paid
             FROM payments p
             JOIN installments i ON i.id = p.installment_id
             WHERE p.id = ? LIMIT 1
@@ -166,21 +181,37 @@ class PaymentController extends PanelController
             $this->back();
         }
 
+        $otherPaid  = (float) $payment['other_paid'];
+        $instAmount = (float) $payment['inst_amount'];
+        $maxAllowed = max(0.0, $instAmount - $otherPaid);
+
+        if ($amountPaid > ($maxAllowed + 0.001)) {
+            $this->flash('error', sprintf(
+                'Girilen tutar (₺%s) taksit tutarını (izin verilen en fazla: ₺%s) aşamaz.',
+                number_format($amountPaid, 2, ',', '.'),
+                number_format($maxAllowed, 2, ',', '.')
+            ));
+            $this->redirect("/panel/sozlesme/{$payment['contract_id']}");
+        }
+
         $db->beginTransaction();
         try {
-            $oldAmount   = (float) $payment['amount_paid'];
-            $instPaid    = (float) $payment['inst_paid'];
-            $instAmount  = (float) $payment['inst_amount'];
-
             // Taksitteki toplam ödemeyi yeniden hesapla
-            $newInstPaid      = $instPaid - $oldAmount + $amountPaid;
-            $newInstRemaining = $instAmount - $newInstPaid;
-            if ($newInstRemaining < 0) $newInstRemaining = 0;
+            $newInstPaid      = $otherPaid + $amountPaid;
+            $newInstRemaining = max(0.0, $instAmount - $newInstPaid);
+            $isOverdue        = strtotime($payment['due_date']) < strtotime('today');
 
-            $newStatus    = $newInstRemaining <= 0.001 ? 'paid' : ($newInstPaid > 0 ? 'partial' : 'pending');
+            $newStatus = $newInstRemaining <= 0.001
+                ? 'paid'
+                : ($newInstPaid > 0
+                    ? ($isOverdue ? 'overdue' : 'partial')
+                    : ($isOverdue ? 'overdue' : 'pending'));
+            if ($newStatus === 'paid') {
+                $newInstRemaining = 0.0;
+            }
 
-            $db->prepare("UPDATE payments SET amount_paid=?, payment_date=?, payment_method=?, receipt_no=?, notes=? WHERE id=?")
-               ->execute([$amountPaid, $paymentDate, $method, $receiptNo, $notes, $paymentId]);
+            $db->prepare("UPDATE payments SET amount_paid=?, payment_date=?, payment_method=?, receipt_no=?, notes=?, is_partial=? WHERE id=?")
+               ->execute([$amountPaid, $paymentDate, $method, $receiptNo, $notes, $newStatus === 'paid' ? 0 : 1, $paymentId]);
 
             $db->prepare("UPDATE installments SET paid_amount=?, remaining_amount=?, status=?, payment_date=?, payment_method=? WHERE id=?")
                ->execute([$newInstPaid, $newInstRemaining, $newStatus,
@@ -190,10 +221,18 @@ class PaymentController extends PanelController
 
             if ($newStatus === 'paid') {
                 $this->checkContractCompletion($db, (int) $payment['contract_id']);
+            } else {
+                $db->prepare("UPDATE contracts SET status='active' WHERE id=? AND status='completed'")
+                   ->execute([$payment['contract_id']]);
             }
 
             $db->commit();
-            try { ReceiptService::updateDailySummary($db, $paymentDate); } catch (\Exception $e) {}
+            try {
+                ReceiptService::updateDailySummary($db, $paymentDate);
+                if (!empty($payment['payment_date']) && $payment['payment_date'] !== $paymentDate) {
+                    ReceiptService::updateDailySummary($db, $payment['payment_date']);
+                }
+            } catch (\Exception $e) {}
 
             $this->flash('success', 'Ödeme güncellendi.');
         } catch (\Exception $e) {
@@ -237,12 +276,12 @@ class PaymentController extends PanelController
 
             $remainingPaid = (float) $payment['other_paid'];
             $instAmount    = (float) $payment['inst_amount'];
-            $newRemaining  = $instAmount - $remainingPaid;
-            $isOverdue     = strtotime($payment['due_date']) < time();
+            $newRemaining  = max(0.0, $instAmount - $remainingPaid);
+            $isOverdue     = strtotime($payment['due_date']) < strtotime('today');
 
             $newStatus = $remainingPaid <= 0
                 ? ($isOverdue ? 'overdue' : 'pending')
-                : 'partial';
+                : ($isOverdue ? 'overdue' : 'partial');
 
             $db->prepare("UPDATE installments SET paid_amount=?, remaining_amount=?, status=?, payment_date=NULL, payment_method=NULL, receipt_no=NULL WHERE id=?")
                ->execute([$remainingPaid, $newRemaining, $newStatus, $payment['installment_id']]);
@@ -319,9 +358,12 @@ class PaymentController extends PanelController
         CSRF::verifyOrFail();
 
         $installmentId = (int)   ($_POST['installment_id'] ?? 0);
+        $contractId    = (int)   ($_POST['contract_id'] ?? 0);
         $channel       = in_array($_POST['channel'] ?? '', ['whatsapp','sms','email','manual'])
                          ? $_POST['channel'] : 'whatsapp';
         $messageText   = trim($_POST['message_text'] ?? '');
+
+        $redirectUrl = $contractId > 0 ? "/panel/sozlesme/{$contractId}" : '/panel/taksitler';
 
         $db = Database::getInstance()->getConnection();
 
@@ -329,7 +371,10 @@ class PaymentController extends PanelController
         $inst->execute([$installmentId]);
         $installment = $inst->fetch();
 
-        if (!$installment) { $this->back(); }
+        if (!$installment) {
+            $this->flash('error', 'Taksit bulunamadı.');
+            $this->redirect($redirectUrl);
+        }
 
         // Hatırlatma logunu kaydet (payment_reminders tablosu varsa)
         try {
@@ -342,29 +387,45 @@ class PaymentController extends PanelController
         }
 
         // SMS / WhatsApp gönderimi
-        if (in_array($channel, ['sms', 'whatsapp']) && $messageText !== '') {
+        if (in_array($channel, ['sms', 'whatsapp'], true)) {
+            if ($messageText === '') {
+                $this->flash('warning', 'Hatırlatma logu kaydedildi, ancak mesaj metni boş olduğu için gönderim yapılmadı.');
+                $this->redirect($redirectUrl);
+            }
+
             $sms = SmsService::getInstance();
-            // Velinin telefon numarasını bul
+            // Velinin telefon numarasını bul (öncelik birincil veli)
             $phoneStmt = $db->prepare("
                 SELECT u.phone FROM student_guardian_links sgl
                 JOIN users u ON u.id = sgl.guardian_id
-                WHERE sgl.student_id = ? AND sgl.is_primary = 1 AND u.phone IS NOT NULL
+                WHERE sgl.student_id = ? AND u.phone IS NOT NULL AND u.phone != ''
+                ORDER BY sgl.is_primary DESC, sgl.id ASC
                 LIMIT 1
             ");
             $phoneStmt->execute([$installment['student_id']]);
             $phone = $phoneStmt->fetchColumn();
 
-            if ($phone) {
-                if ($channel === 'whatsapp') {
-                    $sms->sendWhatsApp($phone, $messageText);
-                } else {
-                    $sms->send($phone, $messageText);
-                }
+            if (!$phone) {
+                $this->flash('warning', 'Hatırlatma logu kaydedildi, ancak velinin kayıtlı telefon numarası bulunamadığı için mesaj gönderilemedi.');
+                $this->redirect($redirectUrl);
             }
+
+            $sendRes = $channel === 'whatsapp'
+                ? $sms->sendWhatsApp((string) $phone, $messageText)
+                : $sms->send((string) $phone, $messageText);
+
+            if (!empty($sendRes['success'])) {
+                $channelLabel = $channel === 'whatsapp' ? 'WhatsApp' : 'SMS';
+                $this->flash('success', "Hatırlatma kaydedildi ve {$channelLabel} ile gönderildi.");
+            } else {
+                $reason = trim((string) ($sendRes['message'] ?? 'Gönderim başarısız.'));
+                $this->flash('warning', "Hatırlatma logu kaydedildi, ancak mesaj gönderilemedi: {$reason}");
+            }
+            $this->redirect($redirectUrl);
         }
 
-        $this->flash('success', 'Hatırlatma kaydedildi' . (in_array($channel, ['sms','whatsapp']) ? ' ve gönderildi.' : '.'));
-        $this->redirect("/panel/sozlesme/{$_POST['contract_id']}");
+        $this->flash('success', 'Hatırlatma kaydedildi.');
+        $this->redirect($redirectUrl);
     }
 
     // ──────────────────────────────────────────────────────────────

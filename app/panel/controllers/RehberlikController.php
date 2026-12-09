@@ -23,6 +23,11 @@ class RehberlikController extends PanelController
         Auth::requirePermission('guidance_read');
         $db = Database::getInstance()->getConnection();
 
+        $canSeeConfidential = Auth::hasRole(['admin', 'rehberlik']);
+        $confCond           = '(gn.is_confidential = 0 OR gn.is_confidential IS NULL)';
+        $confAnd            = $canSeeConfidential ? '' : " AND {$confCond}";
+        $confWhere          = $canSeeConfidential ? '' : "WHERE {$confCond}";
+
         // Bugün takip planı (follow_up_date = bugün)
         $todayFollowups = $db->query("
             SELECT gn.id, gn.category, gn.session_type, gn.follow_up_date,
@@ -35,7 +40,7 @@ class RehberlikController extends PanelController
             LEFT JOIN student_profiles sp ON sp.user_id = u.id
             LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
             LEFT JOIN classes cl ON cl.id = ce.class_id
-            WHERE gn.follow_up_date = CURDATE()
+            WHERE gn.follow_up_date = CURDATE(){$confAnd}
             ORDER BY gn.created_at DESC
         ")->fetchAll();
 
@@ -50,7 +55,7 @@ class RehberlikController extends PanelController
             LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
             LEFT JOIN classes cl ON cl.id = ce.class_id
             WHERE gn.follow_up_date BETWEEN CURDATE() + INTERVAL 1 DAY
-                                        AND CURDATE() + INTERVAL 7 DAY
+                                        AND CURDATE() + INTERVAL 7 DAY{$confAnd}
             ORDER BY gn.follow_up_date ASC
             LIMIT 10
         ")->fetchAll();
@@ -82,13 +87,14 @@ class RehberlikController extends PanelController
             FROM guidance_notes gn
             JOIN users u ON u.id = gn.student_id
             JOIN users c ON c.id = gn.counselor_id
+            {$confWhere}
             ORDER BY gn.session_date DESC, gn.created_at DESC
             LIMIT 10
         ")->fetchAll();
 
-        $totalNotes    = (int) $db->query("SELECT COUNT(*) FROM guidance_notes")->fetchColumn();
-        $monthNotes    = (int) $db->query("SELECT COUNT(*) FROM guidance_notes WHERE session_date >= DATE_FORMAT(CURDATE(),'%Y-%m-01')")->fetchColumn();
-        $pendingFollowup = (int) $db->query("SELECT COUNT(*) FROM guidance_notes WHERE follow_up_date IS NOT NULL AND follow_up_date >= CURDATE()")->fetchColumn();
+        $totalNotes    = (int) $db->query("SELECT COUNT(*) FROM guidance_notes gn {$confWhere}")->fetchColumn();
+        $monthNotes    = (int) $db->query("SELECT COUNT(*) FROM guidance_notes gn WHERE gn.session_date >= DATE_FORMAT(CURDATE(),'%Y-%m-01'){$confAnd}")->fetchColumn();
+        $pendingFollowup = (int) $db->query("SELECT COUNT(*) FROM guidance_notes gn WHERE gn.follow_up_date IS NOT NULL AND gn.follow_up_date >= CURDATE(){$confAnd}")->fetchColumn();
 
         $this->view('rehberlik/dashboard', [
             'page_title'        => 'Rehberlik Paneli',
@@ -130,13 +136,17 @@ class RehberlikController extends PanelController
             $this->redirect('/panel/ogrenciler');
         }
 
+        $confAnd = Auth::hasRole(['admin', 'rehberlik'])
+            ? ''
+            : ' AND (gn.is_confidential = 0 OR gn.is_confidential IS NULL)';
+
         // Görüşme notları
         $notesStmt = $db->prepare("
             SELECT gn.*,
                    CONCAT(c.first_name,' ',c.last_name) AS counselor_name
             FROM guidance_notes gn
             JOIN users c ON c.id = gn.counselor_id
-            WHERE gn.student_id = ?
+            WHERE gn.student_id = ?{$confAnd}
             ORDER BY gn.session_date DESC, gn.created_at DESC
         ");
         $notesStmt->execute([$studentId]);
@@ -171,10 +181,10 @@ class RehberlikController extends PanelController
 
         // Kategori bazlı not sayısı
         $catStmt = $db->prepare("
-            SELECT category, COUNT(*) AS cnt
-            FROM guidance_notes
-            WHERE student_id = ?
-            GROUP BY category
+            SELECT gn.category, COUNT(*) AS cnt
+            FROM guidance_notes gn
+            WHERE gn.student_id = ?{$confAnd}
+            GROUP BY gn.category
         ");
         $catStmt->execute([$studentId]);
         $catStats = $catStmt->fetchAll(\PDO::FETCH_KEY_PAIR);
@@ -378,7 +388,7 @@ class RehberlikController extends PanelController
 
         // Gizli notları sadece admin/rehberlik görebilir
         if (!Auth::hasRole(['admin', 'rehberlik'])) {
-            $where[] = 'gn.is_confidential = 0';
+            $where[] = '(gn.is_confidential = 0 OR gn.is_confidential IS NULL)';
         }
 
         if ($search !== '') {

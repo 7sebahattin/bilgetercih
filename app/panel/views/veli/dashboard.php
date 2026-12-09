@@ -29,8 +29,8 @@
             <div style="width:44px;height:44px;border-radius:50%;background:#2563eb;color:#fff;
                         display:flex;align-items:center;justify-content:center;
                         font-weight:700;font-size:1rem;flex-shrink:0">
-                <?php if (!empty($s['photo_path']) && file_exists(APP_ROOT.'/'.$s['photo_path'])): ?>
-                <img src="/<?= htmlspecialchars($s['photo_path']) ?>" alt=""
+                <?php if (!empty($s['photo_path']) && file_exists(APP_ROOT.'/'.ltrim($s['photo_path'], '/'))): ?>
+                <img src="<?= $base ?>/<?= htmlspecialchars(ltrim($s['photo_path'], '/')) ?>" alt=""
                      style="width:44px;height:44px;border-radius:50%;object-fit:cover">
                 <?php else: ?>
                 <?= $initials ?>
@@ -69,15 +69,30 @@
                 <tbody>
                 <?php foreach ($upcomingPayments as $p):
                     $isOverdue = $p['status'] === 'overdue';
+                    $paidPart  = (float) ($p['paid_amount'] ?? 0);
+                    $dueAmt    = isset($p['remaining_due'])
+                        ? (float) $p['remaining_due']
+                        : max(0.0, (float) $p['amount'] - $paidPart);
                     $statusLabels = [
                         'pending' => ['Bekliyor', '#f59e0b', '#fffbeb'],
+                        'partial' => ['Kısmi',    '#2563eb', '#eff6ff'],
                         'overdue' => ['Gecikmiş', '#ef4444', '#fef2f2'],
                     ];
                     [$label, $color, $bg] = $statusLabels[$p['status']] ?? ['—', '#6b7280', '#f9fafb'];
                 ?>
                 <tr style="<?= $isOverdue ? 'background:#fef2f2' : '' ?>">
-                    <td style="font-size:.8125rem;max-width:140px"><?= htmlspecialchars($p['service_description'] ?? '—') ?></td>
-                    <td style="font-weight:700;white-space:nowrap"><?= number_format((float)$p['amount'], 2, ',', '.') ?> ₺</td>
+                    <td style="font-size:.8125rem;max-width:160px">
+                        <?php if (!empty($p['student_name'])): ?>
+                        <div class="text-xs" style="font-weight:600;color:var(--text-muted)"><?= htmlspecialchars($p['student_name']) ?></div>
+                        <?php endif; ?>
+                        <div><?= htmlspecialchars($p['service_description'] ?? '—') ?></div>
+                    </td>
+                    <td style="font-weight:700;white-space:nowrap">
+                        <?= number_format($dueAmt, 2, ',', '.') ?> ₺
+                        <?php if ($paidPart > 0): ?>
+                        <div class="text-xs text-muted" style="font-weight:400">Toplam: <?= number_format((float)$p['amount'], 2, ',', '.') ?> ₺</div>
+                        <?php endif; ?>
+                    </td>
                     <td class="text-xs nowrap" style="color:<?= $isOverdue ? '#ef4444' : 'var(--text-muted)' ?>">
                         <?= date('d.m.Y', strtotime($p['due_date'])) ?>
                         <?= $isOverdue ? ' ⚠️' : '' ?>

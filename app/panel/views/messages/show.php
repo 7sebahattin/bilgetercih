@@ -50,12 +50,12 @@
 
 <!-- Yanıt Zinciri -->
 <?php foreach ($replies as $reply): ?>
-<div class="card mb-3" style="max-width:760px;margin-left:<?= $reply['sender_id'] === $userId ? '0' : '2rem' ?>">
+<div class="card mb-3" style="max-width:760px;margin-left:<?= (int)$reply['sender_id'] === (int)$userId ? '0' : '2rem' ?>">
     <div class="card-body" style="padding:1rem 1.5rem">
         <div class="d-flex align-center justify-between mb-2" style="flex-wrap:wrap;gap:.5rem">
             <div class="text-sm">
                 <strong><?= htmlspecialchars($reply['sender_name']) ?></strong>
-                <?php if ($reply['sender_id'] === $userId): ?>
+                <?php if ((int)$reply['sender_id'] === (int)$userId): ?>
                 <span class="badge badge-blue no-dot" style="font-size:.65rem;margin-left:.25rem">Siz</span>
                 <?php endif; ?>
             </div>

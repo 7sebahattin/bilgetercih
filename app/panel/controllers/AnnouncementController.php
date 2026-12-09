@@ -334,7 +334,7 @@ class AnnouncementController extends PanelController
                 $phoneStmt->execute([$targetClass]);
             } elseif ($targetRole) {
                 // Belirli role hedef ise, veli rolü ise direkt velilere; değilse öğrenci velilerine
-                $veliRoleStmt = $db->prepare("SELECT id FROM roles WHERE slug='veli' LIMIT 1");
+                $veliRoleStmt = $db->prepare("SELECT id FROM roles WHERE name='veli' LIMIT 1");
                 $veliRoleStmt->execute();
                 $veliRoleId = $veliRoleStmt->fetchColumn();
 
@@ -346,7 +346,7 @@ class AnnouncementController extends PanelController
                     $phoneStmt->execute([$targetRole]);
                 } else {
                     // Hedef öğrenci ise velilerine gönder, yoksa atla
-                    $ogrenciRoleStmt = $db->prepare("SELECT id FROM roles WHERE slug='ogrenci' LIMIT 1");
+                    $ogrenciRoleStmt = $db->prepare("SELECT id FROM roles WHERE name='ogrenci' LIMIT 1");
                     $ogrenciRoleStmt->execute();
                     $ogrenciRoleId = $ogrenciRoleStmt->fetchColumn();
 

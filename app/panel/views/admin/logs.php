@@ -13,19 +13,20 @@
                     <th>Zaman</th>
                     <th>Kullanıcı</th>
                     <th>İşlem</th>
-                    <th>Tablo</th>
-                    <th>Kayıt ID</th>
+                    <th>Modül</th>
+                    <th>Hedef / Detay</th>
                     <th>IP</th>
                 </tr>
             </thead>
             <tbody>
             <?php foreach ($logs as $log):
                 $actionColors = [
-                    'create' => '#10b981',
-                    'update' => '#f59e0b',
-                    'delete' => '#ef4444',
-                    'login'  => '#2563eb',
-                    'logout' => '#6b7280',
+                    'create'       => '#10b981',
+                    'update'       => '#f59e0b',
+                    'delete'       => '#ef4444',
+                    'login'        => '#2563eb',
+                    'login_failed' => '#ef4444',
+                    'logout'       => '#6b7280',
                 ];
                 $color = $actionColors[strtolower($log['action'] ?? '')] ?? '#6b7280';
             ?>
@@ -45,13 +46,33 @@
                         <?= htmlspecialchars($log['action'] ?? '—') ?>
                     </span>
                 </td>
-                <td class="text-xs text-muted"><?= htmlspecialchars($log['table_name'] ?? '—') ?></td>
-                <td class="text-xs text-muted"><?= $log['record_id'] ?? '—' ?></td>
+                <td class="text-xs text-muted"><?= htmlspecialchars((string) ($log['module'] ?? $log['table_name'] ?? '—')) ?></td>
+                <td class="text-xs text-muted"><?= htmlspecialchars((string) ($log['target_type'] ?? $log['record_id'] ?? '—')) ?></td>
                 <td class="text-xs text-muted"><?= htmlspecialchars($log['ip_address'] ?? '—') ?></td>
             </tr>
             <?php endforeach; ?>
             </tbody>
         </table>
     </div>
+    <?php
+        $currentPage = (int) ($page['page'] ?? $page['current'] ?? 1);
+        $tPages      = (int) ($totalPages ?? $page['total_pages'] ?? 1);
+    ?>
+    <?php if ($tPages > 1): ?>
+    <div class="card-footer d-flex justify-between align-center">
+        <div class="text-sm text-muted">Toplam <?= (int) ($total ?? count($logs)) ?> log kaydı</div>
+        <div class="d-flex" style="gap:.375rem">
+            <?php if ($currentPage > 1): ?>
+            <a href="?sayfa=<?= $currentPage - 1 ?>" class="btn btn-secondary btn-sm">‹ Önceki</a>
+            <?php endif; ?>
+            <?php for ($i = max(1, $currentPage - 2); $i <= min($tPages, $currentPage + 2); $i++): ?>
+            <a href="?sayfa=<?= $i ?>" class="btn btn-sm <?= $i === $currentPage ? 'btn-primary' : 'btn-secondary' ?>"><?= $i ?></a>
+            <?php endfor; ?>
+            <?php if ($currentPage < $tPages): ?>
+            <a href="?sayfa=<?= $currentPage + 1 ?>" class="btn btn-secondary btn-sm">Sonraki ›</a>
+            <?php endif; ?>
+        </div>
+    </div>
+    <?php endif; ?>
     <?php endif; ?>
 </div>

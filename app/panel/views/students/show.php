@@ -8,7 +8,7 @@ $tabLabels = [
     'rehberlik'   => 'Rehberlik',
     'finans'      => 'Finans',
 ];
-$statusMap = ['active' => ['Aktif','green'], 'inactive' => ['Pasif','gray'], 'suspended' => ['Askıda','amber']];
+$statusMap = ['active' => ['Aktif','green'], 'passive' => ['Pasif','gray'], 'inactive' => ['Pasif','gray'], 'suspended' => ['Askıda','amber']];
 [$sl, $sc] = $statusMap[$student['status']] ?? ['—','gray'];
 $initials  = strtoupper(mb_substr($student['first_name'], 0, 1) . mb_substr($student['last_name'], 0, 1));
 ?>

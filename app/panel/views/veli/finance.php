@@ -1,4 +1,5 @@
 <?php /* Veli — Ödeme Bilgileri */ ?>
+<?php require_once (defined('APP_ROOT') ? APP_ROOT : dirname(__DIR__, 4)) . '/core/FinanceHelper.php'; ?>
 
 <h1 style="font-size:1.375rem;font-weight:700;margin:0 0 1.5rem">Ödeme Bilgileri</h1>
 
@@ -12,20 +13,34 @@
 <?php foreach ($students as $st):
     $installments = $installmentsByStudent[$st['id']] ?? [];
 
-    // Özet hesapla
-    $totalAmount = 0;
-    $totalPaid   = 0;
-    $totalPending = 0;
-    $totalOverdue = 0;
+    // Özet hesapla (iptaller hariç, kısmi ödemeli ve gecikmiş taksitlerin ödenen/kalan kısımları dahil)
+    $totalAmount  = 0.0;
+    $totalPaid    = 0.0;
+    $totalPending = 0.0;
+    $totalOverdue = 0.0;
     foreach ($installments as $ins) {
-        $totalAmount += (float)$ins['amount'];
+        if ($ins['status'] === 'cancelled') {
+            continue;
+        }
+        $instAmount = (float) $ins['amount'];
+        $instPaid   = $ins['status'] === 'paid'
+            ? (float) (!empty($ins['amount_paid']) ? $ins['amount_paid'] : $instAmount)
+            : (float) ($ins['amount_paid'] ?? 0);
+        $instRemain = isset($ins['remaining_due'])
+            ? (float) $ins['remaining_due']
+            : max(0.0, $instAmount - $instPaid);
         if ($ins['status'] === 'paid') {
-            $totalPaid += (float)($ins['amount_paid'] ?? $ins['amount']);
-        } elseif ($ins['status'] === 'overdue') {
-            $totalOverdue += (float)$ins['amount'];
-            $totalPending += (float)$ins['amount'];
-        } elseif ($ins['status'] === 'pending') {
-            $totalPending += (float)$ins['amount'];
+            $instRemain = 0.0;
+        }
+
+        $totalAmount += $instAmount;
+        $totalPaid   += $instPaid;
+
+        if ($ins['status'] === 'overdue') {
+            $totalOverdue += $instRemain;
+            $totalPending += $instRemain;
+        } elseif (in_array($ins['status'], ['pending', 'partial'], true)) {
+            $totalPending += $instRemain;
         }
     }
     $paidCount    = count(array_filter($installments, fn($i) => $i['status'] === 'paid'));
@@ -94,21 +109,20 @@
             </thead>
             <tbody>
             <?php foreach ($installments as $ins):
-                $isOverdue = $ins['status'] === 'overdue';
-                $isPaid    = $ins['status'] === 'paid';
+                $isOverdue  = $ins['status'] === 'overdue';
+                $isPaid     = $ins['status'] === 'paid';
+                $instPaid   = (float) ($ins['amount_paid'] ?? $ins['paid_amount'] ?? 0);
+                $instRemain = isset($ins['remaining_due'])
+                    ? (float) $ins['remaining_due']
+                    : max(0.0, (float) $ins['amount'] - $instPaid);
                 $statusLabels = [
                     'pending'   => ['Bekliyor',  '#f59e0b', '#fffbeb'],
+                    'partial'   => ['Kısmi',     '#2563eb', '#eff6ff'],
                     'paid'      => ['Ödendi',    '#10b981', '#ecfdf5'],
                     'overdue'   => ['Gecikmiş',  '#ef4444', '#fef2f2'],
                     'cancelled' => ['İptal',     '#6b7280', '#f3f4f6'],
                 ];
                 [$label, $color, $bg] = $statusLabels[$ins['status']] ?? ['—', '#6b7280', '#f9fafb'];
-                $methodLabels = [
-                    'cash'         => 'Nakit',
-                    'credit_card'  => 'Kredi Kartı',
-                    'bank_transfer'=> 'Banka Transferi',
-                    'eft'          => 'EFT',
-                ];
             ?>
             <tr style="<?= $isOverdue ? 'background:#fef2f2' : '' ?>">
                 <td style="font-size:.875rem;max-width:200px">
@@ -116,6 +130,10 @@
                 </td>
                 <td style="font-weight:700;white-space:nowrap">
                     <?= number_format((float)$ins['amount'], 2, ',', '.') ?> ₺
+                    <?php if (!$isPaid && $ins['status'] !== 'cancelled' && $instPaid > 0): ?>
+                    <div class="text-xs" style="color:#10b981;font-weight:600">Ödenen: <?= number_format($instPaid, 2, ',', '.') ?> ₺</div>
+                    <div class="text-xs" style="color:#f59e0b;font-weight:600">Kalan: <?= number_format($instRemain, 2, ',', '.') ?> ₺</div>
+                    <?php endif; ?>
                 </td>
                 <td class="text-sm nowrap" style="color:<?= $isOverdue ? '#ef4444' : 'var(--text-muted)' ?>">
                     <?= date('d.m.Y', strtotime($ins['due_date'])) ?>
@@ -132,7 +150,7 @@
                     <?= $ins['payment_date'] ? date('d.m.Y', strtotime($ins['payment_date'])) : '—' ?>
                 </td>
                 <td class="text-sm text-muted">
-                    <?= $ins['payment_method'] ? htmlspecialchars($methodLabels[$ins['payment_method']] ?? $ins['payment_method']) : '—' ?>
+                    <?= htmlspecialchars(FinanceHelper::paymentMethodLabel($ins['payment_method'] ?? null)) ?>
                 </td>
             </tr>
             <?php endforeach; ?>

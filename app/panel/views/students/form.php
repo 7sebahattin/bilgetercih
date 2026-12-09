@@ -160,7 +160,7 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
                     <label class="form-label">Hesap Durumu</label>
                     <select name="status" class="form-control">
                         <option value="active"    <?= ($o['status'] ?? '') === 'active'    ? 'selected' : '' ?>>Aktif</option>
-                        <option value="inactive"  <?= ($o['status'] ?? '') === 'inactive'  ? 'selected' : '' ?>>Pasif</option>
+                        <option value="passive"   <?= in_array($o['status'] ?? '', ['passive', 'inactive'], true) ? 'selected' : '' ?>>Pasif</option>
                         <option value="suspended" <?= ($o['status'] ?? '') === 'suspended' ? 'selected' : '' ?>>Askıya Alındı</option>
                     </select>
                 </div>

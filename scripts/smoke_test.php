@@ -96,6 +96,27 @@ if (!str_contains($webhookSrc, "'config/database.php'")) {
     $errors[] = 'scripts/deploy_webhook.php koruma listesinde config/database.php eksik!';
 }
 
+// 7. Faz 0 regresyon korumaları
+require_once APP_ROOT . '/core/FinanceHelper.php';
+if (FinanceHelper::paymentMethodLabel('nakit') !== 'Nakit' || FinanceHelper::paymentMethodLabel('credit_card') !== 'Kredi Kartı') {
+    $errors[] = 'FinanceHelper::paymentMethodLabel() beklenen sonucu vermedi!';
+}
+$profileSrc = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/ProfileController.php');
+if (str_contains($profileSrc, 'SELECT password FROM') || str_contains($profileSrc, 'SET password =')) {
+    $errors[] = 'ProfileController.php eski password kolonuna dönmüş (password_hash olmalı)!';
+}
+$authSrc = (string) file_get_contents(APP_ROOT . '/core/Auth.php');
+if (!str_contains($authSrc, 'expires_at IS NULL OR up.expires_at > NOW()')) {
+    $errors[] = 'core/Auth.php expires_at kontrolü eksik!';
+}
+$printSrc = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/PrintController.php');
+if (str_contains($printSrc, 'i.is_partial')) {
+    $errors[] = 'PrintController.php içinde hatalı i.is_partial kalmış (p.is_partial olmalı)!';
+}
+if (file_exists(APP_ROOT . '/app/panel/views/admin/branches.php')) {
+    $errors[] = 'Yetim admin/branches.php dosyası geri gelmiş!';
+}
+
 if (!empty($errors)) {
     foreach ($errors as $err) {
         fwrite(STDERR, "FAIL: {$err}\n");

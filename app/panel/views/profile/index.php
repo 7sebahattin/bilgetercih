@@ -158,10 +158,17 @@ $initials  = strtoupper(mb_substr($profile['first_name'] ?? '?', 0, 1) . mb_subs
         if (!this.files[0]) return;
         const fd = new FormData();
         fd.append('photo', this.files[0]);
-        fd.append('_token', csrf);
+        fd.append('_csrf_token', csrf);
         setMsg('Yükleniyor…', '#6b7280');
 
-        fetch(base + '/panel/profil/foto', { method: 'POST', body: fd })
+        fetch(base + '/panel/profil/foto', {
+            method: 'POST',
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-CSRF-Token': csrf
+            },
+            body: fd
+        })
             .then(r => r.json())
             .then(data => {
                 if (data.success) {
@@ -174,14 +181,15 @@ $initials  = strtoupper(mb_substr($profile['first_name'] ?? '?', 0, 1) . mb_subs
                     img.src = data.url + '?v=' + Date.now();
                     setMsg('Fotoğraf güncellendi.', '#10b981');
                     // Kaldır butonu göster
-                    if (!delBtn) {
+                    const uploadBtn = document.querySelector('button[onclick*="profilePhotoInput"]');
+                    if (!document.getElementById('profilePhotoDelBtn') && uploadBtn) {
                         const btn = document.createElement('button');
                         btn.type = 'button';
                         btn.id   = 'profilePhotoDelBtn';
                         btn.className = 'btn btn-sm';
                         btn.style = 'background:#fee2e2;color:#dc2626;border:1px solid #fca5a5';
                         btn.textContent = 'Kaldır';
-                        document.querySelector('[onclick*="profilePhotoInput"]').after(btn);
+                        uploadBtn.after(btn);
                         attachDel(btn);
                     }
                 } else {
@@ -196,17 +204,31 @@ $initials  = strtoupper(mb_substr($profile['first_name'] ?? '?', 0, 1) . mb_subs
         btn.addEventListener('click', function () {
             if (!confirm('Profil fotoğrafı kaldırılsın mı?')) return;
             const fd = new FormData();
-            fd.append('_token', csrf);
-            fetch(base + '/panel/profil/foto-sil', { method: 'POST', body: fd })
+            fd.append('_csrf_token', csrf);
+            fetch(base + '/panel/profil/foto-sil', {
+                method: 'POST',
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-Token': csrf
+                },
+                body: fd
+            })
                 .then(r => r.json())
                 .then(data => {
                     if (data.success) {
-                        const initials = '<?= htmlspecialchars($initials) ?>';
-                        wrap.innerHTML = '<span id="profileAvatarInitials">' + initials + '</span>';
+                        const initials = <?= json_encode($initials, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+                        wrap.innerHTML = '';
+                        const span = document.createElement('span');
+                        span.id = 'profileAvatarInitials';
+                        span.textContent = initials;
+                        wrap.appendChild(span);
                         btn.remove();
                         setMsg('Fotoğraf kaldırıldı.', '#6b7280');
+                    } else {
+                        setMsg(data.error ?? 'Hata oluştu.', '#dc2626');
                     }
-                });
+                })
+                .catch(() => setMsg('Bağlantı hatası.', '#dc2626'));
         });
     }
 

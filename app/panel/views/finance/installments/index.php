@@ -1,4 +1,5 @@
 <?php /* Taksit Listesi */ ?>
+<?php require_once (defined('APP_ROOT') ? APP_ROOT : dirname(__DIR__, 4)) . '/core/FinanceHelper.php'; ?>
 
 <div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
     <div>
@@ -40,6 +41,7 @@
             <select name="durum" class="form-control">
                 <option value="">Tümü</option>
                 <option value="pending"  <?= $status === 'pending'  ? 'selected' : '' ?>>Bekliyor</option>
+                <option value="partial"  <?= $status === 'partial'  ? 'selected' : '' ?>>Kısmi</option>
                 <option value="overdue"  <?= $status === 'overdue'  ? 'selected' : '' ?>>Gecikmiş</option>
                 <option value="paid"     <?= $status === 'paid'     ? 'selected' : '' ?>>Ödendi</option>
                 <option value="cancelled"<?= $status === 'cancelled'? 'selected' : '' ?>>İptal</option>
@@ -76,19 +78,23 @@
             <?php
             $instMap = [
                 'pending'   => ['Bekliyor','amber'],
+                'partial'   => ['Kısmi','blue'],
                 'paid'      => ['Ödendi','green'],
                 'overdue'   => ['Gecikti','red'],
                 'cancelled' => ['İptal','gray'],
             ];
-            $methodMap = ['nakit'=>'Nakit','kart'=>'Kart','havale'=>'Havale','eft'=>'EFT','diger'=>'Diğer'];
             if (empty($installments)): ?>
                 <tr><td colspan="8">
                     <div class="empty-state"><p>Taksit bulunamadı.</p></div>
                 </td></tr>
             <?php else: foreach ($installments as $i):
                 [$il, $ic] = $instMap[$i['status']] ?? ['—','gray'];
+                $paidAmt   = (float) ($i['amount_paid'] ?? $i['paid_amount'] ?? 0);
+                $remainAmt = isset($i['remaining_due'])
+                    ? (float) $i['remaining_due']
+                    : max(0.0, (float) $i['amount'] - $paidAmt);
                 $overdue = $i['status'] === 'overdue'
-                    || ($i['status'] === 'pending' && strtotime($i['due_date']) < time());
+                    || (in_array($i['status'], ['pending', 'partial']) && strtotime($i['due_date']) < strtotime('today'));
             ?>
                 <tr <?= $overdue && $i['status'] !== 'paid' ? 'style="background:rgba(239,68,68,.04)"' : '' ?>>
                     <td>
@@ -105,13 +111,19 @@
                     <td class="nowrap <?= $overdue && $i['status'] !== 'paid' ? 'text-danger fw-600' : '' ?>">
                         <?= date('d.m.Y', strtotime($i['due_date'])) ?>
                     </td>
-                    <td class="fw-700">₺<?= number_format($i['amount'], 2, ',', '.') ?></td>
+                    <td class="fw-700">
+                        ₺<?= number_format($i['amount'], 2, ',', '.') ?>
+                        <?php if ($i['status'] !== 'paid' && $i['status'] !== 'cancelled' && $paidAmt > 0): ?>
+                            <div class="text-xs" style="color:#16a34a">Ödenen: ₺<?= number_format($paidAmt, 2, ',', '.') ?></div>
+                            <div class="text-xs" style="color:#b45309">Kalan: ₺<?= number_format($remainAmt, 2, ',', '.') ?></div>
+                        <?php endif; ?>
+                    </td>
                     <td><span class="badge badge-<?= $ic ?> no-dot"><?= $il ?></span></td>
                     <td class="text-muted nowrap text-sm">
                         <?= $i['payment_date'] ? date('d.m.Y', strtotime($i['payment_date'])) : '—' ?>
                     </td>
                     <td class="text-muted text-sm">
-                        <?= $i['payment_method'] ? ($methodMap[$i['payment_method']] ?? $i['payment_method']) : '—' ?>
+                        <?= htmlspecialchars(FinanceHelper::paymentMethodLabel($i['payment_method'] ?? null)) ?>
                     </td>
                     <td>
                         <a href="<?= $base ?>/panel/sozlesme/<?= $i['contract_id'] ?>" class="btn btn-secondary btn-sm">Sözleşme</a>

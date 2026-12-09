@@ -157,7 +157,17 @@ class AdminController extends PanelController
         $logStmt->execute();
         $logs = $logStmt->fetchAll();
 
-        $this->view('admin/logs', ['page_title' => 'Sistem Logları', 'logs' => $logs]);
+        $total = (int) $db->query("SELECT COUNT(*) FROM audit_logs")->fetchColumn();
+        $totalPages = (int) ceil($total / $page['limit']);
+        $page['total_pages'] = $totalPages;
+
+        $this->view('admin/logs', [
+            'page_title' => 'Sistem Logları',
+            'logs'       => $logs,
+            'total'      => $total,
+            'totalPages' => $totalPages,
+            'page'       => $page,
+        ]);
     }
 
     public function settings(array $params = []): void
@@ -304,6 +314,7 @@ class AdminController extends PanelController
     public function deleteUser(array $p = []): void
     {
         Auth::requireRole('admin');
+        CSRF::verifyOrFail();
         $uid = (int)$p['id'];
         if ($uid === Auth::id()) {
             $this->flash('error', 'Kendi hesabınızı pasifize edemezsiniz.');
@@ -320,6 +331,7 @@ class AdminController extends PanelController
     public function activateUser(array $p = []): void
     {
         Auth::requireRole('admin');
+        CSRF::verifyOrFail();
         $uid = (int)$p['id'];
         $db  = Database::getInstance()->getConnection();
         $db->prepare("UPDATE users SET status = 'active' WHERE id = ?")->execute([$uid]);
@@ -369,6 +381,11 @@ class AdminController extends PanelController
     {
         Auth::requireRole(['admin', 'yonetici']);
         $uid = (int)$p['id'];
+        if (Auth::role() !== 'admin' && $uid === Auth::id()) {
+            $this->json(['error' => 'Kendi yetkilerinizi düzenleyemezsiniz.'], 403);
+            return;
+        }
+
         $db  = Database::getInstance()->getConnection();
 
         // Kullanıcı bilgisi
@@ -381,6 +398,11 @@ class AdminController extends PanelController
         $uStmt->execute([$uid]);
         $user = $uStmt->fetch();
         if (!$user) { $this->json(['error' => 'Kullanıcı bulunamadı.'], 404); return; }
+
+        if (Auth::role() !== 'admin' && in_array($user['role_name'], ['admin', 'yonetici'], true)) {
+            $this->json(['error' => 'Bu roldeki kullanıcının yetkilerini düzenleme yetkiniz yok.'], 403);
+            return;
+        }
 
         // Tüm yetkiler — modüle göre grupla
         $allPerms = $db->query(
@@ -446,10 +468,10 @@ class AdminController extends PanelController
         Auth::requireRole(['admin', 'yonetici']);
         CSRF::verifyOrFail();
 
-        $uid  = (int)$p['id'];
-        $body = json_decode(file_get_contents('php://input'), true) ?? [];
-        $grants = array_filter(array_map('intval', $body['grants'] ?? []));
-        $denies = array_filter(array_map('intval', $body['denies'] ?? []));
+        $uid    = (int)$p['id'];
+        $body   = json_decode(file_get_contents('php://input'), true) ?? [];
+        $grants = array_values(array_unique(array_filter(array_map('intval', $body['grants'] ?? []), fn($v) => $v > 0)));
+        $denies = array_values(array_unique(array_filter(array_map('intval', $body['denies'] ?? []), fn($v) => $v > 0)));
 
         // Güvenlik: grants ve denies aynı permission_id içeremez
         $overlap = array_intersect($grants, $denies);
@@ -460,6 +482,48 @@ class AdminController extends PanelController
 
         $db      = Database::getInstance()->getConnection();
         $adminId = Auth::id();
+        $isAdmin = (Auth::role() === 'admin');
+
+        if (!$isAdmin && $uid === $adminId) {
+            $this->json(['error' => 'Kendi yetkilerinizi düzenleyemezsiniz.'], 403);
+            return;
+        }
+
+        $uStmt = $db->prepare("
+            SELECT u.id, r.name AS role_name
+            FROM users u JOIN roles r ON r.id = u.role_id
+            WHERE u.id = ? LIMIT 1
+        ");
+        $uStmt->execute([$uid]);
+        $targetUser = $uStmt->fetch();
+        if (!$targetUser) {
+            $this->json(['error' => 'Kullanıcı bulunamadı.'], 404);
+            return;
+        }
+
+        if (!$isAdmin && in_array($targetUser['role_name'], ['admin', 'yonetici'], true)) {
+            $this->json(['error' => 'Bu roldeki kullanıcının yetkilerini düzenleme yetkiniz yok.'], 403);
+            return;
+        }
+
+        $permRows    = $db->query("SELECT id, CONCAT(module, '_', action) AS slug FROM permissions")->fetchAll();
+        $permSlugMap = [];
+        foreach ($permRows as $pr) {
+            $permSlugMap[(int)$pr['id']] = $pr['slug'];
+        }
+
+        if (!$isAdmin) {
+            foreach ($grants as $permId) {
+                $slug = $permSlugMap[$permId] ?? null;
+                if (!$slug || !Auth::can($slug)) {
+                    $this->json(['error' => 'Sahip olmadığınız bir yetkiyi başkasına veremezsiniz.'], 403);
+                    return;
+                }
+            }
+        }
+
+        $grants = array_values(array_filter($grants, fn($id) => isset($permSlugMap[$id])));
+        $denies = array_values(array_filter($denies, fn($id) => isset($permSlugMap[$id])));
 
         $db->beginTransaction();
         try {
@@ -592,6 +656,7 @@ class AdminController extends PanelController
         Auth::requireRole('admin');
         CSRF::verifyOrFail();
 
+        $isAjax = strtolower($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'xmlhttprequest';
         $roleId = (int)$p['id'];
         $db     = Database::getInstance()->getConnection();
 
@@ -599,7 +664,12 @@ class AdminController extends PanelController
         $role = $db->prepare("SELECT name FROM roles WHERE id = ? AND name != 'admin' LIMIT 1");
         $role->execute([$roleId]);
         if (!$role->fetch()) {
-            $this->flash('error', 'Geçersiz rol veya admin rolü değiştirilemez.');
+            $msg = 'Geçersiz rol veya admin rolü değiştirilemez.';
+            if ($isAjax) {
+                $this->json(['success' => false, 'error' => $msg], 422);
+                return;
+            }
+            $this->flash('error', $msg);
             $this->redirect('/panel/admin/roller');
             return;
         }
@@ -621,6 +691,10 @@ class AdminController extends PanelController
             $db->commit();
         } catch (\Exception $e) {
             $db->rollBack();
+            if ($isAjax) {
+                $this->json(['success' => false, 'error' => 'Yetkiler kaydedilemedi.'], 500);
+                return;
+            }
             $this->flash('error', 'Yetkiler kaydedilemedi.');
             $this->redirect('/panel/admin/roller');
             return;
@@ -629,7 +703,12 @@ class AdminController extends PanelController
         // Tüm oturumdaki cache temizle (rol değişikliği herkesi etkiler)
         Auth::flushPermissionCache();
 
-        $this->flash('success', 'Rol yetkileri güncellendi (' . count($permIds) . ' yetki).');
+        $msg = 'Rol yetkileri güncellendi (' . count($permIds) . ' yetki).';
+        if ($isAjax) {
+            $this->json(['success' => true, 'message' => $msg, 'count' => count($permIds)]);
+            return;
+        }
+        $this->flash('success', $msg);
         $this->redirect('/panel/admin/roller?rol=' . $roleId);
     }
 

@@ -80,7 +80,7 @@
             </table>
         </div>
         <?php endif; ?>
-        <div class="card-footer"><a href="<?= $base ?>/panel/odev/kaydet" class="btn btn-primary btn-sm">+ Yeni Ödev Ver</a></div>
+        <div class="card-footer"><a href="<?= $base ?>/panel/odevler" class="btn btn-primary btn-sm">+ Yeni Ödev Ver</a></div>
     </div>
 
 </div>

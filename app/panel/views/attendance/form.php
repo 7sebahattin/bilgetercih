@@ -94,7 +94,7 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
             <!-- Avatar + Ad -->
             <div class="d-flex align-center" style="gap:.625rem;flex:1;min-width:0">
                 <?php if ($s['photo_path']): ?>
-                    <img src="<?= htmlspecialchars($s['photo_path']) ?>"
+                    <img src="<?= $base ?>/<?= htmlspecialchars(ltrim($s['photo_path'], '/')) ?>"
                          style="width:36px;height:36px;border-radius:50%;object-fit:cover;flex-shrink:0" alt="">
                 <?php else: ?>
                     <div class="avatar avatar-sm avatar-blue" style="flex-shrink:0">

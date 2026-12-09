@@ -6,7 +6,7 @@ PHP 8+ & MySQL (PDO), çerçevesiz (Vanilla PHP + Vanilla CSS/JS), PWA destekli 
 
 - **Canlı Adres:** `https://bilgetercih.com` (Panel: `/panel`, Bursluluk: `/panel/bursluluk`)
 - **Depo:** `https://github.com/7sebahattin/bilgetercih` (`main`)
-- **Sürüm / SW Cache:** `v3` (`config/version.php` `APP_VERSION` ↔ `sw.js` `CACHE_NAME = 'bilgetercih-v3'`)
+- **Sürüm / SW Cache:** `v4` (`config/version.php` `APP_VERSION` ↔ `sw.js` `CACHE_NAME = 'bilgetercih-v4'`)
 
 ## Mimari & Dosya Haritası
 
@@ -31,3 +31,6 @@ PHP 8+ & MySQL (PDO), çerçevesiz (Vanilla PHP + Vanilla CSS/JS), PWA destekli 
 - **"Canlıya al" = `main`'e merge/push:** Ayrıntılar `docs/DEPLOY_WORKFLOW.md` ve `.claude/skills/canliya-al/SKILL.md` dosyalarındadır.
 - **CSRF & Prepared Statements:** Paneldeki her POST ucunda `CSRF::verifyOrFail()` ve PDO prepared statement kullanılır.
 - **Bursluluk CSS izolasyonu:** Bursluluk stilleri `assets/panel/css/bursluluk.css` içinde `.burs-wrap` kapsamındadır; `panel.css`'i etkilemez.
+
+## Planlanan Sıradaki Özel İşler
+- **Faz 0–5 Yol Haritası** tamamlandıktan sonra: halka açık **Bursluluk Başvuru Ekranı** (`https://bilgetercih.com/bursluluk`) tasarlanacak ve alınan başvurular paneldeki Bursluluk modülüyle eşleştirilecek.

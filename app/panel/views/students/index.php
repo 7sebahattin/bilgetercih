@@ -423,9 +423,10 @@
         <div style="flex:1;min-width:120px">
             <label class="form-label">Durum</label>
             <select name="durum" class="form-control">
-                <option value="active"   <?= $status === 'active'   ? 'selected' : '' ?>>Aktif</option>
-                <option value="inactive" <?= $status === 'inactive' ? 'selected' : '' ?>>Pasif</option>
-                <option value="all"      <?= $status === 'all'      ? 'selected' : '' ?>>Tümü</option>
+                <option value="active"    <?= $status === 'active'    ? 'selected' : '' ?>>Aktif</option>
+                <option value="passive"   <?= in_array($status, ['passive', 'inactive'], true) ? 'selected' : '' ?>>Pasif</option>
+                <option value="suspended" <?= $status === 'suspended' ? 'selected' : '' ?>>Askıda</option>
+                <option value="all"       <?= $status === 'all'       ? 'selected' : '' ?>>Tümü</option>
             </select>
         </div>
         <div style="flex:1;min-width:140px">
@@ -474,7 +475,7 @@
                 </tr>
             <?php else: foreach ($students as $s):
                 $initials = strtoupper(mb_substr($s['first_name'], 0, 1) . mb_substr($s['last_name'], 0, 1));
-                $statusMap = ['active' => ['Aktif','green'], 'inactive' => ['Pasif','gray'], 'suspended' => ['Askıda','amber']];
+                $statusMap = ['active' => ['Aktif','green'], 'passive' => ['Pasif','gray'], 'inactive' => ['Pasif','gray'], 'suspended' => ['Askıda','amber']];
                 [$sl, $sc] = $statusMap[$s['status']] ?? ['—','gray'];
             ?>
                 <tr>

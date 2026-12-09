@@ -297,41 +297,61 @@ $csrfToken = \CSRF::token();
   syncColToggles();
 
   /* ── Form submit: AJAX ile gönder ── */
-  document.getElementById('rolePermForm').addEventListener('submit', function (e) {
-    e.preventDefault();
-    const btn    = document.getElementById('saveRoleBtn');
-    const status = document.getElementById('saveStatus');
-    btn.disabled = true;
-    btn.textContent = 'Kaydediliyor…';
+  const roleForm = document.getElementById('rolePermForm');
+  let toastTimer = null;
+  if (roleForm) {
+    roleForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      const btn    = document.getElementById('saveRoleBtn');
+      const status = document.getElementById('saveStatus');
+      btn.disabled = true;
+      btn.textContent = 'Kaydediliyor…';
 
-    const formData = new FormData(this);
-    fetch(this.action, { method: 'POST', body: formData, credentials: 'same-origin' })
-      .then(function (r) {
-        if (r.redirected || r.ok) {
-          showToast('Yetkiler başarıyla kaydedildi.', 'ok');
-          status.textContent = '✓ Kaydedildi';
-          status.style.color = '#10b981';
-        } else {
-          showToast('Kayıt sırasında hata oluştu.', 'err');
-          status.textContent = '✗ Hata';
-          status.style.color = '#ef4444';
+      const formData = new FormData(this);
+      fetch(this.action, {
+        method: 'POST',
+        body: formData,
+        credentials: 'same-origin',
+        headers: {
+          'X-Requested-With': 'XMLHttpRequest',
+          'X-CSRF-Token': formData.get('_csrf_token') || ''
         }
       })
-      .catch(function () {
-        showToast('Sunucu bağlantı hatası.', 'err');
-      })
-      .finally(function () {
-        btn.disabled = false;
-        btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>Yetkileri Kaydet';
-        setTimeout(function () { status.textContent = ''; }, 4000);
-      });
-  });
+        .then(async function (r) {
+          if (r.redirected) {
+            throw new Error('Oturum süresi dolmuş veya yetkisiz yönlendirme.');
+          }
+          const ct = r.headers.get('content-type') || '';
+          if (!ct.includes('application/json')) {
+            throw new Error('Beklenmeyen sunucu yanıtı (' + r.status + ').');
+          }
+          const data = await r.json();
+          if (!r.ok || !data || data.success !== true) {
+            throw new Error((data && (data.error || data.message)) || 'Kayıt sırasında hata oluştu.');
+          }
+          showToast(data.message || 'Yetkiler başarıyla kaydedildi.', 'ok');
+          status.textContent = '✓ Kaydedildi';
+          status.style.color = '#10b981';
+        })
+        .catch(function (err) {
+          showToast(err.message || 'Kayıt sırasında hata oluştu.', 'err');
+          status.textContent = '✗ Hata';
+          status.style.color = '#ef4444';
+        })
+        .finally(function () {
+          btn.disabled = false;
+          btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>Yetkileri Kaydet';
+          setTimeout(function () { status.textContent = ''; }, 4000);
+        });
+    });
+  }
 
   function showToast(msg, type) {
     const t = document.getElementById('roleToast');
     t.textContent = msg;
     t.className   = 'show ' + type;
-    setTimeout(function () { t.className = ''; }, 3500);
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.className = ''; }, 3500);
   }
 })();
 </script>

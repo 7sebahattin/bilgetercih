@@ -1152,6 +1152,23 @@ class SinavController extends PanelController
         $db        = Database::getInstance()->getConnection();
         $studentId = (int) ($_POST['student_id'] ?? 0);
 
+        if (!$studentId) {
+            $this->flash('error', 'Lütfen bir öğrenci seçin.');
+            $this->redirect('/panel/sinav/' . $examId . '/sonuclar');
+        }
+
+        $totalCorrect = (int) ($_POST['total_correct'] ?? 0);
+        $totalWrong   = (int) ($_POST['total_wrong']   ?? 0);
+        $totalEmpty   = (int) ($_POST['total_empty']   ?? 0);
+        $subjNets     = $_POST['subject_net'] ?? [];
+        if (isset($_POST['net_score']) && $_POST['net_score'] !== '') {
+            $netScore = (float) $_POST['net_score'];
+        } elseif ($totalCorrect > 0 || $totalWrong > 0) {
+            $netScore = max(0.0, $totalCorrect - ($totalWrong / 4));
+        } else {
+            $netScore = (float) array_sum(array_map('floatval', is_array($subjNets) ? $subjNets : []));
+        }
+
         // Başvuru bul (yoksa oluştur — manuel giriş için)
         $appStmt = $db->prepare("SELECT id FROM applications WHERE exam_id=? AND user_id=? LIMIT 1");
         $appStmt->execute([$examId, $studentId]);
@@ -1186,10 +1203,10 @@ class SinavController extends PanelController
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual')
             ")->execute([
                 $appId, $examId, $studentId,
-                (int)   ($_POST['total_correct'] ?? 0),
-                (int)   ($_POST['total_wrong']   ?? 0),
-                (int)   ($_POST['total_empty']   ?? 0),
-                (float) ($_POST['net_score']     ?? 0),
+                $totalCorrect,
+                $totalWrong,
+                $totalEmpty,
+                $netScore,
                 (float) ($_POST['raw_score']     ?? 0) ?: null,
                 (float) ($_POST['percentile']    ?? 0) ?: null,
                 (int)   ($_POST['class_rank']    ?? 0) ?: null,
@@ -1922,11 +1939,11 @@ class SinavController extends PanelController
                        WHEN 'cancelled' THEN 'İptal'
                        ELSE a.status
                    END AS durum_metin,
-                   CASE 
-                        WHEN a.payment_method IS NOT NULL THEN 
-                            CONCAT(a.payment_method, 
-                                   CASE WHEN a.payment_date IS NOT NULL THEN ' (' || DATE_FORMAT(a.payment_date, '%d.%m.%Y') || ')' ELSE '' END,
-                                   CASE WHEN cu.first_name IS NOT NULL THEN ' - ' || CONCAT(cu.first_name, ' ', cu.last_name) ELSE '' END)
+                   CASE
+                       WHEN a.payment_method IS NOT NULL THEN
+                           CONCAT(a.payment_method,
+                                  CASE WHEN a.payment_date IS NOT NULL THEN CONCAT(' (', DATE_FORMAT(a.payment_date, '%d.%m.%Y'), ')') ELSE '' END,
+                                  CASE WHEN cu.first_name IS NOT NULL THEN CONCAT(' - ', cu.first_name, ' ', COALESCE(cu.last_name, '')) ELSE '' END)
                        ELSE ''
                    END AS odeme_bilgisi
             FROM applications a
