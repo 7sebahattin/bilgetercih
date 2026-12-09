@@ -1,4 +1,9 @@
 <?php /* Maaş Yönetimi */ ?>
+<?php
+$canUpdate  = !empty($canUpdate);
+$canDelete  = !empty($canDelete);
+$hasActions = $canUpdate || $canDelete;
+?>
 
 <div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
     <div>
@@ -65,11 +70,12 @@
                     <th>Kesinti</th>
                     <th>Net Maaş</th>
                     <th>Durum</th>
+                    <?php if ($hasActions): ?><th style="width:220px">İşlem</th><?php endif; ?>
                 </tr>
             </thead>
             <tbody>
             <?php if (empty($salaries)): ?>
-                <tr><td colspan="8" class="td-empty">
+                <tr><td colspan="<?= $hasActions ? 9 : 8 ?>" class="td-empty">
                     <div class="empty-state">
                         <p>Bu dönem için maaş kaydı bulunamadı.</p>
                     </div>
@@ -103,6 +109,37 @@
                         <?php endif; ?>
                         </div>
                     </td>
+                    <?php if ($hasActions): ?>
+                    <td class="td-actions" data-label="İşlem">
+                        <div class="d-flex align-center" style="gap:.375rem;flex-wrap:wrap">
+                            <?php if ($canUpdate && empty($s['paid'])): ?>
+                            <form method="POST" action="<?= $base ?>/panel/maas/<?= (int) $s['id'] ?>/ode" style="margin:0;display:inline">
+                                <?= CSRF::field() ?>
+                                <button type="submit" class="btn btn-sm"
+                                        style="background:rgba(22,163,74,.12);color:#15803d;border:1px solid rgba(22,163,74,.25)">
+                                    ✓ Ödendi
+                                </button>
+                            </form>
+                            <?php endif; ?>
+                            <?php if ($canUpdate): ?>
+                            <button type="button" class="btn btn-secondary btn-sm"
+                                    onclick='openEditSalaryModal(<?= (int) $s['id'] ?>, <?= htmlspecialchars(json_encode((string) ($s['first_name'].' '.$s['last_name']), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode((string) $s['month'], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= (float) $s['base_salary'] ?>, <?= (float) $s['bonus'] ?>, <?= (float) $s['deduction'] ?>, <?= !empty($s['paid']) ? 1 : 0 ?>, <?= htmlspecialchars(json_encode((string) ($s['paid_date'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode((string) ($s['notes'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)'>
+                                Düzenle
+                            </button>
+                            <?php endif; ?>
+                            <?php if ($canDelete): ?>
+                            <form method="POST" action="<?= $base ?>/panel/maas/<?= (int) $s['id'] ?>/sil" style="margin:0;display:inline">
+                                <?= CSRF::field() ?>
+                                <button type="submit" class="btn btn-sm"
+                                        style="background:rgba(239,68,68,.1);color:#dc2626;border:1px solid rgba(239,68,68,.2)"
+                                        data-confirm="Bu maaş kaydını silmek istediğinize emin misiniz?">
+                                    Sil
+                                </button>
+                            </form>
+                            <?php endif; ?>
+                        </div>
+                    </td>
+                    <?php endif; ?>
                 </tr>
             <?php endforeach; endif; ?>
             </tbody>
@@ -188,14 +225,109 @@
 
 <script>
 function calcNet() {
-    const base = parseFloat(document.querySelector('[name=base_salary]').value)||0;
-    const bonus = parseFloat(document.querySelector('[name=bonus]').value)||0;
-    const ded = parseFloat(document.querySelector('[name=deduction]').value)||0;
+    const scope = document.getElementById('addSalaryModal');
+    if (!scope) return;
+    const base = parseFloat(scope.querySelector('[name=base_salary]').value)||0;
+    const bonus = parseFloat(scope.querySelector('[name=bonus]').value)||0;
+    const ded = parseFloat(scope.querySelector('[name=deduction]').value)||0;
     const net = base + bonus - ded;
     document.getElementById('salaryNetDisplay').textContent = '₺'+net.toLocaleString('tr-TR',{minimumFractionDigits:2});
 }
 document.getElementById('salaryPaid').addEventListener('change', function() {
     document.getElementById('paidDateGroup').style.display = this.checked ? 'block' : 'none';
 });
+</script>
+<?php endif; ?>
+
+<!-- Modal: Maaş Düzenle -->
+<?php if ($canUpdate): ?>
+<div id="editSalaryModal" class="modal-backdrop">
+    <div class="modal" style="max-width:500px">
+        <div class="modal-header">
+            <h3 class="modal-title">Maaş Düzenle — <span id="editSalaryStaffName"></span></h3>
+            <button type="button" class="modal-close" data-modal-close="editSalaryModal">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+        </div>
+        <form method="POST" id="editSalaryForm">
+            <?= CSRF::field() ?>
+            <div class="modal-body" style="display:flex;flex-direction:column;gap:.875rem">
+                <div class="form-row cols-2">
+                    <div class="form-group">
+                        <label class="form-label">Dönem <span class="req">*</span></label>
+                        <input type="month" name="month" id="editSalMonth" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Baz Maaş (₺) <span class="req">*</span></label>
+                        <input type="number" name="base_salary" id="editSalBase" class="form-control" step="0.01" min="0.01" required
+                               oninput="calcEditSalNet()">
+                    </div>
+                </div>
+                <div class="form-row cols-2">
+                    <div class="form-group">
+                        <label class="form-label">Prim (₺)</label>
+                        <input type="number" name="bonus" id="editSalBonus" class="form-control" step="0.01" min="0" value="0"
+                               oninput="calcEditSalNet()">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Kesinti (₺)</label>
+                        <input type="number" name="deduction" id="editSalDed" class="form-control" step="0.01" min="0" value="0"
+                               oninput="calcEditSalNet()">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Net Maaş</label>
+                    <div class="form-control" id="editSalaryNetDisplay"
+                         style="background:var(--content-bg);font-weight:700;color:var(--primary)">₺0,00</div>
+                </div>
+                <div class="form-row cols-2">
+                    <div class="form-group d-flex align-center" style="gap:.5rem;padding-top:1.5rem">
+                        <input type="checkbox" name="paid" id="editSalPaid" value="1" style="width:18px;height:18px">
+                        <label for="editSalPaid" class="form-label" style="margin:0;cursor:pointer">Ödendi</label>
+                    </div>
+                    <div class="form-group" id="editPaidDateGroup" style="display:none">
+                        <label class="form-label">Ödeme Tarihi</label>
+                        <input type="date" name="paid_date" id="editSalPaidDate" class="form-control" value="<?= date('Y-m-d') ?>">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Notlar</label>
+                    <input type="text" name="notes" id="editSalNotes" class="form-control">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-modal-close="editSalaryModal">İptal</button>
+                <button type="submit" class="btn btn-primary">Güncelle</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+function calcEditSalNet() {
+    const base  = parseFloat(document.getElementById('editSalBase').value)  || 0;
+    const bonus = parseFloat(document.getElementById('editSalBonus').value) || 0;
+    const ded   = parseFloat(document.getElementById('editSalDed').value)   || 0;
+    const net   = base + bonus - ded;
+    document.getElementById('editSalaryNetDisplay').textContent = '₺' + net.toLocaleString('tr-TR', {minimumFractionDigits:2});
+}
+document.getElementById('editSalPaid').addEventListener('change', function() {
+    document.getElementById('editPaidDateGroup').style.display = this.checked ? 'block' : 'none';
+});
+function openEditSalaryModal(id, staffName, month, base, bonus, ded, paid, paidDate, notes) {
+    document.getElementById('editSalaryForm').action = '<?= $base ?>/panel/maas/' + id + '/guncelle';
+    document.getElementById('editSalaryStaffName').textContent = staffName || '';
+    document.getElementById('editSalMonth').value    = month || '';
+    document.getElementById('editSalBase').value     = parseFloat(base).toFixed(2);
+    document.getElementById('editSalBonus').value    = parseFloat(bonus).toFixed(2);
+    document.getElementById('editSalDed').value      = parseFloat(ded).toFixed(2);
+    document.getElementById('editSalNotes').value    = notes || '';
+    const paidEl = document.getElementById('editSalPaid');
+    paidEl.checked = Boolean(paid);
+    document.getElementById('editSalPaidDate').value = paidDate || '<?= date('Y-m-d') ?>';
+    document.getElementById('editPaidDateGroup').style.display = paidEl.checked ? 'block' : 'none';
+    calcEditSalNet();
+    btModal.open('editSalaryModal');
+}
 </script>
 <?php endif; ?>

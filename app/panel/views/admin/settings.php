@@ -1,4 +1,19 @@
 <?php /* Admin — Sistem Ayarları */ ?>
+<?php
+$groupLabels = [
+    'general'       => 'Genel',
+    'genel'         => 'Genel',
+    'yoklama'       => 'Yoklama & Otomatik SMS',
+    'sms'           => 'SMS',
+    'finance'       => 'Finans',
+    'finans'        => 'Finans',
+    'academic'      => 'Akademik',
+    'akademik'      => 'Akademik',
+    'notifications' => 'Bildirimler',
+    'bildirim'      => 'Bildirimler',
+    'system'        => 'Sistem',
+];
+?>
 
 <h1 style="font-size:1.375rem;font-weight:700;margin:0 0 1.5rem">Sistem Ayarları</h1>
 
@@ -15,7 +30,7 @@
     <?php foreach ($pair as $group): $settings = $grouped[$group]; ?>
     <div class="card">
         <div class="card-header">
-            <h3 class="card-title"><?= htmlspecialchars(ucfirst($group ?: 'Genel')) ?></h3>
+            <h3 class="card-title"><?= htmlspecialchars($groupLabels[strtolower((string) $group)] ?? ucfirst($group ?: 'Genel')) ?></h3>
         </div>
         <div class="card-body">
             <?php foreach ($settings as $s): ?>
@@ -28,7 +43,7 @@
                     </span>
                     <?php endif; ?>
                 </label>
-                <?php $inputType = $s['input_type'] ?? 'text'; ?>
+                <?php $inputType = ($s['setting_key'] === 'attendance_auto_sms') ? 'checkbox' : ($s['input_type'] ?? 'text'); ?>
                 <?php if ($inputType === 'textarea'): ?>
                 <textarea id="s_<?= htmlspecialchars($s['setting_key']) ?>"
                           name="<?= htmlspecialchars($s['setting_key']) ?>"
@@ -43,12 +58,17 @@
                     <?php endforeach; ?>
                 </select>
                 <?php elseif ($inputType === 'checkbox'): ?>
-                <div class="form-check">
+                <div class="form-check d-flex align-center" style="gap:.5rem">
                     <input type="hidden" name="<?= htmlspecialchars($s['setting_key']) ?>" value="0">
                     <input type="checkbox" id="s_<?= htmlspecialchars($s['setting_key']) ?>"
                            name="<?= htmlspecialchars($s['setting_key']) ?>" value="1"
-                           <?= $s['setting_value'] == '1' ? 'checked' : '' ?>>
-                    <label for="s_<?= htmlspecialchars($s['setting_key']) ?>">Etkin</label>
+                           style="width:18px;height:18px;cursor:pointer"
+                           <?= (string) ($s['setting_value'] ?? '0') === '1' ? 'checked' : '' ?>>
+                    <label for="s_<?= htmlspecialchars($s['setting_key']) ?>" style="margin:0;cursor:pointer">
+                        <?= $s['setting_key'] === 'attendance_auto_sms'
+                            ? 'Etkin (Devamsız öğrenci velisine otomatik SMS gönderilsin)'
+                            : 'Etkin' ?>
+                    </label>
                 </div>
                 <?php else: ?>
                 <input type="<?= htmlspecialchars($inputType) ?>"

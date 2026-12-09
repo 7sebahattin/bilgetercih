@@ -69,12 +69,16 @@ $base = defined('APP_BASE') ? APP_BASE : '';
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#0f172a">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Bilge Tercih">
     <meta name="csrf-token" content="<?= CSRF::token() ?>">
     <title><?= htmlspecialchars($pageTitle) ?> — Bilge Tercih</title>
-    <!-- Favicon -->
-    <link rel="icon" type="image/png" href="<?= $base ?>/assets/Logo.png">
-    <link rel="shortcut icon" type="image/png" href="<?= $base ?>/assets/Logo.png">
-    <link rel="apple-touch-icon" href="<?= $base ?>/assets/Logo.png">
+    <!-- Favicon & PWA Icons -->
+    <link rel="icon" type="image/png" href="<?= $base ?>/assets/icons/icon-192.png">
+    <link rel="shortcut icon" type="image/png" href="<?= $base ?>/assets/icons/icon-192.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="<?= $base ?>/assets/icons/apple-touch-icon-180.png">
     <!-- PWA Manifest -->
     <link rel="manifest" href="<?= $base ?>/manifest.json">
     <!-- Panel CSS -->
@@ -356,6 +360,11 @@ $base = defined('APP_BASE') ? APP_BASE : '';
                                 <span class="badge badge-red no-dot ml-auto"><?= $unreadNotif ?></span>
                             <?php endif; ?>
                         </a>
+                        <button type="button" class="dropdown-item" data-pwa-install style="width:100%;background:none;border:none;text-align:left;cursor:pointer">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.75"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                            Uygulamayı İndir
+                        </button>
                         <div class="dropdown-divider"></div>
                         <a class="dropdown-item danger" href="<?= $base ?>/panel/cikis">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -480,8 +489,9 @@ $base = defined('APP_BASE') ? APP_BASE : '';
 <!-- Toast container -->
 <div class="toast-container" id="toastContainer"></div>
 
-<!-- Panel JS -->
+<!-- Panel JS & PWA Kurulum -->
 <script src="<?= $base ?>/assets/panel/js/panel.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/panel.js') ?>"></script>
+<script src="<?= $base ?>/assets/panel/js/pwa-install.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/pwa-install.js') ?>"></script>
 <script>
 /* ── Dönem dropdown dışına tıkla → kapat ─────────────────────────── */
 document.addEventListener('click', function(e) {

@@ -59,12 +59,56 @@ class OgretmenController extends PanelController
         ");
         $myAssignments->execute([$teacherId]);
 
+        // Haftalık ders saati (aktif ders programı oturumu sayısı)
+        $weeklyStmt = $db->prepare("
+            SELECT COUNT(*)
+            FROM class_schedules cs
+            WHERE cs.teacher_id = ?
+              AND cs.is_active = 1
+              AND (
+                  cs.academic_year = (SELECT setting_value FROM system_settings WHERE setting_key='academic_year' LIMIT 1)
+                  OR (SELECT setting_value FROM system_settings WHERE setting_key='academic_year' LIMIT 1) IS NULL
+              )
+        ");
+        $weeklyStmt->execute([$teacherId]);
+        $weeklyLessonCount = (int) $weeklyStmt->fetchColumn();
+
+        // Bu ay alınan yoklama oturumu sayısı (puantaj özeti)
+        $monthlyStmt = $db->prepare("
+            SELECT COUNT(*)
+            FROM attendance_sessions ast
+            WHERE ast.teacher_id = ?
+              AND ast.session_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+              AND ast.session_date <= LAST_DAY(CURDATE())
+        ");
+        $monthlyStmt->execute([$teacherId]);
+        $monthlySessionsDone = (int) $monthlyStmt->fetchColumn();
+
+        // Öğretmenin şubelerindeki aktif öğrenciler (rehberliğe hızlı gözlem notu için)
+        $myStudentsStmt = $db->prepare("
+            SELECT DISTINCT u.id, u.first_name, u.last_name,
+                   sp.student_number, cl.name AS class_name
+            FROM class_schedules cs
+            JOIN class_enrollments ce ON ce.class_id = cs.class_id AND ce.left_at IS NULL
+            JOIN users u ON u.id = ce.student_id AND u.status = 'active'
+            JOIN classes cl ON cl.id = cs.class_id
+            LEFT JOIN student_profiles sp ON sp.user_id = u.id
+            WHERE cs.teacher_id = ?
+              AND cs.is_active = 1
+            ORDER BY cl.name ASC, u.first_name ASC, u.last_name ASC
+        ");
+        $myStudentsStmt->execute([$teacherId]);
+        $myStudents = $myStudentsStmt->fetchAll();
+
         $this->view('ogretmen/dashboard', [
-            'page_title'        => 'Öğretmen Paneli',
-            'todaySchedule'     => $todaySchedule->fetchAll(),
-            'pendingAttendance' => $pendingAttendance->fetchAll(),
-            'myAssignments'     => $myAssignments->fetchAll(),
-            'dayName'           => ['', 'Pazartesi','Salı','Çarşamba','Perşembe','Cuma','Cumartesi','Pazar'][$dayOfWeek],
+            'page_title'          => 'Öğretmen Paneli',
+            'todaySchedule'       => $todaySchedule->fetchAll(),
+            'pendingAttendance'   => $pendingAttendance->fetchAll(),
+            'myAssignments'       => $myAssignments->fetchAll(),
+            'weeklyLessonCount'   => $weeklyLessonCount,
+            'monthlySessionsDone' => $monthlySessionsDone,
+            'myStudents'          => $myStudents,
+            'dayName'             => ['', 'Pazartesi','Salı','Çarşamba','Perşembe','Cuma','Cumartesi','Pazar'][$dayOfWeek],
         ]);
     }
 }

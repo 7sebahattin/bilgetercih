@@ -29,9 +29,10 @@ class ScheduleController extends PanelController
         Auth::requirePermission('schedule_read');
         $db = Database::getInstance()->getConnection();
 
-        $classId     = (int) $this->query('sinif', 0);
-        $teacherId   = (int) $this->query('ogretmen', 0);
-        $academicYear = trim($this->query('yil', date('Y') . '-' . (date('Y') + 1)));
+        $classId      = (int) $this->query('sinif', 0);
+        $teacherId    = (int) $this->query('ogretmen', 0);
+        $defaultYear  = $this->resolveDefaultAcademicYear();
+        $academicYear = trim((string) $this->query('yil', '')) ?: $defaultYear;
 
         // Sınıf listesi
         $classes = $db->query("
@@ -156,73 +157,140 @@ class ScheduleController extends PanelController
         Auth::requirePermission('schedule_create');
         CSRF::verifyOrFail();
 
-        $classId     = (int) ($_POST['class_id']    ?? 0);
-        $courseId    = (int) ($_POST['course_id']   ?? 0);
-        $teacherId   = (int) ($_POST['teacher_id']  ?? 0);
-        $dayOfWeek   = (int) ($_POST['day_of_week'] ?? 0);
-        $timeStart   = trim($_POST['time_start']   ?? '');
-        $timeEnd     = trim($_POST['time_end']     ?? '');
-        $classroom   = trim($_POST['classroom']    ?? '') ?: null;
-        $academicYear = trim($_POST['academic_year'] ?? date('Y') . '-' . (date('Y') + 1));
+        $classId      = (int) ($_POST['class_id']    ?? 0);
+        $courseId     = (int) ($_POST['course_id']   ?? 0);
+        $teacherId    = (int) ($_POST['teacher_id']  ?? 0);
+        $dayOfWeek    = (int) ($_POST['day_of_week'] ?? 0);
+        $timeStart    = trim((string) ($_POST['time_start'] ?? ''));
+        $timeEnd      = trim((string) ($_POST['time_end']   ?? ''));
+        $classroomRaw = trim((string) ($_POST['classroom']  ?? ''));
+        $classroom    = $classroomRaw !== '' ? $classroomRaw : null;
+        $defaultYear  = $this->resolveDefaultAcademicYear();
+        $academicYear = trim((string) ($_POST['academic_year'] ?? '')) ?: $defaultYear;
 
-        if (!$classId || !$courseId || !$teacherId || !$dayOfWeek || !$timeStart || !$timeEnd) {
+        if (!$classId || !$courseId || !$teacherId || !$dayOfWeek || $timeStart === '' || $timeEnd === '') {
             $this->flash('error', 'Tüm zorunlu alanlar doldurulmalıdır.');
             $this->redirect('/panel/program?sinif=' . $classId . '&yil=' . urlencode($academicYear));
         }
 
         if ($dayOfWeek < 1 || $dayOfWeek > 7) {
-            $this->flash('error', 'Geçersiz gün.');
+            $this->flash('error', 'Geçersiz gün seçimi (1-7 arasında olmalıdır).');
             $this->redirect('/panel/program?sinif=' . $classId . '&yil=' . urlencode($academicYear));
         }
 
-        if ($timeStart >= $timeEnd) {
+        if (
+            !preg_match('/^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/', $timeStart, $ms) ||
+            !preg_match('/^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/', $timeEnd, $me)
+        ) {
+            $this->flash('error', 'Geçersiz saat formatı.');
+            $this->redirect('/panel/program?sinif=' . $classId . '&yil=' . urlencode($academicYear));
+        }
+
+        $startNorm = sprintf('%02d:%02d:%02d', (int) $ms[1], (int) $ms[2], (int) ($ms[3] ?? 0));
+        $endNorm   = sprintf('%02d:%02d:%02d', (int) $me[1], (int) $me[2], (int) ($me[3] ?? 0));
+        if ($startNorm >= $endNorm) {
             $this->flash('error', 'Başlangıç saati bitiş saatinden önce olmalıdır.');
             $this->redirect('/panel/program?sinif=' . $classId . '&yil=' . urlencode($academicYear));
         }
 
         $db = Database::getInstance()->getConnection();
 
-        // Öğretmen çakışma kontrolü
-        $conflict = $db->prepare("
-            SELECT id FROM class_schedules
-            WHERE teacher_id   = ?
-              AND day_of_week  = ?
-              AND academic_year = ?
-              AND is_active    = 1
-              AND time_start   < ?
-              AND time_end     > ?
+        // 1. Şube (sınıf) çakışma kontrolü
+        $classConflict = $db->prepare("
+            SELECT cs.id, cs.time_start, cs.time_end, co.name AS course_name
+            FROM class_schedules cs
+            LEFT JOIN courses co ON co.id = cs.course_id
+            WHERE cs.class_id      = ?
+              AND cs.day_of_week   = ?
+              AND cs.academic_year = ?
+              AND cs.is_active     = 1
+              AND cs.time_start    < ?
+              AND cs.time_end      > ?
             LIMIT 1
         ");
-        $conflict->execute([$teacherId, $dayOfWeek, $academicYear, $timeEnd, $timeStart]);
-        if ($conflict->fetch()) {
-            $this->flash('error', 'Bu öğretmenin seçilen gün ve saatte başka bir dersi var (çakışma).');
+        $classConflict->execute([$classId, $dayOfWeek, $academicYear, $endNorm, $startNorm]);
+        if ($c = $classConflict->fetch()) {
+            $slot = substr((string) $c['time_start'], 0, 5) . '–' . substr((string) $c['time_end'], 0, 5);
+            $this->flash('error', 'Şube çakışması: Bu şubenin seçilen gün ve saatte başka bir dersi var (' . ($c['course_name'] ?: 'Ders') . " {$slot}).");
             $this->redirect('/panel/program?sinif=' . $classId . '&yil=' . urlencode($academicYear));
         }
 
-        // Sınıf çakışma kontrolü
-        $classConflict = $db->prepare("
-            SELECT id FROM class_schedules
-            WHERE class_id    = ?
-              AND day_of_week = ?
-              AND academic_year = ?
-              AND is_active   = 1
-              AND time_start  < ?
-              AND time_end    > ?
+        // 2. Öğretmen çakışma kontrolü
+        $teacherConflict = $db->prepare("
+            SELECT cs.id, cs.time_start, cs.time_end, cl.name AS class_name, co.name AS course_name
+            FROM class_schedules cs
+            LEFT JOIN classes cl ON cl.id = cs.class_id
+            LEFT JOIN courses co ON co.id = cs.course_id
+            WHERE cs.teacher_id    = ?
+              AND cs.day_of_week   = ?
+              AND cs.academic_year = ?
+              AND cs.is_active     = 1
+              AND cs.time_start    < ?
+              AND cs.time_end      > ?
             LIMIT 1
         ");
-        $classConflict->execute([$classId, $dayOfWeek, $academicYear, $timeEnd, $timeStart]);
-        if ($classConflict->fetch()) {
-            $this->flash('error', 'Bu sınıfın seçilen gün ve saatte başka bir dersi var (çakışma).');
+        $teacherConflict->execute([$teacherId, $dayOfWeek, $academicYear, $endNorm, $startNorm]);
+        if ($c = $teacherConflict->fetch()) {
+            $slot = substr((string) $c['time_start'], 0, 5) . '–' . substr((string) $c['time_end'], 0, 5);
+            $this->flash('error', 'Öğretmen çakışması: Bu öğretmenin seçilen gün ve saatte başka bir dersi var (' . ($c['class_name'] ?: 'Şube') . ' - ' . ($c['course_name'] ?: 'Ders') . " {$slot}).");
             $this->redirect('/panel/program?sinif=' . $classId . '&yil=' . urlencode($academicYear));
+        }
+
+        // 3. Derslik çakışma kontrolü (classroom doluysa)
+        if ($classroom !== null) {
+            $roomConflict = $db->prepare("
+                SELECT cs.id, cs.time_start, cs.time_end, cl.name AS class_name, co.name AS course_name
+                FROM class_schedules cs
+                LEFT JOIN classes cl ON cl.id = cs.class_id
+                LEFT JOIN courses co ON co.id = cs.course_id
+                WHERE cs.classroom IS NOT NULL
+                  AND TRIM(cs.classroom) <> ''
+                  AND LOWER(TRIM(cs.classroom)) = LOWER(TRIM(?))
+                  AND cs.day_of_week   = ?
+                  AND cs.academic_year = ?
+                  AND cs.is_active     = 1
+                  AND cs.time_start    < ?
+                  AND cs.time_end      > ?
+                LIMIT 1
+            ");
+            $roomConflict->execute([$classroom, $dayOfWeek, $academicYear, $endNorm, $startNorm]);
+            if ($c = $roomConflict->fetch()) {
+                $slot = substr((string) $c['time_start'], 0, 5) . '–' . substr((string) $c['time_end'], 0, 5);
+                $this->flash('error', "Derslik çakışması: \"{$classroom}\" dersliği seçilen gün ve saatte kullanımda (" . ($c['class_name'] ?: 'Şube') . ' - ' . ($c['course_name'] ?: 'Ders') . " {$slot}).");
+                $this->redirect('/panel/program?sinif=' . $classId . '&yil=' . urlencode($academicYear));
+            }
         }
 
         $db->prepare("
             INSERT INTO class_schedules
                 (class_id, course_id, teacher_id, day_of_week,
-                 time_start, time_end, classroom, academic_year)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ")->execute([$classId, $courseId, $teacherId, $dayOfWeek,
-                     $timeStart, $timeEnd, $classroom, $academicYear]);
+                 time_start, time_end, classroom, academic_year, is_active)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+        ")->execute([
+            $classId, $courseId, $teacherId, $dayOfWeek,
+            $startNorm, $endNorm, $classroom, $academicYear,
+        ]);
+        $scheduleId = (int) $db->lastInsertId();
+
+        if (class_exists('AuditService')) {
+            AuditService::log(
+                'SCHEDULE_CREATE',
+                'schedule',
+                'class_schedule',
+                $scheduleId ?: null,
+                null,
+                [
+                    'class_id'      => $classId,
+                    'course_id'     => $courseId,
+                    'teacher_id'    => $teacherId,
+                    'day_of_week'   => $dayOfWeek,
+                    'time_start'    => $startNorm,
+                    'time_end'      => $endNorm,
+                    'classroom'     => $classroom,
+                    'academic_year' => $academicYear,
+                ]
+            );
+        }
 
         $this->flash('success', 'Ders programa eklendi.');
         $this->redirect('/panel/program?sinif=' . $classId . '&yil=' . urlencode($academicYear));
@@ -241,7 +309,7 @@ class ScheduleController extends PanelController
         $id = (int) ($params['id'] ?? 0);
         $db = Database::getInstance()->getConnection();
 
-        $stmt = $db->prepare("SELECT class_id, academic_year FROM class_schedules WHERE id=? LIMIT 1");
+        $stmt = $db->prepare("SELECT * FROM class_schedules WHERE id = ? LIMIT 1");
         $stmt->execute([$id]);
         $row = $stmt->fetch();
 
@@ -249,9 +317,43 @@ class ScheduleController extends PanelController
             $this->redirect('/panel/program');
         }
 
-        $db->prepare("DELETE FROM class_schedules WHERE id=?")->execute([$id]);
+        $db->prepare("DELETE FROM class_schedules WHERE id = ?")->execute([$id]);
+
+        if (class_exists('AuditService')) {
+            AuditService::log(
+                'SCHEDULE_DELETE',
+                'schedule',
+                'class_schedule',
+                $id,
+                [
+                    'class_id'      => (int) $row['class_id'],
+                    'course_id'     => (int) $row['course_id'],
+                    'teacher_id'    => (int) $row['teacher_id'],
+                    'day_of_week'   => (int) $row['day_of_week'],
+                    'time_start'    => $row['time_start'],
+                    'time_end'      => $row['time_end'],
+                    'classroom'     => $row['classroom'],
+                    'academic_year' => $row['academic_year'],
+                ],
+                null
+            );
+        }
 
         $this->flash('success', 'Ders programdan çıkarıldı.');
         $this->redirect('/panel/program?sinif=' . $row['class_id'] . '&yil=' . urlencode($row['academic_year']));
+    }
+
+    private function resolveDefaultAcademicYear(): string
+    {
+        $activeTerm = TermController::activeTerm();
+        $termName   = trim((string) ($activeTerm['name'] ?? ''));
+        if ($termName !== '') {
+            if (preg_match('/(\d{4}-\d{4})/', $termName, $m)) {
+                return $m[1];
+            }
+            return $termName;
+        }
+        $y = (int) date('Y');
+        return $y . '-' . ($y + 1);
     }
 }

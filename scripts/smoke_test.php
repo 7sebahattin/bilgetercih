@@ -187,6 +187,35 @@ foreach ($faz3Views as $fv) {
     }
 }
 
+// 11. Faz 4 + Chrome İndirilebilir PWA doğrulamaları
+$manifest = json_decode((string) file_get_contents(APP_ROOT . '/manifest.json'), true);
+if (!is_array($manifest) || ($manifest['display'] ?? '') !== 'standalone' || count($manifest['icons'] ?? []) < 4) {
+    $errors[] = 'manifest.json Chrome PWA kriterlerini karşılamıyor!';
+}
+foreach (['icon-192.png', 'icon-512.png', 'icon-maskable-192.png', 'icon-maskable-512.png', 'apple-touch-icon-180.png'] as $ico) {
+    if (!file_exists(APP_ROOT . "/assets/icons/{$ico}")) {
+        $errors[] = "PWA ikonu eksik: assets/icons/{$ico}";
+    }
+}
+foreach (['offline.html', 'assets/panel/js/pwa-install.js', 'app/panel/views/bursluluk/convert_form.php'] as $reqFile) {
+    if (!file_exists(APP_ROOT . "/{$reqFile}")) {
+        $errors[] = "Faz 4 dosyası eksik: {$reqFile}";
+    }
+}
+require_once APP_ROOT . '/app/panel/controllers/AttendanceController.php';
+require_once APP_ROOT . '/app/panel/controllers/AssignmentController.php';
+require_once APP_ROOT . '/app/panel/controllers/ClassController.php';
+require_once APP_ROOT . '/app/panel/controllers/ContractController.php';
+require_once APP_ROOT . '/app/panel/controllers/ExpenseController.php';
+require_once APP_ROOT . '/app/panel/controllers/SalaryController.php';
+if (!method_exists(AttendanceController::class, 'notifyParent')) $errors[] = 'AttendanceController::notifyParent() eksik!';
+if (!method_exists(AssignmentController::class, 'gradeSubmission')) $errors[] = 'AssignmentController::gradeSubmission() eksik!';
+if (!method_exists(BurslulukController::class, 'convertSubmit')) $errors[] = 'BurslulukController::convertSubmit() eksik!';
+if (!method_exists(ClassController::class, 'destroy')) $errors[] = 'ClassController::destroy() eksik!';
+if (!method_exists(ContractController::class, 'updateInstallment')) $errors[] = 'ContractController::updateInstallment() eksik!';
+if (!method_exists(ExpenseController::class, 'destroy')) $errors[] = 'ExpenseController::destroy() eksik!';
+if (!method_exists(SalaryController::class, 'markPaid')) $errors[] = 'SalaryController::markPaid() eksik!';
+
 if (!empty($errors)) {
     foreach ($errors as $err) {
         fwrite(STDERR, "FAIL: {$err}\n");

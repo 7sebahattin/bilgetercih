@@ -1,12 +1,71 @@
 <?php /* Öğretmen Dashboard */ ?>
 
 <div class="card mb-4" style="background:linear-gradient(135deg,#1e40af,#0891b2);border:none;color:#fff">
-    <div class="card-body d-flex align-center" style="gap:1rem">
-        <div style="font-size:2.5rem">📚</div>
-        <div>
-            <div style="font-size:1.125rem;font-weight:700">Merhaba, <?= htmlspecialchars(Auth::user()['first_name'] ?? '') ?>!</div>
-            <div style="opacity:.8;font-size:.875rem">Bugün <?= $dayName ?> — <?= date_tr('d F Y') ?></div>
+    <div class="card-body d-flex align-center justify-between" style="gap:1rem;flex-wrap:wrap">
+        <div class="d-flex align-center" style="gap:1rem">
+            <div style="font-size:2.5rem">📚</div>
+            <div>
+                <div style="font-size:1.125rem;font-weight:700">Merhaba, <?= htmlspecialchars(Auth::user()['first_name'] ?? '') ?>!</div>
+                <div style="opacity:.8;font-size:.875rem">Bugün <?= $dayName ?> — <?= date_tr('d F Y') ?></div>
+            </div>
         </div>
+        <button type="button" class="btn btn-sm"
+                style="background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35)"
+                onclick="openTeacherGuidanceModal()">
+            📝 Rehberliğe Gözlem Notu Bırak
+        </button>
+    </div>
+</div>
+
+<!-- Aylık Ders / Puantaj Özeti -->
+<?php
+$weeklyCnt    = (int) ($weeklyLessonCount ?? 0);
+$monthlyDone  = (int) ($monthlySessionsDone ?? 0);
+$estMonthly   = $weeklyCnt * 4;
+$puantajPct   = $estMonthly > 0 ? min(100, (int) round($monthlyDone / $estMonthly * 100)) : 0;
+$studentTotal = count($myStudents ?? []);
+?>
+<div class="card mb-4">
+    <div class="card-header d-flex align-center justify-between" style="flex-wrap:wrap;gap:.5rem">
+        <div>
+            <h2 class="card-title" style="margin:0">Aylık Ders / Puantaj Özeti</h2>
+            <div class="text-xs text-muted"><?= date_tr('F Y') ?> dönemi ders yükü ve yoklama takibi</div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="openTeacherGuidanceModal()">
+            + Rehberliğe Hızlı Gözlem Notu Bırak
+        </button>
+    </div>
+    <div class="card-body">
+        <div class="stats-grid stats-grid-4" style="margin-bottom:.75rem">
+            <div class="stat-card blue">
+                <div class="stat-card-label">Haftalık Ders Saati</div>
+                <div class="stat-card-value"><?= $weeklyCnt ?></div>
+            </div>
+            <div class="stat-card green">
+                <div class="stat-card-label">Bu Ay İşlenen Oturum</div>
+                <div class="stat-card-value"><?= $monthlyDone ?></div>
+            </div>
+            <div class="stat-card amber">
+                <div class="stat-card-label">Aylık Tahmini Hedef</div>
+                <div class="stat-card-value"><?= $estMonthly ?></div>
+            </div>
+            <div class="stat-card purple">
+                <div class="stat-card-label">Şubelerimdeki Öğrenci</div>
+                <div class="stat-card-value"><?= $studentTotal ?></div>
+            </div>
+        </div>
+        <?php if ($estMonthly > 0): ?>
+        <div>
+            <div class="d-flex justify-between text-xs text-muted" style="margin-bottom:.25rem">
+                <span>Aylık puantaj gerçekleşme oranı (yoklaması alınan dersler)</span>
+                <strong>%<?= $puantajPct ?> (<?= $monthlyDone ?> / ~<?= $estMonthly ?> oturum)</strong>
+            </div>
+            <div class="progress">
+                <div class="progress-bar <?= $puantajPct >= 75 ? 'green' : ($puantajPct >= 40 ? 'blue' : 'amber') ?>"
+                     style="width:<?= $puantajPct ?>%"></div>
+            </div>
+        </div>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -64,10 +123,10 @@
                     $pct = $a['total_students'] > 0 ? round($a['submitted_count']/$a['total_students']*100) : 0;
                 ?>
                     <tr>
-                        <td><strong><?= htmlspecialchars($a['title']) ?></strong></td>
+                        <td><a href="<?= $base ?>/panel/odev/<?= (int) $a['id'] ?>" style="color:inherit;text-decoration:none"><strong><?= htmlspecialchars($a['title']) ?></strong></a></td>
                         <td><?= htmlspecialchars($a['class_name']) ?></td>
                         <td><?= htmlspecialchars($a['course_name']) ?></td>
-                        <td class="nowrap"><?= date('d.m.Y H:i', strtotime($a['due_date'])) ?></td>
+                        <td class="nowrap"><?= date('d.m.Y', strtotime($a['due_date'])) ?></td>
                         <td>
                             <div class="d-flex align-center" style="gap:.5rem">
                                 <div class="progress" style="width:60px"><div class="progress-bar" style="width:<?= $pct ?>%"></div></div>
@@ -84,3 +143,100 @@
     </div>
 
 </div>
+
+<!-- Rehberliğe Hızlı Gözlem Notu Modalı (btModal) -->
+<div id="teacherGuidanceModal" class="modal-backdrop">
+    <div class="modal" style="max-width:520px;width:100%">
+        <div class="modal-header">
+            <h3 class="modal-title">Rehberliğe Hızlı Gözlem Notu Bırak</h3>
+            <button type="button" class="modal-close" onclick="closeTeacherGuidanceModal()" aria-label="Kapat">✕</button>
+        </div>
+        <form method="POST" action="<?= $base ?>/panel/rehberlik/not/kaydet">
+            <?= CSRF::field() ?>
+            <input type="hidden" name="return_to" value="/panel/ogretmen">
+            <div class="modal-body">
+                <?php if (empty($myStudents)): ?>
+                    <div class="text-sm text-muted">
+                        Ders programınızda aktif şube/öğrenci kaydı bulunamadı.
+                    </div>
+                <?php else: ?>
+                <div class="form-group mb-3">
+                    <label class="form-label">Öğrenci <span class="req">*</span></label>
+                    <select name="student_id" class="form-control" required>
+                        <option value="">— Öğrenci Seçin —</option>
+                        <?php foreach ($myStudents as $st): ?>
+                        <option value="<?= (int) $st['id'] ?>">
+                            <?= htmlspecialchars($st['first_name'] . ' ' . $st['last_name']) ?>
+                            <?= !empty($st['class_name']) ? ' (' . htmlspecialchars($st['class_name']) . ')' : '' ?>
+                            <?= !empty($st['student_number']) ? ' · #' . htmlspecialchars($st['student_number']) : '' ?>
+                        </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="form-row cols-2">
+                    <div class="form-group">
+                        <label class="form-label">Kategori</label>
+                        <select name="category" class="form-control">
+                            <option value="akademik">Akademik</option>
+                            <option value="devamsizlik">Devamsızlık</option>
+                            <option value="psikolojik">Psikolojik / Davranış</option>
+                            <option value="kariyer">Kariyer / Hedef</option>
+                            <option value="diger">Diğer</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Tarih</label>
+                        <input type="date" name="session_date" class="form-control" value="<?= date('Y-m-d') ?>">
+                    </div>
+                </div>
+                <input type="hidden" name="session_type" value="bireysel">
+                <div class="form-group mb-3">
+                    <label class="form-label">Gözlem Notu <span class="req">*</span></label>
+                    <textarea name="note" class="form-control" rows="4" required
+                              placeholder="Öğrenciyle ilgili ders içi gözleminizi veya rehberlik birimine iletmek istediğiniz durumu yazın..."></textarea>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Önerilen Aksiyon <span class="text-xs text-muted">(İsteğe bağlı)</span></label>
+                    <input type="text" name="action_taken" class="form-control"
+                           placeholder="Örn: Veli görüşmesi, etüt desteği, birebir takip...">
+                </div>
+                <div class="text-xs text-muted" style="margin-top:.5rem">
+                    Not: Öğretmen gözlem notları rehberlik biriminin erişimine açık (gizli olmayan) kayıt olarak eklenir.
+                </div>
+                <?php endif; ?>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeTeacherGuidanceModal()">İptal</button>
+                <?php if (!empty($myStudents)): ?>
+                <button type="submit" class="btn btn-primary">Rehberliğe Gönder</button>
+                <?php endif; ?>
+            </div>
+        </form>
+    </div>
+</div>
+<script>
+function openTeacherGuidanceModal() {
+    var el = document.getElementById('teacherGuidanceModal');
+    if (!el) return;
+    if (window.btModal && typeof window.btModal.open === 'function') {
+        window.btModal.open('teacherGuidanceModal');
+    } else if (typeof openModal === 'function') {
+        openModal('teacherGuidanceModal');
+    } else {
+        el.classList.add('open');
+        document.body.style.overflow = 'hidden';
+    }
+}
+function closeTeacherGuidanceModal() {
+    var el = document.getElementById('teacherGuidanceModal');
+    if (!el) return;
+    if (window.btModal && typeof window.btModal.close === 'function') {
+        window.btModal.close('teacherGuidanceModal');
+    } else if (typeof closeModal === 'function') {
+        closeModal('teacherGuidanceModal');
+    } else {
+        el.classList.remove('open');
+        document.body.style.overflow = '';
+    }
+}
+</script>

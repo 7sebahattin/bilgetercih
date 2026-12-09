@@ -1,27 +1,96 @@
 {
-  "name": "Bilge Tercih Eğitim",
-  "short_name": "BilgeTercih",
-  "description": "Bilge Tercih Eğitim Kurumu Öğrenci Paneli",
+  "id": "/panel",
+  "name": "Bilge Tercih Eğitim Paneli",
+  "short_name": "Bilge Tercih",
+  "description": "Öğrenci, Veli, Öğretmen ve Kurum Yönetim Uygulaması",
   "start_url": "/panel",
+  "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait-primary",
-  "background_color": "#ffffff",
-  "theme_color": "#2563eb",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
   "lang": "tr",
+  "dir": "ltr",
+  "categories": ["education"],
   "icons": [
     {
-      "src": "/assets/Logo.png",
+      "src": "/assets/icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
-      "src": "/assets/Logo.png",
+      "src": "/assets/icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/assets/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
-  "categories": ["education"],
-  "screenshots": []
+  "shortcuts": [
+    {
+      "name": "Panel Ana Sayfa",
+      "short_name": "Ana Sayfa",
+      "description": "Bilge Tercih Panel ana sayfasını aç",
+      "url": "/panel",
+      "icons": [
+        {
+          "src": "/assets/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Yoklama",
+      "short_name": "Yoklama",
+      "description": "Yoklama sayfasını aç",
+      "url": "/panel/yoklama",
+      "icons": [
+        {
+          "src": "/assets/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Bursluluk",
+      "short_name": "Bursluluk",
+      "description": "Bursluluk modülünü aç",
+      "url": "/panel/bursluluk",
+      "icons": [
+        {
+          "src": "/assets/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Ders Programı",
+      "short_name": "Program",
+      "description": "Ders programını görüntüle",
+      "url": "/panel/program",
+      "icons": [
+        {
+          "src": "/assets/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
 }

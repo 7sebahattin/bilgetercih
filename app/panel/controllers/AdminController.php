@@ -170,6 +170,21 @@ class AdminController extends PanelController
         ]);
     }
 
+    private function managedSettings(): array
+    {
+        return [
+            'attendance_auto_sms' => [
+                'setting_key'   => 'attendance_auto_sms',
+                'setting_value' => '0',
+                'setting_group' => 'yoklama',
+                'label'         => 'Yoklamada Devamsız Veliye Otomatik SMS',
+                'description'   => 'Yoklamada gelmedi olarak işaretlenen öğrencilerin velilerine otomatik SMS gönderir.',
+                'input_type'    => 'checkbox',
+                'is_secret'     => 0,
+            ],
+        ];
+    }
+
     public function settings(array $params = []): void
     {
         Auth::requireRole('admin');
@@ -178,9 +193,30 @@ class AdminController extends PanelController
             "SELECT * FROM system_settings WHERE is_secret = 0 ORDER BY setting_group, setting_key"
         )->fetchAll();
 
+        $managed = $this->managedSettings();
+        $found   = [];
         $grouped = [];
+
         foreach ($settings as $s) {
-            $grouped[$s['setting_group']][] = $s;
+            $key = (string) ($s['setting_key'] ?? '');
+            if (isset($managed[$key])) {
+                $found[$key] = true;
+                $s['input_type'] = $managed[$key]['input_type'];
+                if (empty($s['label']) || $s['label'] === $key) {
+                    $s['label'] = $managed[$key]['label'];
+                }
+                if (empty($s['description'])) {
+                    $s['description'] = $managed[$key]['description'];
+                }
+            }
+            $group = (string) ($s['setting_group'] ?? 'general');
+            $grouped[$group][] = $s;
+        }
+
+        foreach ($managed as $key => $meta) {
+            if (empty($found[$key])) {
+                $grouped[$meta['setting_group']][] = $meta;
+            }
         }
 
         $this->view('admin/settings', ['page_title' => 'Sistem Ayarları', 'grouped' => $grouped]);
@@ -200,20 +236,79 @@ class AdminController extends PanelController
             $secretMap[$sr['setting_key']] = !empty($sr['is_secret']);
         }
 
+        try {
+            $tableCols = $db->query("SHOW COLUMNS FROM system_settings")->fetchAll(\PDO::FETCH_COLUMN);
+            if (!is_array($tableCols)) {
+                $tableCols = ['setting_key', 'setting_value', 'setting_group', 'label'];
+            }
+        } catch (\Throwable $e) {
+            $tableCols = ['setting_key', 'setting_value', 'setting_group', 'label'];
+        }
+        $hasUpdatedBy = in_array('updated_by', $tableCols, true);
+
+        $managed    = $this->managedSettings();
         $oldChanged = [];
         $newChanged = [];
-        foreach ($_POST as $key => $value) {
-            if (str_starts_with($key, '_')) continue;
-            $val = trim((string) $value);
-            $db->prepare("UPDATE system_settings SET setting_value = ?, updated_by = ? WHERE setting_key = ?")
-               ->execute([$val, Auth::id(), $key]);
 
-            if (array_key_exists($key, $oldMap) && $oldMap[$key] !== $val) {
+        foreach ($_POST as $key => $value) {
+            if (str_starts_with((string) $key, '_')) continue;
+
+            $isManaged = isset($managed[$key]);
+            $exists    = array_key_exists($key, $oldMap);
+            if (!$exists && !$isManaged) {
+                continue;
+            }
+
+            $val = trim((string) $value);
+            if ($key === 'attendance_auto_sms') {
+                $val = in_array(strtolower($val), ['1', 'on', 'true'], true) ? '1' : '0';
+            }
+
+            if ($isManaged) {
+                $meta = $managed[$key];
+                $row  = [
+                    'setting_key'   => $key,
+                    'setting_value' => $val,
+                    'setting_group' => $meta['setting_group'],
+                    'label'         => $meta['label'],
+                    'description'   => $meta['description'],
+                    'input_type'    => $meta['input_type'],
+                    'is_secret'     => $meta['is_secret'],
+                    'updated_by'    => Auth::id(),
+                ];
+
+                $insertCols = [];
+                $insertVals = [];
+                foreach ($row as $col => $colVal) {
+                    if (in_array($col, $tableCols, true)) {
+                        $insertCols[] = "`{$col}`";
+                        $insertVals[] = $colVal;
+                    }
+                }
+                $placeholders = implode(', ', array_fill(0, count($insertCols), '?'));
+                $updateParts  = ['setting_value = VALUES(setting_value)'];
+                if ($hasUpdatedBy) {
+                    $updateParts[] = 'updated_by = VALUES(updated_by)';
+                }
+                $sql = 'INSERT INTO system_settings (' . implode(', ', $insertCols) . ") VALUES ({$placeholders}) ON DUPLICATE KEY UPDATE " . implode(', ', $updateParts);
+                $db->prepare($sql)->execute($insertVals);
+            } else {
+                if ($hasUpdatedBy) {
+                    $db->prepare("UPDATE system_settings SET setting_value = ?, updated_by = ? WHERE setting_key = ?")
+                       ->execute([$val, Auth::id(), $key]);
+                } else {
+                    $db->prepare("UPDATE system_settings SET setting_value = ? WHERE setting_key = ?")
+                       ->execute([$val, $key]);
+                }
+            }
+
+            $prevVal = $exists ? $oldMap[$key] : null;
+            if ($prevVal !== $val) {
                 if (!empty($secretMap[$key])) {
                     $oldChanged[$key] = '***';
                     $newChanged[$key] = '***';
                 } else {
-                    $oldChanged[$key] = $oldMap[$key];
+                    $oldChanged[$key] = $prevVal;
                     $newChanged[$key] = $val;
                 }
             }

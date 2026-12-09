@@ -3,17 +3,38 @@
  * ExpenseController — Gider Yönetimi
  *
  * Routes:
- *   GET  /panel/giderler      → index()
- *   POST /panel/gider/kaydet  → store()
+ *   GET  /panel/giderler           → index()
+ *   POST /panel/gider/kaydet       → store()
+ *   POST /panel/gider/{id}/guncelle → update()
+ *   POST /panel/gider/{id}/sil     → destroy()
  */
 class ExpenseController extends PanelController
 {
+    private static array $colCache = [];
+
+    private function hasColumn(\PDO $db, string $table, string $column): bool
+    {
+        $key = $table . '.' . $column;
+        if (array_key_exists($key, self::$colCache)) {
+            return self::$colCache[$key];
+        }
+        try {
+            $stmt = $db->prepare("SHOW COLUMNS FROM `{$table}` LIKE ?");
+            $stmt->execute([$column]);
+            self::$colCache[$key] = (bool) $stmt->fetch();
+        } catch (\Throwable $e) {
+            self::$colCache[$key] = false;
+        }
+        return self::$colCache[$key];
+    }
+
     public function index(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak']);
         Auth::requirePermission('expenses_read');
-        $db  = Database::getInstance()->getConnection();
-        $pag = $this->paginate(30);
+        $db           = Database::getInstance()->getConnection();
+        $hasDeletedAt = $this->hasColumn($db, 'expenses', 'deleted_at');
+        $pag          = $this->paginate(30);
 
         $categoryId = (int) $this->query('kategori', 0);
         $month      = $this->query('ay', '');
@@ -22,6 +43,9 @@ class ExpenseController extends PanelController
         $where = [];
         $binds = [];
 
+        if ($hasDeletedAt) {
+            $where[] = 'e.deleted_at IS NULL';
+        }
         if ($categoryId > 0) {
             $where[] = 'e.category_id = :cat';
             $binds[':cat'] = $categoryId;
@@ -64,10 +88,12 @@ class ExpenseController extends PanelController
         $categories = $db->query("SELECT id, name FROM expense_categories ORDER BY name")->fetchAll();
 
         // Aylık toplam (tüm filtreler olmadan sadece ay bazında)
+        $monthlyWhere = $hasDeletedAt ? 'WHERE deleted_at IS NULL' : '';
         $monthlyStmt = $db->query("
             SELECT DATE_FORMAT(expense_date, '%Y-%m') AS ay,
                    SUM(amount) AS toplam
             FROM expenses
+            $monthlyWhere
             GROUP BY ay
             ORDER BY ay DESC
             LIMIT 12
@@ -86,6 +112,8 @@ class ExpenseController extends PanelController
             'categoryId'  => $categoryId,
             'month'       => $month,
             'canCreate'   => Auth::can('expenses_create'),
+            'canUpdate'   => Auth::can('expenses_update'),
+            'canDelete'   => Auth::can('expenses_delete'),
         ]);
     }
 
@@ -243,6 +271,154 @@ class ExpenseController extends PanelController
         }
 
         $this->flash('success', '₺' . number_format($amount, 2, ',', '.') . ' gider kaydedildi.');
+        $this->redirect('/panel/giderler');
+    }
+
+    // ----------------------------------------------------------------
+    // GİDER GÜNCELLE
+    // ----------------------------------------------------------------
+
+    public function update(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe']);
+        Auth::requirePermission('expenses_update');
+        CSRF::verifyOrFail();
+
+        $id           = (int) ($params['id'] ?? 0);
+        $db           = Database::getInstance()->getConnection();
+        $hasDeletedAt = $this->hasColumn($db, 'expenses', 'deleted_at');
+
+        $sql = 'SELECT * FROM expenses WHERE id = ?' . ($hasDeletedAt ? ' AND deleted_at IS NULL' : '') . ' LIMIT 1';
+        $stmt = $db->prepare($sql);
+        $stmt->execute([$id]);
+        $expense = $stmt->fetch();
+
+        if (!$expense) {
+            $this->flash('error', 'Gider kaydı bulunamadı.');
+            $this->redirect('/panel/giderler');
+        }
+
+        $amount      = round((float) str_replace(',', '.', (string) ($_POST['amount'] ?? 0)), 2);
+        $expenseDate = trim((string) ($_POST['expense_date'] ?? $expense['expense_date']));
+        $categoryId  = (int) ($_POST['category_id'] ?? 0) ?: null;
+        $description = trim((string) ($_POST['description'] ?? '')) ?: null;
+        $vendor      = trim((string) ($_POST['vendor'] ?? '')) ?: null;
+        $method      = trim((string) ($_POST['payment_method'] ?? '')) ?: null;
+
+        if ($amount <= 0) {
+            $this->flash('error', 'Tutar sıfırdan büyük olmalıdır.');
+            $this->redirect('/panel/giderler');
+        }
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $expenseDate, $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            $this->flash('error', 'Geçerli bir tarih giriniz.');
+            $this->redirect('/panel/giderler');
+        }
+
+        try {
+            $db->prepare("
+                UPDATE expenses
+                SET category_id = ?, amount = ?, expense_date = ?, description = ?, vendor = ?, payment_method = ?
+                WHERE id = ?
+            ")->execute([$categoryId, $amount, $expenseDate, $description, $vendor, $method, $id]);
+
+            if (class_exists('AuditService')) {
+                AuditService::log(
+                    'EXPENSE_UPDATE',
+                    'expenses',
+                    'expense',
+                    $id,
+                    [
+                        'category_id'    => $expense['category_id'] ? (int) $expense['category_id'] : null,
+                        'amount'         => (float) $expense['amount'],
+                        'expense_date'   => $expense['expense_date'],
+                        'description'    => $expense['description'],
+                        'vendor'         => $expense['vendor'],
+                        'payment_method' => $expense['payment_method'],
+                    ],
+                    [
+                        'category_id'    => $categoryId,
+                        'amount'         => $amount,
+                        'expense_date'   => $expenseDate,
+                        'description'    => $description,
+                        'vendor'         => $vendor,
+                        'payment_method' => $method,
+                    ]
+                );
+            }
+
+            $this->flash('success', 'Gider kaydı güncellendi.');
+        } catch (\Exception $e) {
+            $this->flash('error', 'Gider güncellenemedi: ' . $e->getMessage());
+        }
+
+        $this->redirect('/panel/giderler');
+    }
+
+    // ----------------------------------------------------------------
+    // GİDER SİL (Soft-delete varsa deleted_at, yoksa kalıcı DELETE)
+    // ----------------------------------------------------------------
+
+    public function destroy(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe']);
+        Auth::requirePermission('expenses_delete');
+        CSRF::verifyOrFail();
+
+        $id           = (int) ($params['id'] ?? 0);
+        $db           = Database::getInstance()->getConnection();
+        $hasDeletedAt = $this->hasColumn($db, 'expenses', 'deleted_at');
+
+        $sql = 'SELECT * FROM expenses WHERE id = ?' . ($hasDeletedAt ? ' AND deleted_at IS NULL' : '') . ' LIMIT 1';
+        $stmt = $db->prepare($sql);
+        $stmt->execute([$id]);
+        $expense = $stmt->fetch();
+
+        if (!$expense) {
+            $this->flash('error', 'Gider kaydı bulunamadı.');
+            $this->redirect('/panel/giderler');
+        }
+
+        try {
+            if ($hasDeletedAt) {
+                if ($this->hasColumn($db, 'expenses', 'deleted_by')) {
+                    $db->prepare("UPDATE expenses SET deleted_at = NOW(), deleted_by = ? WHERE id = ?")
+                       ->execute([Auth::id(), $id]);
+                } else {
+                    $db->prepare("UPDATE expenses SET deleted_at = NOW() WHERE id = ?")
+                       ->execute([$id]);
+                }
+                $softDeleted = true;
+            } else {
+                $db->prepare("DELETE FROM expenses WHERE id = ?")->execute([$id]);
+                $softDeleted = false;
+            }
+
+            if (class_exists('AuditService')) {
+                AuditService::log(
+                    'EXPENSE_DELETE',
+                    'expenses',
+                    'expense',
+                    $id,
+                    [
+                        'category_id'    => $expense['category_id'] ? (int) $expense['category_id'] : null,
+                        'amount'         => (float) $expense['amount'],
+                        'expense_date'   => $expense['expense_date'],
+                        'description'    => $expense['description'],
+                        'vendor'         => $expense['vendor'],
+                        'payment_method' => $expense['payment_method'],
+                    ],
+                    [
+                        'deleted'     => true,
+                        'soft_delete' => $softDeleted,
+                    ]
+                );
+            }
+
+            $this->flash('success', 'Gider kaydı silindi.');
+        } catch (\Exception $e) {
+            $this->flash('error', 'Gider silinemedi: ' . $e->getMessage());
+        }
+
         $this->redirect('/panel/giderler');
     }
 }

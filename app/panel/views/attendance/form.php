@@ -153,6 +153,21 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
         <?php endforeach; endif; ?>
     </div>
 
+    <!-- Veli SMS Onay Kutusu -->
+    <div class="card mb-3" style="padding:.875rem 1.25rem">
+        <label class="d-flex align-center" style="gap:.625rem;cursor:pointer;margin:0">
+            <input type="checkbox" name="send_parent_sms" value="1" <?= !empty($autoSmsDefault) ? 'checked' : '' ?>
+                   style="width:18px;height:18px;accent-color:var(--primary);flex-shrink:0">
+            <span>
+                <span class="fw-600 text-sm">Devamsız / geç kalan öğrencilerin velilerine anında SMS/WhatsApp gönder</span>
+                <span class="text-xs text-muted" style="display:block;margin-top:.125rem">
+                    Global otomatik SMS ayarı: <strong><?= !empty($autoSmsDefault) ? 'Açık (Varsayılan İşaretli)' : 'Kapalı (Manuel Onay)' ?></strong>
+                    · Uygulama içi veli bildirimi her zaman otomatik iletilir.
+                </span>
+            </span>
+        </label>
+    </div>
+
     <!-- Kaydet -->
     <div class="d-flex justify-between align-center" style="flex-wrap:wrap;gap:.75rem">
         <a href="<?= $base ?>/panel/yoklama" class="btn btn-secondary">İptal</a>
