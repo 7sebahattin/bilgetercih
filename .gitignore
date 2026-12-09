@@ -1,6 +1,6 @@
 # Sunucuya özgü deploy ve sır dosyaları (canlı DB şifreleri asla repoya girmez)
-deploy.php
-deploy.log
+/deploy.php
+/deploy.log
 config/bursluluk.local.php
 .env
 .env.*
