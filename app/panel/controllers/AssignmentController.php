@@ -181,7 +181,7 @@ class AssignmentController extends PanelController
                 ORDER BY s.submitted_at DESC
             ");
             $subStmt->execute([$id]);
-            $submissions = $subStmt->fetchAll();
+            $submissions = array_map([$this, 'enrichSubmissionRow'], $subStmt->fetchAll());
         }
 
         // Kendi teslimim (öğrenci görür)
@@ -189,7 +189,8 @@ class AssignmentController extends PanelController
         if (!$isTeacher) {
             $myStmt = $db->prepare("SELECT * FROM assignment_submissions WHERE assignment_id=? AND student_id=? LIMIT 1");
             $myStmt->execute([$id, $userId]);
-            $mySubmission = $myStmt->fetch() ?: null;
+            $row = $myStmt->fetch();
+            $mySubmission = $row ? $this->enrichSubmissionRow($row) : null;
         }
 
         $this->view('assignments/show', [
@@ -232,7 +233,31 @@ class AssignmentController extends PanelController
         $status  = $isLate ? 'late' : 'submitted';
         $content = trim($_POST['content'] ?? '') ?: null;
 
-        $this->saveSubmission($db, $id, $userId, $status, $content);
+        // İsteğe bağlı dosya / fotoğraf yüklemesi
+        $attachmentPath = null;
+        $attachmentAbs  = null;
+        $file           = $_FILES['attachment'] ?? null;
+
+        if (is_array($file) && ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $upload = $this->handleAttachmentUpload($file, $id, $userId);
+            if (!empty($upload['error'])) {
+                $this->flash('error', $upload['error']);
+                $this->redirect('/panel/odev/' . $id);
+            }
+            $attachmentPath = $upload['path'];
+            $attachmentAbs  = $upload['abs'];
+        }
+
+        try {
+            $this->saveSubmission($db, $id, $userId, $status, $content, $attachmentPath);
+        } catch (\Throwable $e) {
+            if ($attachmentAbs && is_file($attachmentAbs)) {
+                @unlink($attachmentAbs);
+            }
+            error_log('AssignmentController::submit error: ' . $e->getMessage());
+            $this->flash('error', 'Ödev teslimi kaydedilemedi.');
+            $this->redirect('/panel/odev/' . $id);
+        }
 
         $this->flash('success', $isLate ? 'Ödev geç teslim edildi.' : 'Ödev teslim edildi.');
         $this->redirect('/panel/odev/' . $id);
@@ -253,11 +278,112 @@ class AssignmentController extends PanelController
     }
 
     /**
-     * Ödev teslimini mevcut tablo şemasına göre kaydeder (content / submission_text fallback).
+     * İsteğe bağlı ödev ek dosyasını doğrular (uzantı + finfo MIME + boyut) ve uploads/assignments/ altına kaydeder.
+     *
+     * @return array{path?: string, abs?: string, error?: string}
      */
-    private function saveSubmission(\PDO $db, int $assignmentId, int $studentId, string $status, ?string $content): void
+    private function handleAttachmentUpload(array $file, int $assignmentId, int $studentId): array
     {
+        $errCode = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+        if ($errCode !== UPLOAD_ERR_OK) {
+            if (in_array($errCode, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+                return ['error' => 'Ek dosya boyutu en fazla 5 MB olabilir.'];
+            }
+            return ['error' => 'Dosya yüklenirken bir hata oluştu.'];
+        }
+
+        $tmpPath = (string) ($file['tmp_name'] ?? '');
+        if ($tmpPath === '' || !is_uploaded_file($tmpPath)) {
+            return ['error' => 'Geçersiz dosya yükleme isteği.'];
+        }
+
+        $maxBytes = 5 * 1024 * 1024;
+        $size     = (int) ($file['size'] ?? 0);
+        $diskSize = @filesize($tmpPath);
+        if ($size <= 0 || $size > $maxBytes || ($diskSize !== false && $diskSize > $maxBytes)) {
+            return ['error' => 'Ek dosya boyutu 5 MB sınırını aşamaz.'];
+        }
+
+        $ext = strtolower((string) pathinfo((string) ($file['name'] ?? ''), PATHINFO_EXTENSION));
+        $allowedMimes = [
+            'image/jpeg'      => ['jpg', 'jpeg'],
+            'image/png'       => ['png'],
+            'image/webp'      => ['webp'],
+            'application/pdf' => ['pdf'],
+        ];
+        $allowedExts = ['jpg', 'jpeg', 'png', 'webp', 'pdf'];
+        if (!in_array($ext, $allowedExts, true)) {
+            return ['error' => 'Sadece JPG, JPEG, PNG, WebP veya PDF dosyaları yüklenebilir.'];
+        }
+
+        $mime = '';
+        if (class_exists('\finfo')) {
+            $finfo = new \finfo(FILEINFO_MIME_TYPE);
+            $mime  = (string) $finfo->file($tmpPath);
+        } elseif (function_exists('mime_content_type')) {
+            $mime = (string) mime_content_type($tmpPath);
+        }
+
+        if ($mime !== '') {
+            if (!isset($allowedMimes[$mime]) || !in_array($ext, $allowedMimes[$mime], true)) {
+                return ['error' => 'Dosya içeriği izin verilen türle (JPG, PNG, WebP, PDF) uyuşmuyor.'];
+            }
+        }
+
+        if ($ext === 'pdf') {
+            $fh   = @fopen($tmpPath, 'rb');
+            $head = $fh ? (string) @fread($fh, 5) : '';
+            if ($fh) @fclose($fh);
+            if (!str_starts_with($head, '%PDF-')) {
+                return ['error' => 'Geçerli bir PDF dosyası yükleyiniz.'];
+            }
+        } else {
+            $imgInfo = @getimagesize($tmpPath);
+            if ($imgInfo === false) {
+                return ['error' => 'Geçerli bir görsel dosyası (JPG, PNG, WebP) yükleyiniz.'];
+            }
+            $expectedType = match ($ext) {
+                'jpg', 'jpeg' => IMAGETYPE_JPEG,
+                'png'         => IMAGETYPE_PNG,
+                'webp'        => defined('IMAGETYPE_WEBP') ? IMAGETYPE_WEBP : null,
+                default       => null,
+            };
+            if ($expectedType !== null && (int) ($imgInfo[2] ?? 0) !== $expectedType) {
+                return ['error' => 'Görsel formatı dosya uzantısı ile uyuşmuyor.'];
+            }
+        }
+
+        $uploadDir = APP_ROOT . '/uploads/assignments';
+        if (!is_dir($uploadDir) && !@mkdir($uploadDir, 0755, true)) {
+            return ['error' => 'Yükleme dizini oluşturulamadı.'];
+        }
+
+        $fileName = 'asgn_' . $assignmentId . '_stu_' . $studentId . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+        $destAbs  = $uploadDir . '/' . $fileName;
+
+        if (!move_uploaded_file($tmpPath, $destAbs)) {
+            return ['error' => 'Dosya sunucuya kaydedilemedi.'];
+        }
+
+        return [
+            'path' => 'uploads/assignments/' . $fileName,
+            'abs'  => $destAbs,
+        ];
+    }
+
+    /**
+     * Ödev teslimini mevcut tablo şemasına göre kaydeder (file_path/attachment_path ve content/submission_text uyumlu).
+     */
+    private function saveSubmission(
+        \PDO    $db,
+        int     $assignmentId,
+        int     $studentId,
+        string  $status,
+        ?string $content,
+        ?string $attachmentPath = null
+    ): void {
         $textCol   = null;
+        $fileCol   = null;
         $allowNull = true;
 
         try {
@@ -273,23 +399,56 @@ class AssignmentController extends PanelController
                     break;
                 }
             }
+            foreach (['file_path', 'attachment_path'] as $candidate) {
+                if (isset($colMap[$candidate])) {
+                    $fileCol = $candidate;
+                    break;
+                }
+            }
         } catch (\Throwable $e) {
             error_log('AssignmentController::saveSubmission column inspect error: ' . $e->getMessage());
         }
 
+        // Eğer ayrı file_path / attachment_path sütunu yoksa yolu metin alanına ekle
+        if ($attachmentPath !== null && $fileCol === null) {
+            $marker  = '[Ek Dosya: ' . $attachmentPath . ']';
+            $content = ($content !== null && $content !== '')
+                ? ($content . "\n\n" . $marker)
+                : $marker;
+        }
+
+        $colsToSave   = ['assignment_id', 'student_id'];
+        $valuesToSave = [$assignmentId, $studentId];
+        $updates      = ['status=VALUES(status)', 'submitted_at=NOW()'];
+
         if ($textCol !== null) {
-            $value = ($content === null && !$allowNull) ? '' : $content;
-            try {
-                $db->prepare("
-                    INSERT INTO assignment_submissions (assignment_id, student_id, {$textCol}, status, submitted_at)
-                    VALUES (?, ?, ?, ?, NOW())
-                    ON DUPLICATE KEY UPDATE
-                        {$textCol}=VALUES({$textCol}), status=VALUES(status), submitted_at=NOW()
-                ")->execute([$assignmentId, $studentId, $value, $status]);
-                return;
-            } catch (\PDOException $e) {
-                error_log('AssignmentController::saveSubmission text insert fallback: ' . $e->getMessage());
-            }
+            $colsToSave[]   = $textCol;
+            $valuesToSave[] = ($content === null && !$allowNull) ? '' : $content;
+            $updates[]      = "{$textCol}=VALUES({$textCol})";
+        }
+
+        if ($fileCol !== null && $attachmentPath !== null) {
+            $colsToSave[]   = $fileCol;
+            $valuesToSave[] = $attachmentPath;
+            $updates[]      = "{$fileCol}=VALUES({$fileCol})";
+        }
+
+        $colsToSave[]   = 'status';
+        $valuesToSave[] = $status;
+
+        $colList      = implode(', ', $colsToSave) . ', submitted_at';
+        $placeholders = implode(', ', array_fill(0, count($valuesToSave), '?')) . ', NOW()';
+        $updateClause = implode(', ', $updates);
+
+        try {
+            $db->prepare("
+                INSERT INTO assignment_submissions ({$colList})
+                VALUES ({$placeholders})
+                ON DUPLICATE KEY UPDATE {$updateClause}
+            ")->execute($valuesToSave);
+            return;
+        } catch (\PDOException $e) {
+            error_log('AssignmentController::saveSubmission insert fallback: ' . $e->getMessage());
         }
 
         $db->prepare("
@@ -298,5 +457,49 @@ class AssignmentController extends PanelController
             ON DUPLICATE KEY UPDATE
                 status=VALUES(status), submitted_at=NOW()
         ")->execute([$assignmentId, $studentId, $status]);
+    }
+
+    /**
+     * Teslim satırından güvenli ek dosya yolunu ve temizlenmiş teslim metnini ayırır.
+     */
+    private function enrichSubmissionRow(array $row): array
+    {
+        $rawText = $row['content'] ?? $row['submission_text'] ?? null;
+        $rawFile = $row['file_path'] ?? $row['attachment_path'] ?? null;
+
+        $attachmentPath = $this->sanitizeAttachmentPath($rawFile);
+        $cleanText      = is_string($rawText) ? $rawText : null;
+
+        if ($cleanText !== null && preg_match('/\[Ek Dosya:\s*([^\]]+)\]/i', $cleanText, $m)) {
+            $extracted = $this->sanitizeAttachmentPath($m[1]);
+            if ($extracted !== null) {
+                if ($attachmentPath === null) {
+                    $attachmentPath = $extracted;
+                }
+                $cleanText = trim((string) preg_replace('/\s*\[Ek Dosya:\s*[^\]]+\]\s*/i', "\n", $cleanText));
+                if ($cleanText === '') {
+                    $cleanText = null;
+                }
+            }
+        }
+
+        $row['attachment_path_clean'] = $attachmentPath;
+        $row['clean_text']            = $cleanText;
+        return $row;
+    }
+
+    private function sanitizeAttachmentPath(?string $raw): ?string
+    {
+        if ($raw === null) {
+            return null;
+        }
+        $norm = str_replace('\\', '/', ltrim(trim($raw), '/'));
+        if ($norm === '' || str_contains($norm, '..')) {
+            return null;
+        }
+        if (!preg_match('#^uploads/assignments/[A-Za-z0-9_.\-]+\.(jpg|jpeg|png|webp|pdf)$#i', $norm)) {
+            return null;
+        }
+        return $norm;
     }
 }

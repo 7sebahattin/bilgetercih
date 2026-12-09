@@ -244,6 +244,9 @@ Router::post('/panel/odev/{id}/teslim',         'AssignmentController@submit',  
 // ================================================================
 Router::get('/panel/ogrenci-panel',             'OgrenciController@index',          ['auth', 'role:admin,ogrenci']);
 Router::get('/panel/ogrenci',                   'OgrenciController@index',          ['auth', 'role:admin,ogrenci']);
+Router::get('/panel/sinifim',                   'OgrenciController@myClass',        ['auth', 'role:admin,ogrenci']);
+Router::get('/panel/ogrenci-devamsizlik',       'OgrenciController@attendance',     ['auth', 'role:admin,ogrenci']);
+Router::get('/panel/rehberlik-kosem',           'OgrenciController@guidance',       ['auth', 'role:admin,ogrenci']);
 Router::get('/panel/sinav-basvuru',                          'ExamController@index',         ['auth', 'role:admin,ogrenci']);
 Router::post('/panel/sinav-basvuru/kaydet',                  'ExamController@apply',         ['auth', 'role:admin,ogrenci']);
 Router::post('/panel/sinav-basvuru/{appId}/odeme-bildir',    'ExamController@notifyPayment',    ['auth', 'role:admin,ogrenci']);
@@ -255,9 +258,13 @@ Router::get('/panel/notlarim',                  'GradeController@index',        
 // ================================================================
 // VELİ
 // ================================================================
-Router::get('/panel/veli',                      'VeliController@index',             ['auth', 'role:admin,veli']);
-Router::get('/panel/veli/ogrenci/{id}',         'VeliController@student',           ['auth', 'role:admin,veli']);
-Router::get('/panel/veli/finans',               'VeliController@finance',           ['auth', 'role:admin,veli']);
+Router::get('/panel/veli',                           'VeliController@index',      ['auth', 'role:admin,veli']);
+Router::get('/panel/veli/ogrenci/{id}/program',      'VeliController@schedule',   ['auth', 'role:admin,veli']);
+Router::get('/panel/veli/ogrenci/{id}/devamsizlik',  'VeliController@attendance', ['auth', 'role:admin,veli']);
+Router::get('/panel/veli/ogrenci/{id}/sinavlar',     'VeliController@exams',      ['auth', 'role:admin,veli']);
+Router::get('/panel/veli/ogrenci/{id}/rehberlik',    'VeliController@guidance',   ['auth', 'role:admin,veli']);
+Router::get('/panel/veli/ogrenci/{id}',              'VeliController@student',    ['auth', 'role:admin,veli']);
+Router::get('/panel/veli/finans',                    'VeliController@finance',    ['auth', 'role:admin,veli']);
 
 // ================================================================
 // İLETİŞİM — Duyurular & Mesajlaşma

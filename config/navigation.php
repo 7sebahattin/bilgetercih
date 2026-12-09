@@ -306,12 +306,15 @@ function get_navigation(string $role, ?string $portalType = null): array
             [
                 'section' => 'Panelim',
                 'items'   => [
-                    ['label' => 'Anasayfa',       'url' => '/panel/ogrenci-panel',   'icon' => 'dashboard'],
-                    ['label' => 'Ders Programım', 'url' => '/panel/program',          'icon' => 'calendar',   'perm' => 'schedule_read'],
-                    ['label' => 'Ödevlerim',      'url' => '/panel/odevler',          'icon' => 'assignment', 'perm' => 'assignments_read'],
-                    ['label' => 'Sınav Başvurusu','url' => '/panel/sinav-basvuru',    'icon' => 'exam',       'perm' => 'exams_read'],
-                    ['label' => 'Sonuçlarım',     'url' => '/panel/sinav-sonuclarim', 'icon' => 'grade',      'perm' => 'exams_read'],
-                    ['label' => 'Notlarım',       'url' => '/panel/notlarim',         'icon' => 'grade',      'perm' => 'reports_read'],
+                    ['label' => 'Anasayfa',       'url' => '/panel/ogrenci-panel',       'icon' => 'dashboard'],
+                    ['label' => 'Sınıfım',        'url' => '/panel/sinifim',             'icon' => 'class'],
+                    ['label' => 'Ders Programım', 'url' => '/panel/program',             'icon' => 'calendar',   'perm' => 'schedule_read'],
+                    ['label' => 'Devamsızlık',    'url' => '/panel/ogrenci-devamsizlik', 'icon' => 'attendance'],
+                    ['label' => 'Ödevlerim',      'url' => '/panel/odevler',             'icon' => 'assignment', 'perm' => 'assignments_read'],
+                    ['label' => 'Sınav Başvurusu','url' => '/panel/sinav-basvuru',       'icon' => 'exam',       'perm' => 'exams_read'],
+                    ['label' => 'Sonuçlarım',     'url' => '/panel/sinav-sonuclarim',    'icon' => 'grade',      'perm' => 'exams_read'],
+                    ['label' => 'Notlarım',       'url' => '/panel/notlarim',            'icon' => 'grade',      'perm' => 'reports_read'],
+                    ['label' => 'Rehberlik',      'url' => '/panel/rehberlik-kosem',     'icon' => 'guidance'],
                 ],
             ],
             [
@@ -329,9 +332,13 @@ function get_navigation(string $role, ?string $portalType = null): array
             [
                 'section' => 'Panelim',
                 'items'   => [
-                    ['label' => 'Dashboard',  'url' => '/panel/veli',           'icon' => 'dashboard'],
-                    ['label' => 'Çocuğum',    'url' => '/panel/veli/ogrenci/0', 'icon' => 'user',    'perm' => 'students_read'],
-                    ['label' => 'Ödemelerim', 'url' => '/panel/veli/finans',    'icon' => 'finance', 'perm' => 'finance_read'],
+                    ['label' => 'Dashboard',     'url' => '/panel/veli',                       'icon' => 'dashboard'],
+                    ['label' => 'Çocuğum',       'url' => '/panel/veli/ogrenci/0',             'icon' => 'user',    'perm' => 'students_read'],
+                    ['label' => 'Ders Programı', 'url' => '/panel/veli/ogrenci/0/program',     'icon' => 'calendar'],
+                    ['label' => 'Devamsızlık',   'url' => '/panel/veli/ogrenci/0/devamsizlik', 'icon' => 'attendance'],
+                    ['label' => 'Sınavlar',      'url' => '/panel/veli/ogrenci/0/sinavlar',    'icon' => 'exam'],
+                    ['label' => 'Rehberlik',     'url' => '/panel/veli/ogrenci/0/rehberlik',   'icon' => 'guidance'],
+                    ['label' => 'Ödemelerim',    'url' => '/panel/veli/finans',                'icon' => 'finance', 'perm' => 'finance_read'],
                 ],
             ],
             [

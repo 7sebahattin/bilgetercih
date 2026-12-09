@@ -80,9 +80,28 @@ $csrf     = htmlspecialchars(\CSRF::token());
         </div>
         <?php endif; ?>
 
-        <div style="min-width:0">
+        <div style="min-width:0;flex:1">
             <div style="font-size:1.125rem;font-weight:700">Merhaba, <?= htmlspecialchars($u['first_name'] ?? '') ?>!</div>
-            <div style="opacity:.8;font-size:.875rem">Bugün <?= $dayName ?> — <?= date_tr('d F Y') ?></div>
+            <div style="opacity:.85;font-size:.875rem">
+                Bugün <?= $dayName ?> — <?= date_tr('d F Y') ?>
+                <?php if (!empty($myClass)): ?>
+                    · <a href="<?= $base ?>/panel/sinifim" style="color:#fff;font-weight:600;text-decoration:underline;text-underline-offset:2px"><?= htmlspecialchars($myClass['name']) ?></a>
+                <?php endif; ?>
+            </div>
+            <div class="d-flex" style="gap:.5rem;flex-wrap:wrap;margin-top:.625rem">
+                <a href="<?= $base ?>/panel/sinifim"
+                   style="display:inline-flex;align-items:center;gap:.35rem;background:rgba(255,255,255,.18);color:#fff;padding:.3rem .75rem;border-radius:999px;font-size:.78rem;font-weight:600;text-decoration:none">
+                    <?= !empty($myClass) ? 'Sınıfım: ' . htmlspecialchars($myClass['name']) : 'Sınıfım' ?> →
+                </a>
+                <a href="<?= $base ?>/panel/ogrenci-devamsizlik"
+                   style="display:inline-flex;align-items:center;gap:.35rem;background:rgba(255,255,255,.18);color:#fff;padding:.3rem .75rem;border-radius:999px;font-size:.78rem;font-weight:600;text-decoration:none">
+                    Devamsızlığım →
+                </a>
+                <a href="<?= $base ?>/panel/rehberlik-kosem"
+                   style="display:inline-flex;align-items:center;gap:.35rem;background:rgba(255,255,255,.18);color:#fff;padding:.3rem .75rem;border-radius:999px;font-size:.78rem;font-weight:600;text-decoration:none">
+                    Rehberlik Köşem →
+                </a>
+            </div>
         </div>
     </div>
 </div>
@@ -179,11 +198,14 @@ $gridClass = $statCards >= 2 ? 'stats-grid-' . $statCards : '';
     $recentExam   = count($recentResults) > 0 ? $recentResults[0]['net_score'] : '—';
     ?>
     <?php if (Auth::can('attendance_read')): ?>
-    <div class="stat-card green" style="text-align:center">
+    <a href="<?= $base ?>/panel/ogrenci-devamsizlik" class="stat-card green" style="text-align:center;text-decoration:none;color:inherit">
         <div class="stat-card-label">Devam Oranı</div>
         <div class="stat-card-value"><?= $rateDisplay ?></div>
-        <div class="stat-card-sub"><?= $totalCount > 0 ? $presentCount . '/' . $totalCount . ' ders' : 'Henüz yoklama yok' ?></div>
-    </div>
+        <div class="stat-card-sub" style="justify-content:center">
+            <span><?= $totalCount > 0 ? $presentCount . '/' . $totalCount . ' ders' : 'Henüz yoklama yok' ?></span>
+            <span style="color:var(--primary);font-weight:600">· Detay →</span>
+        </div>
+    </a>
     <?php endif; ?>
     <?php if (Auth::can('assignments_read')): ?>
     <div class="stat-card amber" style="text-align:center">

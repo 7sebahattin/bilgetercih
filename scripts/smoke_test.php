@@ -164,6 +164,29 @@ if (!str_contains($jsSrc, 'window.btModal')) {
     $errors[] = 'panel.js içinde window.btModal standardı eksik!';
 }
 
+// 10. Faz 3 Öğrenci & Veli ekranları doğrulamaları
+require_once APP_ROOT . '/app/panel/controllers/OgrenciController.php';
+require_once APP_ROOT . '/app/panel/controllers/VeliController.php';
+foreach (['attendance', 'myClass', 'guidance'] as $om) {
+    if (!method_exists(OgrenciController::class, $om)) {
+        $errors[] = "OgrenciController::{$om}() eksik!";
+    }
+}
+foreach (['schedule', 'attendance', 'exams', 'guidance'] as $vm) {
+    if (!method_exists(VeliController::class, $vm)) {
+        $errors[] = "VeliController::{$vm}() eksik!";
+    }
+}
+$faz3Views = [
+    'ogrenci/attendance', 'ogrenci/my_class', 'ogrenci/guidance',
+    'veli/_child_switcher', 'veli/schedule', 'veli/attendance', 'veli/exams', 'veli/guidance',
+];
+foreach ($faz3Views as $fv) {
+    if (!file_exists(APP_ROOT . "/app/panel/views/{$fv}.php")) {
+        $errors[] = "View eksik: {$fv}.php";
+    }
+}
+
 if (!empty($errors)) {
     foreach ($errors as $err) {
         fwrite(STDERR, "FAIL: {$err}\n");
