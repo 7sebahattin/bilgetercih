@@ -64,7 +64,7 @@ $money = [BurslulukController::class, 'money'];
             <a href="<?= $base ?>/panel/bursluluk/excel-yukle" class="burs-btn burs-btn-dark burs-btn-sm">&#128228; Excel Yükle</a>
         </div>
         <div class="burs-tbl-wrap">
-            <table class="burs-table">
+            <table class="burs-table bt-responsive-table">
                 <thead>
                     <tr>
                         <th><input type="checkbox" id="bursChkAll" onclick="bursToggleAll(this)"></th>
@@ -86,19 +86,19 @@ $money = [BurslulukController::class, 'money'];
                 <tbody>
                 <?php foreach ($students as $st): ?>
                     <tr>
-                        <td><input type="checkbox" class="burs-rc" value="<?= (int) $st['id'] ?>"></td>
-                        <td><?= (int) $st['sira'] ?></td>
-                        <td><strong><?= htmlspecialchars($st['ad_soyad']) ?></strong></td>
-                        <td><span class="burs-badge b-blue"><?= htmlspecialchars($st['sinif']) ?></span></td>
-                        <td><?= $st['toplam_net'] ?></td>
-                        <td><?= $money($st['kis_ucreti']) ?></td>
-                        <td><span class="burs-badge b-green">%<?= (int) $st['burs_orani'] ?></span></td>
-                        <td><strong><?= $money($st['ucret_kis']) ?></strong></td>
-                        <td><?= $money($st['yaz_ucreti']) ?></td>
-                        <td><?= $money($st['yayin_ucreti']) ?></td>
-                        <td><?= $money($st['ucret_yaz_haric']) ?></td>
-                        <td><strong style="color:var(--b-green)"><?= $money($st['ucret_hepsi']) ?></strong></td>
-                        <td>
+                        <td data-label="Seç"><input type="checkbox" class="burs-rc" value="<?= (int) $st['id'] ?>"></td>
+                        <td data-label="Sıra"><?= (int) $st['sira'] ?></td>
+                        <td data-label="Ad Soyad"><strong><?= htmlspecialchars($st['ad_soyad']) ?></strong></td>
+                        <td data-label="Sınıf"><span class="burs-badge b-blue"><?= htmlspecialchars($st['sinif']) ?></span></td>
+                        <td data-label="Top. Net"><?= $st['toplam_net'] ?></td>
+                        <td data-label="KIŞ"><?= $money($st['kis_ucreti']) ?></td>
+                        <td data-label="BURS%"><span class="burs-badge b-green">%<?= (int) $st['burs_orani'] ?></span></td>
+                        <td data-label="KIŞ-Burs"><strong><?= $money($st['ucret_kis']) ?></strong></td>
+                        <td data-label="YAZ"><?= $money($st['yaz_ucreti']) ?></td>
+                        <td data-label="YAYIN"><?= $money($st['yayin_ucreti']) ?></td>
+                        <td data-label="KIŞ+YAYIN"><?= $money($st['ucret_yaz_haric']) ?></td>
+                        <td data-label="GENEL TOP."><strong style="color:var(--b-green)"><?= $money($st['ucret_hepsi']) ?></strong></td>
+                        <td data-label="Durum">
                             <?php if (!empty($st['kayit_durumu']) && (int) $st['kayit_durumu'] === 1): ?>
                                 <span class="burs-badge b-reg">Kayıtlı</span>
                             <?php elseif (!empty($st['goruldu'])): ?>
@@ -107,14 +107,16 @@ $money = [BurslulukController::class, 'money'];
                                 <span class="burs-badge b-gray">Bekliyor</span>
                             <?php endif; ?>
                         </td>
-                        <td style="white-space:nowrap;display:flex;gap:5px">
+                        <td class="td-actions" data-label="İşlem">
+                            <div style="display:flex;gap:5px;flex-wrap:wrap">
                             <a href="<?= $base ?>/panel/bursluluk/ogrenci/<?= (int) $st['id'] ?>" class="burs-btn burs-btn-blue burs-btn-sm" title="Görüşme / CRM">Detay</a>
                             <a href="<?= $base ?>/panel/bursluluk/ogrenci/<?= (int) $st['id'] ?>/duzenle" class="burs-btn burs-btn-outline burs-btn-sm" title="Admin Düzenle">&#9998;</a>
+                            </div>
                         </td>
                     </tr>
                 <?php endforeach; ?>
                 <?php if (empty($students)): ?>
-                    <tr><td colspan="14" style="text-align:center;padding:32px;color:#94a3b8">Öğrenci bulunamadı.</td></tr>
+                    <tr><td colspan="14" class="td-empty" style="text-align:center;padding:32px;color:#94a3b8">Öğrenci bulunamadı.</td></tr>
                 <?php endif; ?>
                 </tbody>
             </table>

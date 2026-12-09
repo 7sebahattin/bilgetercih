@@ -149,6 +149,21 @@ foreach (['_nav', 'index', 'health', 'migrations', 'backups', 'trash', 'sessions
     }
 }
 
+// 9. Faz 2 mobil-öncelikli CSS/JS doğrulamaları
+$cssSrc = (string) file_get_contents(APP_ROOT . '/assets/panel/css/panel.css');
+foreach (['.btn-xs', '.toast-success', '.alert-error', '.stats-grid-4', '.bt-responsive-table', '.sch-day-tabs'] as $cls) {
+    if (!str_contains($cssSrc, $cls)) {
+        $errors[] = "panel.css içinde {$cls} sınıfı eksik!";
+    }
+}
+if (preg_match('/^\s*safe-area-inset-bottom\s*:/m', $cssSrc)) {
+    $errors[] = 'panel.css içinde geçersiz safe-area-inset-bottom CSS özelliği kalmış!';
+}
+$jsSrc = (string) file_get_contents(APP_ROOT . '/assets/panel/js/panel.js');
+if (!str_contains($jsSrc, 'window.btModal')) {
+    $errors[] = 'panel.js içinde window.btModal standardı eksik!';
+}
+
 if (!empty($errors)) {
     foreach ($errors as $err) {
         fwrite(STDERR, "FAIL: {$err}\n");

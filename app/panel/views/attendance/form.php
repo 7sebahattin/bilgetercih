@@ -8,9 +8,9 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
 <!-- Başlık Kartı -->
 <div class="card mb-4" style="background:linear-gradient(135deg,#1e40af,#0891b2);border:none;color:#fff">
     <div class="card-body d-flex align-center justify-between" style="flex-wrap:wrap;gap:.75rem">
-        <div class="d-flex align-center" style="gap:1rem">
-            <div style="width:4px;height:52px;background:<?= htmlspecialchars($schedule['color_hex'] ?? '#fff') ?>;border-radius:2px;opacity:.8"></div>
-            <div>
+        <div class="d-flex align-center" style="gap:1rem;min-width:0">
+            <div style="width:4px;height:52px;background:<?= htmlspecialchars($schedule['color_hex'] ?? '#fff') ?>;border-radius:2px;opacity:.8;flex-shrink:0"></div>
+            <div style="min-width:0">
                 <div style="font-size:1.125rem;font-weight:700"><?= htmlspecialchars($schedule['course_name']) ?></div>
                 <div style="opacity:.85;font-size:.875rem">
                     <?= htmlspecialchars($schedule['class_name']) ?> ·
@@ -30,7 +30,7 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
 
 <!-- Hızlı Sayım Özeti -->
 <?php if ($alreadySaved): ?>
-<div class="stats-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:1rem">
+<div class="stats-grid stats-grid-4" style="margin-bottom:1rem">
     <?php
     $statusCounts = ['present'=>0,'absent'=>0,'late'=>0,'excused'=>0];
     foreach ($students as $s) {
@@ -90,9 +90,9 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
             $defaultStatus = $s['saved_status'] ?? 'present';
             $stats         = $statsMap[$s['id']] ?? ['absent'=>0,'late'=>0,'present'=>0];
         ?>
-        <div class="list-item student-row" style="padding:.875rem 1.25rem;border-bottom:1px solid var(--border-color)">
+        <div class="list-item student-row">
             <!-- Avatar + Ad -->
-            <div class="d-flex align-center" style="gap:.625rem;flex:1;min-width:0">
+            <div class="d-flex align-center att-student-info">
                 <?php if ($s['photo_path']): ?>
                     <img src="<?= $base ?>/<?= htmlspecialchars(ltrim($s['photo_path'], '/')) ?>"
                          style="width:36px;height:36px;border-radius:50%;object-fit:cover;flex-shrink:0" alt="">
@@ -101,8 +101,8 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
                         <?= strtoupper(mb_substr($s['first_name'],0,1)) ?>
                     </div>
                 <?php endif; ?>
-                <div style="min-width:0">
-                    <div class="fw-600 text-sm"><?= htmlspecialchars($s['first_name'].' '.$s['last_name']) ?></div>
+                <div style="min-width:0;flex:1">
+                    <div class="fw-600 text-sm" style="word-break:break-word"><?= htmlspecialchars($s['first_name'].' '.$s['last_name']) ?></div>
                     <?php if ($stats['absent'] > 0 || $stats['late'] > 0): ?>
                     <div class="text-xs" style="color:var(--warning)">
                         <?= $stats['absent'] ?> devamsız · <?= $stats['late'] ?> geç
@@ -112,7 +112,7 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
             </div>
 
             <!-- Durum Butonları -->
-            <div class="d-flex align-center" style="gap:.375rem;flex-shrink:0">
+            <div class="att-controls">
                 <?php
                 $statDef = [
                     'present' => ['Katıldı','green'],
@@ -122,14 +122,13 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
                 ];
                 foreach ($statDef as $sv => [$sl, $sc]):
                 ?>
-                <label style="cursor:pointer">
+                <label class="att-status-opt">
                     <input type="radio" name="status[<?= $s['id'] ?>]" value="<?= $sv ?>"
                            class="status-radio" data-student="<?= $s['id'] ?>"
-                           <?= $defaultStatus === $sv ? 'checked' : '' ?>
-                           style="position:absolute;opacity:0;width:0">
+                           <?= $defaultStatus === $sv ? 'checked' : '' ?>>
                     <span class="badge badge-<?= $sc ?> no-dot status-label"
                           data-value="<?= $sv ?>"
-                          style="cursor:pointer;opacity:<?= $defaultStatus === $sv ? '1' : '.3' ?>;transition:opacity .1s">
+                          style="opacity:<?= $defaultStatus === $sv ? '1' : '.35' ?>">
                         <?= $sl ?>
                     </span>
                 </label>
@@ -141,13 +140,13 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
                        data-student="<?= $s['id'] ?>"
                        placeholder="dk" min="1" max="90"
                        value="<?= (int)($s['late_minutes'] ?? 0) ?: '' ?>"
-                       style="width:52px;display:<?= $defaultStatus === 'late' ? 'block' : 'none' ?>">
+                       style="display:<?= $defaultStatus === 'late' ? 'block' : 'none' ?>">
 
-                <!-- Not alanı (her zaman küçük) -->
+                <!-- Not alanı -->
                 <input type="text" name="student_note[<?= $s['id'] ?>]"
-                       class="form-control" placeholder="Not..."
+                       class="form-control att-note-input" placeholder="Not..."
                        value="<?= htmlspecialchars($s['saved_note'] ?? '') ?>"
-                       style="width:120px;display:<?= $defaultStatus === 'absent' || $defaultStatus === 'excused' ? 'block' : 'none' ?>"
+                       style="display:<?= $defaultStatus === 'absent' || $defaultStatus === 'excused' ? 'block' : 'none' ?>"
                        data-note-for="<?= $s['id'] ?>">
             </div>
         </div>
@@ -155,7 +154,7 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
     </div>
 
     <!-- Kaydet -->
-    <div class="d-flex justify-between align-center">
+    <div class="d-flex justify-between align-center" style="flex-wrap:wrap;gap:.75rem">
         <a href="<?= $base ?>/panel/yoklama" class="btn btn-secondary">İptal</a>
         <button type="submit" class="btn btn-primary" id="saveBtn" <?= empty($students) ? 'disabled' : '' ?>>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
@@ -164,6 +163,84 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
         </button>
     </div>
 </form>
+
+<style>
+.student-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .625rem .875rem;
+    padding: .875rem 1.25rem;
+    border-bottom: 1px solid var(--border);
+}
+.student-row:last-child { border-bottom: none; }
+.att-student-info {
+    gap: .625rem;
+    flex: 1 1 200px;
+    min-width: 0;
+}
+.att-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .375rem;
+    max-width: 100%;
+}
+.att-status-opt {
+    position: relative;
+    display: inline-flex;
+    cursor: pointer;
+    margin: 0;
+}
+.att-status-opt .status-radio {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+}
+.att-controls .status-label {
+    min-height: 38px;
+    padding: .375rem .75rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: .8125rem;
+    cursor: pointer;
+    user-select: none;
+    transition: opacity .12s ease;
+}
+.att-controls .late-input {
+    width: 76px;
+    min-height: 38px;
+    padding: .375rem .5rem;
+    font-size: .875rem;
+}
+.att-controls .att-note-input {
+    width: 150px;
+    min-height: 38px;
+    padding: .375rem .625rem;
+    font-size: .875rem;
+}
+@media (max-width: 768px) {
+    .student-row {
+        padding: .875rem 1rem;
+    }
+    .att-student-info {
+        flex: 1 1 100%;
+    }
+    .att-controls {
+        flex: 1 1 100%;
+        width: 100%;
+    }
+    .att-controls .att-note-input {
+        flex: 1 1 140px;
+        width: auto;
+        max-width: 100%;
+    }
+}
+</style>
 
 <script>
 // Durum butonları görsel güncelleme
@@ -175,7 +252,7 @@ document.querySelectorAll('.status-radio').forEach(radio => {
 
         // Badge opaklığı
         row.querySelectorAll('.status-label').forEach(lbl => {
-            lbl.style.opacity = lbl.dataset.value === val ? '1' : '.3';
+            lbl.style.opacity = lbl.dataset.value === val ? '1' : '.35';
         });
 
         // Geç dakikası

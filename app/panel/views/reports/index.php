@@ -97,7 +97,7 @@ function fmt(float $n, int $dec = 2): string {
 </form>
 
 <!-- Özet Stat Kartları -->
-<div class="stats-grid" style="grid-template-columns:repeat(5,1fr);margin-bottom:1rem">
+<div class="stats-grid stats-grid-5" style="margin-bottom:1rem">
     <?php
     $statCards = [
         ['Toplam Tahsilat', fmt($kasa_totals['toplam']), 'blue',  $kasa_totals['islem'] . ' işlem'],
@@ -201,7 +201,7 @@ function fmt(float $n, int $dec = 2): string {
 <!-- ══════════════════════════════════════════════════════════ -->
 <?php if ($tab === 'alacaklar'): ?>
 
-<div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:1rem">
+<div class="stats-grid stats-grid-3" style="margin-bottom:1rem">
     <div class="stat-card red">
         <div class="stat-card-label">Toplam Gecikmiş Borç</div>
         <div class="stat-card-value" style="font-size:1.2rem"><?= fmt($alacak_totals['toplam_borc']) ?></div>
@@ -317,7 +317,7 @@ function fmt(float $n, int $dec = 2): string {
     </div>
 </form>
 
-<div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:1rem">
+<div class="stats-grid stats-grid-3" style="margin-bottom:1rem">
     <div class="stat-card blue">
         <div class="stat-card-label">Toplam Öğrenci</div>
         <div class="stat-card-value"><?= $ogr_summary['toplam'] ?></div>

@@ -82,7 +82,7 @@
 <div id="syncPreviewSection" style="display:none">
 
     <!-- İstatistikler -->
-    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;margin-bottom:1.5rem">
+    <div class="stats-grid stats-grid-4" style="margin-bottom:1.5rem">
         <div class="sync-stat-box">
             <div class="sync-stat-num" id="statTotal" style="color:#1d4ed8">—</div>
             <div class="sync-stat-lbl">Toplam Kayıt</div>

@@ -32,7 +32,7 @@
 </form>
 
 <!-- Özet -->
-<div class="stats-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:1rem">
+<div class="stats-grid stats-grid-4" style="margin-bottom:1rem">
     <div class="stat-card blue">
         <div class="stat-card-label">Toplam Net Maaş</div>
         <div class="stat-card-value">₺<?= number_format($summary['toplam_net'] ?? 0, 0, ',', '.') ?></div>
@@ -54,7 +54,7 @@
 <!-- Tablo -->
 <div class="card">
     <div class="table-wrap">
-        <table class="table">
+        <table class="table bt-responsive-table">
             <thead>
                 <tr>
                     <th>Personel</th>
@@ -69,29 +69,30 @@
             </thead>
             <tbody>
             <?php if (empty($salaries)): ?>
-                <tr><td colspan="8">
+                <tr><td colspan="8" class="td-empty">
                     <div class="empty-state">
                         <p>Bu dönem için maaş kaydı bulunamadı.</p>
                     </div>
                 </td></tr>
             <?php else: foreach ($salaries as $s): ?>
                 <tr>
-                    <td>
+                    <td data-label="Personel">
                         <div class="fw-600"><?= htmlspecialchars($s['first_name'].' '.$s['last_name']) ?></div>
                     </td>
-                    <td>
+                    <td data-label="Rol">
                         <span class="badge badge-blue no-dot"><?= htmlspecialchars($s['role_label']) ?></span>
                     </td>
-                    <td class="text-muted"><?= htmlspecialchars($s['month']) ?></td>
-                    <td>₺<?= number_format($s['base_salary'], 2, ',', '.') ?></td>
-                    <td class="<?= $s['bonus'] > 0 ? 'text-success' : 'text-muted' ?>">
+                    <td class="text-muted" data-label="Dönem"><?= htmlspecialchars($s['month']) ?></td>
+                    <td data-label="Baz Maaş">₺<?= number_format($s['base_salary'], 2, ',', '.') ?></td>
+                    <td class="<?= $s['bonus'] > 0 ? 'text-success' : 'text-muted' ?>" data-label="Prim">
                         <?= $s['bonus'] > 0 ? '+₺'.number_format($s['bonus'],2,',','.') : '—' ?>
                     </td>
-                    <td class="<?= $s['deduction'] > 0 ? 'text-danger' : 'text-muted' ?>">
+                    <td class="<?= $s['deduction'] > 0 ? 'text-danger' : 'text-muted' ?>" data-label="Kesinti">
                         <?= $s['deduction'] > 0 ? '-₺'.number_format($s['deduction'],2,',','.') : '—' ?>
                     </td>
-                    <td class="fw-700">₺<?= number_format($s['net_salary'], 2, ',', '.') ?></td>
-                    <td>
+                    <td class="fw-700" data-label="Net Maaş">₺<?= number_format($s['net_salary'], 2, ',', '.') ?></td>
+                    <td data-label="Durum">
+                        <div>
                         <?php if ($s['paid']): ?>
                         <span class="badge badge-green no-dot">Ödendi</span>
                         <?php if ($s['paid_date']): ?>
@@ -100,6 +101,7 @@
                         <?php else: ?>
                         <span class="badge badge-amber no-dot">Bekliyor</span>
                         <?php endif; ?>
+                        </div>
                     </td>
                 </tr>
             <?php endforeach; endif; ?>

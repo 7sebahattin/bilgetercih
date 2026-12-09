@@ -48,7 +48,7 @@
 </form>
 
 <!-- Genel Özet Kartlar -->
-<div class="stats-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:1rem">
+<div class="stats-grid stats-grid-4" style="margin-bottom:1rem">
     <div class="stat-card green">
         <div class="stat-card-label">Toplam Katılım</div>
         <div class="stat-card-value"><?= $totals['present'] ?></div>
@@ -118,7 +118,7 @@
         </div>
     <?php else: ?>
     <div class="table-wrap">
-        <table class="table">
+        <table class="table bt-responsive-table">
             <thead>
                 <tr>
                     <th>Öğrenci</th>
@@ -140,7 +140,7 @@
                 $isRisk = $s['absent_count'] >= $threshold;
             ?>
                 <tr <?= $isRisk ? 'style="background:rgba(239,68,68,.04)"' : '' ?>>
-                    <td>
+                    <td data-label="Öğrenci">
                         <div class="d-flex align-center" style="gap:.5rem">
                             <div class="avatar avatar-sm avatar-<?= $isRisk ? 'amber' : 'blue' ?>">
                                 <?= strtoupper(mb_substr($s['first_name'],0,1)) ?>
@@ -158,18 +158,18 @@
                             </div>
                         </div>
                     </td>
-                    <td class="text-muted text-sm"><?= $s['class_name'] ? htmlspecialchars($s['class_name']) : '—' ?></td>
-                    <td class="text-center text-muted"><?= $s['total_sessions'] ?></td>
-                    <td class="text-center fw-600" style="color:var(--success)"><?= $s['present_count'] ?></td>
-                    <td class="text-center fw-700 <?= $s['absent_count'] >= $threshold ? 'text-danger' : '' ?>">
+                    <td data-label="Sınıf" class="text-muted text-sm"><?= $s['class_name'] ? htmlspecialchars($s['class_name']) : '—' ?></td>
+                    <td data-label="Toplam Ders" class="text-center text-muted"><?= $s['total_sessions'] ?></td>
+                    <td data-label="Katıldı" class="text-center fw-600" style="color:var(--success)"><?= $s['present_count'] ?></td>
+                    <td data-label="Gelmedi" class="text-center fw-700 <?= $s['absent_count'] >= $threshold ? 'text-danger' : '' ?>">
                         <?= $s['absent_count'] ?>
                         <?php if ($s['absent_count'] >= $threshold): ?>
                         <span class="badge badge-red no-dot" style="margin-left:.25rem;font-size:.65rem">!</span>
                         <?php endif; ?>
                     </td>
-                    <td class="text-center text-muted"><?= $s['late_count'] ?></td>
-                    <td class="text-center text-muted"><?= $s['excused_count'] ?></td>
-                    <td>
+                    <td data-label="Geç" class="text-center text-muted"><?= $s['late_count'] ?></td>
+                    <td data-label="Mazeretli" class="text-center text-muted"><?= $s['excused_count'] ?></td>
+                    <td data-label="Devam Oranı">
                         <div class="d-flex align-center" style="gap:.5rem">
                             <div class="progress" style="width:60px">
                                 <div class="progress-bar <?= $color ?>" style="width:<?= $pct ?>%"></div>
@@ -177,7 +177,7 @@
                             <span class="text-xs text-muted">%<?= $pct ?></span>
                         </div>
                     </td>
-                    <td>
+                    <td data-label="">
                         <a href="<?= $base ?>/panel/ogrenci/<?= $s['student_id'] ?>?sekme=devamsizlik"
                            class="btn btn-secondary btn-sm">Detay</a>
                     </td>

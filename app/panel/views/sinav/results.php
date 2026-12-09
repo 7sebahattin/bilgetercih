@@ -1,6 +1,6 @@
 <?php /* Sınav Sonuçları */ ?>
 
-<div class="d-flex align-center justify-between mb-4">
+<div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
     <div>
         <h1 style="font-size:1.375rem;font-weight:700;margin:0">Sonuçlar</h1>
         <div class="text-sm text-muted">
@@ -8,7 +8,7 @@
             <a href="<?= $base ?>/panel/sinav/<?= $exam['id'] ?>"><?= htmlspecialchars($exam['title']) ?></a>
         </div>
     </div>
-    <div class="d-flex" style="gap:.375rem">
+    <div class="d-flex" style="gap:.375rem;flex-wrap:wrap">
         <?php if ($canManage && !empty($students)): ?>
         <button type="button" class="btn btn-primary btn-sm" onclick="openResultModal()">+ Sonuç Gir</button>
         <?php endif; ?>
@@ -61,7 +61,7 @@
 
 <div class="card">
     <div class="table-wrap">
-        <table class="table">
+        <table class="table bt-responsive-table">
             <thead>
                 <tr>
                     <th style="width:50px">#</th>
@@ -83,10 +83,10 @@
             <tbody>
             <?php foreach ($results as $i => $r): ?>
             <tr>
-                <td style="font-weight:700;color:<?= $i===0?'#f59e0b':($i===1?'#94a3b8':($i===2?'#cd7c3c':'inherit')) ?>">
+                <td data-label="Sıra" style="font-weight:700;color:<?= $i===0?'#f59e0b':($i===1?'#94a3b8':($i===2?'#cd7c3c':'inherit')) ?>">
                     <?= $r['overall_rank'] ?? ($i+1) ?>
                 </td>
-                <td>
+                <td data-label="Öğrenci">
                     <a href="<?= $base ?>/panel/ogrenci/<?= $r['student_id'] ?>" style="font-weight:600;color:inherit">
                         <?= htmlspecialchars($r['first_name'].' '.$r['last_name']) ?>
                     </a>
@@ -94,19 +94,19 @@
                     <div class="text-xs text-muted"><?= htmlspecialchars($r['class_name']) ?></div>
                     <?php endif; ?>
                 </td>
-                <td class="text-sm"><?= $r['total_correct'] ?></td>
-                <td class="text-sm" style="color:#ef4444"><?= $r['total_wrong'] ?></td>
-                <td class="text-sm text-muted"><?= $r['total_empty'] ?></td>
-                <td style="font-weight:700;color:var(--primary)"><?= number_format((float)$r['net_score'],2) ?></td>
+                <td data-label="Doğru" class="text-sm"><?= $r['total_correct'] ?></td>
+                <td data-label="Yanlış" class="text-sm" style="color:#ef4444"><?= $r['total_wrong'] ?></td>
+                <td data-label="Boş" class="text-sm text-muted"><?= $r['total_empty'] ?></td>
+                <td data-label="Net" style="font-weight:700;color:var(--primary)"><?= number_format((float)$r['net_score'],2) ?></td>
                 <?php if (!empty($subjectNames)): ?>
                 <?php foreach ($subjectNames as $sn): ?>
-                <td class="text-sm text-muted">
+                <td data-label="<?= htmlspecialchars($sn) ?>" class="text-sm text-muted">
                     <?= isset($subjectMap[$r['id']][$sn]) ? number_format((float)$subjectMap[$r['id']][$sn]['net'], 2) : '—' ?>
                 </td>
                 <?php endforeach; ?>
                 <?php endif; ?>
                 <?php if ($canManage): ?>
-                <td>
+                <td data-label="">
                     <a href="<?= $base ?>/panel/sinav/<?= $exam['id'] ?>/sonuc/<?= $r['id'] ?>/duzenle"
                        class="btn btn-secondary btn-sm" title="Düzenle">✎</a>
                 </td>
@@ -120,7 +120,7 @@
 
 <!-- Sayfalama -->
 <?php if ($totalPages > 1): ?>
-<div class="d-flex justify-between align-center mt-4">
+<div class="d-flex justify-between align-center mt-4" style="flex-wrap:wrap;gap:.5rem">
     <span class="text-sm text-muted">Toplam <?= $total ?> sonuç</span>
     <div class="d-flex" style="gap:.375rem">
         <?php
@@ -148,7 +148,7 @@
     <div class="modal" style="max-width:620px;width:100%">
         <div class="modal-header">
             <h3 class="modal-title">Sonuç Gir</h3>
-            <button type="button" class="modal-close" onclick="closeResultModal()">✕</button>
+            <button type="button" class="modal-close" onclick="closeResultModal()" aria-label="Kapat">✕</button>
         </div>
         <form method="POST" action="<?= $base ?>/panel/sinav/<?= $exam['id'] ?>/sonuc/kaydet" id="resultForm">
             <?= CSRF::field() ?>
@@ -245,9 +245,39 @@
     </div>
 </div>
 
+<style>
+.subject-row { flex-wrap: wrap; align-items: center; }
+@media (max-width: 560px) {
+    .subject-row input[name="subject_name[]"] { flex: 1 1 100% !important; }
+    .subject-row input[type="number"] { flex: 1 1 52px !important; width: auto !important; min-width: 0; padding: .5rem .375rem; }
+}
+</style>
+
 <script>
-function openResultModal()  { document.getElementById('resultModal').style.display='flex'; }
-function closeResultModal() { document.getElementById('resultModal').style.display='none'; }
+function openResultModal() {
+    var el = document.getElementById('resultModal');
+    if (!el) return;
+    if (window.btModal && typeof window.btModal.open === 'function') {
+        window.btModal.open('resultModal');
+    } else if (typeof openModal === 'function') {
+        openModal('resultModal');
+    } else {
+        el.classList.add('open');
+        document.body.style.overflow = 'hidden';
+    }
+}
+function closeResultModal() {
+    var el = document.getElementById('resultModal');
+    if (!el) return;
+    if (window.btModal && typeof window.btModal.close === 'function') {
+        window.btModal.close('resultModal');
+    } else if (typeof closeModal === 'function') {
+        closeModal('resultModal');
+    } else {
+        el.classList.remove('open');
+        document.body.style.overflow = '';
+    }
+}
 
 // D - Y/4 = Net otomatik hesap
 function calcNet() {

@@ -71,7 +71,7 @@
 <!-- Tablo -->
 <div class="card">
     <div class="table-wrap">
-        <table class="table">
+        <table class="table bt-responsive-table">
             <thead>
                 <tr>
                     <th>Tarih</th>
@@ -87,26 +87,26 @@
             <?php
             $methodMap = ['nakit'=>'Nakit','kart'=>'Kart','havale'=>'Havale','eft'=>'EFT','diger'=>'Diğer'];
             if (empty($expenses)): ?>
-                <tr><td colspan="7">
+                <tr><td colspan="7" class="td-empty">
                     <div class="empty-state"><p>Gider kaydı bulunamadı.</p></div>
                 </td></tr>
             <?php else: foreach ($expenses as $e): ?>
                 <tr>
-                    <td class="nowrap"><?= date('d.m.Y', strtotime($e['expense_date'])) ?></td>
-                    <td>
+                    <td class="nowrap" data-label="Tarih"><?= date('d.m.Y', strtotime($e['expense_date'])) ?></td>
+                    <td data-label="Kategori">
                         <?php if ($e['category_name']): ?>
                         <span class="badge badge-purple no-dot"><?= htmlspecialchars($e['category_name']) ?></span>
                         <?php else: ?>
                         <span class="text-muted">—</span>
                         <?php endif; ?>
                     </td>
-                    <td class="text-sm"><?= htmlspecialchars($e['description'] ?? '—') ?></td>
-                    <td class="text-muted text-sm"><?= htmlspecialchars($e['vendor'] ?? '—') ?></td>
-                    <td class="fw-700">₺<?= number_format($e['amount'], 2, ',', '.') ?></td>
-                    <td class="text-muted text-sm">
+                    <td class="text-sm" data-label="Açıklama"><?= htmlspecialchars($e['description'] ?? '—') ?></td>
+                    <td class="text-muted text-sm" data-label="Tedarikçi"><?= htmlspecialchars($e['vendor'] ?? '—') ?></td>
+                    <td class="fw-700" data-label="Tutar">₺<?= number_format($e['amount'], 2, ',', '.') ?></td>
+                    <td class="text-muted text-sm" data-label="Yöntem">
                         <?= $e['payment_method'] ? ($methodMap[$e['payment_method']] ?? $e['payment_method']) : '—' ?>
                     </td>
-                    <td class="text-muted text-sm">
+                    <td class="text-muted text-sm" data-label="Kaydeden">
                         <?= $e['entered_by_first'] ? htmlspecialchars($e['entered_by_first'].' '.$e['entered_by_last']) : '—' ?>
                     </td>
                 </tr>

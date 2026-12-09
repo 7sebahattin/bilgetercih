@@ -1,7 +1,7 @@
 <?php /* Rehberlik Dashboard */ ?>
 
 <!-- İstatistik Kartlar -->
-<div class="stats-grid" style="grid-template-columns:repeat(3,1fr)">
+<div class="stats-grid stats-grid-3">
     <div class="stat-card green">
         <div class="stat-card-label">Toplam Görüşme</div>
         <div class="stat-card-value"><?= $totalNotes ?></div>
@@ -104,7 +104,7 @@
     <?php endif; ?>
 
     <!-- Son Görüşme Notları -->
-    <div class="card" style="grid-column:1/-1">
+    <div class="card" style="grid-column:1/-1;min-width:0">
         <div class="card-header">
             <h2 class="card-title">Son Görüşme Notları</h2>
             <a href="<?= $base ?>/panel/rehberlik/notlar" class="btn btn-secondary btn-sm">Tümünü Gör</a>

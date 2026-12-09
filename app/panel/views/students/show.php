@@ -376,7 +376,7 @@ if (photoInput) {
 <?php elseif ($tab === 'devamsizlik'): ?>
 
 <!-- Özet Kartlar -->
-<div class="stats-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:1rem">
+<div class="stats-grid stats-grid-4" style="margin-bottom:1rem">
     <div class="stat-card green"><div class="stat-card-label">Katıldı</div><div class="stat-card-value"><?= $attendanceSummary['present'] ?></div></div>
     <div class="stat-card red"><div class="stat-card-label">Devamsız</div><div class="stat-card-value"><?= $attendanceSummary['absent'] ?></div></div>
     <div class="stat-card amber"><div class="stat-card-label">Mazeretli</div><div class="stat-card-value"><?= $attendanceSummary['excused'] ?></div></div>
@@ -542,7 +542,7 @@ if (photoInput) {
 <?php elseif ($tab === 'finans'): ?>
 
 <!-- Özet -->
-<div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:1rem">
+<div class="stats-grid stats-grid-3" style="margin-bottom:1rem">
     <div class="stat-card green"><div class="stat-card-label">Ödenen</div><div class="stat-card-value">₺<?= number_format($financeTotals['paid'], 0, ',', '.') ?></div></div>
     <div class="stat-card amber"><div class="stat-card-label">Bekleyen</div><div class="stat-card-value">₺<?= number_format($financeTotals['pending'], 0, ',', '.') ?></div></div>
     <div class="stat-card red"><div class="stat-card-label">Gecikmiş</div><div class="stat-card-value">₺<?= number_format($financeTotals['overdue'], 0, ',', '.') ?></div></div>

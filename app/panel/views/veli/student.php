@@ -53,7 +53,7 @@
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem" class="two-col-grid">
 
     <!-- Sol Kolon -->
-    <div>
+    <div style="min-width:0">
         <!-- Devamsızlık (Son 30 gün) -->
         <div class="card mb-4">
             <div class="card-header"><h3 class="card-title">Devamsızlık (Son 30 Gün)</h3></div>
@@ -68,7 +68,7 @@
                 <?php if ($total === 0): ?>
                 <div class="text-sm text-muted">Bu dönem devamsızlık kaydı yok.</div>
                 <?php else: ?>
-                <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:.5rem;text-align:center;margin-bottom:.875rem">
+                <div class="stats-grid stats-grid-4" style="gap:.5rem;text-align:center;margin-bottom:.875rem">
                     <div><div style="font-size:1.5rem;font-weight:700;color:#10b981"><?= $present ?></div><div class="text-xs text-muted">Katıldı</div></div>
                     <div><div style="font-size:1.5rem;font-weight:700;color:#ef4444"><?= $absent ?></div><div class="text-xs text-muted">Gelmedi</div></div>
                     <div><div style="font-size:1.5rem;font-weight:700;color:#f59e0b"><?= $late ?></div><div class="text-xs text-muted">Geç</div></div>
@@ -115,7 +115,7 @@
     </div>
 
     <!-- Sağ Kolon -->
-    <div>
+    <div style="min-width:0">
         <!-- Bugünkü Ders Programı -->
         <div class="card mb-4">
             <?php $dayNames = ['','Pazartesi','Salı','Çarşamba','Perşembe','Cuma','Cumartesi','Pazar']; ?>
@@ -173,5 +173,6 @@
 </div>
 
 <style>
+@media(min-width:641px){:where(.stats-grid-4){grid-template-columns:repeat(4,1fr)}}
 @media(max-width:768px){.two-col-grid{grid-template-columns:1fr!important}}
 </style>

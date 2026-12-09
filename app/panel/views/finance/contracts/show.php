@@ -35,7 +35,7 @@ $pct = $contract['net_amount'] > 0 ? round($totalPaid2 / $contract['net_amount']
 </div>
 
 <!-- Özet Kartlar -->
-<div class="stats-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:1rem">
+<div class="stats-grid stats-grid-4" style="margin-bottom:1rem">
     <div class="stat-card blue">
         <div class="stat-card-label">Toplam Ücret</div>
         <div class="stat-card-value" style="font-size:1.25rem">₺<?= number_format($contract['total_amount'],0,',','.') ?></div>

@@ -42,7 +42,7 @@
         </div>
 
         <!-- Butonlar -->
-        <div class="d-flex" style="gap:.375rem;align-items:flex-end">
+        <div class="d-flex" style="gap:.375rem;align-items:flex-end;flex-wrap:wrap">
             <button type="submit" class="btn btn-primary btn-sm">Filtrele</button>
             <?php if ($search !== '' || $roleId > 0 || $statusFilter !== 'active'): ?>
             <a href="<?= $base ?>/panel/admin/kullanicilar" class="btn btn-secondary btn-sm">Temizle</a>
@@ -61,7 +61,7 @@
 
 <div class="card">
     <div class="table-wrap">
-        <table class="table">
+        <table class="table bt-responsive-table">
             <thead>
                 <tr>
                     <th>#</th>
@@ -77,11 +77,11 @@
             <tbody>
             <?php foreach ($users as $u): ?>
             <tr>
-                <td class="text-muted text-sm"><?= $u['id'] ?></td>
-                <td style="font-weight:600"><?= htmlspecialchars($u['first_name'].' '.$u['last_name']) ?></td>
-                <td class="text-sm text-muted"><?= htmlspecialchars($u['username']) ?></td>
-                <td class="text-sm"><?= htmlspecialchars($u['email'] ?? '—') ?></td>
-                <td>
+                <td class="text-muted text-sm" data-label="#"><?= $u['id'] ?></td>
+                <td style="font-weight:600" data-label="Ad Soyad"><?= htmlspecialchars($u['first_name'].' '.$u['last_name']) ?></td>
+                <td class="text-sm text-muted" data-label="Kullanıcı Adı"><?= htmlspecialchars($u['username']) ?></td>
+                <td class="text-sm" data-label="E-posta"><?= htmlspecialchars($u['email'] ?? '—') ?></td>
+                <td data-label="Rol">
                     <span style="display:inline-block;padding:.15rem .55rem;border-radius:999px;
                                  font-size:.7rem;font-weight:600;
                                  background:<?= htmlspecialchars($u['color_hex'] ?? '#6b7280') ?>22;
@@ -89,7 +89,7 @@
                         <?= htmlspecialchars($u['role_label'] ?? '—') ?>
                     </span>
                 </td>
-                <td>
+                <td data-label="Durum">
                     <?php if ($u['status'] === 'active'): ?>
                     <span style="color:#10b981;font-size:.75rem;font-weight:600">● Aktif</span>
                     <?php elseif ($u['status'] === 'suspended'): ?>
@@ -98,8 +98,9 @@
                     <span style="color:#6b7280;font-size:.75rem;font-weight:600">● Pasif</span>
                     <?php endif; ?>
                 </td>
-                <td class="text-xs text-muted nowrap"><?= date('d.m.Y', strtotime($u['created_at'])) ?></td>
-                <td class="nowrap" style="display:flex;gap:.3rem;align-items:center">
+                <td class="text-xs text-muted nowrap" data-label="Kayıt"><?= date('d.m.Y', strtotime($u['created_at'])) ?></td>
+                <td class="td-actions" data-label="İşlem">
+                    <div class="d-flex align-center" style="gap:.3rem;flex-wrap:wrap">
                     <a href="<?= $base ?>/panel/admin/kullanici/<?= $u['id'] ?>" class="btn btn-secondary btn-xs">Düzenle</a>
 
                     <?php if ($u['role_name'] !== 'admin'): ?>
@@ -131,6 +132,7 @@
                         <button type="submit" class="btn btn-xs" style="background:#fef2f2;color:#dc2626;border:1px solid #fecaca">Pasifize Et</button>
                     </form>
                     <?php endif; ?>
+                    </div>
                 </td>
             </tr>
             <?php endforeach; ?>
@@ -147,9 +149,9 @@
         ]));
         $qBase .= ($qBase === '?') ? 'sayfa=' : '&sayfa=';
     ?>
-    <div class="card-footer d-flex justify-between align-center">
+    <div class="card-footer d-flex justify-between align-center" style="flex-wrap:wrap;gap:.5rem">
         <div class="text-sm text-muted">Toplam <?= $total ?> kullanıcı</div>
-        <div class="d-flex" style="gap:.375rem">
+        <div class="d-flex" style="gap:.375rem;flex-wrap:wrap">
             <?php if ($page['page'] > 1): ?>
             <a href="<?= $qBase . ($page['page'] - 1) ?>" class="btn btn-secondary btn-sm">‹ Önceki</a>
             <?php endif; ?>

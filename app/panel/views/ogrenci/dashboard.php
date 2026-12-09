@@ -80,7 +80,7 @@ $csrf     = htmlspecialchars(\CSRF::token());
         </div>
         <?php endif; ?>
 
-        <div>
+        <div style="min-width:0">
             <div style="font-size:1.125rem;font-weight:700">Merhaba, <?= htmlspecialchars($u['first_name'] ?? '') ?>!</div>
             <div style="opacity:.8;font-size:.875rem">Bugün <?= $dayName ?> — <?= date_tr('d F Y') ?></div>
         </div>
@@ -166,10 +166,10 @@ $statCards = 0;
 if (Auth::can('attendance_read')) $statCards++;
 if (Auth::can('assignments_read')) $statCards++;
 if (Auth::can('exams_read')) $statCards++;
-$gridCols = $statCards > 0 ? $statCards : 1;
+$gridClass = $statCards >= 2 ? 'stats-grid-' . $statCards : '';
 ?>
 <?php if ($statCards > 0): ?>
-<div class="stats-grid" style="grid-template-columns:repeat(<?= $gridCols ?>,1fr)">
+<div class="stats-grid<?= $gridClass ? ' ' . $gridClass : '' ?>">
     <?php
     $presentCount = (int)($attendance['present_count'] ?? 0);
     $absentCount  = (int)($attendance['absent_count']  ?? 0);
