@@ -36,6 +36,7 @@ class SuperAdminController extends PanelController
         'exams'         => 'Sınavlar',
         'bursluluk'     => 'Bursluluk',
         'guidance'      => 'Rehberlik',
+        'etut'          => 'Birebir / Etüt',
         'finance'       => 'Finans',
         'expenses'      => 'Giderler',
         'salaries'      => 'Maaşlar',
@@ -320,7 +321,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -336,6 +337,7 @@ class SuperAdminController extends PanelController
                 'audit_extended'         => $this->applyAuditExtendedMigration($db),
                 'soft_delete'            => $this->applySoftDeleteMigration($db),
                 'attendance_sms_setting' => $this->applyAttendanceSmsSettingMigration($db),
+                'etut_system'            => $this->applyEtutSystemMigration($db),
             };
 
             $this->audit('MIGRATION_RUN', 'super_admin', $cardKey, null, null, [
@@ -972,6 +974,17 @@ class SuperAdminController extends PanelController
             ? 'system_settings.attendance_auto_sms tanımlı (değer: ' . ($smsSettingVal === '1' ? '1 — Aktif' : '0 — Pasif') . ').'
             : "system_settings tablosunda 'attendance_auto_sms' kaydı henüz yok.";
 
+        // 6. etut_system
+        $hasEtutSlots    = $this->tableExists($db, 'etut_slots');
+        $hasEtutBookings = $this->tableExists($db, 'etut_bookings');
+        $etutApplied     = $hasEtutSlots && $hasEtutBookings;
+        $etutMissing     = [];
+        if (!$hasEtutSlots)    $etutMissing[] = 'etut_slots';
+        if (!$hasEtutBookings) $etutMissing[] = 'etut_bookings';
+        $etutDetail = $etutApplied
+            ? 'etut_slots ve etut_bookings tabloları veritabanında mevcut.'
+            : 'Eksik tablolar: ' . implode(', ', $etutMissing);
+
         return [
             [
                 'key'         => 'portal_roles',
@@ -983,7 +996,7 @@ class SuperAdminController extends PanelController
             [
                 'key'         => 'full_permissions',
                 'title'       => 'Tam Modül × CRUD İzin Kataloğu',
-                'description' => 'permissions tablosuna 18 modül için read/create/update/delete ve 6 özel sistem iznini (toplam ' . $totalCatalog . ' kayıt) INSERT IGNORE ile ekler.',
+                'description' => 'permissions tablosuna ' . count(self::PERM_MODULES) . ' modül için read/create/update/delete ve ' . count(self::EXTRA_PERMS) . ' özel sistem iznini (toplam ' . $totalCatalog . ' kayıt) INSERT IGNORE ile ekler.',
                 'applied'     => $permsApplied,
                 'detail'      => $permsDetail,
             ],
@@ -1007,6 +1020,13 @@ class SuperAdminController extends PanelController
                 'description' => "system_settings tablosuna varsayılan '0' değeriyle attendance_auto_sms ayarını ekler.",
                 'applied'     => $smsApplied,
                 'detail'      => $smsDetail,
+            ],
+            [
+                'key'         => 'etut_system',
+                'title'       => 'Birebir / Etüt Randevu Sistemi',
+                'description' => 'Birebir ve etüt randevu modülü için etut_slots ile etut_bookings tablolarını idempotent (CREATE TABLE IF NOT EXISTS) olarak oluşturur.',
+                'applied'     => $etutApplied,
+                'detail'      => $etutDetail,
             ],
         ];
     }
@@ -1187,6 +1207,53 @@ class SuperAdminController extends PanelController
         $db->prepare($sql)->execute($insertVals);
 
         return "'attendance_auto_sms' = '0' kaydı eklendi.";
+    }
+
+    private function applyEtutSystemMigration(PDO $db): string
+    {
+        $hadSlots    = $this->tableExists($db, 'etut_slots');
+        $hadBookings = $this->tableExists($db, 'etut_bookings');
+
+        $db->exec("
+            CREATE TABLE IF NOT EXISTS `etut_slots` (
+                `id` INT AUTO_INCREMENT PRIMARY KEY,
+                `teacher_id` INT NOT NULL,
+                `course_id` INT NULL,
+                `slot_date` DATE NOT NULL,
+                `start_time` TIME NOT NULL,
+                `end_time` TIME NOT NULL,
+                `classroom` VARCHAR(60) NULL,
+                `max_students` TINYINT UNSIGNED NOT NULL DEFAULT 1,
+                `notes` VARCHAR(255) NULL,
+                `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+                `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+                INDEX `idx_etut_slot_date` (`slot_date`, `teacher_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        $db->exec("
+            CREATE TABLE IF NOT EXISTS `etut_bookings` (
+                `id` INT AUTO_INCREMENT PRIMARY KEY,
+                `slot_id` INT NOT NULL,
+                `student_id` INT NOT NULL,
+                `topic` VARCHAR(255) NULL,
+                `status` ENUM('pending','approved','completed','cancelled','absent') NOT NULL DEFAULT 'pending',
+                `teacher_note` TEXT NULL,
+                `booked_by` INT NULL,
+                `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX `idx_etut_booking_slot` (`slot_id`),
+                INDEX `idx_etut_booking_student` (`student_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        $created = [];
+        if (!$hadSlots)    $created[] = 'etut_slots';
+        if (!$hadBookings) $created[] = 'etut_bookings';
+
+        return !empty($created)
+            ? 'Oluşturulan tablolar: ' . implode(', ', $created) . '.'
+            : 'etut_slots ve etut_bookings tabloları zaten mevcut.';
     }
 
     private function permissionCatalog(): array

@@ -1,4 +1,4 @@
-name: PHP Sözdizimi Kontrolü
+name: CI — PHP & JS Kalite Denetimi
 
 on:
   pull_request:
@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 jobs:
-  php-lint:
-    name: PHP Lint (php -l)
+  ci-checks:
+    name: PHP Lint, Test Paketi & JS Sözdizimi
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -23,8 +23,21 @@ jobs:
           coverage: none
           tools: none
 
-      - name: Tüm PHP dosyalarını denetle
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Tüm PHP dosyalarını denetle (php -l)
         run: php scripts/lint.php
 
       - name: Modül, rota ve güvenlik duman testi
         run: php scripts/smoke_test.php
+
+      - name: Kapsamlı otomatik test paketi (7 bölüm)
+        run: php scripts/test_all.php
+
+      - name: JS sözdizimi kontrolü (node --check)
+        run: |
+          node --check sw.js
+          node --check assets/panel/js/panel.js
+          node --check assets/panel/js/pwa-install.js

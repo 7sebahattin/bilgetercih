@@ -2,9 +2,9 @@
 
 ## Özet
 
-PHP 8+ & MySQL (PDO), çerçevesiz (Vanilla PHP + Vanilla CSS/JS), PWA destekli kurum web sitesi, LMS/ERP paneli ve birleştirilmiş **Bursluluk Sonuç & Görüşme Sistemi**.
+PHP 8+ & MySQL (PDO), çerçevesiz (Vanilla PHP + Vanilla CSS/JS), Chrome indirilebilir PWA destekli kurum web sitesi, **4+1 Portal** mimarili LMS/ERP paneli (Süper Admin + İdareci, Öğretmen, Öğrenci, Veli) ve birleştirilmiş **Bursluluk Sonuç & Görüşme Sistemi**.
 
-- **Canlı Adres:** `https://bilgetercih.com` (Panel: `/panel`, Bursluluk: `/panel/bursluluk`)
+- **Canlı Adres:** `https://bilgetercih.com` (Panel: `/panel`, Süper Admin: `/panel/super-admin`, Bursluluk: `/panel/bursluluk`)
 - **Depo:** `https://github.com/7sebahattin/bilgetercih` (`main`)
 - **Sürüm / SW Cache:** `v4` (`config/version.php` `APP_VERSION` ↔ `sw.js` `CACHE_NAME = 'bilgetercih-v4'`)
 
@@ -13,10 +13,13 @@ PHP 8+ & MySQL (PDO), çerçevesiz (Vanilla PHP + Vanilla CSS/JS), PWA destekli 
 | Alan | Yollar | Açıklama |
 |---|---|---|
 | Genel Web Sitesi | `index.php`, `app/controllers/HomeController.php`, `app/models/HomeModel.php`, `app/views/*` | Tanıtım sitesi, galeri, YKS, iletişim, sınav |
-| Panel Çekirdek | `panel/index.php`, `core/Router.php`, `core/PanelController.php`, `core/Auth.php`, `core/CSRF.php` | Session `BT_PANEL`, 8 rol (RBAC + granular ACL) |
-| Panel Yapılandırma | `config/routes.php`, `config/navigation.php`, `config/database.php`, `config/version.php` | Rotalar, rol bazlı sidebar/bottom-nav, DB bağlantısı |
-| Bursluluk Modülü | `core/BurslulukDatabase.php`, `app/panel/controllers/BurslulukController.php`, `app/panel/views/bursluluk/*`, `assets/panel/css/bursluluk.css`, `assets/bursluluk/bilge.png` | Eski `bilgetercih.derspros.com.tr` içeriğinin panel içine birleştirilmiş hâli (`/panel/bursluluk/*`) |
-| Deploy & Araçlar | `scripts/deploy_webhook.php`, `scripts/deploy.php`, `scripts/lint.php`, `docs/DEPLOY_WORKFLOW.md` | GitHub push webhook → otomatik deploy; `scripts/` ve `docs/` web'e kapalı |
+| Panel Çekirdek & 4+1 Portal | `panel/index.php`, `core/Router.php`, `core/PanelController.php`, `core/Auth.php`, `core/CSRF.php`, `core/Portal.php`, `core/AuditService.php`, `core/FinanceHelper.php` | Session `BT_PANEL`, 4+1 portal eşlemesi (`Portal.php`), 8 temel rol + özel klon roller (RBAC + süreli granüler ACL + impersonate), hassas alan maskeli merkezi denetim günlüğü (`AuditService.php`), idempotent vade senkronizasyonu ve ödeme etiketleri (`FinanceHelper.php`) |
+| Panel Yapılandırma | `config/routes.php`, `config/navigation.php`, `config/database.php`, `config/version.php` | Rotalar, 4+1 rol/portal bazlı sidebar ve mobil bottom-nav, DB bağlantısı, sürüm sabiti |
+| Süper Admin Kontrol Kulesi | `app/panel/controllers/SuperAdminController.php`, `app/panel/views/super_admin/*` | Kontrol Kulesi (`/panel/super-admin`), sistem sağlığı/OPcache/log, migrasyon merkezi, DB yedek indirme, çöp kutusu geri yükleme/kalıcı silme, aktif oturum iptali ve kullanıcı gözüyle gör (impersonate) |
+| Akademik, Öğrenci, Veli & Etüt | `app/panel/controllers/OgrenciController.php`, `app/panel/controllers/VeliController.php`, `app/panel/controllers/EtutController.php`, `app/panel/controllers/AttendanceController.php`, `app/panel/controllers/AssignmentController.php`, `app/panel/views/{ogrenci,veli,ortak,etut}/*` | Öğrenci ve çok-çocuklu Veli ekranları (program, devamsızlık, sınav, rehberlik, finans), ödev notlama, devamsızlık veli bildirimi ve etüt/birebir ders yönetimi (`EtutController.php`) |
+| Bursluluk Modülü | `core/BurslulukDatabase.php`, `app/panel/controllers/BurslulukController.php`, `app/panel/views/bursluluk/*`, `assets/panel/css/bursluluk.css`, `assets/bursluluk/bilge.png` | Eski `bilgetercih.derspros.com.tr` içeriğinin panel içine birleştirilmiş hâli (`/panel/bursluluk/*`) ve tek tıkla kesin kayıt dönüşümü (`convert_form.php`) |
+| Chrome PWA & Mobil UX | `manifest.json`, `offline.html`, `sw.js`, `assets/panel/js/pwa-install.js`, `assets/panel/js/panel.js`, `assets/panel/css/panel.css`, `assets/icons/*` | İndirilebilir standalone Chrome PWA (192/512 any & maskable + Apple 180 PNG ikonları), çevrimdışı sayfa, kurulum afişi, `window.btModal`, mobil-öncelikli `.bt-responsive-table` |
+| Test, CI & Deploy | `scripts/lint.php`, `scripts/smoke_test.php`, `scripts/test_all.php`, `.github/workflows/ci.yml`, `scripts/deploy_webhook.php`, `scripts/deploy.php`, `docs/DEPLOY_WORKFLOW.md` | DB gerektirmeyen 7 bölümlü otomatik test paketi (`test_all.php`), GitHub Actions PHP 8.3 + Node 22 CI, push webhook otomatik deploy; `scripts/` ve `docs/` web'e kapalı |
 
 ## Veritabanları (Canlıda Korunur)
 
@@ -25,11 +28,11 @@ PHP 8+ & MySQL (PDO), çerçevesiz (Vanilla PHP + Vanilla CSS/JS), PWA destekli 
 
 ## Kritik Kurallar
 
-- **DB şifreleri repoya GİRMEZ:** `config/database.php` repoda boş `DB_PASS = ''` ile durur. `deploy.php` sunucudaki mevcut `config/database.php` dosyasını **ASLA ezmez**.
-- **Deploy öncesi lint zorunlu:** `php scripts/lint.php` tüm PHP dosyalarından geçmeli.
-- **Sürüm senkronu:** Asset/kod deploy'larında `config/version.php` (`APP_VERSION`) ve `sw.js` (`CACHE_NAME`) birlikte artırılır (`v2` → `v3` ...).
+- **DB şifreleri repoya GİRMEZ:** `config/database.php` repoda boş `DB_PASS = ''` ile durur. `deploy.php` ve `deploy_webhook.php` sunucudaki mevcut `config/database.php` dosyasını **ASLA ezmez** (`DEPLOY_SECRET = ''`).
+- **Deploy öncesi lint ve test zorunlu:** `php scripts/lint.php`, `php scripts/smoke_test.php` ve `php scripts/test_all.php` tüm kontrollerden geçmeli.
+- **Sürüm senkronu:** Asset/kod deploy'larında `config/version.php` (`APP_VERSION`) ve `sw.js` (`CACHE_NAME`) birlikte artırılır (`v4` → `v5` ...).
 - **"Canlıya al" = `main`'e merge/push:** Ayrıntılar `docs/DEPLOY_WORKFLOW.md` ve `.claude/skills/canliya-al/SKILL.md` dosyalarındadır.
-- **CSRF & Prepared Statements:** Paneldeki her POST ucunda `CSRF::verifyOrFail()` ve PDO prepared statement kullanılır.
+- **CSRF, ACL & Prepared Statements:** Paneldeki her POST/PUT/DELETE ucunda `CSRF::verifyOrFail()`, yetki denetimi (yönetici privilege-escalation koruması dahil) ve PDO prepared statement kullanılır.
 - **Bursluluk CSS izolasyonu:** Bursluluk stilleri `assets/panel/css/bursluluk.css` içinde `.burs-wrap` kapsamındadır; `panel.css`'i etkilemez.
 
 ## Planlanan Sıradaki Özel İşler

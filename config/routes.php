@@ -137,6 +137,16 @@ Router::post('/panel/program/kaydet',           'ScheduleController@store',     
 Router::post('/panel/program/{id}/sil',         'ScheduleController@destroy',       ['auth', 'role:admin,yonetici']);
 
 // ================================================================
+// BİREBİR / ETÜT RANDEVU SİSTEMİ
+// ================================================================
+Router::get( '/panel/etut',                     'EtutController@index',         ['auth', 'role:admin,yonetici,rehberlik,ogretmen,ogrenci,veli,ortak,kurucu']);
+Router::post('/panel/etut/slot-ekle',           'EtutController@createSlot',    ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::post('/panel/etut/slot/{id}/sil',       'EtutController@deleteSlot',    ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::post('/panel/etut/randevu-al',          'EtutController@book',          ['auth', 'role:admin,yonetici,rehberlik,ogretmen,ogrenci']);
+Router::post('/panel/etut/randevu/{id}/durum',  'EtutController@updateStatus',  ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::post('/panel/etut/randevu/{id}/iptal',  'EtutController@cancelBooking', ['auth', 'role:admin,yonetici,rehberlik,ogretmen,ogrenci']);
+
+// ================================================================
 // MUHASEBE
 // ================================================================
 Router::get( '/panel/muhasebe',                 'MuhasebeController@index',         ['auth', 'role:admin,yonetici,muhasebe']);
