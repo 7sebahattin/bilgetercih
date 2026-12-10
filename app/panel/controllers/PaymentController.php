@@ -242,11 +242,9 @@ class PaymentController extends PanelController
             $db->prepare("UPDATE payments SET amount_paid=?, payment_date=?, payment_method=?, receipt_no=?, notes=?, is_partial=? WHERE id=?")
                ->execute([$amountPaid, $paymentDate, $method, $receiptNo, $notes, $newStatus === 'paid' ? 0 : 1, $paymentId]);
 
-            $db->prepare("UPDATE installments SET paid_amount=?, remaining_amount=?, status=?, payment_date=?, payment_method=? WHERE id=?")
-               ->execute([$newInstPaid, $newInstRemaining, $newStatus,
-                          $newStatus === 'paid' ? $paymentDate : null,
-                          $newStatus === 'paid' ? $method      : null,
-                          $payment['installment_id']]);
+            // installments tablosunda payment_date/payment_method sütunu yok; ödeme bilgisi payments tablosunda tutulur
+            $db->prepare("UPDATE installments SET paid_amount=?, remaining_amount=?, status=? WHERE id=?")
+               ->execute([$newInstPaid, $newInstRemaining, $newStatus, $payment['installment_id']]);
 
             if ($newStatus === 'paid') {
                 $this->checkContractCompletion($db, (int) $payment['contract_id']);
@@ -341,7 +339,7 @@ class PaymentController extends PanelController
                 ? ($isOverdue ? 'overdue' : 'pending')
                 : ($isOverdue ? 'overdue' : 'partial');
 
-            $db->prepare("UPDATE installments SET paid_amount=?, remaining_amount=?, status=?, payment_date=NULL, payment_method=NULL, receipt_no=NULL WHERE id=?")
+            $db->prepare("UPDATE installments SET paid_amount=?, remaining_amount=?, status=? WHERE id=?")
                ->execute([$remainingPaid, $newRemaining, $newStatus, $payment['installment_id']]);
 
             $db->prepare("UPDATE contracts SET status='active' WHERE id=? AND status='completed'")

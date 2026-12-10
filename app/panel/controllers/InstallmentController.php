@@ -69,8 +69,8 @@ class InstallmentController extends PanelController
                        THEN GREATEST(0, i.amount - COALESCE(p_agg.total_paid_via_payments, i.paid_amount, 0))
                        ELSE 0
                    END AS remaining_due,
-                   COALESCE(p_agg.last_payment_date, i.payment_date) AS payment_date,
-                   COALESCE(p.payment_method, i.payment_method) AS payment_method
+                   p_agg.last_payment_date AS payment_date,
+                   p.payment_method AS payment_method
             FROM installments i
             JOIN contracts ct ON ct.id = i.contract_id
             JOIN users u ON u.id = i.student_id
