@@ -1,10 +1,10 @@
-const CACHE_NAME = 'bilgetercih-v5';
+const CACHE_NAME = 'bilgetercih-v6';
 const STATIC_ASSETS = [
   './offline.html',
   './assets/panel/css/panel.css',
   './assets/panel/js/panel.js',
   './assets/panel/js/pwa-install.js',
-  './assets/icons/icon-192.png',
+  './assets/icons/icon-192.png?v=2',
 ];
 
 // Install: pre-cache core offline & static assets
@@ -100,8 +100,8 @@ self.addEventListener('push', (event) => {
   const title   = data.title   || 'Bilge Tercih';
   const options = {
     body:    data.body    || '',
-    icon:    data.icon    || './assets/icons/icon-192.png',
-    badge:   './assets/icons/icon-192.png',
+    icon:    data.icon    || './assets/icons/icon-192.png?v=2',
+    badge:   './assets/icons/icon-192.png?v=2',
     tag:     data.tag     || 'bilgetercih',
     data:    { url: data.url || '/panel' },
     vibrate: [200, 100, 200],

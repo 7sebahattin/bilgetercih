@@ -48,4 +48,231 @@ class HomeController extends Controller {
         $this->view('footer');
     }
 
+    public function bursluluk() {
+        $model      = $this->model('BurslulukPublicModel');
+        $tableReady = $model->isTableReady();
+        $settings   = $model->getSettings();
+        $siniflar   = BurslulukPublicModel::SINIF_SECENEKLERI;
+        $canApply   = !empty($settings['can_apply']);
+
+        if (empty($_SESSION['bursluluk_pub_csrf'])) {
+            $_SESSION['bursluluk_pub_csrf'] = bin2hex(random_bytes(24));
+        }
+        if (!isset($_SESSION['bursluluk_verified_apps']) || !is_array($_SESSION['bursluluk_verified_apps'])) {
+            $_SESSION['bursluluk_verified_apps'] = [];
+        }
+
+        $activeTab     = (($_GET['sekme'] ?? '') === 'sorgula') ? 'sorgula' : 'basvuru';
+        $errors        = [];
+        $successMsg    = null;
+        $old           = [];
+        $cardApp       = null;
+        $lookupResults = null;
+        $lookupQuery   = '';
+        $isDuplicate   = false;
+
+        if (!empty($_SESSION['bursluluk_flash_success'])) {
+            $successMsg = (string) $_SESSION['bursluluk_flash_success'];
+            unset($_SESSION['bursluluk_flash_success']);
+        }
+
+        // Başvuru veya seans değişikliği sonrası yönlendirme ile gelen Sınav Giriş Kartı
+        if (!empty($_GET['kart']) && $tableReady) {
+            $kartNo = strtoupper(trim((string) $_GET['kart']));
+            if (in_array($kartNo, $_SESSION['bursluluk_verified_apps'], true)) {
+                $cardApp = $model->findByAppNo($kartNo);
+                if (!empty($_SESSION['bursluluk_last_dup']) && ($_SESSION['bursluluk_last_app'] ?? '') === $kartNo) {
+                    $isDuplicate = true;
+                }
+            }
+        }
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && $tableReady) {
+            $postedCsrf = (string) ($_POST['csrf_token'] ?? '');
+            $action     = (string) ($_POST['form_action'] ?? 'apply');
+
+            if (!hash_equals((string) $_SESSION['bursluluk_pub_csrf'], $postedCsrf)) {
+                $errors[] = 'Güvenlik doğrulaması başarısız oldu. Lütfen sayfayı yenileyip tekrar deneyin.';
+            } elseif ($action === 'lookup') {
+                $activeTab   = 'sorgula';
+                $lookupQuery = trim((string) ($_POST['lookup_query'] ?? ''));
+                if ($lookupQuery === '') {
+                    $errors[] = 'Lütfen TC Kimlik Numaranızı, Başvuru Numaranızı veya Veli/Öğrenci Telefon Numaranızı girin.';
+                } else {
+                    $lookupResults = $model->lookup($lookupQuery);
+                    if (empty($lookupResults)) {
+                        $errors[] = 'Girilen bilgilere ait aktif bir bursluluk başvurusu bulunamadı.';
+                    } else {
+                        foreach ($lookupResults as $r) {
+                            $ano = strtoupper((string) ($r['application_no'] ?? ''));
+                            if ($ano !== '' && !in_array($ano, $_SESSION['bursluluk_verified_apps'], true)) {
+                                $_SESSION['bursluluk_verified_apps'][] = $ano;
+                            }
+                        }
+                    }
+                }
+            } elseif ($action === 'change_session') {
+                $activeTab  = 'sorgula';
+                $targetNo   = strtoupper(trim((string) ($_POST['application_no'] ?? '')));
+                $newSeans   = trim((string) ($_POST['seans'] ?? ''));
+                $sessions   = is_array($settings['sessions'] ?? null) ? $settings['sessions'] : [];
+
+                if (!$canApply) {
+                    $errors[] = 'Başvuru süresi dolduğu veya başvurular kapalı olduğu için sınav günü/seans değişikliği yapılamamaktadır. Kurumumuzla iletişime geçebilirsiniz.';
+                } elseif ($targetNo === '' || !in_array($targetNo, $_SESSION['bursluluk_verified_apps'], true)) {
+                    $errors[] = 'Bu başvuru üzerinde değişiklik yapabilmek için lütfen önce Başvuru Sorgula ekranından kaydınızı doğrulayın.';
+                } elseif ($newSeans === '' || !in_array($newSeans, $sessions, true)) {
+                    $errors[] = 'Lütfen listeden geçerli bir sınav günü ve seansı seçin.';
+                } else {
+                    $existing = $model->findByAppNo($targetNo);
+                    if (!$existing || $existing['status'] === 'iptal') {
+                        $errors[] = 'Aktif başvuru kaydı bulunamadı.';
+                    } elseif ($existing['status'] === 'sinava_girdi') {
+                        $errors[] = 'Sınava girilmiş başvurunun seansı değiştirilemez.';
+                    } else {
+                        $model->updateSession((int) $existing['id'], $newSeans);
+                        $_SESSION['bursluluk_last_app']      = $targetNo;
+                        $_SESSION['bursluluk_last_dup']      = false;
+                        $_SESSION['bursluluk_flash_success'] = 'Sınav gün ve seansınız "' . $newSeans . '" olarak güncellendi. Yeni giriş belgeniz aşağıda hazırdır.';
+                        $base = defined('BASE_URL') ? BASE_URL : '';
+                        header('Location: ' . $base . '/bursluluk?kart=' . urlencode($targetNo));
+                        exit;
+                    }
+                }
+            } elseif ($action === 'apply') {
+                if (trim((string) ($_POST['website_url'] ?? '')) !== '') {
+                    $errors[] = 'Geçersiz istek.';
+                } elseif (!$canApply) {
+                    $errors[] = !empty($settings['is_deadline_passed'])
+                        ? 'Online bursluluk başvuru süresi dolmuştur. Bilgi için 0553 827 51 07 numarasından bize ulaşabilirsiniz.'
+                        : 'Online bursluluk başvuruları şu an kapalıdır. Bilgi için 0553 827 51 07 numarasından ulaşabilirsiniz.';
+                } else {
+                    $now = time();
+                    $recent = array_filter(
+                        $_SESSION['bursluluk_rate'] ?? [],
+                        static fn($ts) => ($now - (int) $ts) < 600
+                    );
+                    if (count($recent) >= 6) {
+                        $errors[] = 'Kısa süre içinde çok fazla başvuru gönderildi. Lütfen birkaç dakika sonra tekrar deneyin.';
+                    }
+
+                    $old = [
+                        'ad_soyad'        => trim((string) ($_POST['ad_soyad'] ?? '')),
+                        'tc_no'           => preg_replace('/\D+/', '', (string) ($_POST['tc_no'] ?? '')),
+                        'sinif'           => trim((string) ($_POST['sinif'] ?? '')),
+                        'okul_adi'        => trim((string) ($_POST['okul_adi'] ?? '')),
+                        'ogrenci_telefon' => trim((string) ($_POST['ogrenci_telefon'] ?? '')),
+                        'veli_ad_soyad'   => trim((string) ($_POST['veli_ad_soyad'] ?? '')),
+                        'veli_telefon'    => trim((string) ($_POST['veli_telefon'] ?? '')),
+                        'seans'           => trim((string) ($_POST['seans'] ?? '')),
+                        'notlar'          => trim((string) ($_POST['notlar'] ?? '')),
+                        'kvkk_onay'       => !empty($_POST['kvkk_onay']),
+                    ];
+
+                    if (mb_strlen($old['ad_soyad'], 'UTF-8') < 3) {
+                        $errors[] = 'Öğrenci Adı ve Soyadı zorunludur (en az 3 karakter).';
+                    }
+                    if (!array_key_exists($old['sinif'], $siniflar)) {
+                        $errors[] = 'Sınıf düzeyi seçimi zorunludur.';
+                    }
+                    if (mb_strlen($old['okul_adi'], 'UTF-8') < 2) {
+                        $errors[] = 'Okuduğu Okul bilgisi zorunludur.';
+                    }
+                    if (!BurslulukPublicModel::isValidTcNo($old['tc_no'])) {
+                        $errors[] = 'Geçerli bir 11 haneli TC Kimlik Numarası girilmesi zorunludur.';
+                    }
+
+                    $ogrDigits = BurslulukPublicModel::normalizePhone($old['ogrenci_telefon']);
+                    if (!preg_match('/^05\d{9}$/', $ogrDigits)) {
+                        $errors[] = 'Öğrenci Cep Telefonu zorunludur (örn. 05XX XXX XX XX).';
+                    }
+
+                    if (mb_strlen($old['veli_ad_soyad'], 'UTF-8') < 3) {
+                        $errors[] = 'Veli Adı ve Soyadı zorunludur (en az 3 karakter).';
+                    }
+
+                    $veliDigits = BurslulukPublicModel::normalizePhone($old['veli_telefon']);
+                    if (!preg_match('/^05\d{9}$/', $veliDigits)) {
+                        $errors[] = 'Veli Cep Telefonu zorunludur (örn. 05XX XXX XX XX).';
+                    }
+
+                    $sessions = is_array($settings['sessions'] ?? null) ? $settings['sessions'] : [];
+                    if ($old['seans'] === '' || (!empty($sessions) && !in_array($old['seans'], $sessions, true))) {
+                        $errors[] = 'Lütfen katılmak istediğiniz sınav günü ve seansını seçin.';
+                    }
+
+                    if (!$old['kvkk_onay']) {
+                        $errors[] = 'Başvuruyu tamamlamak için bilgilendirme ve iletişim onay kutusunu işaretlemeniz gerekir.';
+                    }
+
+                    if (empty($errors)) {
+                        try {
+                            // Aynı TC Kimlik No ile aktif başvuru varsa mükerrer kayıt açmadan mevcut kartı ve seans değiştirme ekranını aç
+                            $existing = $model->findActiveByTcNo($old['tc_no']);
+                            if ($existing) {
+                                $appNo = strtoupper((string) $existing['application_no']);
+                                if (!in_array($appNo, $_SESSION['bursluluk_verified_apps'], true)) {
+                                    $_SESSION['bursluluk_verified_apps'][] = $appNo;
+                                }
+                                $_SESSION['bursluluk_last_app'] = $appNo;
+                                $_SESSION['bursluluk_last_dup'] = true;
+                                $base = defined('BASE_URL') ? BASE_URL : '';
+                                header('Location: ' . $base . '/bursluluk?kart=' . urlencode($appNo));
+                                exit;
+                            }
+
+                            $created = $model->createApplication([
+                                'ad_soyad'        => mb_substr($old['ad_soyad'], 0, 150, 'UTF-8'),
+                                'tc_no'           => $old['tc_no'],
+                                'sinif'           => $old['sinif'],
+                                'okul_adi'        => mb_substr($old['okul_adi'], 0, 150, 'UTF-8'),
+                                'ogrenci_telefon' => BurslulukPublicModel::formatPhone($ogrDigits),
+                                'veli_ad_soyad'   => mb_substr($old['veli_ad_soyad'], 0, 150, 'UTF-8'),
+                                'veli_telefon'    => BurslulukPublicModel::formatPhone($veliDigits),
+                                'seans'           => mb_substr($old['seans'], 0, 120, 'UTF-8'),
+                                'notlar'          => mb_substr($old['notlar'], 0, 500, 'UTF-8'),
+                                'ip_address'      => substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45),
+                            ]);
+
+                            $appNo = strtoupper((string) $created['application_no']);
+                            $recent[] = $now;
+                            $_SESSION['bursluluk_rate'] = array_values($recent);
+                            if (!in_array($appNo, $_SESSION['bursluluk_verified_apps'], true)) {
+                                $_SESSION['bursluluk_verified_apps'][] = $appNo;
+                            }
+                            $_SESSION['bursluluk_last_app'] = $appNo;
+                            $_SESSION['bursluluk_last_dup'] = false;
+
+                            $base = defined('BASE_URL') ? BASE_URL : '';
+                            header('Location: ' . $base . '/bursluluk?kart=' . urlencode($appNo));
+                            exit;
+                        } catch (Throwable $e) {
+                            error_log('Public bursluluk apply error: ' . $e->getMessage());
+                            $errors[] = 'Başvuru kaydedilirken geçici bir hata oluştu. Lütfen tekrar deneyin veya 0553 827 51 07 numarasından bize ulaşın.';
+                        }
+                    }
+                }
+            }
+        }
+
+        $data = [
+            'tableReady'    => $tableReady,
+            'settings'      => $settings,
+            'siniflar'      => $siniflar,
+            'csrfToken'     => $_SESSION['bursluluk_pub_csrf'],
+            'activeTab'     => $activeTab,
+            'errors'        => $errors,
+            'successMsg'    => $successMsg,
+            'old'           => $old,
+            'cardApp'       => $cardApp,
+            'isDuplicate'   => $isDuplicate,
+            'lookupResults' => $lookupResults,
+            'lookupQuery'   => $lookupQuery,
+        ];
+
+        $this->view('header');
+        $this->view('bursluluk', $data);
+        $this->view('footer');
+    }
+
 } // Bütün fonksiyonlar bu kapanış parantezinin İÇİNDE yer almalıdır.

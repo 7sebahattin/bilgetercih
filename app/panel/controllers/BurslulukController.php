@@ -2177,6 +2177,447 @@ class BurslulukController extends PanelController
     }
 
     // ================================================================
+    // ================================================================
+    // 10. ONLİNE BURSLULUK BAŞVURULARI (/panel/bursluluk/basvurular)
+    //     Eski bursluluk DB'sinden veri çekmez; tamamen yeni dönem
+    //     bursluluk başvuru ve seans yoğunluk yönetimidir.
+    // ================================================================
+
+    private function bursApplicationsTableExists(PDO $mainDb): bool
+    {
+        try {
+            $st = $mainDb->query("SHOW TABLES LIKE 'bursluluk_applications'");
+            return $st && $st->fetchColumn() !== false;
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    private function loadPublicBurslulukSettings(PDO $mainDb): array
+    {
+        $cfg = [
+            'open'     => '1',
+            'title'    => 'Bilge Tercih Ücretsiz Bursluluk Sınavı',
+            'date'     => 'Sınav 2 gün boyunca 4 seansta yapılacaktır. Size en uygun gün ve seansı seçebilirsiniz.',
+            'deadline' => '',
+            'sessions' => "1. Gün — Cumartesi 10:00 (1. Seans)\n1. Gün — Cumartesi 14:00 (2. Seans)\n2. Gün — Pazar 10:00 (3. Seans)\n2. Gün — Pazar 14:00 (4. Seans)",
+            'note'     => 'Sınav ücretsizdir. Sınav saatinden en az 20 dakika önce kimlik belgeniz ve sınav giriş kartınızla kurumumuzda hazır bulunmanız rica olunur.',
+        ];
+        try {
+            $rows = $mainDb->query("
+                SELECT setting_key, setting_value
+                FROM system_settings
+                WHERE setting_key IN (
+                    'bursluluk_applications_open',
+                    'bursluluk_exam_title',
+                    'bursluluk_exam_date',
+                    'bursluluk_application_deadline',
+                    'bursluluk_exam_sessions',
+                    'bursluluk_exam_note'
+                )
+            ")->fetchAll(PDO::FETCH_KEY_PAIR);
+
+            if (array_key_exists('bursluluk_applications_open', $rows)) {
+                $cfg['open'] = (string) $rows['bursluluk_applications_open'];
+            }
+            if (array_key_exists('bursluluk_exam_title', $rows)) {
+                $cfg['title'] = (string) $rows['bursluluk_exam_title'];
+            }
+            if (array_key_exists('bursluluk_exam_date', $rows)) {
+                $cfg['date'] = (string) $rows['bursluluk_exam_date'];
+            }
+            if (array_key_exists('bursluluk_application_deadline', $rows)) {
+                $cfg['deadline'] = (string) $rows['bursluluk_application_deadline'];
+            }
+            if (array_key_exists('bursluluk_exam_sessions', $rows)) {
+                $cfg['sessions'] = (string) $rows['bursluluk_exam_sessions'];
+            }
+            if (array_key_exists('bursluluk_exam_note', $rows)) {
+                $cfg['note'] = (string) $rows['bursluluk_exam_note'];
+            }
+        } catch (Throwable $ignore) {
+        }
+        return $cfg;
+    }
+
+    private function parseSessionLines(string $raw): array
+    {
+        $lines = preg_split('/\r\n|\r|\n/', $raw);
+        return array_values(array_filter(array_map('trim', is_array($lines) ? $lines : []), fn($v) => $v !== ''));
+    }
+
+    private function buildApplicationsFilterSql(array $get): array
+    {
+        $sinif  = trim((string) ($get['sinif'] ?? ''));
+        $status = trim((string) ($get['status'] ?? ''));
+        $seans  = trim((string) ($get['seans'] ?? ''));
+        $q      = trim((string) ($get['q'] ?? ''));
+
+        $where  = ['1=1'];
+        $params = [];
+
+        if ($sinif !== '') {
+            $where[]  = 'sinif = ?';
+            $params[] = $sinif;
+        }
+        if ($status !== '' && in_array($status, ['yeni', 'onaylandi', 'sinava_girdi', 'iptal'], true)) {
+            $where[]  = 'status = ?';
+            $params[] = $status;
+        }
+        if ($seans !== '') {
+            $where[]  = 'seans = ?';
+            $params[] = $seans;
+        }
+        if ($q !== '') {
+            $like     = '%' . $q . '%';
+            $where[]  = '(ad_soyad LIKE ? OR veli_ad_soyad LIKE ? OR veli_telefon LIKE ? OR ogrenci_telefon LIKE ? OR application_no LIKE ? OR okul_adi LIKE ? OR tc_no LIKE ?)';
+            $params[] = $like;
+            $params[] = $like;
+            $params[] = $like;
+            $params[] = $like;
+            $params[] = $like;
+            $params[] = $like;
+            $params[] = $like;
+        }
+
+        return [
+            'where'  => implode(' AND ', $where),
+            'params' => $params,
+            'filters' => [
+                'sinif'  => $sinif,
+                'status' => $status,
+                'seans'  => $seans,
+                'q'      => $q,
+            ],
+        ];
+    }
+
+    public function applications(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_read', self::STAFF_ROLES);
+
+        $mainDb         = Database::getInstance()->getConnection();
+        $tableReady     = $this->bursApplicationsTableExists($mainDb);
+        $settings       = $this->loadPublicBurslulukSettings($mainDb);
+        $activeSessions = $this->parseSessionLines((string) ($settings['sessions'] ?? ''));
+
+        $applications  = [];
+        $stats         = ['total' => 0, 'aktif' => 0, 'today' => 0, 'sinava_girdi' => 0];
+        $sessionCounts = [];
+        $classCounts   = [];
+        $seansList     = $activeSessions;
+        $filters       = ['sinif' => '', 'status' => '', 'seans' => '', 'q' => ''];
+
+        foreach ($activeSessions as $sn) {
+            $sessionCounts[$sn] = 0;
+        }
+
+        if ($tableReady) {
+            $f       = $this->buildApplicationsFilterSql($_GET);
+            $filters = $f['filters'];
+
+            $stmt = $mainDb->prepare("
+                SELECT * FROM bursluluk_applications
+                WHERE {$f['where']}
+                ORDER BY created_at DESC, id DESC
+            ");
+            $stmt->execute($f['params']);
+            $applications = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+            $statRow = $mainDb->query("
+                SELECT
+                    COUNT(*) AS total,
+                    SUM(CASE WHEN status <> 'iptal' THEN 1 ELSE 0 END) AS aktif,
+                    SUM(CASE WHEN DATE(created_at) = CURDATE() AND status <> 'iptal' THEN 1 ELSE 0 END) AS today,
+                    SUM(CASE WHEN status = 'sinava_girdi' THEN 1 ELSE 0 END) AS sinava_girdi
+                FROM bursluluk_applications
+            ")->fetch(PDO::FETCH_ASSOC);
+
+            if ($statRow) {
+                $stats = [
+                    'total'        => (int) ($statRow['total'] ?? 0),
+                    'aktif'        => (int) ($statRow['aktif'] ?? 0),
+                    'today'        => (int) ($statRow['today'] ?? 0),
+                    'sinava_girdi' => (int) ($statRow['sinava_girdi'] ?? 0),
+                ];
+            }
+
+            $sRows = $mainDb->query("
+                SELECT seans, COUNT(*) AS cnt
+                FROM bursluluk_applications
+                WHERE status <> 'iptal' AND seans IS NOT NULL AND seans <> ''
+                GROUP BY seans
+            ")->fetchAll(PDO::FETCH_ASSOC);
+
+            foreach ($sRows as $sr) {
+                $sn = (string) $sr['seans'];
+                $sessionCounts[$sn] = (int) $sr['cnt'];
+                if (!in_array($sn, $seansList, true)) {
+                    $seansList[] = $sn;
+                }
+            }
+
+            $cRows = $mainDb->query("
+                SELECT sinif, COUNT(*) AS cnt
+                FROM bursluluk_applications
+                WHERE status <> 'iptal'
+                GROUP BY sinif
+            ")->fetchAll(PDO::FETCH_ASSOC);
+
+            foreach ($cRows as $cr) {
+                $classCounts[(string) $cr['sinif']] = (int) $cr['cnt'];
+            }
+        }
+
+        $this->view('bursluluk/applications', [
+            'page_title'     => 'Bursluluk — Online Başvurular',
+            'extra_css'      => $this->extraCss(),
+            'burs_tab'       => 'applications',
+            'is_burs_admin'  => $this->isBursAdmin(),
+            'can_modify'     => $this->canModifyInterview(),
+            'tableReady'     => $tableReady,
+            'settings'       => $settings,
+            'activeSessions' => $activeSessions,
+            'sessionCounts'  => $sessionCounts,
+            'classCounts'    => $classCounts,
+            'applications'   => $applications,
+            'stats'          => $stats,
+            'filters'        => $filters,
+            'seansList'      => $seansList,
+            'sinifList'      => ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM'],
+        ]);
+    }
+
+    public function exportApplicationsCsv(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_read', self::STAFF_ROLES);
+
+        $mainDb = Database::getInstance()->getConnection();
+        if (!$this->bursApplicationsTableExists($mainDb)) {
+            $this->flash('error', 'bursluluk_applications tablosu henüz oluşturulmamış.');
+            $this->redirect('/panel/bursluluk/basvurular');
+        }
+
+        $f    = $this->buildApplicationsFilterSql($_GET);
+        $stmt = $mainDb->prepare("
+            SELECT application_no, ad_soyad, tc_no, sinif, okul_adi, ogrenci_telefon,
+                   veli_ad_soyad, veli_telefon, seans, status, notlar, created_at, updated_at
+            FROM bursluluk_applications
+            WHERE {$f['where']}
+            ORDER BY seans ASC, sinif ASC, ad_soyad ASC
+        ");
+        $stmt->execute($f['params']);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $filename = 'bursluluk_yeni_basvurular_' . date('Ymd_His') . '.csv';
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        echo "\xEF\xBB\xBF";
+
+        $out = fopen('php://output', 'w');
+        fputcsv($out, [
+            'Başvuru No', 'Öğrenci Ad Soyad', 'TC Kimlik No', 'Sınıf', 'Okuduğu Okul',
+            'Öğrenci Telefon', 'Veli Ad Soyad', 'Veli Telefon', 'Sınav Günü & Seansı',
+            'Durum', 'Notlar', 'Başvuru Tarihi', 'Son Güncelleme',
+        ], ';');
+
+        foreach ($rows as $r) {
+            fputcsv($out, [
+                $r['application_no'],
+                $r['ad_soyad'],
+                $r['tc_no'],
+                $r['sinif'],
+                $r['okul_adi'],
+                $r['ogrenci_telefon'],
+                $r['veli_ad_soyad'],
+                $r['veli_telefon'],
+                $r['seans'],
+                $r['status'],
+                $r['notlar'],
+                $r['created_at'],
+                $r['updated_at'],
+            ], ';');
+        }
+        fclose($out);
+        exit;
+    }
+
+    public function saveApplicationSettings(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
+        CSRF::verifyOrFail();
+
+        $mainDb   = Database::getInstance()->getConnection();
+        $open     = !empty($_POST['bursluluk_applications_open']) ? '1' : '0';
+        $title    = trim((string) ($_POST['bursluluk_exam_title'] ?? ''));
+        $date     = trim((string) ($_POST['bursluluk_exam_date'] ?? ''));
+        $deadline = trim((string) ($_POST['bursluluk_application_deadline'] ?? ''));
+        $seans    = trim((string) ($_POST['bursluluk_exam_sessions'] ?? ''));
+        $note     = trim((string) ($_POST['bursluluk_exam_note'] ?? ''));
+
+        if ($deadline !== '') {
+            $deadline = str_replace('T', ' ', $deadline);
+            if (strlen($deadline) === 16) {
+                $deadline .= ':00';
+            }
+        }
+
+        $items = [
+            'bursluluk_applications_open'    => [$open, 'Bursluluk Başvuruları Açık', 'checkbox'],
+            'bursluluk_exam_title'           => [$title !== '' ? $title : 'Bilge Tercih Ücretsiz Bursluluk Sınavı', 'Bursluluk Sınavı Başlığı', 'text'],
+            'bursluluk_exam_date'            => [$date, 'Bursluluk Sınavı Tarih / Bilgilendirme', 'text'],
+            'bursluluk_application_deadline' => [$deadline, 'Son Başvuru ve Seans Değiştirme Tarihi', 'text'],
+            'bursluluk_exam_sessions'        => [$seans, 'Sınav Günleri ve Seansları', 'textarea'],
+            'bursluluk_exam_note'            => [$note, 'Sınav Giriş Belgesi Notu', 'textarea'],
+        ];
+
+        try {
+            $cols   = $mainDb->query("SHOW COLUMNS FROM system_settings")->fetchAll(PDO::FETCH_COLUMN);
+            $chk    = $mainDb->prepare("SELECT COUNT(*) FROM system_settings WHERE setting_key = ?");
+            $upd    = $mainDb->prepare("UPDATE system_settings SET setting_value = ? WHERE setting_key = ?");
+
+            foreach ($items as $key => [$val, $label, $type]) {
+                $chk->execute([$key]);
+                if ((int) $chk->fetchColumn() > 0) {
+                    $upd->execute([$val, $key]);
+                } else {
+                    $data = [
+                        'setting_key'   => $key,
+                        'setting_value' => $val,
+                        'setting_group' => 'bursluluk',
+                        'label'         => $label,
+                        'input_type'    => $type,
+                        'is_secret'     => 0,
+                    ];
+                    $insCols = [];
+                    $insVals = [];
+                    foreach ($data as $c => $v) {
+                        if (in_array($c, $cols, true)) {
+                            $insCols[] = "`{$c}`";
+                            $insVals[] = $v;
+                        }
+                    }
+                    if (!empty($insCols)) {
+                        $ph = implode(', ', array_fill(0, count($insCols), '?'));
+                        $mainDb->prepare('INSERT INTO system_settings (' . implode(', ', $insCols) . ") VALUES ({$ph})")->execute($insVals);
+                    }
+                }
+            }
+
+            if (class_exists('AuditService')) {
+                AuditService::log('BURSLULUK_SETTINGS_UPDATE', 'bursluluk', 'system_settings', null, null, [
+                    'open'     => $open,
+                    'title'    => $title,
+                    'deadline' => $deadline,
+                ]);
+            }
+
+            $this->flash('success', 'Online bursluluk başvuru ve seans ayarları güncellendi.');
+        } catch (Throwable $e) {
+            error_log('saveApplicationSettings error: ' . $e->getMessage());
+            $this->flash('error', 'Ayarlar kaydedilirken hata oluştu: ' . $e->getMessage());
+        }
+
+        $this->redirect('/panel/bursluluk/basvurular');
+    }
+
+    public function updateApplicationStatus(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_update', self::ACTION_ROLES);
+        CSRF::verifyOrFail();
+
+        $id     = (int) ($params['id'] ?? 0);
+        $status = trim((string) ($_POST['status'] ?? ''));
+        $valid  = ['yeni', 'onaylandi', 'sinava_girdi', 'iptal'];
+
+        if ($id <= 0 || !in_array($status, $valid, true)) {
+            $this->flash('error', 'Geçersiz başvuru veya durum.');
+            $this->redirect('/panel/bursluluk/basvurular');
+        }
+
+        $mainDb = Database::getInstance()->getConnection();
+        $st     = $mainDb->prepare("SELECT * FROM bursluluk_applications WHERE id = ? LIMIT 1");
+        $st->execute([$id]);
+        $app = $st->fetch(PDO::FETCH_ASSOC);
+
+        if (!$app) {
+            $this->flash('error', 'Başvuru kaydı bulunamadı.');
+            $this->redirect('/panel/bursluluk/basvurular');
+        }
+
+        $mainDb->prepare("UPDATE bursluluk_applications SET status = ? WHERE id = ?")->execute([$status, $id]);
+
+        if (class_exists('AuditService')) {
+            AuditService::log('BURSLULUK_APP_STATUS', 'bursluluk', 'bursluluk_applications', $id, ['status' => $app['status']], ['status' => $status]);
+        }
+
+        $this->flash('success', $app['ad_soyad'] . ' başvuru durumu güncellendi.');
+        $this->redirect('/panel/bursluluk/basvurular');
+    }
+
+    public function updateApplicationSession(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_update', self::ACTION_ROLES);
+        CSRF::verifyOrFail();
+
+        $id       = (int) ($params['id'] ?? 0);
+        $newSeans = trim((string) ($_POST['seans'] ?? ''));
+
+        if ($id <= 0 || $newSeans === '') {
+            $this->flash('error', 'Geçersiz başvuru veya seans.');
+            $this->redirect('/panel/bursluluk/basvurular');
+        }
+
+        $mainDb = Database::getInstance()->getConnection();
+        $st     = $mainDb->prepare("SELECT * FROM bursluluk_applications WHERE id = ? LIMIT 1");
+        $st->execute([$id]);
+        $app = $st->fetch(PDO::FETCH_ASSOC);
+
+        if (!$app) {
+            $this->flash('error', 'Başvuru kaydı bulunamadı.');
+            $this->redirect('/panel/bursluluk/basvurular');
+        }
+
+        $mainDb->prepare("UPDATE bursluluk_applications SET seans = ?, updated_at = NOW() WHERE id = ?")
+            ->execute([mb_substr($newSeans, 0, 120, 'UTF-8'), $id]);
+
+        if (class_exists('AuditService')) {
+            AuditService::log('BURSLULUK_APP_SESSION', 'bursluluk', 'bursluluk_applications', $id, ['seans' => $app['seans']], ['seans' => $newSeans]);
+        }
+
+        $this->flash('success', $app['ad_soyad'] . ' sınav seansı "' . $newSeans . '" olarak güncellendi.');
+        $this->redirect('/panel/bursluluk/basvurular');
+    }
+
+    public function deleteApplication(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_delete', self::ADMIN_ROLES);
+        CSRF::verifyOrFail();
+
+        $id     = (int) ($params['id'] ?? 0);
+        $mainDb = Database::getInstance()->getConnection();
+        $st     = $mainDb->prepare("SELECT * FROM bursluluk_applications WHERE id = ? LIMIT 1");
+        $st->execute([$id]);
+        $app = $st->fetch(PDO::FETCH_ASSOC);
+
+        if (!$app) {
+            $this->flash('error', 'Başvuru kaydı bulunamadı.');
+            $this->redirect('/panel/bursluluk/basvurular');
+        }
+
+        $mainDb->prepare("DELETE FROM bursluluk_applications WHERE id = ?")->execute([$id]);
+
+        if (class_exists('AuditService')) {
+            AuditService::log('BURSLULUK_APP_DELETE', 'bursluluk', 'bursluluk_applications', $id, [
+                'application_no' => $app['application_no'],
+                'ad_soyad'       => $app['ad_soyad'],
+            ], null);
+        }
+
+        $this->flash('success', $app['ad_soyad'] . ' (' . $app['application_no'] . ') başvurusu silindi.');
+        $this->redirect('/panel/bursluluk/basvurular');
+    }
+
     // PRIVATE HELPERS (XLSX Reader)
     // ================================================================
     private function normalizeHeader(string $str): string

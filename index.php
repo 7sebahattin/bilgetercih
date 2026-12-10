@@ -26,6 +26,8 @@ if ($url == 'anasayfa' || $url == '') {
     $controller->iletisim();
 } elseif ($url == 'sinav') {
     $controller->sinav();
+} elseif ($url == 'bursluluk' || str_starts_with($url, 'bursluluk/')) {
+    $controller->bursluluk();
 } else {
     echo "Sayfa bulunamadı.";
 }

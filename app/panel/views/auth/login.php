@@ -9,10 +9,10 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Bilge Tercih">
     <title>Giriş Yap — Bilge Tercih Panel</title>
-    <link rel="icon" type="image/png" href="<?= $base ?? '' ?>/assets/icons/icon-192.png">
-    <link rel="shortcut icon" type="image/png" href="<?= $base ?? '' ?>/assets/icons/icon-192.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="<?= $base ?? '' ?>/assets/icons/apple-touch-icon-180.png">
-    <link rel="manifest" href="<?= $base ?? '' ?>/manifest.json">
+    <link rel="icon" type="image/png" href="<?= $base ?? '' ?>/assets/icons/icon-192.png?v=2">
+    <link rel="shortcut icon" type="image/png" href="<?= $base ?? '' ?>/assets/icons/icon-192.png?v=2">
+    <link rel="apple-touch-icon" sizes="180x180" href="<?= $base ?? '' ?>/assets/icons/apple-touch-icon-180.png?v=2">
+    <link rel="manifest" href="<?= $base ?? '' ?>/manifest.json?v=2">
     <style>
         /* ── Reset & Base ─────────────────────────────────── */
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }

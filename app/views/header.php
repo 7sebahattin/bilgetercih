@@ -151,6 +151,7 @@
                 <li><a href="<?= $b ?>/anasayfa#yorumlar">Yorumlar</a></li>
                 <li><a href="<?= $b ?>/galeri">Galeri</a></li>
                 <li><a href="<?= $b ?>/iletisim">İletişim</a></li>
+                <li><a href="<?= $b ?>/bursluluk" style="background:linear-gradient(135deg,#8B1538,#b11d49);color:#fff;padding:8px 14px;border-radius:6px;font-weight:800;box-shadow:0 4px 10px rgba(139,21,56,0.4);">🎓 Bursluluk</a></li>
                 <li><a href="<?= $b ?>/?url=sinav" style="color:#e07b00;font-weight:bold;">Sınavlar</a></li>
                 <li><a href="<?= $b ?>/panel/giris" style="background-color:var(--sari);color:var(--lacivert);padding:8px 15px;border-radius:5px;font-weight:800;box-shadow:0 4px 10px rgba(244,196,48,0.4);">Giriş</a></li>
             </ul>
@@ -173,6 +174,7 @@
         <div class="modal-kutu">
             <button class="modal-kapat" onclick="menuyuKapat()">×</button>
             <h3 style="color: var(--lacivert); margin-bottom: 10px; margin-left: 5px;">Hızlı Menü</h3>
+            <a href="<?= $b ?>/bursluluk" style="background:linear-gradient(135deg,#8B1538,#b11d49);color:#fff;justify-content:center;font-size:1.15rem;box-shadow:0 5px 15px rgba(139,21,56,0.35);"><span>🎓</span> Bursluluk Başvurusu</a>
             <a href="<?= $b ?>/anasayfa#yorumlar"><span>⭐</span> Yorumlar</a>
             <a href="<?= $b ?>/iletisim"><span>📍</span> İletişim Bilgileri</a>
             <a href="<?= $b ?>/galeri"><span>🖼️</span> Galeri</a>
