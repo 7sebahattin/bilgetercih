@@ -3,6 +3,7 @@ $base           = defined('APP_BASE') ? APP_BASE : '';
 $isAdmin        = !empty($is_burs_admin);
 $canMod         = !empty($can_modify);
 $tableReady     = !empty($tableReady);
+$roomsReady     = !empty($roomsReady);
 $settings       = $settings ?? [];
 $activeSessions = $activeSessions ?? [];
 $sessionCounts  = $sessionCounts ?? [];
@@ -119,13 +120,38 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                     </div>
                     <div class="burs-fg" style="margin-bottom:14px">
                         <label>Tarih / Üst Duyuru Metni</label>
-                        <input type="text" name="bursluluk_exam_date"
+                        <input type="text" name="bursluluk_exam_date" id="btbExamDateText"
                                value="<?= htmlspecialchars((string) ($settings['date'] ?? '')) ?>">
+                    </div>
+                    <div style="background:#f8fafc;border:1.5px solid #cbd5e1;border-radius:12px;padding:14px;margin-bottom:14px">
+                        <div style="font-size:12px;font-weight:800;color:#1A2B4C;margin-bottom:10px;text-transform:uppercase;letter-spacing:.5px">
+                            &#128197; Sınav Gün Tarihleri (Hangi Cumartesi / Hangi Pazar?)
+                        </div>
+                        <div class="burs-form-grid" style="align-items:end">
+                            <div class="burs-fg" style="margin:0">
+                                <label>1. Sınav Günü Tarihi</label>
+                                <input type="date" name="bursluluk_exam_day1" id="btbExamDay1"
+                                       value="<?= htmlspecialchars((string) ($settings['exam_day1'] ?? '')) ?>">
+                            </div>
+                            <div class="burs-fg" style="margin:0">
+                                <label>2. Sınav Günü Tarihi</label>
+                                <input type="date" name="bursluluk_exam_day2" id="btbExamDay2"
+                                       value="<?= htmlspecialchars((string) ($settings['exam_day2'] ?? '')) ?>">
+                            </div>
+                            <div class="burs-fg" style="margin:0">
+                                <button type="button" onclick="btbGenerateSessionsFromDates()" class="burs-btn burs-btn-blue" style="width:100%">
+                                    &#128197; Tarihlerden 4 Seansı Otomatik Oluştur
+                                </button>
+                            </div>
+                        </div>
+                        <div style="font-size:11.5px;color:#64748b;margin-top:8px">
+                            İpucu: 1. Gün ve 2. Gün tarihlerini seçip butona basarsanız seans listesi gerçek tarih ve gün adıyla (örn. <em>18 Nisan 2026 Cumartesi — 10:00 (1. Seans)</em>) otomatik dolar. Yoğunluğa göre alta yeni satır ekleyerek ek seans açabilirsiniz.
+                        </div>
                     </div>
                     <div class="burs-form-grid" style="margin-bottom:14px">
                         <div class="burs-fg">
-                            <label>Sınav Günleri ve Seansları (Her satır 1 seans — yoğunluğa göre yeni satır ekleyerek ek seans açabilirsiniz)</label>
-                            <textarea name="bursluluk_exam_sessions" rows="6"><?= htmlspecialchars((string) ($settings['sessions'] ?? '')) ?></textarea>
+                            <label>Sınav Günleri ve Seansları (Her satır 1 seans)</label>
+                            <textarea name="bursluluk_exam_sessions" id="btbSessionsTextarea" rows="6"><?= htmlspecialchars((string) ($settings['sessions'] ?? '')) ?></textarea>
                         </div>
                         <div class="burs-fg">
                             <label>Sınav Giriş Belgesi Hatırlatma Notu</label>
@@ -133,10 +159,16 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                         </div>
                     </div>
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-                        <label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer">
-                            <input type="checkbox" name="bursluluk_applications_open" value="1" <?= (($settings['open'] ?? '1') === '1') ? 'checked' : '' ?> style="width:18px;height:18px">
-                            Online bursluluk başvuruları ve seans değişikliği AÇIK olsun
-                        </label>
+                        <div style="display:flex;flex-direction:column;gap:8px">
+                            <label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer">
+                                <input type="checkbox" name="bursluluk_applications_open" value="1" <?= (($settings['open'] ?? '1') === '1') ? 'checked' : '' ?> style="width:18px;height:18px">
+                                Online bursluluk başvuruları ve seans değişikliği AÇIK olsun
+                            </label>
+                            <label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;color:#6d28d9">
+                                <input type="checkbox" name="bursluluk_rooms_published" value="1" <?= (($settings['rooms_published'] ?? '0') === '1') ? 'checked' : '' ?> style="width:18px;height:18px">
+                                &#128226; Sınav salon ve sıra bilgileri halka açık sayfada DUYURULSUN
+                            </label>
+                        </div>
                         <button type="submit" class="burs-btn burs-btn-green">Ayarları Kaydet</button>
                     </div>
                 </form>
@@ -263,6 +295,9 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                                     <th>Öğrenci, TC &amp; Okul</th>
                                     <th>Veli &amp; İletişim</th>
                                     <th>Sınav Günü &amp; Seansı</th>
+                                    <?php if ($roomsReady): ?>
+                                        <th>Salon / Sıra</th>
+                                    <?php endif; ?>
                                     <th>Durum</th>
                                     <?php if ($isAdmin): ?>
                                         <th class="no-print">Sil</th>
@@ -336,6 +371,20 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                                             </span>
                                         <?php endif; ?>
                                     </td>
+                                    <?php if ($roomsReady): ?>
+                                    <td data-label="Salon / Sıra">
+                                        <?php if (!empty($a['room_name'])): ?>
+                                            <div style="font-size:12px;font-weight:800;color:#1A2B4C">
+                                                <?= htmlspecialchars((string) $a['room_floor']) ?> &bull; <?= htmlspecialchars((string) $a['room_name']) ?>
+                                            </div>
+                                            <div style="font-size:11.5px;font-weight:700;color:#8B1538">
+                                                Sıra #<?= (int) ($a['seat_no'] ?? 0) ?>
+                                            </div>
+                                        <?php else: ?>
+                                            <span style="font-size:11.5px;color:#94a3b8">Atanmadı</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <?php endif; ?>
                                     <td data-label="Durum">
                                         <?php if ($canMod): ?>
                                             <form method="POST" action="<?= $base ?>/panel/bursluluk/basvuru/<?= $aid ?>/durum" style="margin:0" class="no-print">
@@ -394,6 +443,48 @@ function btbCopyLink(url) {
         });
     } else {
         prompt('Başvuru linkini kopyalayın:', url);
+    }
+}
+
+function btbFormatTrDate(isoStr) {
+    if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return '';
+    var parts = isoStr.split('-');
+    var d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+    var months = ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
+    var days   = ['Pazar','Pazartesi','Salı','Çarşamba','Perşembe','Cuma','Cumartesi'];
+    return d.getDate() + ' ' + months[d.getMonth()] + ' ' + d.getFullYear() + ' ' + days[d.getDay()];
+}
+
+function btbGenerateSessionsFromDates() {
+    var d1 = (document.getElementById('btbExamDay1') || {}).value || '';
+    var d2 = (document.getElementById('btbExamDay2') || {}).value || '';
+    if (!d1 && !d2) {
+        alert('Lütfen önce 1. Sınav Günü (ve varsa 2. Sınav Günü) tarihini seçin.');
+        return;
+    }
+    var lines = [];
+    var n = 1;
+    if (d1) {
+        var f1 = btbFormatTrDate(d1);
+        lines.push(f1 + ' — 10:00 (' + (n++) + '. Seans)');
+        lines.push(f1 + ' — 14:00 (' + (n++) + '. Seans)');
+    }
+    if (d2) {
+        var f2 = btbFormatTrDate(d2);
+        lines.push(f2 + ' — 10:00 (' + (n++) + '. Seans)');
+        lines.push(f2 + ' — 14:00 (' + (n++) + '. Seans)');
+    }
+    var ta = document.getElementById('btbSessionsTextarea');
+    if (ta) {
+        ta.value = lines.join('\n');
+    }
+    var dtInput = document.getElementById('btbExamDateText');
+    if (dtInput) {
+        if (d1 && d2) {
+            dtInput.value = 'Sınav ' + btbFormatTrDate(d1) + ' ve ' + btbFormatTrDate(d2) + ' tarihlerinde 4 seansta yapılacaktır. Size uygun gün ve seansı seçebilirsiniz.';
+        } else {
+            dtInput.value = 'Sınav ' + btbFormatTrDate(d1 || d2) + ' tarihinde yapılacaktır. Size uygun seansı seçebilirsiniz.';
+        }
     }
 }
 </script>

@@ -240,6 +240,14 @@ Router::post('/panel/bursluluk/basvurular/ayarlar',     'BurslulukController@sav
 Router::post('/panel/bursluluk/basvuru/{id}/durum',     'BurslulukController@updateApplicationStatus', $bursAction);
 Router::post('/panel/bursluluk/basvuru/{id}/seans',     'BurslulukController@updateApplicationSession', $bursAction);
 Router::post('/panel/bursluluk/basvuru/{id}/sil',       'BurslulukController@deleteApplication',$bursAdmin);
+Router::get( '/panel/bursluluk/salonlar',               'BurslulukController@rooms',            $bursStaff);
+Router::post('/panel/bursluluk/salonlar/ekle',          'BurslulukController@storeRoom',        $bursAdmin);
+Router::post('/panel/bursluluk/salonlar/{id}/guncelle', 'BurslulukController@updateRoom',       $bursAdmin);
+Router::post('/panel/bursluluk/salonlar/{id}/sil',      'BurslulukController@deleteRoom',       $bursAdmin);
+Router::post('/panel/bursluluk/salonlar/otomatik-dagit','BurslulukController@autoAssignRooms',  $bursAdmin);
+Router::post('/panel/bursluluk/salonlar/temizle',       'BurslulukController@clearRoomAssignments', $bursAdmin);
+Router::post('/panel/bursluluk/salonlar/yayinla',       'BurslulukController@toggleRoomsPublish',   $bursAdmin);
+Router::get( '/panel/bursluluk/salonlar/{id}/yazdir',   'BurslulukController@printRoomList',    $bursStaff);
 Router::get( '/panel/bursluluk/ara',                    'BurslulukController@search',           $bursStaff);
 Router::get( '/panel/bursluluk/raporlar',               'BurslulukController@reports',          $bursStaff);
 Router::get( '/panel/bursluluk/ogrenciler',             'BurslulukController@students',         $bursAdmin);

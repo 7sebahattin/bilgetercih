@@ -16,9 +16,11 @@ $lookupQuery   = (string) ($data['lookupQuery'] ?? '');
 
 $examTitle        = (string) ($settings['title'] ?? 'Bilge Tercih Ücretsiz Bursluluk Sınavı');
 $examDate         = (string) ($settings['date'] ?? '');
+$examDatesLabel   = (string) ($settings['exam_dates_label'] ?? '');
 $deadlineTs       = $settings['deadline_ts'] ?? null;
 $isDeadlinePassed = !empty($settings['is_deadline_passed']);
 $canApply         = !empty($settings['can_apply']);
+$roomsPublished   = !empty($settings['rooms_published']);
 $sessions         = is_array($settings['sessions'] ?? null) ? $settings['sessions'] : [];
 $examNote         = (string) ($settings['note'] ?? '');
 
@@ -561,15 +563,25 @@ $statusBadge = static function (string $status): array {
             <?= htmlspecialchars($examDate) ?>
         </p>
         <div class="btb-pills">
+            <?php if ($examDatesLabel !== ''): ?>
+                <span class="btb-pill btb-pill-warn">📅 Sınav Tarihleri: <?= htmlspecialchars($examDatesLabel) ?></span>
+            <?php endif; ?>
             <span class="btb-pill">🏆 %100'e Varan Eğitim Bursu</span>
-            <span class="btb-pill">🗓️ 2 Gün &bull; <?= count($sessions) ?> Seans Seçeneği</span>
-            <span class="btb-pill">🔄 Başvuru Süresince Seans Değişikliği</span>
+            <span class="btb-pill">🗓️ <?= count($sessions) ?> Seans Seçeneği</span>
             <?php if ($deadlineTs): ?>
                 <span class="btb-pill btb-pill-warn">
                     ⏳ Son Başvuru: <?= date('d.m.Y H:i', (int) $deadlineTs) ?>
                 </span>
             <?php endif; ?>
         </div>
+        <?php if ($roomsPublished): ?>
+            <div style="margin-top:18px">
+                <button type="button" onclick="btbSwitchTab('sorgula'); document.getElementById('f_lookup') && document.getElementById('f_lookup').focus();"
+                        class="btb-btn" style="background:#F4C430;color:#1A2B4C;box-shadow:0 6px 20px rgba(244,196,48,.45)">
+                    📢 Sınav Salonları Açıklandı! Sınav Yerinizi &amp; Sıra Numaranızı Sorgulayın →
+                </button>
+            </div>
+        <?php endif; ?>
     </div>
 </section>
 
@@ -591,7 +603,7 @@ $statusBadge = static function (string $status): array {
     <?php else: ?>
 
         <?php
-        $renderTicket = static function (array $app) use ($b, $examTitle, $examNote, $sinifLabel, $statusBadge, $sessions, $canApply, $csrfToken, $deadlineTs): void {
+        $renderTicket = static function (array $app) use ($b, $examTitle, $examNote, $sinifLabel, $statusBadge, $sessions, $canApply, $roomsPublished, $csrfToken, $deadlineTs): void {
             [$stLabel, $stColor, $stBg] = $statusBadge((string) ($app['status'] ?? 'yeni'));
             $appNo    = (string) ($app['application_no'] ?? '');
             $curSeans = (string) ($app['seans'] ?? '');
@@ -655,6 +667,31 @@ $statusBadge = static function (string $status): array {
                             <td>Seçilen Sınav Günü &amp; Seansı</td>
                             <td style="color:#8B1538;font-size:1.02rem"><?= htmlspecialchars($curSeans) ?></td>
                         </tr>
+                        <?php if ($roomsPublished && !empty($app['room_name'])): ?>
+                        <tr>
+                            <td>Sınav Salonu &amp; Sıra No</td>
+                            <td>
+                                <div style="display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center">
+                                    <span style="background:#1A2B4C;color:#F4C430;padding:4px 11px;border-radius:8px;font-weight:900">
+                                        📍 <?= htmlspecialchars((string) ($app['room_floor'] ?? '')) ?>
+                                    </span>
+                                    <span style="background:#8B1538;color:#fff;padding:4px 11px;border-radius:8px;font-weight:900">
+                                        🏫 <?= htmlspecialchars((string) $app['room_name']) ?>
+                                    </span>
+                                    <span style="background:#F4C430;color:#1A2B4C;padding:4px 11px;border-radius:8px;font-weight:900">
+                                        💺 Sıra No: #<?= (int) ($app['seat_no'] ?? 0) ?>
+                                    </span>
+                                </div>
+                            </td>
+                        </tr>
+                        <?php else: ?>
+                        <tr>
+                            <td>Sınav Salonu &amp; Sıra No</td>
+                            <td style="color:#64748b;font-weight:600;font-size:0.9rem">
+                                Başvurular tamamlandıktan sonra bu ekran üzerinden duyurulacaktır.
+                            </td>
+                        </tr>
+                        <?php endif; ?>
                         <tr>
                             <td>Veli Adı Soyadı</td>
                             <td><?= htmlspecialchars((string) ($app['veli_ad_soyad'] ?? '')) ?></td>

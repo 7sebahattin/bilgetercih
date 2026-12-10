@@ -1,10 +1,10 @@
 <?php
 /**
  * BurslulukPublicModel
- * Halka açık https://bilgetercih.com/bursluluk yeni dönem başvuru, sorgulama
- * ve tekrar bilgi girmeden sınav günü/seans değiştirme işlemleri.
- * Ana veritabanındaki (derspros_bilgetercihcom) bursluluk_applications tablosunu kullanır.
- * Asla otomatik DDL çalıştırmaz; eski öğrenci veritabanından veri çekmez.
+ * Halka açık https://bilgetercih.com/bursluluk yeni dönem başvuru, sorgulama,
+ * tekrar bilgi girmeden sınav günü/seans değiştirme ve sınav salonu duyurusu.
+ * Ana veritabanındaki (derspros_bilgetercihcom) bursluluk_applications ve
+ * bursluluk_rooms tablolarını kullanır. Asla otomatik DDL çalıştırmaz.
  */
 
 require_once __DIR__ . '/../../core/Model.php';
@@ -19,6 +19,8 @@ class BurslulukPublicModel extends Model
         '11TM'     => '11. Sınıf — Eşit Ağırlık (TM)',
     ];
 
+    private ?bool $roomsReadyCache = null;
+
     public function isTableReady(): bool
     {
         try {
@@ -29,23 +31,58 @@ class BurslulukPublicModel extends Model
         }
     }
 
+    public function isRoomsReady(): bool
+    {
+        if ($this->roomsReadyCache !== null) {
+            return $this->roomsReadyCache;
+        }
+        try {
+            $t = $this->db->query("SHOW TABLES LIKE 'bursluluk_rooms'");
+            if (!$t || $t->fetchColumn() === false) {
+                return $this->roomsReadyCache = false;
+            }
+            $cols = $this->db->query("SHOW COLUMNS FROM bursluluk_applications")->fetchAll(PDO::FETCH_COLUMN);
+            return $this->roomsReadyCache = (in_array('room_id', $cols, true) && in_array('seat_no', $cols, true));
+        } catch (Throwable $e) {
+            return $this->roomsReadyCache = false;
+        }
+    }
+
+    public static function formatTurkishDate(string $isoDate): string
+    {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $isoDate)) {
+            return '';
+        }
+        $ts = strtotime($isoDate);
+        if ($ts === false) {
+            return '';
+        }
+        $months = [1 => 'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+        $days   = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+        return (int) date('j', $ts) . ' ' . $months[(int) date('n', $ts)] . ' ' . date('Y', $ts) . ' ' . $days[(int) date('w', $ts)];
+    }
+
     public function getSettings(): array
     {
         $defaults = [
-            'open'              => true,
-            'title'             => 'Bilge Tercih Ücretsiz Bursluluk Sınavı',
-            'date'              => 'Sınav 2 gün boyunca 4 seansta yapılacaktır. Size en uygun gün ve seansı seçebilirsiniz.',
-            'deadline'          => '',
-            'deadline_ts'       => null,
-            'is_deadline_passed'=> false,
-            'can_apply'         => true,
-            'sessions'          => [
+            'open'               => true,
+            'title'              => 'Bilge Tercih Ücretsiz Bursluluk Sınavı',
+            'date'               => 'Sınav 2 gün boyunca 4 seansta yapılacaktır. Size en uygun gün ve seansı seçebilirsiniz.',
+            'exam_day1'          => '',
+            'exam_day2'          => '',
+            'exam_dates_label'   => '',
+            'deadline'           => '',
+            'deadline_ts'        => null,
+            'is_deadline_passed' => false,
+            'can_apply'          => true,
+            'rooms_published'    => false,
+            'sessions'           => [
                 '1. Gün — Cumartesi 10:00 (1. Seans)',
                 '1. Gün — Cumartesi 14:00 (2. Seans)',
                 '2. Gün — Pazar 10:00 (3. Seans)',
                 '2. Gün — Pazar 14:00 (4. Seans)',
             ],
-            'note'              => 'Sınav ücretsizdir. Sınav saatinden en az 20 dakika önce kimlik belgeniz ve sınav giriş kartınızla kurumumuzda hazır bulunmanız rica olunur.',
+            'note'               => 'Sınav ücretsizdir. Sınav saatinden en az 20 dakika önce kimlik belgeniz ve sınav giriş kartınızla kurumumuzda hazır bulunmanız rica olunur.',
         ];
 
         try {
@@ -56,7 +93,10 @@ class BurslulukPublicModel extends Model
                     'bursluluk_applications_open',
                     'bursluluk_exam_title',
                     'bursluluk_exam_date',
+                    'bursluluk_exam_day1',
+                    'bursluluk_exam_day2',
                     'bursluluk_application_deadline',
+                    'bursluluk_rooms_published',
                     'bursluluk_exam_sessions',
                     'bursluluk_exam_note'
                 )
@@ -74,6 +114,15 @@ class BurslulukPublicModel extends Model
             }
             if (array_key_exists('bursluluk_exam_date', $map) && trim($map['bursluluk_exam_date']) !== '') {
                 $defaults['date'] = trim($map['bursluluk_exam_date']);
+            }
+            if (array_key_exists('bursluluk_exam_day1', $map)) {
+                $defaults['exam_day1'] = trim($map['bursluluk_exam_day1']);
+            }
+            if (array_key_exists('bursluluk_exam_day2', $map)) {
+                $defaults['exam_day2'] = trim($map['bursluluk_exam_day2']);
+            }
+            if (array_key_exists('bursluluk_rooms_published', $map)) {
+                $defaults['rooms_published'] = ($map['bursluluk_rooms_published'] === '1');
             }
             if (array_key_exists('bursluluk_application_deadline', $map)) {
                 $rawDeadline = trim($map['bursluluk_application_deadline']);
@@ -100,6 +149,14 @@ class BurslulukPublicModel extends Model
             }
         } catch (Throwable $e) {
             // Varsayılanlarla devam et
+        }
+
+        $d1 = self::formatTurkishDate($defaults['exam_day1']);
+        $d2 = self::formatTurkishDate($defaults['exam_day2']);
+        if ($d1 !== '' && $d2 !== '') {
+            $defaults['exam_dates_label'] = $d1 . ' & ' . $d2;
+        } elseif ($d1 !== '' || $d2 !== '') {
+            $defaults['exam_dates_label'] = $d1 !== '' ? $d1 : $d2;
         }
 
         $defaults['can_apply'] = $defaults['open'] && !$defaults['is_deadline_passed'];
@@ -146,13 +203,21 @@ class BurslulukPublicModel extends Model
         return $digits;
     }
 
+    private function baseSelectSql(): string
+    {
+        if ($this->isRoomsReady()) {
+            return "
+                SELECT a.*, r.floor AS room_floor, r.name AS room_name
+                FROM bursluluk_applications a
+                LEFT JOIN bursluluk_rooms r ON r.id = a.room_id
+            ";
+        }
+        return "SELECT a.*, NULL AS room_floor, NULL AS room_name FROM bursluluk_applications a";
+    }
+
     public function findActiveByTcNo(string $tcNo): ?array
     {
-        $st = $this->db->prepare("
-            SELECT * FROM bursluluk_applications
-            WHERE tc_no = ? AND status <> 'iptal'
-            ORDER BY id DESC LIMIT 1
-        ");
+        $st = $this->db->prepare($this->baseSelectSql() . " WHERE a.tc_no = ? AND a.status <> 'iptal' ORDER BY a.id DESC LIMIT 1");
         $st->execute([$tcNo]);
         $row = $st->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
@@ -213,18 +278,26 @@ class BurslulukPublicModel extends Model
 
     public function updateSession(int $id, string $newSession): ?array
     {
-        $st = $this->db->prepare("
-            UPDATE bursluluk_applications
-            SET seans = ?, updated_at = NOW()
-            WHERE id = ? AND status NOT IN ('iptal', 'sinava_girdi')
-        ");
+        if ($this->isRoomsReady()) {
+            $st = $this->db->prepare("
+                UPDATE bursluluk_applications
+                SET seans = ?, room_id = NULL, seat_no = NULL, updated_at = NOW()
+                WHERE id = ? AND status NOT IN ('iptal', 'sinava_girdi')
+            ");
+        } else {
+            $st = $this->db->prepare("
+                UPDATE bursluluk_applications
+                SET seans = ?, updated_at = NOW()
+                WHERE id = ? AND status NOT IN ('iptal', 'sinava_girdi')
+            ");
+        }
         $st->execute([$newSession, $id]);
         return $this->findById($id);
     }
 
     public function findById(int $id): ?array
     {
-        $st = $this->db->prepare("SELECT * FROM bursluluk_applications WHERE id = ? LIMIT 1");
+        $st = $this->db->prepare($this->baseSelectSql() . " WHERE a.id = ? LIMIT 1");
         $st->execute([$id]);
         $row = $st->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
@@ -232,7 +305,7 @@ class BurslulukPublicModel extends Model
 
     public function findByAppNo(string $appNo): ?array
     {
-        $st = $this->db->prepare("SELECT * FROM bursluluk_applications WHERE application_no = ? LIMIT 1");
+        $st = $this->db->prepare($this->baseSelectSql() . " WHERE a.application_no = ? LIMIT 1");
         $st->execute([strtoupper(trim($appNo))]);
         $row = $st->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
@@ -256,15 +329,14 @@ class BurslulukPublicModel extends Model
         }
 
         $phoneNorm = self::normalizePhone($digits);
-        $st = $this->db->prepare("
-            SELECT * FROM bursluluk_applications
+        $st = $this->db->prepare($this->baseSelectSql() . "
             WHERE (
-                tc_no = ?
-                OR REPLACE(REPLACE(REPLACE(REPLACE(veli_telefon, ' ', ''), '-', ''), '(', ''), ')', '') = ?
-                OR REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(ogrenci_telefon, ''), ' ', ''), '-', ''), '(', ''), ')', '') = ?
+                a.tc_no = ?
+                OR REPLACE(REPLACE(REPLACE(REPLACE(a.veli_telefon, ' ', ''), '-', ''), '(', ''), ')', '') = ?
+                OR REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(a.ogrenci_telefon, ''), ' ', ''), '-', ''), '(', ''), ')', '') = ?
             )
-            AND status <> 'iptal'
-            ORDER BY id DESC
+            AND a.status <> 'iptal'
+            ORDER BY a.id DESC
             LIMIT 10
         ");
         $st->execute([$digits, $phoneNorm, $phoneNorm]);
