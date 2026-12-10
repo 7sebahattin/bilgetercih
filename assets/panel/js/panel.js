@@ -22,7 +22,7 @@ function openSidebar() {
 function closeSidebar() {
   sidebar?.classList.remove('open');
   overlay?.classList.remove('visible');
-  document.body.style.overflow = '';
+  syncModalBodyOverflow();
 }
 
 function toggleCollapse() {
@@ -55,7 +55,6 @@ document.addEventListener('keydown', e => {
 window.addEventListener('resize', () => {
   if (isDesktop()) {
     closeSidebar();
-    document.body.style.overflow = '';
   }
 });
 
@@ -82,41 +81,76 @@ document.addEventListener('click', e => {
 });
 
 /* ── MODAL ─────────────────────────────────────────────────────── */
+function syncModalBodyOverflow() {
+  const hasOpenModal   = Boolean(document.querySelector('.modal-backdrop.open'));
+  const hasOpenSidebar = Boolean(sidebar?.classList.contains('open'));
+  document.body.style.overflow = (hasOpenModal || hasOpenSidebar) ? 'hidden' : '';
+}
+
+function resolveModalEl(target) {
+  if (!target) return null;
+  if (typeof target === 'string') return document.getElementById(target);
+  return target instanceof Element ? target : null;
+}
+
+const btModal = {
+  open(id) {
+    const modal = resolveModalEl(id);
+    if (!modal) return null;
+    modal.classList.add('open');
+    document.body.style.overflow = 'hidden';
+    return modal;
+  },
+  close(id) {
+    const modal = resolveModalEl(id);
+    if (modal) modal.classList.remove('open');
+    syncModalBodyOverflow();
+    return modal;
+  },
+  closeAll() {
+    document.querySelectorAll('.modal-backdrop.open').forEach(m => m.classList.remove('open'));
+    syncModalBodyOverflow();
+  },
+};
+
+window.btModal = btModal;
+
 function openModal(id) {
-  const modal = document.getElementById(id);
-  modal?.classList.add('open');
-  document.body.style.overflow = 'hidden';
+  return btModal.open(id);
 }
 
 function closeModal(id) {
-  const modal = document.getElementById(id);
-  modal?.classList.remove('open');
-  document.body.style.overflow = '';
+  return btModal.close(id);
 }
 
 // data-modal-open / data-modal-close attribute'u olan elementler
 document.addEventListener('click', e => {
   const opener = e.target.closest('[data-modal-open]');
-  if (opener) { openModal(opener.dataset.modalOpen); return; }
+  if (opener) {
+    if (opener.tagName === 'A') e.preventDefault();
+    btModal.open(opener.dataset.modalOpen);
+    return;
+  }
 
   const closer = e.target.closest('[data-modal-close]');
-  if (closer) { closeModal(closer.dataset.modalClose); return; }
+  if (closer) {
+    if (closer.tagName === 'A') e.preventDefault();
+    const targetId = closer.dataset.modalClose;
+    btModal.close(targetId ? targetId : closer.closest('.modal-backdrop'));
+    return;
+  }
 
   // Backdrop'a tıklayınca kapat
   const backdrop = e.target.closest('.modal-backdrop');
   if (backdrop && e.target === backdrop) {
-    backdrop.classList.remove('open');
-    document.body.style.overflow = '';
+    btModal.close(backdrop);
   }
 });
 
 // Escape ile modal kapat
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
-    document.querySelectorAll('.modal-backdrop.open').forEach(m => {
-      m.classList.remove('open');
-      document.body.style.overflow = '';
-    });
+    btModal.closeAll();
   }
 });
 
@@ -132,6 +166,8 @@ function showToast(message, type = 'info', duration = 3500) {
   const icons = {
     success: `<svg width="18" height="18" fill="none" stroke="#16a34a" stroke-width="2" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>`,
     error:   `<svg width="18" height="18" fill="none" stroke="#dc2626" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`,
+    danger:  `<svg width="18" height="18" fill="none" stroke="#dc2626" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`,
+    warning: `<svg width="18" height="18" fill="none" stroke="#d97706" stroke-width="2" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
     info:    `<svg width="18" height="18" fill="none" stroke="#2563eb" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`,
   };
 
@@ -209,6 +245,20 @@ function updateNotifBadge(count) {
       b.style.display = 'none';
     }
   });
+
+  document.querySelectorAll('a.bn-item[href$="/panel/bildirimler"]').forEach(link => {
+    let dot = link.querySelector('.bn-dot');
+    if (count > 0) {
+      if (!dot) {
+        dot = document.createElement('span');
+        dot.className = 'bn-dot';
+        link.appendChild(dot);
+      }
+      dot.style.display = '';
+    } else if (dot) {
+      dot.style.display = 'none';
+    }
+  });
 }
 
 /* ── OKUNMADI BİLDİRİMLERİ YÜKLE (60 saniyede bir) ────────────── */
@@ -252,7 +302,7 @@ function updateNotifBadge(count) {
     if (!href) return false;
     const h = href.replace(/\/+$/, '');
     // Dashboard links: exact match only
-    const isDashboard = /\/panel(\/[a-z]+)?$/.test(h) && !/\/panel\/[a-z]+\//.test(h);
+    const isDashboard = /\/panel(\/[a-z0-9-]+)?$/.test(h) && !/\/panel\/[a-z0-9-]+\//.test(h);
     if (isDashboard) return path === h;
     if (path === h || path.startsWith(h + '/')) return true;
 

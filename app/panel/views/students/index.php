@@ -450,7 +450,7 @@
 <!-- Tablo -->
 <div class="card">
     <div class="table-wrap">
-        <table class="table">
+        <table class="table bt-responsive-table">
             <thead>
                 <tr>
                     <th>Öğrenci</th>
@@ -465,7 +465,7 @@
             <tbody>
             <?php if (empty($students)): ?>
                 <tr>
-                    <td colspan="7">
+                    <td colspan="7" class="td-empty">
                         <div class="empty-state">
                             <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
                             <h3>Öğrenci bulunamadı</h3>
@@ -479,7 +479,7 @@
                 [$sl, $sc] = $statusMap[$s['status']] ?? ['—','gray'];
             ?>
                 <tr>
-                    <td>
+                    <td data-label="Öğrenci">
                         <div class="d-flex align-center" style="gap:.625rem">
                             <?php if ($s['photo_path']): ?>
                                 <img src="<?= $base ?>/<?= htmlspecialchars($s['photo_path']) ?>"
@@ -496,18 +496,20 @@
                             </div>
                         </div>
                     </td>
-                    <td class="text-muted text-sm"><?= htmlspecialchars($s['student_number'] ?? '—') ?></td>
-                    <td class="text-sm">
+                    <td class="text-muted text-sm" data-label="Öğrenci No"><?= htmlspecialchars($s['student_number'] ?? '—') ?></td>
+                    <td class="text-sm" data-label="TC / Telefon">
+                        <div>
                         <?php if ($s['tc_no']): ?>
                             <div><?= htmlspecialchars($s['tc_no']) ?></div>
                         <?php endif; ?>
                         <div class="text-muted"><?= htmlspecialchars($s['phone'] ?? '—') ?></div>
+                        </div>
                     </td>
-                    <td><?= $s['class_name'] ? '<span class="badge badge-blue no-dot">' . htmlspecialchars($s['class_name']) . '</span>' : '<span class="text-muted">—</span>' ?></td>
-                    <td class="text-muted"><?= htmlspecialchars($s['school_grade'] ?? '—') ?></td>
-                    <td><span class="badge badge-<?= $sc ?> no-dot"><?= $sl ?></span></td>
-                    <td>
-                        <div class="d-flex" style="gap:.375rem">
+                    <td data-label="Sınıf"><?= $s['class_name'] ? '<span class="badge badge-blue no-dot">' . htmlspecialchars($s['class_name']) . '</span>' : '<span class="text-muted">—</span>' ?></td>
+                    <td class="text-muted" data-label="Okul Sınıfı"><?= htmlspecialchars($s['school_grade'] ?? '—') ?></td>
+                    <td data-label="Durum"><span class="badge badge-<?= $sc ?> no-dot"><?= $sl ?></span></td>
+                    <td class="td-actions" data-label="İşlem">
+                        <div class="d-flex" style="gap:.375rem;flex-wrap:wrap">
                             <a href="<?= $base ?>/panel/ogrenci/<?= $s['id'] ?>" class="btn btn-secondary btn-sm" title="Profil">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="4"/><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/></svg>
                             </a>

@@ -31,7 +31,7 @@
             <h3>Sonuçlar (<?= count($students) ?>)</h3>
         </div>
         <div class="burs-tbl-wrap">
-            <table class="burs-table">
+            <table class="burs-table bt-responsive-table">
                 <thead>
                     <tr>
                         <th>Sıra</th>
@@ -46,18 +46,18 @@
                 <tbody>
                 <?php foreach ($students as $st): ?>
                     <tr>
-                        <td><strong>#<?= (int) $st['sira'] ?></strong></td>
-                        <td><strong><?= htmlspecialchars($st['ad_soyad']) ?></strong></td>
-                        <td><span class="burs-badge b-blue"><?= htmlspecialchars($st['sinif']) ?></span></td>
-                        <td><strong style="color:var(--b-dark)"><?= $st['toplam_net'] ?></strong></td>
-                        <td>
+                        <td data-label="Sıra"><strong>#<?= (int) $st['sira'] ?></strong></td>
+                        <td data-label="Ad Soyad"><strong><?= htmlspecialchars($st['ad_soyad']) ?></strong></td>
+                        <td data-label="Sınıf"><span class="burs-badge b-blue"><?= htmlspecialchars($st['sinif']) ?></span></td>
+                        <td data-label="Net"><strong style="color:var(--b-dark)"><?= $st['toplam_net'] ?></strong></td>
+                        <td data-label="Burs">
                             <?php if ((float) $st['burs_orani'] > 0): ?>
                                 <span class="burs-badge b-green">%<?= (int) $st['burs_orani'] ?></span>
                             <?php else: ?>
                                 <span style="color:#cbd5e1">-</span>
                             <?php endif; ?>
                         </td>
-                        <td>
+                        <td data-label="Durum">
                             <?php if (!empty($st['kayit_durumu']) && (int) $st['kayit_durumu'] === 1): ?>
                                 <span class="burs-badge b-reg">&#9989; KAYDOLDU</span>
                             <?php elseif (!empty($st['goruldu'])): ?>
@@ -66,7 +66,7 @@
                                 <span class="burs-badge b-gray">Bekliyor</span>
                             <?php endif; ?>
                         </td>
-                        <td>
+                        <td class="td-actions" data-label="İşlem">
                             <a href="<?= $base ?>/panel/bursluluk/ogrenci/<?= (int) $st['id'] ?>" class="burs-btn burs-btn-dark burs-btn-sm">Detay</a>
                         </td>
                     </tr>

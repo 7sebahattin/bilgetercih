@@ -12,9 +12,21 @@ require_once APP_ROOT . '/core/BurslulukDatabase.php';
 
 class BurslulukController extends PanelController
 {
-    private const STAFF_ROLES  = ['admin', 'yonetici', 'rehberlik', 'ogretmen', 'ortak'];
-    private const ACTION_ROLES = ['admin', 'yonetici', 'rehberlik', 'ogretmen'];
-    private const ADMIN_ROLES  = ['admin', 'yonetici'];
+    private const STAFF_ROLES   = ['admin', 'yonetici', 'muhasebe', 'rehberlik', 'ogretmen', 'ortak'];
+    private const ACTION_ROLES  = ['admin', 'yonetici', 'rehberlik', 'ogretmen'];
+    private const ADMIN_ROLES   = ['admin', 'yonetici'];
+    private const CONVERT_ROLES = ['admin', 'yonetici', 'muhasebe'];
+
+    private const KAYIT_TURLERI = [
+        'YAZ+KIŞ',
+        'SADECE YAZ',
+        'SADECE KIŞ',
+        'SADECE DENEME',
+        'SADECE YAYIN',
+    ];
+
+    /** @var array<string, bool> */
+    private static array $_managedPermCache = [];
 
     private const SINIF_DERSLER_IMPORT = [
         '9.SINIF'  => ['TURKCE', 'TARIH', 'COGRAFYA', 'DIN', 'MATEMATIK', 'FIZIK', 'KIMYA', 'BIYOLOJI'],
@@ -45,14 +57,77 @@ class BurslulukController extends PanelController
         return BurslulukDatabase::getInstance()->getConnection();
     }
 
+    private function isPermissionManaged(string $permission): bool
+    {
+        if (array_key_exists($permission, self::$_managedPermCache)) {
+            return self::$_managedPermCache[$permission];
+        }
+
+        $managed = false;
+        try {
+            $mainDb = Database::getInstance()->getConnection();
+            $stmt   = $mainDb->prepare("
+                SELECT p.id,
+                       (SELECT COUNT(*) FROM role_permissions rp WHERE rp.permission_id = p.id)
+                     + (SELECT COUNT(*) FROM user_permissions up
+                        WHERE up.permission_id = p.id
+                          AND (up.expires_at IS NULL OR up.expires_at > NOW())) AS assign_cnt
+                FROM permissions p
+                WHERE CONCAT(p.module, '_', p.action) = ?
+                LIMIT 1
+            ");
+            $stmt->execute([$permission]);
+            $row     = $stmt->fetch();
+            $managed = ($row && (int) $row['assign_cnt'] > 0);
+        } catch (Throwable $e) {
+            $managed = false;
+        }
+
+        self::$_managedPermCache[$permission] = $managed;
+        return $managed;
+    }
+
+    private function hasBursPermission(string $permission, array $fallbackRoles): bool
+    {
+        if (!Auth::check()) {
+            return false;
+        }
+        if (Auth::role() === 'admin') {
+            return true;
+        }
+        if ($this->isPermissionManaged($permission)) {
+            return Auth::can($permission);
+        }
+        return Auth::hasRole($fallbackRoles);
+    }
+
+    private function requireBursPermission(string $permission, array $fallbackRoles): void
+    {
+        Auth::require();
+        if (Auth::role() === 'admin') {
+            return;
+        }
+        if ($this->isPermissionManaged($permission)) {
+            Auth::requirePermission($permission);
+            return;
+        }
+        Auth::requireRole($fallbackRoles);
+    }
+
     private function isBursAdmin(): bool
     {
-        return Auth::hasRole(self::ADMIN_ROLES);
+        return $this->hasBursPermission('bursluluk_import', self::ADMIN_ROLES)
+            || $this->hasBursPermission('bursluluk_delete', self::ADMIN_ROLES);
     }
 
     private function canModifyInterview(): bool
     {
-        return Auth::hasRole(self::ACTION_ROLES);
+        return $this->hasBursPermission('bursluluk_update', self::ACTION_ROLES);
+    }
+
+    private function canConvert(): bool
+    {
+        return $this->hasBursPermission('bursluluk_convert', self::CONVERT_ROLES);
     }
 
     private function extraCss(): string
@@ -125,7 +200,7 @@ class BurslulukController extends PanelController
     // ================================================================
     public function index(array $params = []): void
     {
-        Auth::requireRole(self::STAFF_ROLES);
+        $this->requireBursPermission('bursluluk_read', self::STAFF_ROLES);
 
         try {
             $pdo = $this->db();
@@ -201,7 +276,7 @@ class BurslulukController extends PanelController
     // ================================================================
     public function search(array $params = []): void
     {
-        Auth::requireRole(self::STAFF_ROLES);
+        $this->requireBursPermission('bursluluk_read', self::STAFF_ROLES);
 
         try {
             $pdo = $this->db();
@@ -249,7 +324,7 @@ class BurslulukController extends PanelController
     // ================================================================
     public function show(array $params = []): void
     {
-        Auth::requireRole(self::STAFF_ROLES);
+        $this->requireBursPermission('bursluluk_read', self::STAFF_ROLES);
 
         try {
             $pdo = $this->db();
@@ -280,6 +355,7 @@ class BurslulukController extends PanelController
                 str_contains($n, 'Değişiklikler:') ||
                 str_contains($n, 'Fiyat Değişimi') ||
                 str_contains($n, 'KAYDEDİLDİ') ||
+                str_contains($n, 'KESİN KAYDA AKTARILDI') ||
                 str_contains($n, 'İPTAL EDİLDİ')
             ) {
                 $islemLoglari[] = $row;
@@ -297,6 +373,7 @@ class BurslulukController extends PanelController
             'burs_tab'         => 'search',
             'is_burs_admin'    => $this->isBursAdmin(),
             'can_modify'       => $this->canModifyInterview(),
+            'can_convert'      => $this->canConvert(),
             's'                => $student,
             'rawTotal'         => $rawTotal,
             'dersler'          => $dersler,
@@ -308,8 +385,11 @@ class BurslulukController extends PanelController
 
     public function handleAction(array $params = []): void
     {
-        Auth::requireRole(self::ACTION_ROLES);
+        $this->requireBursPermission('bursluluk_update', self::ACTION_ROLES);
         CSRF::verifyOrFail();
+        if ((string) ($_POST['action'] ?? 'save') === 'unregister') {
+            $this->requireBursPermission('bursluluk_delete', self::ACTION_ROLES);
+        }
 
         try {
             $pdo = $this->db();
@@ -367,11 +447,53 @@ class BurslulukController extends PanelController
             $pdo->prepare("UPDATE students SET kayit_durumu=1, kayit_ucreti=?, kayit_turu=?, goruldu=1 WHERE id=?")
                 ->execute([$kUcret, $kTuru, $id]);
 
+            if (class_exists('AuditService')) {
+                AuditService::log(
+                    'BURSLULUK_REGISTER',
+                    'bursluluk',
+                    'bursluluk_student',
+                    $id,
+                    [
+                        'kayit_durumu' => (int) ($s['kayit_durumu'] ?? 0),
+                        'kayit_ucreti' => (float) ($s['kayit_ucreti'] ?? 0),
+                        'kayit_turu'   => $s['kayit_turu'] ?? null,
+                    ],
+                    [
+                        'ad_soyad'     => $s['ad_soyad'],
+                        'sinif'        => $s['sinif'],
+                        'kayit_durumu' => 1,
+                        'kayit_ucreti' => $kUcret,
+                        'kayit_turu'   => $kTuru,
+                    ]
+                );
+            }
+
             $this->flash('success', 'Tebrikler! Öğrenci kaydı başarıyla oluşturuldu.');
         } elseif ($action === 'unregister') {
             $this->recordInterview($pdo, $id, $teacherId, $teacherName, '❌ ÖĞRENCİ KAYDI İPTAL EDİLDİ');
             $pdo->prepare("UPDATE students SET kayit_durumu=0, kayit_ucreti=0, kayit_turu=NULL WHERE id=?")
                 ->execute([$id]);
+
+            if (class_exists('AuditService')) {
+                AuditService::log(
+                    'BURSLULUK_UNREGISTER',
+                    'bursluluk',
+                    'bursluluk_student',
+                    $id,
+                    [
+                        'ad_soyad'     => $s['ad_soyad'],
+                        'sinif'        => $s['sinif'],
+                        'kayit_durumu' => (int) ($s['kayit_durumu'] ?? 0),
+                        'kayit_ucreti' => (float) ($s['kayit_ucreti'] ?? 0),
+                        'kayit_turu'   => $s['kayit_turu'] ?? null,
+                    ],
+                    [
+                        'kayit_durumu' => 0,
+                        'kayit_ucreti' => 0,
+                        'kayit_turu'   => null,
+                    ]
+                );
+            }
 
             $this->flash('info', 'Öğrencinin kaydı başarıyla iptal edildi.');
         } elseif ($action === 'save') {
@@ -414,6 +536,34 @@ class BurslulukController extends PanelController
                      WHERE id=?"
                 )->execute([$kis, $burs, $uk, $yaz, $yayin, $uh, $uyh, $talep !== '' ? $talep : null, $id]);
 
+                if (class_exists('AuditService')) {
+                    AuditService::log(
+                        'BURSLULUK_UPDATE',
+                        'bursluluk',
+                        'bursluluk_student',
+                        $id,
+                        [
+                            'kis_ucreti'   => (float) $s['kis_ucreti'],
+                            'burs_orani'   => (float) $s['burs_orani'],
+                            'yaz_ucreti'   => (float) $s['yaz_ucreti'],
+                            'yayin_ucreti' => (float) $s['yayin_ucreti'],
+                            'ucret_hepsi'  => (float) $s['ucret_hepsi'],
+                            'talep_turu'   => $s['talep_turu'] ?? null,
+                        ],
+                        [
+                            'ad_soyad'     => $s['ad_soyad'],
+                            'sinif'        => $s['sinif'],
+                            'kis_ucreti'   => $kis,
+                            'burs_orani'   => $burs,
+                            'yaz_ucreti'   => $yaz,
+                            'yayin_ucreti' => $yayin,
+                            'ucret_hepsi'  => $uh,
+                            'talep_turu'   => $talep !== '' ? $talep : null,
+                            'has_note'     => $yeniNot !== '',
+                        ]
+                    );
+                }
+
                 $this->flash('success', 'Değişiklikler kaydedildi.');
             }
         }
@@ -426,7 +576,7 @@ class BurslulukController extends PanelController
     // ================================================================
     public function reports(array $params = []): void
     {
-        Auth::requireRole(self::STAFF_ROLES);
+        $this->requireBursPermission('bursluluk_read', self::STAFF_ROLES);
 
         try {
             $pdo = $this->db();
@@ -591,7 +741,7 @@ class BurslulukController extends PanelController
     // ================================================================
     public function students(array $params = []): void
     {
-        Auth::requireRole(self::ADMIN_ROLES);
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
 
         try {
             $pdo = $this->db();
@@ -624,7 +774,7 @@ class BurslulukController extends PanelController
             'page_title'    => 'Bursluluk — Öğrenci Listesi',
             'extra_css'     => $this->extraCss(),
             'burs_tab'      => 'students',
-            'is_burs_admin' => true,
+            'is_burs_admin' => $this->isBursAdmin(),
             'sinif'         => $sinif,
             'search'        => $search,
             'students'      => $students,
@@ -634,7 +784,7 @@ class BurslulukController extends PanelController
 
     public function bulkUpdatePrices(array $params = []): void
     {
-        Auth::requireRole(self::ADMIN_ROLES);
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
         CSRF::verifyOrFail();
 
         try {
@@ -670,6 +820,26 @@ class BurslulukController extends PanelController
         ");
         $stmt->execute(array_merge([$kis, $burs, $uk, $yaz, $yayin, $uh, $uyh], $ids));
 
+        if (class_exists('AuditService')) {
+            AuditService::log(
+                'BURSLULUK_BULK_PRICE',
+                'bursluluk',
+                'bursluluk_student',
+                null,
+                null,
+                [
+                    'student_ids'  => $ids,
+                    'count'        => count($ids),
+                    'sinif'        => $sinif !== '' ? $sinif : null,
+                    'kis_ucreti'   => $kis,
+                    'burs_orani'   => $burs,
+                    'yaz_ucreti'   => $yaz,
+                    'yayin_ucreti' => $yayin,
+                    'ucret_hepsi'  => $uh,
+                ]
+            );
+        }
+
         $this->flash('success', count($ids) . ' öğrencinin fiyatları güncellendi.');
         $this->redirect('/panel/bursluluk/ogrenciler' . ($sinif !== '' ? '?sinif=' . urlencode($sinif) : ''));
     }
@@ -679,7 +849,7 @@ class BurslulukController extends PanelController
     // ================================================================
     public function edit(array $params = []): void
     {
-        Auth::requireRole(self::ADMIN_ROLES);
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
 
         try {
             $pdo = $this->db();
@@ -704,7 +874,7 @@ class BurslulukController extends PanelController
             'page_title'    => 'Bursluluk Düzenle — ' . $student['ad_soyad'],
             'extra_css'     => $this->extraCss(),
             'burs_tab'      => 'students',
-            'is_burs_admin' => true,
+            'is_burs_admin' => $this->isBursAdmin(),
             's'             => $student,
             'dersler'       => $dersler,
         ]);
@@ -712,7 +882,7 @@ class BurslulukController extends PanelController
 
     public function update(array $params = []): void
     {
-        Auth::requireRole(self::ADMIN_ROLES);
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
         CSRF::verifyOrFail();
 
         try {
@@ -735,12 +905,40 @@ class BurslulukController extends PanelController
         $detay   = trim((string) ($_POST['detay'] ?? ''));
         $teklif  = trim((string) ($_POST['teklif'] ?? ''));
 
+        $oldStmt = $pdo->prepare("
+            SELECT ad_soyad, sinif, kis_ucreti, burs_orani, yaz_ucreti, yayin_ucreti,
+                   ucret_hepsi, goruldu, detay, teklif
+            FROM students WHERE id = ? LIMIT 1
+        ");
+        $oldStmt->execute([$id]);
+        $oldStudent = $oldStmt->fetch() ?: null;
+
         $pdo->prepare(
             "UPDATE students
              SET kis_ucreti=?, burs_orani=?, ucret_kis=?, yaz_ucreti=?, yayin_ucreti=?,
                  ucret_hepsi=?, ucret_yaz_haric=?, goruldu=?, detay=?, teklif=?
              WHERE id=?"
         )->execute([$kis, $burs, $uk, $yaz, $yayin, $uh, $uyh, $goruldu, $detay, $teklif, $id]);
+
+        if (class_exists('AuditService')) {
+            AuditService::log(
+                'BURSLULUK_ADMIN_UPDATE',
+                'bursluluk',
+                'bursluluk_student',
+                $id,
+                $oldStudent,
+                [
+                    'kis_ucreti'   => $kis,
+                    'burs_orani'   => $burs,
+                    'yaz_ucreti'   => $yaz,
+                    'yayin_ucreti' => $yayin,
+                    'ucret_hepsi'  => $uh,
+                    'goruldu'      => $goruldu,
+                    'detay'        => $detay,
+                    'teklif'       => $teklif,
+                ]
+            );
+        }
 
         $this->flash('success', 'Öğrenci bilgileri kaydedildi.');
         $this->redirect('/panel/bursluluk/ogrenci/' . $id . '/duzenle');
@@ -751,20 +949,23 @@ class BurslulukController extends PanelController
     // ================================================================
     public function importForm(array $params = []): void
     {
-        Auth::requireRole(self::ADMIN_ROLES);
+        $this->requireBursPermission('bursluluk_import', self::ADMIN_ROLES);
 
         $this->view('bursluluk/import', [
             'page_title'    => 'Bursluluk — Excel Yükle',
             'extra_css'     => $this->extraCss(),
             'burs_tab'      => 'import',
-            'is_burs_admin' => true,
+            'is_burs_admin' => $this->isBursAdmin(),
         ]);
     }
 
     public function importUpload(array $params = []): void
     {
-        Auth::requireRole(self::ADMIN_ROLES);
+        $this->requireBursPermission('bursluluk_import', self::ADMIN_ROLES);
         CSRF::verifyOrFail();
+        if (isset($_POST['clear_first'])) {
+            $this->requireBursPermission('bursluluk_delete', self::ADMIN_ROLES);
+        }
 
         try {
             $pdo = $this->db();
@@ -968,6 +1169,22 @@ class BurslulukController extends PanelController
                 $imported++;
             }
 
+            if (class_exists('AuditService')) {
+                AuditService::log(
+                    'BURSLULUK_IMPORT',
+                    'bursluluk',
+                    'bursluluk_import',
+                    null,
+                    null,
+                    [
+                        'sinif'       => $sinif,
+                        'clear_first' => $clearFirst,
+                        'imported'    => $imported,
+                        'file_name'   => $file['name'] ?? null,
+                    ]
+                );
+            }
+
             $this->flash('success', $imported . ' öğrenci başarıyla yüklendi.');
         } catch (Throwable $e) {
             $this->flash('error', 'Hata: ' . $e->getMessage());
@@ -981,7 +1198,7 @@ class BurslulukController extends PanelController
     // ================================================================
     public function downloadTemplate(array $params = []): void
     {
-        Auth::requireRole(self::ADMIN_ROLES);
+        $this->requireBursPermission('bursluluk_import', self::ADMIN_ROLES);
 
         $sinif   = (string) ($_GET['sinif'] ?? '9.SINIF');
         $dersler = self::SINIF_DERSLER_TEMPLATE[$sinif] ?? self::SINIF_DERSLER_TEMPLATE['9.SINIF'];
@@ -1250,7 +1467,7 @@ class BurslulukController extends PanelController
     // ================================================================
     public function classesForm(array $params = []): void
     {
-        Auth::requireRole(self::ADMIN_ROLES);
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
 
         try {
             $pdo = $this->db();
@@ -1265,14 +1482,14 @@ class BurslulukController extends PanelController
             'page_title'    => 'Bursluluk — Sınıf Adı Düzenle',
             'extra_css'     => $this->extraCss(),
             'burs_tab'      => 'classes',
-            'is_burs_admin' => true,
+            'is_burs_admin' => $this->isBursAdmin(),
             'siniflar'      => $siniflar,
         ]);
     }
 
     public function renameClass(array $params = []): void
     {
-        Auth::requireRole(self::ADMIN_ROLES);
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
         CSRF::verifyOrFail();
 
         try {
@@ -1296,12 +1513,667 @@ class BurslulukController extends PanelController
 
         if ($num > 0) {
             $pdo->prepare("UPDATE students SET sinif = ? WHERE sinif = ?")->execute([$yeni, $eski]);
+            if (class_exists('AuditService')) {
+                AuditService::log(
+                    'BURSLULUK_CLASS_RENAME',
+                    'bursluluk',
+                    'bursluluk_class',
+                    null,
+                    ['sinif' => $eski, 'student_count' => $num],
+                    ['sinif' => $yeni, 'student_count' => $num]
+                );
+            }
             $this->flash('success', "{$num} öğrencinin sınıfı '{$eski}' yerine '{$yeni}' olarak güncellendi.");
         } else {
             $this->flash('error', "'{$eski}' adında bir sınıf bulunamadı.");
         }
 
         $this->redirect('/panel/bursluluk/sinif-duzenle');
+    }
+
+    // ================================================================
+    // 10. KESİN KAYDA TEK TIK AKTARIM (/panel/bursluluk/ogrenci/{id}/kesin-kayit)
+    // ================================================================
+    public function convertForm(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_convert', self::CONVERT_ROLES);
+
+        try {
+            $pdo = $this->db();
+        } catch (Throwable $e) {
+            $this->renderDbError($e);
+            return;
+        }
+
+        $id = (int) ($params['id'] ?? 0);
+        $st = $pdo->prepare("SELECT * FROM students WHERE id = ? LIMIT 1");
+        $st->execute([$id]);
+        $student = $st->fetch();
+
+        if (!$student) {
+            $this->flash('error', 'Bursluluk öğrencisi bulunamadı.');
+            $this->redirect('/panel/bursluluk/ara');
+        }
+
+        $mainDb = Database::getInstance()->getConnection();
+        $classes = $mainDb->query("
+            SELECT c.id, c.name, c.academic_year, c.capacity,
+                   COUNT(ce.id) AS enrolled
+            FROM classes c
+            LEFT JOIN class_enrollments ce ON ce.class_id = c.id AND ce.left_at IS NULL
+            WHERE c.is_active = 1
+            GROUP BY c.id
+            ORDER BY c.name
+        ")->fetchAll();
+
+        [$defaultFirstName, $defaultLastName] = $this->splitFullName((string) ($student['ad_soyad'] ?? ''));
+
+        $rawTotal    = (float) ($student['kis_ucreti'] ?? 0)
+                     + (float) ($student['yaz_ucreti'] ?? 0)
+                     + (float) ($student['yayin_ucreti'] ?? 0);
+        $ucretHepsi  = (float) ($student['ucret_hepsi'] ?? 0);
+        $kayitUcreti = (float) ($student['kayit_ucreti'] ?? 0);
+
+        if ($kayitUcreti > 0) {
+            $defaultTotal    = $kayitUcreti;
+            $defaultDiscount = 0.0;
+        } elseif ($rawTotal > 0 && $ucretHepsi > 0 && $rawTotal >= $ucretHepsi) {
+            $defaultTotal    = $rawTotal;
+            $defaultDiscount = round($rawTotal - $ucretHepsi, 2);
+        } else {
+            $defaultTotal    = max(0.0, $ucretHepsi);
+            $defaultDiscount = 0.0;
+        }
+
+        $defaultKayitTuru = trim((string) ($student['kayit_turu'] ?? ''));
+        if ($defaultKayitTuru === '') {
+            $talepMap = [
+                'Yaz + Kış'            => 'YAZ+KIŞ',
+                'Sadece Yaz'           => 'SADECE YAZ',
+                'Sadece Kış'           => 'SADECE KIŞ',
+                'Sadece Deneme Sınavı' => 'SADECE DENEME',
+                'Sadece Yayın'         => 'SADECE YAYIN',
+            ];
+            $defaultKayitTuru = $talepMap[trim((string) ($student['talep_turu'] ?? ''))] ?? 'YAZ+KIŞ';
+        }
+
+        $defaults = [
+            'first_name'            => $defaultFirstName,
+            'last_name'             => $defaultLastName,
+            'tc_no'                 => '',
+            'phone'                 => preg_replace('/\D/', '', (string) ($student['telefon'] ?? '')),
+            'class_id'              => 0,
+            'guardian_first_name'   => '',
+            'guardian_last_name'    => '',
+            'guardian_phone'        => '',
+            'guardian_relationship' => 'anne',
+            'total_amount'          => $defaultTotal,
+            'discount_amount'       => $defaultDiscount,
+            'down_payment'          => 0,
+            'installment_count'     => 1,
+            'first_due_date'        => date('Y-m-d', strtotime('+1 month')),
+            'kayit_turu'            => $defaultKayitTuru,
+            'notes'                 => trim((string) ($student['teklif'] ?? '')),
+        ];
+
+        $this->view('bursluluk/convert_form', [
+            'page_title'    => 'Kesin Kayda Aktar — ' . $student['ad_soyad'],
+            'extra_css'     => $this->extraCss(),
+            'burs_tab'      => 'search',
+            'is_burs_admin' => $this->isBursAdmin(),
+            's'             => $student,
+            'classes'       => $classes,
+            'defaults'      => $defaults,
+            'kayitTurleri'  => self::KAYIT_TURLERI,
+            'activeTerm'    => TermController::activeTerm(),
+            'errors'        => $_SESSION['form_errors'] ?? [],
+            'old'           => $_SESSION['form_old'] ?? [],
+        ]);
+        unset($_SESSION['form_errors'], $_SESSION['form_old']);
+    }
+
+    public function convertSubmit(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_convert', self::CONVERT_ROLES);
+        CSRF::verifyOrFail();
+
+        try {
+            $pdo = $this->db();
+        } catch (Throwable $e) {
+            $this->renderDbError($e);
+            return;
+        }
+
+        $id = (int) ($params['id'] ?? 0);
+        $st = $pdo->prepare("SELECT * FROM students WHERE id = ? LIMIT 1");
+        $st->execute([$id]);
+        $bursStudent = $st->fetch();
+
+        if (!$bursStudent) {
+            $this->flash('error', 'Bursluluk öğrencisi bulunamadı.');
+            $this->redirect('/panel/bursluluk/ara');
+        }
+
+        $mainDb = Database::getInstance()->getConnection();
+
+        $firstName        = trim((string) ($_POST['first_name'] ?? ''));
+        $lastName         = trim((string) ($_POST['last_name'] ?? ''));
+        $tcNo             = preg_replace('/\D/', '', trim((string) ($_POST['tc_no'] ?? '')));
+        $phone            = preg_replace('/\D/', '', trim((string) ($_POST['phone'] ?? '')));
+        $classId          = (int) ($_POST['class_id'] ?? 0);
+        $guardianFirst    = trim((string) ($_POST['guardian_first_name'] ?? ''));
+        $guardianLast     = trim((string) ($_POST['guardian_last_name'] ?? ''));
+        $guardianPhone    = preg_replace('/\D/', '', trim((string) ($_POST['guardian_phone'] ?? '')));
+        $guardianRelRaw   = trim((string) ($_POST['guardian_relationship'] ?? 'diger'));
+        $allowedRels      = ['anne', 'baba', 'kardes', '1derece', '2derece', 'diger'];
+        $guardianRel      = in_array($guardianRelRaw, $allowedRels, true) ? $guardianRelRaw : 'diger';
+
+        $totalAmount      = $this->parseMoneyInput((string) ($_POST['total_amount'] ?? '0'));
+        $discountAmount   = $this->parseMoneyInput((string) ($_POST['discount_amount'] ?? '0'));
+        $downPayment      = $this->parseMoneyInput((string) ($_POST['down_payment'] ?? '0'));
+        $installmentCount = (int) ($_POST['installment_count'] ?? 1);
+        $firstDueDate     = trim((string) ($_POST['first_due_date'] ?? ''));
+        $kayitTuru        = trim((string) ($_POST['kayit_turu'] ?? ''));
+        $notes            = trim((string) ($_POST['notes'] ?? ''));
+
+        $errors = [];
+        if ($firstName === '') {
+            $errors['first_name'] = 'Öğrenci adı zorunludur.';
+        }
+        if ($lastName === '') {
+            $errors['last_name'] = 'Öğrenci soyadı zorunludur.';
+        }
+        if ($tcNo !== '') {
+            if (!preg_match('/^\d{11}$/', $tcNo)) {
+                $errors['tc_no'] = 'TC Kimlik No 11 haneli olmalıdır.';
+            } else {
+                $dupTc = $mainDb->prepare("SELECT id FROM users WHERE tc_no = ? LIMIT 1");
+                $dupTc->execute([$tcNo]);
+                if ($dupTc->fetch()) {
+                    $errors['tc_no'] = 'Bu TC Kimlik No ana sistemde zaten kayıtlı.';
+                }
+            }
+        }
+        if ($totalAmount < 0) {
+            $errors['total_amount'] = 'Toplam ücret negatif olamaz.';
+        }
+        if ($discountAmount < 0) {
+            $errors['discount_amount'] = 'İndirim tutarı negatif olamaz.';
+        } elseif ($discountAmount > $totalAmount) {
+            $errors['discount_amount'] = 'İndirim tutarı toplam ücretten büyük olamaz.';
+        }
+
+        $netAmount = round(max(0.0, $totalAmount - $discountAmount), 2);
+        if ($downPayment < 0) {
+            $errors['down_payment'] = 'Peşinat tutarı negatif olamaz.';
+        } elseif ($downPayment > $netAmount) {
+            $errors['down_payment'] = 'Peşinat tutarı net ücretten büyük olamaz.';
+        }
+
+        if ($netAmount > 0) {
+            if ($installmentCount < 1 || $installmentCount > 12) {
+                $errors['installment_count'] = 'Taksit sayısı 1 ile 12 arasında olmalıdır.';
+            }
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $firstDueDate) || !strtotime($firstDueDate)) {
+                $errors['first_due_date'] = 'Geçerli bir ilk vade tarihi girin.';
+            }
+        }
+
+        if (!empty($errors)) {
+            $_SESSION['form_errors'] = $errors;
+            $_SESSION['form_old']    = $_POST;
+            $this->redirect('/panel/bursluluk/ogrenci/' . $id . '/kesin-kayit');
+        }
+
+        $studentRoleId  = $this->resolveRoleId($mainDb, 'ogrenci', 7);
+        $guardianRoleId = $this->resolveRoleId($mainDb, 'veli', 8);
+        $termId         = TermController::activeTermId() ?: TermController::findTermByDate();
+
+        $studentUserId           = 0;
+        $studentNo               = '';
+        $studentUsername         = '';
+        $tempPassword            = '';
+        $guardianUserId          = null;
+        $guardianCreated         = false;
+        $guardianUsername        = null;
+        $guardianTempPass        = null;
+        $contractId              = null;
+        $createdInstallmentCount = 0;
+
+        $mainDb->beginTransaction();
+        try {
+            // 1. Öğrenci kullanıcı hesabı
+            $studentUsername = $this->generateUniqueUsername($mainDb, $firstName, $lastName, $tcNo);
+            $tempPassword    = $this->generateTempPassword(8);
+            $passHash        = password_hash($tempPassword, PASSWORD_DEFAULT);
+
+            $mainDb->prepare("
+                INSERT INTO users
+                    (role_id, tc_no, username, first_name, last_name, phone,
+                     password_hash, status, must_change_password, created_at)
+                VALUES
+                    (:role_id, :tc, :uname, :fn, :ln, :phone,
+                     :pass, 'active', 1, NOW())
+            ")->execute([
+                ':role_id' => $studentRoleId,
+                ':tc'      => $tcNo !== '' ? $tcNo : null,
+                ':uname'   => $studentUsername,
+                ':fn'      => $firstName,
+                ':ln'      => $lastName,
+                ':phone'   => $phone !== '' ? $phone : null,
+                ':pass'    => $passHash,
+            ]);
+            $studentUserId = (int) $mainDb->lastInsertId();
+
+            // 2. Öğrenci profili
+            $studentNo = $this->generateStudentNo($mainDb);
+            $profileNoteParts = ["Bursluluk #{$id} aktarımı"];
+            if ($kayitTuru !== '') {
+                $profileNoteParts[] = "Kayıt Türü: {$kayitTuru}";
+            }
+            if ($notes !== '') {
+                $profileNoteParts[] = $notes;
+            }
+            $mainDb->prepare("
+                INSERT INTO student_profiles (user_id, student_number, school_grade, notes)
+                VALUES (:uid, :sno, :grade, :notes)
+            ")->execute([
+                ':uid'   => $studentUserId,
+                ':sno'   => $studentNo,
+                ':grade' => trim((string) ($bursStudent['sinif'] ?? '')) ?: null,
+                ':notes' => implode(' | ', $profileNoteParts),
+            ]);
+
+            // 3. Veli hesabı + bağlantı (opsiyonel)
+            if ($guardianPhone !== '' || $guardianFirst !== '' || $guardianLast !== '') {
+                if ($guardianPhone !== '') {
+                    $gStmt = $mainDb->prepare("SELECT id FROM users WHERE phone = ? AND role_id = ? LIMIT 1");
+                    $gStmt->execute([$guardianPhone, $guardianRoleId]);
+                    $existingGId = $gStmt->fetchColumn();
+                    if ($existingGId) {
+                        $guardianUserId = (int) $existingGId;
+                        if ($guardianFirst !== '' || $guardianLast !== '') {
+                            $mainDb->prepare("
+                                UPDATE users
+                                SET first_name = COALESCE(NULLIF(?, ''), first_name),
+                                    last_name  = COALESCE(NULLIF(?, ''), last_name)
+                                WHERE id = ?
+                            ")->execute([$guardianFirst ?: null, $guardianLast ?: null, $guardianUserId]);
+                        }
+                    }
+                }
+
+                if ($guardianUserId === null) {
+                    $guardianUsername = $this->generateUniqueUsername(
+                        $mainDb,
+                        $guardianFirst !== '' ? $guardianFirst : 'veli',
+                        $guardianLast !== '' ? $guardianLast : $lastName,
+                        $guardianPhone !== '' ? $guardianPhone : ''
+                    );
+                    $guardianTempPass = $this->generateTempPassword(8);
+                    $gPassHash        = password_hash($guardianTempPass, PASSWORD_DEFAULT);
+
+                    $mainDb->prepare("
+                        INSERT INTO users
+                            (role_id, username, first_name, last_name, phone,
+                             password_hash, status, must_change_password, created_at)
+                        VALUES
+                            (:role_id, :uname, :fn, :ln, :phone,
+                             :pass, 'active', 1, NOW())
+                    ")->execute([
+                        ':role_id' => $guardianRoleId,
+                        ':uname'   => $guardianUsername,
+                        ':fn'      => $guardianFirst !== '' ? $guardianFirst : 'Veli',
+                        ':ln'      => $guardianLast !== '' ? $guardianLast : $lastName,
+                        ':phone'   => $guardianPhone !== '' ? $guardianPhone : null,
+                        ':pass'    => $gPassHash,
+                    ]);
+                    $guardianUserId  = (int) $mainDb->lastInsertId();
+                    $guardianCreated = true;
+                }
+
+                $mainDb->prepare("
+                    INSERT INTO student_guardian_links (student_id, guardian_id, relationship, is_primary)
+                    VALUES (?, ?, ?, 1)
+                ")->execute([$studentUserId, $guardianUserId, $guardianRel]);
+            }
+
+            // 4. Şube kaydı (seçildiyse kontenjan kontrollü)
+            if ($classId > 0) {
+                $clsStmt = $mainDb->prepare("SELECT id, name, capacity, is_active FROM classes WHERE id = ? LIMIT 1 FOR UPDATE");
+                $clsStmt->execute([$classId]);
+                $cls = $clsStmt->fetch();
+                if (!$cls || empty($cls['is_active'])) {
+                    throw new RuntimeException('Seçilen şube bulunamadı veya pasif durumda.');
+                }
+
+                $capacity = (int) ($cls['capacity'] ?? 0);
+                if ($capacity > 0) {
+                    $cntStmt = $mainDb->prepare("SELECT COUNT(*) FROM class_enrollments WHERE class_id = ? AND left_at IS NULL");
+                    $cntStmt->execute([$classId]);
+                    $enrolledCount = (int) $cntStmt->fetchColumn();
+                    if ($enrolledCount >= $capacity) {
+                        throw new RuntimeException("Seçilen şubenin (\"{$cls['name']}\") kontenjanı dolu ({$enrolledCount}/{$capacity}).");
+                    }
+                }
+
+                $mainDb->prepare("
+                    INSERT INTO class_enrollments (student_id, class_id, term_id, enrolled_at)
+                    VALUES (?, ?, ?, CURDATE())
+                ")->execute([$studentUserId, $classId, $termId ?: null]);
+            }
+
+            // 5. Sözleşme + taksit planı (net ücret > 0 ise)
+            if ($netAmount > 0) {
+                $plan = [];
+                if ($downPayment > 0 && $downPayment >= $netAmount) {
+                    $plan[] = [
+                        'due_date' => date('Y-m-d'),
+                        'amount'   => $netAmount,
+                    ];
+                } elseif ($downPayment > 0) {
+                    $plan[] = [
+                        'due_date' => date('Y-m-d'),
+                        'amount'   => $downPayment,
+                    ];
+                    $remAmount  = round($netAmount - $downPayment, 2);
+                    $perInstall = round($remAmount / $installmentCount, 2);
+                    $lastAmount = round($remAmount - ($perInstall * ($installmentCount - 1)), 2);
+                    for ($i = 0; $i < $installmentCount; $i++) {
+                        $due = $i === 0
+                            ? $firstDueDate
+                            : date('Y-m-d', strtotime("{$firstDueDate} +{$i} month"));
+                        $plan[] = [
+                            'due_date' => $due,
+                            'amount'   => ($i === $installmentCount - 1) ? $lastAmount : $perInstall,
+                        ];
+                    }
+                } else {
+                    $perInstall = round($netAmount / $installmentCount, 2);
+                    $lastAmount = round($netAmount - ($perInstall * ($installmentCount - 1)), 2);
+                    for ($i = 0; $i < $installmentCount; $i++) {
+                        $due = $i === 0
+                            ? $firstDueDate
+                            : date('Y-m-d', strtotime("{$firstDueDate} +{$i} month"));
+                        $plan[] = [
+                            'due_date' => $due,
+                            'amount'   => ($i === $installmentCount - 1) ? $lastAmount : $perInstall,
+                        ];
+                    }
+                }
+
+                $createdInstallmentCount = count($plan);
+                $contractNoteParts       = ["Bursluluk #{$id}"];
+                if ($kayitTuru !== '') {
+                    $contractNoteParts[] = "Kayıt Türü: {$kayitTuru}";
+                }
+                if ($downPayment > 0) {
+                    $contractNoteParts[] = 'Peşinat: ' . number_format($downPayment, 2, ',', '.') . ' TL';
+                }
+                if ($notes !== '') {
+                    $contractNoteParts[] = $notes;
+                }
+
+                $mainDb->prepare("
+                    INSERT INTO contracts
+                        (student_id, class_id, term_id, total_amount, discount_amount, net_amount,
+                         installment_count, start_date, end_date, notes, created_by, created_at)
+                    VALUES
+                        (:sid, :cid, :tid, :total, :disc, :net,
+                         :cnt, :sdate, :edate, :notes, :by, NOW())
+                ")->execute([
+                    ':sid'   => $studentUserId,
+                    ':cid'   => $classId > 0 ? $classId : null,
+                    ':tid'   => $termId ?: null,
+                    ':total' => $totalAmount,
+                    ':disc'  => $discountAmount,
+                    ':net'   => $netAmount,
+                    ':cnt'   => $createdInstallmentCount,
+                    ':sdate' => $plan[0]['due_date'],
+                    ':edate' => $plan[$createdInstallmentCount - 1]['due_date'],
+                    ':notes' => implode(' | ', $contractNoteParts),
+                    ':by'    => Auth::id(),
+                ]);
+                $contractId = (int) $mainDb->lastInsertId();
+
+                $instStmt = $mainDb->prepare("
+                    INSERT INTO installments
+                        (contract_id, student_id, installment_no, due_date, amount, paid_amount, remaining_amount, status)
+                    VALUES (?, ?, ?, ?, ?, 0, ?, 'pending')
+                ");
+                foreach ($plan as $idx => $item) {
+                    $amt = $item['amount'];
+                    $instStmt->execute([
+                        $contractId,
+                        $studentUserId,
+                        $idx + 1,
+                        $item['due_date'],
+                        $amt,
+                        $amt,
+                    ]);
+                }
+            }
+
+            $mainDb->commit();
+        } catch (Throwable $e) {
+            if ($mainDb->inTransaction()) {
+                $mainDb->rollBack();
+            }
+            $_SESSION['form_errors'] = ['general' => 'Kesin kayıt aktarımı başarısız: ' . $e->getMessage()];
+            $_SESSION['form_old']    = $_POST;
+            $this->redirect('/panel/bursluluk/ogrenci/' . $id . '/kesin-kayit');
+        }
+
+        // Commit sonrası Bursluluk DB güncelle + görüşme kaydı düş
+        $user        = Auth::user();
+        $staffName   = trim((string) ($user['full_name'] ?? 'Sistem'));
+        $staffUserId = (int) ($user['id'] ?? 0);
+
+        $bursUpdateWarning = '';
+        try {
+            $pdo->prepare(
+                "UPDATE students SET kayit_durumu = 1, kayit_ucreti = ?, kayit_turu = ?, goruldu = 1 WHERE id = ?"
+            )->execute([$netAmount, $kayitTuru !== '' ? $kayitTuru : null, $id]);
+
+            $logNot = "🎓 KESİN KAYDA AKTARILDI! [Öğrenci No: {$studentNo}] [Tür: "
+                . ($kayitTuru !== '' ? $kayitTuru : 'Belirtilmedi')
+                . "] - [Net Ücret: " . number_format($netAmount, 0, '', '.') . " TL]";
+            if ($contractId) {
+                $logNot .= " [Sözleşme #{$contractId}]";
+            }
+            if ($notes !== '') {
+                $logNot .= " - Not: {$notes}";
+            }
+            $this->recordInterview($pdo, $id, $staffUserId, $staffName, $logNot);
+        } catch (Throwable $e) {
+            error_log('Bursluluk convert post-commit sync error: ' . $e->getMessage());
+            $bursUpdateWarning = ' (Uyarı: Bursluluk DB durumu güncellenirken hata oluştu, lütfen manuel kontrol edin.)';
+        }
+
+        if (class_exists('AuditService')) {
+            AuditService::log(
+                'BURSLULUK_CONVERT',
+                'bursluluk',
+                'student',
+                $studentUserId,
+                [
+                    'bursluluk_student_id' => $id,
+                    'ad_soyad'             => $bursStudent['ad_soyad'],
+                    'sinif'                => $bursStudent['sinif'],
+                    'kayit_durumu'         => (int) ($bursStudent['kayit_durumu'] ?? 0),
+                    'kayit_ucreti'         => (float) ($bursStudent['kayit_ucreti'] ?? 0),
+                ],
+                [
+                    'bursluluk_student_id' => $id,
+                    'student_user_id'      => $studentUserId,
+                    'student_number'       => $studentNo,
+                    'username'             => $studentUsername,
+                    'class_id'             => $classId > 0 ? $classId : null,
+                    'guardian_user_id'     => $guardianUserId,
+                    'contract_id'          => $contractId,
+                    'total_amount'         => $totalAmount,
+                    'discount_amount'      => $discountAmount,
+                    'down_payment'         => $downPayment,
+                    'net_amount'           => $netAmount,
+                    'installment_count'    => $createdInstallmentCount,
+                    'kayit_turu'           => $kayitTuru !== '' ? $kayitTuru : null,
+                ]
+            );
+        }
+
+        $msgParts = [
+            "Kesin kayıt tamamlandı: {$firstName} {$lastName} (No: {$studentNo}).",
+            "Öğrenci Giriş — Kullanıcı Adı: {$studentUsername} | Geçici Şifre: {$tempPassword} (ilk girişte şifre değişimi zorunlu).",
+        ];
+        if ($guardianCreated && $guardianUsername !== null && $guardianTempPass !== null) {
+            $msgParts[] = "Veli Giriş — Kullanıcı Adı: {$guardianUsername} | Geçici Şifre: {$guardianTempPass}.";
+        }
+        if ($contractId) {
+            $msgParts[] = "Sözleşme #{$contractId} ({$createdInstallmentCount} taksit) oluşturuldu.";
+        }
+
+        $this->flash('success', implode(' ', $msgParts) . $bursUpdateWarning);
+        $this->redirect('/panel/ogrenci/' . $studentUserId);
+    }
+
+    // ================================================================
+    // PRIVATE HELPERS (Kesin Kayıt Aktarımı)
+    // ================================================================
+    private function splitFullName(string $fullName): array
+    {
+        $clean = trim((string) preg_replace('/\s+/u', ' ', $fullName));
+        if ($clean === '') {
+            return ['', ''];
+        }
+        $parts = explode(' ', $clean);
+        if (count($parts) === 1) {
+            return [$parts[0], ''];
+        }
+        $last  = array_pop($parts);
+        $first = implode(' ', $parts);
+        return [$first, $last];
+    }
+
+    private function parseMoneyInput(string $raw): float
+    {
+        $s = trim(str_replace([' ', 'TL', '₺'], '', $raw));
+        if ($s === '') {
+            return 0.0;
+        }
+        if (str_contains($s, '.') && str_contains($s, ',')) {
+            $s = str_replace('.', '', $s);
+            $s = str_replace(',', '.', $s);
+        } elseif (str_contains($s, ',')) {
+            $s = str_replace(',', '.', $s);
+        } elseif (preg_match('/^-?\d{1,3}(\.\d{3})+$/', $s)) {
+            $s = str_replace('.', '', $s);
+        }
+        return round((float) $s, 2);
+    }
+
+    private function resolveRoleId(PDO $db, string $roleName, int $fallback): int
+    {
+        try {
+            $stmt = $db->prepare("SELECT id FROM roles WHERE name = ? LIMIT 1");
+            $stmt->execute([$roleName]);
+            $id = $stmt->fetchColumn();
+            if ($id) {
+                return (int) $id;
+            }
+        } catch (Throwable $ignore) {
+        }
+        return $fallback;
+    }
+
+    private function generateUniqueUsername(PDO $db, string $firstName, string $lastName, string $preferred = ''): string
+    {
+        $check = $db->prepare("SELECT id FROM users WHERE username = ? LIMIT 1");
+
+        if ($preferred !== '') {
+            $check->execute([$preferred]);
+            if (!$check->fetch()) {
+                return $preferred;
+            }
+        }
+
+        $trMap = [
+            'Ç' => 'c', 'ç' => 'c', 'Ğ' => 'g', 'ğ' => 'g',
+            'İ' => 'i', 'I' => 'i', 'ı' => 'i', 'Ö' => 'o',
+            'ö' => 'o', 'Ş' => 's', 'ş' => 's', 'Ü' => 'u', 'ü' => 'u',
+        ];
+        $slugify = static function (string $v) use ($trMap): string {
+            $v = strtr($v, $trMap);
+            $v = strtolower($v);
+            return (string) preg_replace('/[^a-z0-9]/', '', $v);
+        };
+
+        $fnSlug = substr($slugify($firstName), 0, 12);
+        $lnSlug = substr($slugify($lastName), 0, 12);
+        $base   = trim($fnSlug . ($fnSlug !== '' && $lnSlug !== '' ? '.' : '') . $lnSlug, '.');
+        if ($base === '') {
+            $base = 'ogr';
+        }
+
+        $candidate = $base;
+        $check->execute([$candidate]);
+        if (!$check->fetch()) {
+            return $candidate;
+        }
+
+        for ($attempt = 0; $attempt < 50; $attempt++) {
+            $candidate = $base . random_int(100, 9999);
+            $check->execute([$candidate]);
+            if (!$check->fetch()) {
+                return $candidate;
+            }
+        }
+
+        return $base . time();
+    }
+
+    private function generateTempPassword(int $length = 8): string
+    {
+        $upper  = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+        $lower  = 'abcdefghjkmnpqrstuvwxyz';
+        $digits = '23456789';
+        $all    = $upper . $lower . $digits;
+
+        $chars = [
+            $upper[random_int(0, strlen($upper) - 1)],
+            $lower[random_int(0, strlen($lower) - 1)],
+            $digits[random_int(0, strlen($digits) - 1)],
+        ];
+        for ($i = count($chars); $i < max(8, $length); $i++) {
+            $chars[] = $all[random_int(0, strlen($all) - 1)];
+        }
+        for ($i = count($chars) - 1; $i > 0; $i--) {
+            $j         = random_int(0, $i);
+            $tmp       = $chars[$i];
+            $chars[$i] = $chars[$j];
+            $chars[$j] = $tmp;
+        }
+        return implode('', $chars);
+    }
+
+    private function generateStudentNo(PDO $db): string
+    {
+        $prefix = 'BT' . date('Y');
+        $stmt   = $db->prepare(
+            "SELECT student_number FROM student_profiles WHERE student_number LIKE ? ORDER BY student_number DESC LIMIT 1"
+        );
+        $stmt->execute([$prefix . '%']);
+        $last = $stmt->fetchColumn();
+        $num  = $last ? ((int) substr((string) $last, -4) + 1) : 1;
+
+        $check = $db->prepare("SELECT user_id FROM student_profiles WHERE student_number = ? LIMIT 1");
+        while (true) {
+            $candidate = $prefix . str_pad((string) $num, 4, '0', STR_PAD_LEFT);
+            $check->execute([$candidate]);
+            if (!$check->fetch()) {
+                return $candidate;
+            }
+            $num++;
+        }
     }
 
     // ================================================================

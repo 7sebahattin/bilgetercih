@@ -117,6 +117,105 @@ if (file_exists(APP_ROOT . '/app/panel/views/admin/branches.php')) {
     $errors[] = 'Yetim admin/branches.php dosyası geri gelmiş!';
 }
 
+// 8. Faz 1 doğrulamaları (4+1 Portal, AuditService, Impersonate, Süper Admin Kontrol Kulesi)
+require_once APP_ROOT . '/core/Portal.php';
+require_once APP_ROOT . '/core/AuditService.php';
+require_once APP_ROOT . '/app/panel/controllers/SuperAdminController.php';
+require_once APP_ROOT . '/app/panel/controllers/AdminController.php';
+
+if (Portal::forRole('admin') !== 'super_admin' || Portal::forRole('kurucu') !== 'idareci' || Portal::forRole('ogretmen') !== 'ogretmen') {
+    $errors[] = 'Portal::forRole() eşlemesi hatalı!';
+}
+$masked = AuditService::maskSensitive(['user' => 'test', 'password_hash' => 'secret123', 'nested' => ['_csrf_token' => 'abc']]);
+if (($masked['password_hash'] ?? '') !== '[MASKED]' || ($masked['nested']['_csrf_token'] ?? '') !== '[MASKED]') {
+    $errors[] = 'AuditService::maskSensitive() hassas alanları maskelemedi!';
+}
+foreach (['isImpersonating', 'impersonator', 'startImpersonation', 'stopImpersonation', 'portal'] as $am) {
+    if (!method_exists(Auth::class, $am)) {
+        $errors[] = "Auth::{$am}() eksik!";
+    }
+}
+foreach (['index', 'health', 'clearOpcache', 'clearErrorLog', 'toggleMaintenance', 'migrations', 'runMigration', 'backups', 'downloadBackup', 'trash', 'restoreTrash', 'purgeTrash', 'sessions', 'revokeSession', 'revokeAllSessions', 'startImpersonate', 'stopImpersonate'] as $sm) {
+    if (!method_exists(SuperAdminController::class, $sm)) {
+        $errors[] = "SuperAdminController::{$sm}() eksik!";
+    }
+}
+if (!method_exists(AdminController::class, 'createRole')) {
+    $errors[] = 'AdminController::createRole() eksik!';
+}
+foreach (['_nav', 'index', 'health', 'migrations', 'backups', 'trash', 'sessions'] as $sv) {
+    if (!file_exists(APP_ROOT . "/app/panel/views/super_admin/{$sv}.php")) {
+        $errors[] = "View eksik: super_admin/{$sv}.php";
+    }
+}
+
+// 9. Faz 2 mobil-öncelikli CSS/JS doğrulamaları
+$cssSrc = (string) file_get_contents(APP_ROOT . '/assets/panel/css/panel.css');
+foreach (['.btn-xs', '.toast-success', '.alert-error', '.stats-grid-4', '.bt-responsive-table', '.sch-day-tabs'] as $cls) {
+    if (!str_contains($cssSrc, $cls)) {
+        $errors[] = "panel.css içinde {$cls} sınıfı eksik!";
+    }
+}
+if (preg_match('/^\s*safe-area-inset-bottom\s*:/m', $cssSrc)) {
+    $errors[] = 'panel.css içinde geçersiz safe-area-inset-bottom CSS özelliği kalmış!';
+}
+$jsSrc = (string) file_get_contents(APP_ROOT . '/assets/panel/js/panel.js');
+if (!str_contains($jsSrc, 'window.btModal')) {
+    $errors[] = 'panel.js içinde window.btModal standardı eksik!';
+}
+
+// 10. Faz 3 Öğrenci & Veli ekranları doğrulamaları
+require_once APP_ROOT . '/app/panel/controllers/OgrenciController.php';
+require_once APP_ROOT . '/app/panel/controllers/VeliController.php';
+foreach (['attendance', 'myClass', 'guidance'] as $om) {
+    if (!method_exists(OgrenciController::class, $om)) {
+        $errors[] = "OgrenciController::{$om}() eksik!";
+    }
+}
+foreach (['schedule', 'attendance', 'exams', 'guidance'] as $vm) {
+    if (!method_exists(VeliController::class, $vm)) {
+        $errors[] = "VeliController::{$vm}() eksik!";
+    }
+}
+$faz3Views = [
+    'ogrenci/attendance', 'ogrenci/my_class', 'ogrenci/guidance',
+    'veli/_child_switcher', 'veli/schedule', 'veli/attendance', 'veli/exams', 'veli/guidance',
+];
+foreach ($faz3Views as $fv) {
+    if (!file_exists(APP_ROOT . "/app/panel/views/{$fv}.php")) {
+        $errors[] = "View eksik: {$fv}.php";
+    }
+}
+
+// 11. Faz 4 + Chrome İndirilebilir PWA doğrulamaları
+$manifest = json_decode((string) file_get_contents(APP_ROOT . '/manifest.json'), true);
+if (!is_array($manifest) || ($manifest['display'] ?? '') !== 'standalone' || count($manifest['icons'] ?? []) < 4) {
+    $errors[] = 'manifest.json Chrome PWA kriterlerini karşılamıyor!';
+}
+foreach (['icon-192.png', 'icon-512.png', 'icon-maskable-192.png', 'icon-maskable-512.png', 'apple-touch-icon-180.png'] as $ico) {
+    if (!file_exists(APP_ROOT . "/assets/icons/{$ico}")) {
+        $errors[] = "PWA ikonu eksik: assets/icons/{$ico}";
+    }
+}
+foreach (['offline.html', 'assets/panel/js/pwa-install.js', 'app/panel/views/bursluluk/convert_form.php'] as $reqFile) {
+    if (!file_exists(APP_ROOT . "/{$reqFile}")) {
+        $errors[] = "Faz 4 dosyası eksik: {$reqFile}";
+    }
+}
+require_once APP_ROOT . '/app/panel/controllers/AttendanceController.php';
+require_once APP_ROOT . '/app/panel/controllers/AssignmentController.php';
+require_once APP_ROOT . '/app/panel/controllers/ClassController.php';
+require_once APP_ROOT . '/app/panel/controllers/ContractController.php';
+require_once APP_ROOT . '/app/panel/controllers/ExpenseController.php';
+require_once APP_ROOT . '/app/panel/controllers/SalaryController.php';
+if (!method_exists(AttendanceController::class, 'notifyParent')) $errors[] = 'AttendanceController::notifyParent() eksik!';
+if (!method_exists(AssignmentController::class, 'gradeSubmission')) $errors[] = 'AssignmentController::gradeSubmission() eksik!';
+if (!method_exists(BurslulukController::class, 'convertSubmit')) $errors[] = 'BurslulukController::convertSubmit() eksik!';
+if (!method_exists(ClassController::class, 'destroy')) $errors[] = 'ClassController::destroy() eksik!';
+if (!method_exists(ContractController::class, 'updateInstallment')) $errors[] = 'ContractController::updateInstallment() eksik!';
+if (!method_exists(ExpenseController::class, 'destroy')) $errors[] = 'ExpenseController::destroy() eksik!';
+if (!method_exists(SalaryController::class, 'markPaid')) $errors[] = 'SalaryController::markPaid() eksik!';
+
 if (!empty($errors)) {
     foreach ($errors as $err) {
         fwrite(STDERR, "FAIL: {$err}\n");

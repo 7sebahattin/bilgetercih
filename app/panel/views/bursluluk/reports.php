@@ -65,7 +65,7 @@ $repBase    = $base . '/panel/bursluluk/raporlar';
 
         <div class="burs-tbl-wrap">
             <?php if ($tab === 'teachers'): ?>
-                <table class="burs-table">
+                <table class="burs-table bt-responsive-table">
                     <thead>
                         <tr>
                             <th>Öğretmen Adı</th>
@@ -76,21 +76,21 @@ $repBase    = $base . '/panel/bursluluk/raporlar';
                     <tbody>
                     <?php foreach ($teachers as $t): ?>
                         <tr>
-                            <td><strong><?= htmlspecialchars((string) ($t['teacher_name'] ?: 'Sistem/İsimsiz')) ?></strong></td>
-                            <td><span class="burs-badge b-blue"><?= (int) $t['total_contact'] ?> Öğrenci</span></td>
-                            <td class="no-print">
+                            <td data-label="Öğretmen Adı"><strong><?= htmlspecialchars((string) ($t['teacher_name'] ?: 'Sistem/İsimsiz')) ?></strong></td>
+                            <td data-label="Görüştüğü Farklı Öğrenci Sayısı"><span class="burs-badge b-blue"><?= (int) $t['total_contact'] ?> Öğrenci</span></td>
+                            <td class="no-print td-actions" data-label="İşlem">
                                 <a href="<?= $repBase ?>?tab=teacher_detail&tname=<?= urlencode((string) $t['teacher_name']) ?><?= $sinifParam ?>"
                                    class="burs-btn burs-btn-dark burs-btn-sm">Listeyi Gör</a>
                             </td>
                         </tr>
                     <?php endforeach; ?>
                     <?php if (empty($teachers)): ?>
-                        <tr><td colspan="3" style="text-align:center;padding:30px;color:#94a3b8">Henüz veri yok.</td></tr>
+                        <tr><td colspan="3" class="td-empty" style="text-align:center;padding:30px;color:#94a3b8">Henüz veri yok.</td></tr>
                     <?php endif; ?>
                     </tbody>
                 </table>
             <?php else: ?>
-                <table class="burs-table">
+                <table class="burs-table bt-responsive-table">
                     <thead>
                         <tr>
                             <th>Öğrenci Adı</th>
@@ -104,17 +104,17 @@ $repBase    = $base . '/panel/bursluluk/raporlar';
                     <tbody>
                     <?php foreach ($students as $st): ?>
                         <tr>
-                            <td><strong><?= htmlspecialchars($st['ad_soyad']) ?></strong></td>
-                            <td><span class="burs-badge b-blue"><?= htmlspecialchars($st['sinif']) ?></span></td>
-                            <td><strong style="color:var(--b-dark)"><?= $st['toplam_net'] ?></strong></td>
-                            <td>
+                            <td data-label="Öğrenci Adı"><strong><?= htmlspecialchars($st['ad_soyad']) ?></strong></td>
+                            <td data-label="Sınıf"><span class="burs-badge b-blue"><?= htmlspecialchars($st['sinif']) ?></span></td>
+                            <td data-label="Net"><strong style="color:var(--b-dark)"><?= $st['toplam_net'] ?></strong></td>
+                            <td data-label="Burs">
                                 <?php if ((float) $st['burs_orani'] > 0): ?>
                                     <span class="burs-badge b-green">%<?= (int) $st['burs_orani'] ?></span>
                                 <?php else: ?>
                                     <span style="color:#cbd5e1">-</span>
                                 <?php endif; ?>
                             </td>
-                            <td>
+                            <td data-label="Durum">
                                 <?php if (!empty($st['kayit_durumu']) && (int) $st['kayit_durumu'] === 1): ?>
                                     <span class="burs-badge b-reg">&#9989; KAYITLI (<?= htmlspecialchars((string) $st['kayit_turu']) ?>)</span>
                                 <?php elseif (!empty($st['goruldu'])): ?>
@@ -123,13 +123,13 @@ $repBase    = $base . '/panel/bursluluk/raporlar';
                                     <span class="burs-badge b-gray">Bekliyor</span>
                                 <?php endif; ?>
                             </td>
-                            <td class="no-print">
+                            <td class="no-print td-actions" data-label="İşlem">
                                 <a href="<?= $base ?>/panel/bursluluk/ogrenci/<?= (int) $st['id'] ?>" class="burs-btn burs-btn-outline burs-btn-sm">Detay</a>
                             </td>
                         </tr>
                     <?php endforeach; ?>
                     <?php if (empty($students)): ?>
-                        <tr><td colspan="6" style="text-align:center;padding:30px;color:#94a3b8">Bu kritere uygun kayıt bulunamadı.</td></tr>
+                        <tr><td colspan="6" class="td-empty" style="text-align:center;padding:30px;color:#94a3b8">Bu kritere uygun kayıt bulunamadı.</td></tr>
                     <?php endif; ?>
                     </tbody>
                 </table>

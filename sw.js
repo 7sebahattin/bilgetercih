@@ -1,14 +1,20 @@
-const CACHE_NAME = 'bilgetercih-v4';
+const CACHE_NAME = 'bilgetercih-v5';
 const STATIC_ASSETS = [
+  './offline.html',
   './assets/panel/css/panel.css',
+  './assets/panel/js/panel.js',
+  './assets/panel/js/pwa-install.js',
+  './assets/icons/icon-192.png',
 ];
 
-// Install: cache static assets
+// Install: pre-cache core offline & static assets
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS).catch(() => {});
-    })
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        STATIC_ASSETS.map((asset) => cache.add(asset).catch(() => null))
+      )
+    )
   );
   self.skipWaiting();
 });
@@ -25,44 +31,63 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Fetch: network-first for navigation, cache-first for static assets
+// Fetch: network-first with offline fallback for navigation, stale-while-revalidate for assets/
 self.addEventListener('fetch', (event) => {
   const { request } = event;
+  if (request.method !== 'GET') return;
+
   const url = new URL(request.url);
 
   // Only handle same-origin requests
   if (url.origin !== location.origin) return;
 
-  // Navigation requests: network-first
+  // Navigation requests: network-first, offline.html on network failure
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(() =>
-        caches.match('/panel') || caches.match('/')
-      )
+      fetch(request).catch(async () => {
+        const cache = await caches.open(CACHE_NAME);
+        return (
+          (await cache.match('./offline.html')) ||
+          (await cache.match('/offline.html')) ||
+          new Response('İnternet bağlantısı yok.', {
+            status: 503,
+            headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+          })
+        );
+      })
     );
     return;
   }
 
-  // Static assets (css/js/images): cache-first
+  const scopePath = new URL(self.registration.scope).pathname;
+  const assetsPrefix = (scopePath.endsWith('/') ? scopePath : `${scopePath}/`) + 'assets/';
+
+  // Static assets under assets/: stale-while-revalidate
   if (
-    url.pathname.startsWith('/assets/') &&
-    (url.pathname.endsWith('.css') ||
-     url.pathname.endsWith('.js') ||
-     url.pathname.match(/\.(png|jpg|jpeg|svg|webp|ico|woff2?)$/))
+    url.pathname.startsWith(assetsPrefix) &&
+    /\.(css|js|png|jpe?g|svg|webp|ico|woff2?)$/i.test(url.pathname)
   ) {
     event.respondWith(
-      caches.match(request).then((cached) => {
-        if (cached) return cached;
-        return fetch(request).then((response) => {
-          if (response.ok) {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-          }
-          return response;
-        });
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(request);
+        const networkFetch = fetch(request)
+          .then((response) => {
+            if (response && response.ok && response.type === 'basic') {
+              cache.put(request, response.clone());
+            }
+            return response;
+          })
+          .catch(() => null);
+
+        if (cached) {
+          event.waitUntil(networkFetch);
+          return cached;
+        }
+
+        const fresh = await networkFetch;
+        return fresh || Response.error();
       })
     );
-    return;
   }
 });
 
@@ -75,8 +100,8 @@ self.addEventListener('push', (event) => {
   const title   = data.title   || 'Bilge Tercih';
   const options = {
     body:    data.body    || '',
-    icon:    data.icon    || './assets/Logo.png',
-    badge:   './assets/Logo.png',
+    icon:    data.icon    || './assets/icons/icon-192.png',
+    badge:   './assets/icons/icon-192.png',
     tag:     data.tag     || 'bilgetercih',
     data:    { url: data.url || '/panel' },
     vibrate: [200, 100, 200],
@@ -91,7 +116,7 @@ self.addEventListener('notificationclick', (event) => {
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
       for (const client of list) {
         if (client.url.includes(location.origin) && 'focus' in client) {
-          client.navigate(target);
+          if ('navigate' in client) client.navigate(target);
           return client.focus();
         }
       }

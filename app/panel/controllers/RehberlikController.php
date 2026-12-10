@@ -206,30 +206,63 @@ class RehberlikController extends PanelController
 
     public function storeNote(array $params = []): void
     {
-        Auth::requireRole(['admin', 'rehberlik']);
-        Auth::requirePermission('guidance_create');
+        Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']);
+        $isTeacher = Auth::hasRole(['ogretmen']);
+        if (!$isTeacher && !Auth::hasRole(['yonetici'])) {
+            Auth::requirePermission('guidance_create');
+        }
         CSRF::verifyOrFail();
 
         $studentId    = (int) ($_POST['student_id'] ?? 0);
-        $note         = trim($_POST['note'] ?? '');
-        $sessionDate  = trim($_POST['session_date'] ?? date('Y-m-d'));
-        $sessionType  = trim($_POST['session_type'] ?? 'bireysel');
-        $category     = trim($_POST['category']     ?? 'diger');
-        $actionTaken  = trim($_POST['action_taken'] ?? '') ?: null;
-        $followUpDate = trim($_POST['follow_up_date'] ?? '') ?: null;
-        $confidential = !empty($_POST['is_confidential']) ? 1 : 0;
+        $note         = trim((string) ($_POST['note'] ?? ''));
+        $sessionDate  = trim((string) ($_POST['session_date'] ?? date('Y-m-d')));
+        $sessionType  = trim((string) ($_POST['session_type'] ?? 'bireysel'));
+        $category     = trim((string) ($_POST['category']     ?? 'diger'));
+        $actionTaken  = trim((string) ($_POST['action_taken'] ?? '')) ?: null;
+        $followUpDate = trim((string) ($_POST['follow_up_date'] ?? '')) ?: null;
+        $returnTo     = trim((string) ($_POST['return_to'] ?? ''));
+
+        // Öğretmen (ve gizli not yetkisi olmayan roller) için is_confidential her zaman 0 zorlanır
+        $confidential = ($isTeacher || !Auth::hasRole(['admin', 'rehberlik']))
+            ? 0
+            : (!empty($_POST['is_confidential']) ? 1 : 0);
+
+        $redirectUrl = ($isTeacher || $returnTo === '/panel/ogretmen')
+            ? '/panel/ogretmen'
+            : ($studentId > 0 ? '/panel/rehberlik/ogrenci/' . $studentId : '/panel/rehberlik');
 
         if (!$studentId || !$note) {
             $this->flash('error', 'Öğrenci ve görüşme notu zorunludur.');
-            $this->redirect('/panel/rehberlik/ogrenci/' . $studentId);
+            $this->redirect($redirectUrl);
+        }
+
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $sessionDate, $sm) || !checkdate((int) $sm[2], (int) $sm[3], (int) $sm[1])) {
+            $sessionDate = date('Y-m-d');
+        }
+        if ($followUpDate !== null && (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $followUpDate, $fm) || !checkdate((int) $fm[2], (int) $fm[3], (int) $fm[1]))) {
+            $followUpDate = null;
         }
 
         $validTypes = ['bireysel', 'grup', 'veli_gorusmesi', 'telefon'];
         $validCats  = ['akademik', 'psikolojik', 'kariyer', 'devamsizlik', 'diger'];
-        if (!in_array($sessionType, $validTypes)) $sessionType = 'bireysel';
-        if (!in_array($category, $validCats))     $category    = 'diger';
+        if (!in_array($sessionType, $validTypes, true)) $sessionType = 'bireysel';
+        if (!in_array($category, $validCats, true))     $category    = 'diger';
 
         $db = Database::getInstance()->getConnection();
+
+        // Hedef kullanıcının aktif öğrenci olduğunu doğrula
+        $chkStmt = $db->prepare("
+            SELECT u.id FROM users u
+            JOIN roles r ON r.id = u.role_id
+            WHERE u.id = ? AND r.name = 'ogrenci'
+            LIMIT 1
+        ");
+        $chkStmt->execute([$studentId]);
+        if (!$chkStmt->fetchColumn()) {
+            $this->flash('error', 'Geçerli bir öğrenci bulunamadı.');
+            $this->redirect($redirectUrl);
+        }
+
         $db->prepare("
             INSERT INTO guidance_notes
                 (student_id, counselor_id, session_date, session_type, category,
@@ -239,9 +272,28 @@ class RehberlikController extends PanelController
             $studentId, Auth::id(), $sessionDate, $sessionType,
             $category, $note, $actionTaken, $followUpDate, $confidential,
         ]);
+        $noteId = (int) $db->lastInsertId();
 
-        $this->flash('success', 'Görüşme notu kaydedildi.');
-        $this->redirect('/panel/rehberlik/ogrenci/' . $studentId);
+        if (class_exists('AuditService')) {
+            AuditService::log(
+                'GUIDANCE_NOTE_CREATE',
+                'guidance',
+                'guidance_note',
+                $noteId,
+                null,
+                [
+                    'student_id'      => $studentId,
+                    'session_date'    => $sessionDate,
+                    'session_type'    => $sessionType,
+                    'category'        => $category,
+                    'is_confidential' => $confidential,
+                    'by_role'         => Auth::role(),
+                ]
+            );
+        }
+
+        $this->flash('success', $isTeacher ? 'Gözlem notu rehberlik birimine iletildi.' : 'Görüşme notu kaydedildi.');
+        $this->redirect($redirectUrl);
     }
 
     // ────────────────────────────────────────────────────────────────

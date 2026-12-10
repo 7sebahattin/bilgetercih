@@ -3,7 +3,11 @@
  * SalaryController — Maaş Yönetimi
  *
  * Routes:
- *   GET /panel/maaslar → index()
+ *   GET  /panel/maaslar           → index()
+ *   POST /panel/maas/kaydet       → store()
+ *   POST /panel/maas/{id}/ode     → markPaid()
+ *   POST /panel/maas/{id}/guncelle → update()
+ *   POST /panel/maas/{id}/sil     → destroy()
  */
 class SalaryController extends PanelController
 {
@@ -66,6 +70,8 @@ class SalaryController extends PanelController
             'month'      => $month,
             'search'     => $search,
             'canCreate'  => Auth::can('salaries_create'),
+            'canUpdate'  => Auth::can('salaries_update'),
+            'canDelete'  => Auth::can('salaries_delete'),
         ]);
     }
 
@@ -92,6 +98,15 @@ class SalaryController extends PanelController
         }
 
         try {
+            $oldStmt = $db->prepare("
+                SELECT id, base_salary, bonus, deduction, net_salary, paid, paid_date, notes
+                FROM staff_salaries
+                WHERE user_id = ? AND month = ?
+                LIMIT 1
+            ");
+            $oldStmt->execute([$userId, $month]);
+            $oldSalary = $oldStmt->fetch() ?: null;
+
             $db->prepare("
                 INSERT INTO staff_salaries
                     (user_id, month, base_salary, bonus, deduction, net_salary,
@@ -106,11 +121,240 @@ class SalaryController extends PanelController
                 $userId, $month, $base, $bonus, $deduction, $net,
                 $paid, $paidDate, Auth::id(), $notes,
             ]);
+            $salaryId = $oldSalary ? (int) $oldSalary['id'] : (int) $db->lastInsertId();
+
+            if (class_exists('AuditService')) {
+                AuditService::log(
+                    $oldSalary ? 'SALARY_UPDATE' : 'SALARY_CREATE',
+                    'salaries',
+                    'staff_salary',
+                    $salaryId ?: null,
+                    $oldSalary,
+                    [
+                        'user_id'     => $userId,
+                        'month'       => $month,
+                        'base_salary' => $base,
+                        'bonus'       => $bonus,
+                        'deduction'   => $deduction,
+                        'net_salary'  => $net,
+                        'paid'        => $paid,
+                        'paid_date'   => $paidDate,
+                        'notes'       => $notes,
+                    ]
+                );
+            }
+
             $this->flash('success', 'Maaş kaydı oluşturuldu.');
         } catch (\Exception $e) {
             $this->flash('error', 'Hata: ' . $e->getMessage());
         }
 
-        $this->redirect('/panel/maaslar?ay=' . $month);
+        $this->redirect('/panel/maaslar?ay=' . urlencode($month));
+    }
+
+    public function markPaid(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe']);
+        Auth::requirePermission('salaries_update');
+        CSRF::verifyOrFail();
+
+        $id = (int) ($params['id'] ?? 0);
+        $db = Database::getInstance()->getConnection();
+
+        $stmt = $db->prepare("SELECT * FROM staff_salaries WHERE id = ? LIMIT 1");
+        $stmt->execute([$id]);
+        $salary = $stmt->fetch();
+
+        if (!$salary) {
+            $this->flash('error', 'Maaş kaydı bulunamadı.');
+            $this->redirect('/panel/maaslar');
+        }
+
+        $month = (string) ($salary['month'] ?? date('Y-m'));
+        if (!empty($salary['paid'])) {
+            $this->flash('warning', 'Bu maaş kaydı zaten ödendi olarak işaretli.');
+            $this->redirect('/panel/maaslar?ay=' . urlencode($month));
+        }
+
+        $paidDateRaw = trim((string) ($_POST['paid_date'] ?? ''));
+        $paidDate    = preg_match('/^\d{4}-\d{2}-\d{2}$/', $paidDateRaw) ? $paidDateRaw : date('Y-m-d');
+
+        try {
+            $db->prepare("UPDATE staff_salaries SET paid = 1, paid_date = ?, paid_by = ? WHERE id = ?")
+               ->execute([$paidDate, Auth::id(), $id]);
+
+            if (class_exists('AuditService')) {
+                AuditService::log(
+                    'SALARY_MARK_PAID',
+                    'salaries',
+                    'staff_salary',
+                    $id,
+                    [
+                        'user_id'   => (int) $salary['user_id'],
+                        'month'     => $month,
+                        'paid'      => (int) $salary['paid'],
+                        'paid_date' => $salary['paid_date'],
+                    ],
+                    [
+                        'user_id'    => (int) $salary['user_id'],
+                        'month'      => $month,
+                        'net_salary' => (float) $salary['net_salary'],
+                        'paid'       => 1,
+                        'paid_date'  => $paidDate,
+                        'paid_by'    => Auth::id(),
+                    ]
+                );
+            }
+
+            $this->flash('success', 'Maaş ödendi olarak işaretlendi.');
+        } catch (\Exception $e) {
+            $this->flash('error', 'Maaş güncellenemedi: ' . $e->getMessage());
+        }
+
+        $this->redirect('/panel/maaslar?ay=' . urlencode($month));
+    }
+
+    public function update(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe']);
+        Auth::requirePermission('salaries_update');
+        CSRF::verifyOrFail();
+
+        $id = (int) ($params['id'] ?? 0);
+        $db = Database::getInstance()->getConnection();
+
+        $stmt = $db->prepare("SELECT * FROM staff_salaries WHERE id = ? LIMIT 1");
+        $stmt->execute([$id]);
+        $salary = $stmt->fetch();
+
+        if (!$salary) {
+            $this->flash('error', 'Maaş kaydı bulunamadı.');
+            $this->redirect('/panel/maaslar');
+        }
+
+        $oldMonth  = (string) ($salary['month'] ?? date('Y-m'));
+        $month     = trim((string) ($_POST['month'] ?? $oldMonth));
+        $base      = round((float) str_replace(',', '.', (string) ($_POST['base_salary'] ?? 0)), 2);
+        $bonus     = round((float) str_replace(',', '.', (string) ($_POST['bonus'] ?? 0)), 2);
+        $deduction = round((float) str_replace(',', '.', (string) ($_POST['deduction'] ?? 0)), 2);
+        $net       = round($base + $bonus - $deduction, 2);
+        $paid      = !empty($_POST['paid']) ? 1 : 0;
+        $paidDateIn = trim((string) ($_POST['paid_date'] ?? ''));
+        $paidDate  = $paid
+            ? (preg_match('/^\d{4}-\d{2}-\d{2}$/', $paidDateIn) ? $paidDateIn : ($salary['paid_date'] ?: date('Y-m-d')))
+            : null;
+        $paidBy    = $paid ? ($salary['paid_by'] ?: Auth::id()) : null;
+        $notes     = trim((string) ($_POST['notes'] ?? '')) ?: null;
+
+        if (!preg_match('/^\d{4}-\d{2}$/', $month)) {
+            $this->flash('error', 'Geçerli bir dönem (YYYY-AA) giriniz.');
+            $this->redirect('/panel/maaslar?ay=' . urlencode($oldMonth));
+        }
+        if ($base <= 0 || $bonus < 0 || $deduction < 0 || $net < 0) {
+            $this->flash('error', 'Maaş tutarları geçersiz (baz maaş > 0, prim/kesinti/net >= 0 olmalıdır).');
+            $this->redirect('/panel/maaslar?ay=' . urlencode($oldMonth));
+        }
+
+        try {
+            $db->prepare("
+                UPDATE staff_salaries
+                SET month = ?, base_salary = ?, bonus = ?, deduction = ?, net_salary = ?,
+                    paid = ?, paid_date = ?, paid_by = ?, notes = ?
+                WHERE id = ?
+            ")->execute([
+                $month, $base, $bonus, $deduction, $net,
+                $paid, $paidDate, $paidBy, $notes, $id,
+            ]);
+
+            if (class_exists('AuditService')) {
+                AuditService::log(
+                    'SALARY_UPDATE',
+                    'salaries',
+                    'staff_salary',
+                    $id,
+                    [
+                        'user_id'     => (int) $salary['user_id'],
+                        'month'       => $oldMonth,
+                        'base_salary' => (float) $salary['base_salary'],
+                        'bonus'       => (float) $salary['bonus'],
+                        'deduction'   => (float) $salary['deduction'],
+                        'net_salary'  => (float) $salary['net_salary'],
+                        'paid'        => (int) $salary['paid'],
+                        'paid_date'   => $salary['paid_date'],
+                        'notes'       => $salary['notes'],
+                    ],
+                    [
+                        'user_id'     => (int) $salary['user_id'],
+                        'month'       => $month,
+                        'base_salary' => $base,
+                        'bonus'       => $bonus,
+                        'deduction'   => $deduction,
+                        'net_salary'  => $net,
+                        'paid'        => $paid,
+                        'paid_date'   => $paidDate,
+                        'notes'       => $notes,
+                    ]
+                );
+            }
+
+            $this->flash('success', 'Maaş kaydı güncellendi.');
+        } catch (\Exception $e) {
+            $this->flash('error', 'Maaş güncellenemedi: ' . $e->getMessage());
+            $month = $oldMonth;
+        }
+
+        $this->redirect('/panel/maaslar?ay=' . urlencode($month));
+    }
+
+    public function destroy(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe']);
+        Auth::requirePermission('salaries_delete');
+        CSRF::verifyOrFail();
+
+        $id = (int) ($params['id'] ?? 0);
+        $db = Database::getInstance()->getConnection();
+
+        $stmt = $db->prepare("SELECT * FROM staff_salaries WHERE id = ? LIMIT 1");
+        $stmt->execute([$id]);
+        $salary = $stmt->fetch();
+
+        if (!$salary) {
+            $this->flash('error', 'Maaş kaydı bulunamadı.');
+            $this->redirect('/panel/maaslar');
+        }
+
+        $month = (string) ($salary['month'] ?? date('Y-m'));
+
+        try {
+            $db->prepare("DELETE FROM staff_salaries WHERE id = ?")->execute([$id]);
+
+            if (class_exists('AuditService')) {
+                AuditService::log(
+                    'SALARY_DELETE',
+                    'salaries',
+                    'staff_salary',
+                    $id,
+                    [
+                        'user_id'     => (int) $salary['user_id'],
+                        'month'       => $month,
+                        'base_salary' => (float) $salary['base_salary'],
+                        'bonus'       => (float) $salary['bonus'],
+                        'deduction'   => (float) $salary['deduction'],
+                        'net_salary'  => (float) $salary['net_salary'],
+                        'paid'        => (int) $salary['paid'],
+                        'paid_date'   => $salary['paid_date'],
+                        'notes'       => $salary['notes'],
+                    ],
+                    ['deleted' => true]
+                );
+            }
+
+            $this->flash('success', 'Maaş kaydı silindi.');
+        } catch (\Exception $e) {
+            $this->flash('error', 'Maaş silinemedi: ' . $e->getMessage());
+        }
+
+        $this->redirect('/panel/maaslar?ay=' . urlencode($month));
     }
 }

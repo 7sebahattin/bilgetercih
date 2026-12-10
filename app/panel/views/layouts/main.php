@@ -20,8 +20,9 @@ $initials  = strtoupper(
     mb_substr($user['last_name']  ?? '', 0, 1)
 );
 $roleLabel    = $user['role_label'] ?? ucfirst($role);
-$navSections  = get_navigation($role);
-$bottomNav    = get_bottom_nav($role);
+$portal       = Auth::portal();
+$navSections  = get_navigation($role, $portal);
+$bottomNav    = get_bottom_nav($role, $portal);
 $currentPath  = strtok($_SERVER['REQUEST_URI'] ?? '', '?');
 $pageTitle    = $page_title ?? 'Panel';
 
@@ -68,12 +69,16 @@ $base = defined('APP_BASE') ? APP_BASE : '';
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#0f172a">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Bilge Tercih">
     <meta name="csrf-token" content="<?= CSRF::token() ?>">
     <title><?= htmlspecialchars($pageTitle) ?> — Bilge Tercih</title>
-    <!-- Favicon -->
-    <link rel="icon" type="image/png" href="<?= $base ?>/assets/Logo.png">
-    <link rel="shortcut icon" type="image/png" href="<?= $base ?>/assets/Logo.png">
-    <link rel="apple-touch-icon" href="<?= $base ?>/assets/Logo.png">
+    <!-- Favicon & PWA Icons -->
+    <link rel="icon" type="image/png" href="<?= $base ?>/assets/icons/icon-192.png">
+    <link rel="shortcut icon" type="image/png" href="<?= $base ?>/assets/icons/icon-192.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="<?= $base ?>/assets/icons/apple-touch-icon-180.png">
     <!-- PWA Manifest -->
     <link rel="manifest" href="<?= $base ?>/manifest.json">
     <!-- Panel CSS -->
@@ -180,7 +185,7 @@ $base = defined('APP_BASE') ? APP_BASE : '';
             <?php
             $allTerms   = TermController::allTerms();
             $activeTerm = TermController::activeTerm();
-            if (!empty($allTerms) && !in_array($role, ['ogrenci', 'veli'])):
+            if (!empty($allTerms) && !in_array($portal, ['ogrenci', 'veli'], true) && !in_array($role, ['ogrenci', 'veli'], true)):
             ?>
             <div class="sb-term-selector" id="termSelector">
                 <button class="sb-term-btn" onclick="document.getElementById('termDropdown').classList.toggle('open')"
@@ -260,6 +265,32 @@ $base = defined('APP_BASE') ? APP_BASE : '';
     <!-- ── ANA İÇERİK ───────────────────────────────────────── -->
     <div class="panel-main">
 
+        <?php if (Auth::isImpersonating()):
+            $impReason = trim((string) ($_SESSION['impersonate_reason'] ?? ''));
+        ?>
+        <div role="alert" style="position:sticky;top:0;z-index:950;background:linear-gradient(90deg,#dc2626 0%,#ea580c 100%);color:#fff;padding:.55rem 1.25rem;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 1rem;box-shadow:0 2px 10px rgba(220,38,38,.3);border-bottom:1px solid rgba(0,0,0,.15);font-size:.8125rem">
+            <div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;min-width:0">
+                <span style="display:inline-flex;align-items:center;gap:.35rem;background:rgba(0,0,0,.22);padding:.2rem .55rem;border-radius:999px;font-weight:700;letter-spacing:.02em;white-space:nowrap">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                    Kullanıcı Gözüyle Gör
+                </span>
+                <span>
+                    Şu an <strong><?= htmlspecialchars($fullName, ENT_QUOTES, 'UTF-8') ?></strong>
+                    (<span><?= htmlspecialchars($roleLabel, ENT_QUOTES, 'UTF-8') ?></span>) olarak görüntülüyorsunuz.
+                    <?php if ($impReason !== ''): ?>
+                        <span style="opacity:.9">· Sebep: <?= htmlspecialchars($impReason, ENT_QUOTES, 'UTF-8') ?></span>
+                    <?php endif; ?>
+                </span>
+            </div>
+            <form method="POST" action="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/panel/impersonate/cikis" style="margin:0;flex-shrink:0">
+                <?= CSRF::field() ?>
+                <button type="submit" style="background:#fff;color:#b91c1c;border:none;border-radius:6px;padding:.35rem .75rem;font-size:.75rem;font-weight:700;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.18)">
+                    Süper Admin'e Geri Dön
+                </button>
+            </form>
+        </div>
+        <?php endif; ?>
+
         <!-- TOPBAR -->
         <header class="topbar">
             <!-- Hamburger -->
@@ -329,6 +360,11 @@ $base = defined('APP_BASE') ? APP_BASE : '';
                                 <span class="badge badge-red no-dot ml-auto"><?= $unreadNotif ?></span>
                             <?php endif; ?>
                         </a>
+                        <button type="button" class="dropdown-item" data-pwa-install style="width:100%;background:none;border:none;text-align:left;cursor:pointer">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.75"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                            Uygulamayı İndir
+                        </button>
                         <div class="dropdown-divider"></div>
                         <a class="dropdown-item danger" href="<?= $base ?>/panel/cikis">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -366,8 +402,13 @@ $base = defined('APP_BASE') ? APP_BASE : '';
 <nav class="bottom-nav">
     <?php foreach ($bottomNav as $bnItem):
         $bnUrl    = $base . $bnItem['url'];
-        $isActive = ($currentPath === $bnUrl)
-                 || ($bnItem['url'] !== '/panel' && str_starts_with($currentPath, $bnUrl));
+        $isExact  = ($bnItem['icon'] === 'dashboard') || !empty($bnItem['exact']);
+        if ($isExact) {
+            $isActive = ($currentPath === $bnUrl || $currentPath === $bnUrl . '/');
+        } else {
+            $isActive = ($currentPath === $bnUrl)
+                     || ($bnItem['url'] !== '/panel' && str_starts_with($currentPath, $bnUrl . '/'));
+        }
     ?>
     <a href="<?= htmlspecialchars($bnUrl) ?>"
        class="bn-item <?= $isActive ? 'active' : '' ?>">
@@ -448,8 +489,9 @@ $base = defined('APP_BASE') ? APP_BASE : '';
 <!-- Toast container -->
 <div class="toast-container" id="toastContainer"></div>
 
-<!-- Panel JS -->
+<!-- Panel JS & PWA Kurulum -->
 <script src="<?= $base ?>/assets/panel/js/panel.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/panel.js') ?>"></script>
+<script src="<?= $base ?>/assets/panel/js/pwa-install.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/pwa-install.js') ?>"></script>
 <script>
 /* ── Dönem dropdown dışına tıkla → kapat ─────────────────────────── */
 document.addEventListener('click', function(e) {

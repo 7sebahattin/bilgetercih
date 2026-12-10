@@ -1,6 +1,6 @@
 <?php /* Ders Programı */ ?>
 
-<div class="d-flex align-center justify-between mb-4">
+<div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
     <div>
         <h1 style="font-size:1.375rem;font-weight:700;margin:0">Ders Programı</h1>
         <?php if ($classId): ?>
@@ -15,8 +15,8 @@
 </div>
 
 <?php if ($conflicts > 0): ?>
-<div class="alert alert-error mb-4" style="background:#fef2f2;border:1px solid #fca5a5;border-radius:.5rem;padding:.75rem 1rem;color:#991b1b;font-size:.875rem">
-    ⚠️ <strong><?= $conflicts ?> çakışma</strong> tespit edildi. Lütfen ders programını kontrol edin.
+<div class="alert alert-danger mb-4">
+    <span>⚠️ <strong><?= $conflicts ?> çakışma</strong> tespit edildi. Lütfen ders programını kontrol edin.</span>
 </div>
 <?php endif; ?>
 
@@ -86,12 +86,114 @@ foreach ($schedule as $daySlots) {
 }
 ksort($allSlots);
 
-// Aktif günleri belirle (en az 1 ders olan günler + Pazartesi–Cuma varsayılan)
-$activeDays = range(1, 6); // Pazartesi–Cumartesi varsayılan
+// Tüm günler (Pazartesi–Pazar)
+$activeDays = range(1, 7);
+$shortDays = [
+    1 => 'Pzt',
+    2 => 'Sal',
+    3 => 'Çar',
+    4 => 'Per',
+    5 => 'Cum',
+    6 => 'Cmt',
+    7 => 'Paz',
+];
+$todayDay = (int) date('N');
+if (!in_array($todayDay, $activeDays, true)) {
+    $todayDay = $activeDays[0];
+}
 ?>
 
+<!-- Mobil Gün Sekmeleri -->
+<div class="sch-day-tabs" id="schDayTabs" role="tablist" aria-label="Haftanın Günleri">
+    <?php foreach ($activeDays as $d):
+        $dayCount = count($schedule[$d] ?? []);
+        $isActive = ($d === $todayDay);
+    ?>
+    <button type="button"
+            class="sch-day-tab<?= $isActive ? ' active' : '' ?>"
+            data-day="<?= $d ?>"
+            role="tab"
+            aria-selected="<?= $isActive ? 'true' : 'false' ?>"
+            aria-controls="schDayPanel<?= $d ?>">
+        <span class="sch-day-tab-label"><?= $shortDays[$d] ?? $dayNames[$d] ?></span>
+        <?php if ($dayCount > 0): ?>
+        <span class="sch-day-tab-count"><?= $dayCount ?></span>
+        <?php endif; ?>
+    </button>
+    <?php endforeach; ?>
+</div>
+
+<!-- Mobil Günlük Ders Kartları -->
+<div class="sch-mobile-list" id="schMobileList">
+    <?php foreach ($activeDays as $d):
+        $dayLessons = $schedule[$d] ?? [];
+        $isActive   = ($d === $todayDay);
+    ?>
+    <div id="schDayPanel<?= $d ?>"
+         class="sch-day-panel<?= $isActive ? ' active' : '' ?>"
+         data-day-panel="<?= $d ?>"
+         role="tabpanel"
+         <?= $isActive ? '' : 'hidden' ?>>
+        <?php if (empty($dayLessons)): ?>
+        <div class="card">
+            <div class="empty-state" style="padding:2rem 1rem">
+                <p class="mb-0"><?= htmlspecialchars($dayNames[$d]) ?> günü için ders bulunmuyor.</p>
+            </div>
+        </div>
+        <?php else: ?>
+            <?php foreach ($dayLessons as $s):
+                $bg = $s['color_hex'] ?? '#0d6efd';
+                $metaParts = [];
+                if (!$classId && !empty($s['class_name'])) {
+                    $metaParts[] = $s['class_name'];
+                }
+                if (!$teacherId && !empty($s['teacher_name'])) {
+                    $metaParts[] = $s['teacher_name'];
+                }
+                if (empty($metaParts)) {
+                    if (!empty($s['class_name']))   $metaParts[] = $s['class_name'];
+                    if (!empty($s['teacher_name'])) $metaParts[] = $s['teacher_name'];
+                }
+            ?>
+            <div class="card sch-mobile-card mb-2" style="border-left:4px solid <?= htmlspecialchars($bg) ?>">
+                <div class="sch-mobile-card-inner">
+                    <div class="sch-mobile-card-main">
+                        <div class="sch-mobile-time">
+                            <span class="badge no-dot" style="background:<?= htmlspecialchars($bg) ?>18;color:<?= htmlspecialchars($bg) ?>">
+                                <?= substr($s['time_start'], 0, 5) ?> – <?= substr($s['time_end'], 0, 5) ?>
+                            </span>
+                            <?php if (!empty($s['classroom'])): ?>
+                            <span class="text-xs text-muted">🚪 <?= htmlspecialchars($s['classroom']) ?></span>
+                            <?php endif; ?>
+                        </div>
+                        <div class="sch-mobile-course" style="color:<?= htmlspecialchars($bg) ?>">
+                            <?= htmlspecialchars($s['course_name']) ?>
+                        </div>
+                        <?php if (!empty($metaParts)): ?>
+                        <div class="text-xs text-muted">
+                            <?= htmlspecialchars(implode(' · ', $metaParts)) ?>
+                        </div>
+                        <?php endif; ?>
+                    </div>
+                    <?php if ($canManage): ?>
+                    <form method="POST" action="<?= $base ?>/panel/program/<?= $s['id'] ?>/sil"
+                          class="sch-mobile-delete-form"
+                          onsubmit="return confirm('Bu dersi programdan çıkarmak istediğinize emin misiniz?')">
+                        <?= CSRF::field() ?>
+                        <button type="submit" class="btn btn-secondary btn-sm sch-mobile-delete-btn" title="Dersi kaldır" aria-label="Dersi kaldır">✕</button>
+                    </form>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <?php endforeach; ?>
+        <?php endif; ?>
+    </div>
+    <?php endforeach; ?>
+</div>
+
+<div class="sch-desktop-grid">
 <div class="card" style="overflow-x:auto">
-    <table class="schedule-table" style="width:100%;border-collapse:collapse;min-width:700px">
+    <table class="schedule-table" style="width:100%;border-collapse:collapse;min-width:780px">
         <thead>
             <tr>
                 <th style="width:90px;padding:.625rem .75rem;background:var(--surface-2,#f8fafc);border-bottom:2px solid var(--border);font-size:.75rem;text-align:left;color:var(--text-muted)">Saat</th>
@@ -171,13 +273,14 @@ $activeDays = range(1, 6); // Pazartesi–Cumartesi varsayılan
         </tbody>
     </table>
 </div>
+</div>
 
 <!-- Ders listesi (tablo görünümü — alternatif / mobil dostu) -->
 <?php if (!empty($schedule)): ?>
 <div class="card mt-4">
     <div class="card-header"><h3 class="card-title">Ders Listesi</h3></div>
     <div class="table-wrap">
-        <table class="table">
+        <table class="table bt-responsive-table">
             <thead>
                 <tr>
                     <th>Gün</th>
@@ -197,21 +300,21 @@ $activeDays = range(1, 6); // Pazartesi–Cumartesi varsayılan
                     $bg = $s['color_hex'] ?? '#0d6efd';
             ?>
             <tr>
-                <td style="font-weight:600"><?= $dName ?></td>
-                <td class="text-sm nowrap"><?= substr($s['time_start'],0,5) ?> – <?= substr($s['time_end'],0,5) ?></td>
-                <td>
+                <td data-label="Gün" style="font-weight:600"><?= $dName ?></td>
+                <td data-label="Saat" class="text-sm nowrap"><?= substr($s['time_start'],0,5) ?> – <?= substr($s['time_end'],0,5) ?></td>
+                <td data-label="Ders">
                     <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:<?= htmlspecialchars($bg) ?>;margin-right:.375rem;vertical-align:middle"></span>
                     <?= htmlspecialchars($s['course_name']) ?>
                 </td>
                 <?php if (!$teacherId): ?>
-                <td class="text-sm text-muted"><?= htmlspecialchars($s['teacher_name']) ?></td>
+                <td data-label="Öğretmen" class="text-sm text-muted"><?= htmlspecialchars($s['teacher_name']) ?></td>
                 <?php endif; ?>
                 <?php if (!$classId): ?>
-                <td class="text-sm text-muted"><?= htmlspecialchars($s['class_name']) ?></td>
+                <td data-label="Sınıf" class="text-sm text-muted"><?= htmlspecialchars($s['class_name']) ?></td>
                 <?php endif; ?>
-                <td class="text-sm text-muted"><?= htmlspecialchars($s['classroom'] ?? '—') ?></td>
+                <td data-label="Derslik" class="text-sm text-muted"><?= htmlspecialchars($s['classroom'] ?? '—') ?></td>
                 <?php if ($canManage): ?>
-                <td>
+                <td data-label="">
                     <form method="POST" action="<?= $base ?>/panel/program/<?= $s['id'] ?>/sil"
                           onsubmit="return confirm('Bu dersi programdan çıkarmak istiyor musunuz?')">
                         <?= CSRF::field() ?>
@@ -226,6 +329,126 @@ $activeDays = range(1, 6); // Pazartesi–Cumartesi varsayılan
     </div>
 </div>
 <?php endif; ?>
+
+<style>
+:where(.sch-day-tabs) {
+    display: none;
+    gap: .375rem;
+    margin-bottom: .875rem;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+}
+:where(.sch-day-tabs)::-webkit-scrollbar { display: none; }
+:where(.sch-mobile-list) { display: none; }
+:where(.sch-desktop-grid) { display: block; }
+@media (max-width: 768px) {
+    :where(.sch-day-tabs) { display: flex; }
+    :where(.sch-mobile-list) { display: block; }
+    :where(.sch-desktop-grid) { display: none; }
+}
+:where(.sch-day-tab) {
+    flex: 1 0 auto;
+    min-width: 44px;
+    min-height: 40px;
+    padding: .375rem .5rem;
+    border-radius: var(--r-md, 10px);
+    border: 1px solid var(--border);
+    background: var(--card-bg, #fff);
+    color: var(--text-secondary);
+    font-size: .8125rem;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .25rem;
+    cursor: pointer;
+    transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+:where(.sch-day-tab.active) {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+}
+:where(.sch-day-tab-count) {
+    font-size: .6875rem;
+    font-weight: 700;
+    padding: 0 .325rem;
+    border-radius: 9999px;
+    background: rgba(15, 23, 42, .08);
+    line-height: 1.4;
+}
+:where(.sch-day-tab.active) :where(.sch-day-tab-count) {
+    background: rgba(255, 255, 255, .24);
+    color: #fff;
+}
+.sch-day-panel { display: none; }
+.sch-day-panel.active { display: block; }
+.sch-mobile-card { padding: .875rem 1rem; }
+.sch-mobile-card-inner {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: .75rem;
+}
+.sch-mobile-card-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: .25rem;
+}
+.sch-mobile-time {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+.sch-mobile-course {
+    font-size: .9375rem;
+    font-weight: 700;
+    line-height: 1.3;
+    word-break: break-word;
+}
+.sch-mobile-delete-form { flex-shrink: 0; }
+.sch-mobile-delete-btn {
+    min-width: 36px;
+    min-height: 36px;
+    padding: .25rem .5rem;
+    color: #ef4444;
+}
+</style>
+
+<script>
+(function() {
+    var tabsWrap = document.getElementById('schDayTabs');
+    var listWrap = document.getElementById('schMobileList');
+    if (!tabsWrap || !listWrap) return;
+
+    tabsWrap.addEventListener('click', function(e) {
+        var btn = e.target.closest('.sch-day-tab');
+        if (!btn) return;
+        var day = btn.dataset.day;
+
+        tabsWrap.querySelectorAll('.sch-day-tab').forEach(function(tab) {
+            var active = tab.dataset.day === day;
+            tab.classList.toggle('active', active);
+            tab.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+
+        listWrap.querySelectorAll('[data-day-panel]').forEach(function(panel) {
+            var active = panel.dataset.dayPanel === day;
+            panel.classList.toggle('active', active);
+            if (active) {
+                panel.removeAttribute('hidden');
+            } else {
+                panel.setAttribute('hidden', '');
+            }
+        });
+    });
+})();
+</script>
 
 <?php endif; // end classId/teacherId check ?>
 
@@ -294,10 +517,32 @@ $activeDays = range(1, 6); // Pazartesi–Cumartesi varsayılan
 </div>
 
 <script>
-function openAddModal()  { document.getElementById('addModal').style.display='flex'; }
-function closeAddModal() { document.getElementById('addModal').style.display='none'; }
-document.getElementById('addForm').addEventListener('submit', () => {
-    const btn = document.getElementById('addSubmitBtn');
+function openAddModal() {
+    var el = document.getElementById('addModal');
+    if (!el) return;
+    if (window.btModal && typeof window.btModal.open === 'function') {
+        window.btModal.open('addModal');
+    } else if (typeof openModal === 'function') {
+        openModal('addModal');
+    } else {
+        el.classList.add('open');
+        document.body.style.overflow = 'hidden';
+    }
+}
+function closeAddModal() {
+    var el = document.getElementById('addModal');
+    if (!el) return;
+    if (window.btModal && typeof window.btModal.close === 'function') {
+        window.btModal.close('addModal');
+    } else if (typeof closeModal === 'function') {
+        closeModal('addModal');
+    } else {
+        el.classList.remove('open');
+        document.body.style.overflow = '';
+    }
+}
+document.getElementById('addForm').addEventListener('submit', function() {
+    var btn = document.getElementById('addSubmitBtn');
     btn.disabled = true;
     btn.textContent = 'Ekleniyor...';
 });

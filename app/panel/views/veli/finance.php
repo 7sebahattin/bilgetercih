@@ -1,7 +1,18 @@
 <?php /* Veli — Ödeme Bilgileri */ ?>
-<?php require_once (defined('APP_ROOT') ? APP_ROOT : dirname(__DIR__, 4)) . '/core/FinanceHelper.php'; ?>
+<?php
+require_once (defined('APP_ROOT') ? APP_ROOT : dirname(__DIR__, 4)) . '/core/FinanceHelper.php';
+$base           = defined('APP_BASE') ? APP_BASE : '';
+$linkedChildren = $linkedChildren ?? $students ?? [];
+$activeChildId  = (int) ($activeChildId ?? ($students[0]['id'] ?? 0));
+?>
 
-<h1 style="font-size:1.375rem;font-weight:700;margin:0 0 1.5rem">Ödeme Bilgileri</h1>
+<div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
+    <h1 style="font-size:1.375rem;font-weight:700;margin:0">Ödeme Bilgileri</h1>
+    <a href="<?= $base ?>/panel/mesaj/yeni" class="btn btn-secondary btn-sm">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        Muhasebe / Kuruma Mesaj
+    </a>
+</div>
 
 <?php if (empty($students)): ?>
 <div class="card"><div class="empty-state">
@@ -10,8 +21,15 @@
 </div></div>
 <?php else: ?>
 
+<?php
+$veliTab = 'finans';
+require __DIR__ . '/_child_switcher.php';
+?>
+
 <?php foreach ($students as $st):
-    $installments = $installmentsByStudent[$st['id']] ?? [];
+    $stId         = (int) $st['id'];
+    $isFocused    = ($activeChildId > 0 && $stId === $activeChildId && count($students) > 1);
+    $installments = $installmentsByStudent[$stId] ?? [];
 
     // Özet hesapla (iptaller hariç, kısmi ödemeli ve gecikmiş taksitlerin ödenen/kalan kısımları dahil)
     $totalAmount  = 0.0;
@@ -47,17 +65,20 @@
     $overdueCount = count(array_filter($installments, fn($i) => $i['status'] === 'overdue'));
 ?>
 
-<div class="card mb-4">
+<div id="child-<?= $stId ?>" class="card mb-4" style="<?= $isFocused ? 'border-left:4px solid var(--primary)' : '' ?>">
     <div class="card-header d-flex justify-between align-center" style="flex-wrap:wrap;gap:.5rem">
         <h3 class="card-title" style="margin:0">
             <?= htmlspecialchars($st['name']) ?>
-            <?php if ($st['student_number']): ?>
+            <?php if (!empty($st['student_number'])): ?>
             <span class="text-sm text-muted" style="font-weight:400">· No: <?= htmlspecialchars($st['student_number']) ?></span>
             <?php endif; ?>
         </h3>
-        <?php if ($overdueCount > 0): ?>
-        <span class="badge badge-danger"><?= $overdueCount ?> Gecikmiş</span>
-        <?php endif; ?>
+        <div class="d-flex align-center" style="gap:.375rem">
+            <?php if ($overdueCount > 0): ?>
+            <span class="badge badge-red no-dot"><?= $overdueCount ?> Gecikmiş</span>
+            <?php endif; ?>
+            <a href="<?= $base ?>/panel/veli/ogrenci/<?= $stId ?>" class="btn btn-secondary btn-xs">Öğrenci Özeti</a>
+        </div>
     </div>
 
     <!-- Özet kartlar -->
@@ -96,7 +117,7 @@
     <div class="card-body text-sm text-muted">Bu öğrenci için taksit kaydı yok.</div>
     <?php else: ?>
     <div class="table-wrap">
-        <table class="table">
+        <table class="table bt-responsive-table">
             <thead>
                 <tr>
                     <th>Hizmet</th>
@@ -125,31 +146,31 @@
                 [$label, $color, $bg] = $statusLabels[$ins['status']] ?? ['—', '#6b7280', '#f9fafb'];
             ?>
             <tr style="<?= $isOverdue ? 'background:#fef2f2' : '' ?>">
-                <td style="font-size:.875rem;max-width:200px">
+                <td data-label="Hizmet" style="font-size:.875rem;max-width:220px">
                     <?= htmlspecialchars($ins['service_description'] ?? '—') ?>
                 </td>
-                <td style="font-weight:700;white-space:nowrap">
+                <td data-label="Tutar" style="font-weight:700;white-space:nowrap">
                     <?= number_format((float)$ins['amount'], 2, ',', '.') ?> ₺
                     <?php if (!$isPaid && $ins['status'] !== 'cancelled' && $instPaid > 0): ?>
                     <div class="text-xs" style="color:#10b981;font-weight:600">Ödenen: <?= number_format($instPaid, 2, ',', '.') ?> ₺</div>
                     <div class="text-xs" style="color:#f59e0b;font-weight:600">Kalan: <?= number_format($instRemain, 2, ',', '.') ?> ₺</div>
                     <?php endif; ?>
                 </td>
-                <td class="text-sm nowrap" style="color:<?= $isOverdue ? '#ef4444' : 'var(--text-muted)' ?>">
+                <td data-label="Son Ödeme" class="text-sm nowrap" style="color:<?= $isOverdue ? '#ef4444' : 'var(--text-muted)' ?>">
                     <?= date('d.m.Y', strtotime($ins['due_date'])) ?>
                     <?= $isOverdue ? ' ⚠️' : '' ?>
                 </td>
-                <td>
+                <td data-label="Durum">
                     <span style="display:inline-block;padding:.2rem .6rem;border-radius:999px;
                                  font-size:.75rem;font-weight:600;
                                  color:<?= $color ?>;background:<?= $bg ?>">
                         <?= $label ?>
                     </span>
                 </td>
-                <td class="text-sm text-muted nowrap">
+                <td data-label="Ödeme Tarihi" class="text-sm text-muted nowrap">
                     <?= $ins['payment_date'] ? date('d.m.Y', strtotime($ins['payment_date'])) : '—' ?>
                 </td>
-                <td class="text-sm text-muted">
+                <td data-label="Ödeme Yöntemi" class="text-sm text-muted">
                     <?= htmlspecialchars(FinanceHelper::paymentMethodLabel($ins['payment_method'] ?? null)) ?>
                 </td>
             </tr>

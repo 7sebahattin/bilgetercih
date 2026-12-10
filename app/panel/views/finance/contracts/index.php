@@ -9,7 +9,7 @@
 </div>
 
 <!-- Özet Kartlar -->
-<div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:1rem">
+<div class="stats-grid stats-grid-3" style="margin-bottom:1rem">
     <div class="stat-card blue">
         <div class="stat-card-label">Toplam Sözleşme</div>
         <div class="stat-card-value">₺<?= number_format($summary['toplam'] ?? 0, 0, ',', '.') ?></div>
@@ -65,7 +65,7 @@
 <!-- Tablo -->
 <div class="card">
     <div class="table-wrap">
-        <table class="table">
+        <table class="table bt-responsive-table">
             <thead>
                 <tr>
                     <th>#</th>
@@ -82,7 +82,7 @@
             </thead>
             <tbody>
             <?php if (empty($contracts)): ?>
-                <tr><td colspan="10">
+                <tr><td colspan="10" class="td-empty">
                     <div class="empty-state">
                         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
                         <h3>Sözleşme bulunamadı</h3>
@@ -102,24 +102,26 @@
                 $pctColor = $pct >= 100 ? 'green' : ($pct >= 50 ? 'amber' : 'red');
             ?>
                 <tr>
-                    <td class="text-muted text-sm"><?= $c['id'] ?></td>
-                    <td>
-                        <div class="fw-600">
-                            <a href="<?= $base ?>/panel/ogrenci/<?= $c['student_id'] ?>" style="color:inherit">
-                                <?= htmlspecialchars($c['first_name'] . ' ' . $c['last_name']) ?>
-                            </a>
+                    <td class="text-muted text-sm" data-label="#"><?= $c['id'] ?></td>
+                    <td data-label="Öğrenci">
+                        <div>
+                            <div class="fw-600">
+                                <a href="<?= $base ?>/panel/ogrenci/<?= $c['student_id'] ?>" style="color:inherit">
+                                    <?= htmlspecialchars($c['first_name'] . ' ' . $c['last_name']) ?>
+                                </a>
+                            </div>
+                            <?php if ($c['student_number']): ?>
+                            <div class="text-xs text-muted"><?= htmlspecialchars($c['student_number']) ?></div>
+                            <?php endif; ?>
                         </div>
-                        <?php if ($c['student_number']): ?>
-                        <div class="text-xs text-muted"><?= htmlspecialchars($c['student_number']) ?></div>
-                        <?php endif; ?>
                     </td>
-                    <td class="text-muted text-sm"><?= $c['class_name'] ? htmlspecialchars($c['class_name']) : '—' ?></td>
-                    <td class="text-sm">₺<?= number_format($c['total_amount'], 0, ',', '.') ?></td>
-                    <td class="text-sm <?= $c['discount_amount'] > 0 ? 'text-danger' : 'text-muted' ?>">
+                    <td class="text-muted text-sm" data-label="Sınıf"><?= $c['class_name'] ? htmlspecialchars($c['class_name']) : '—' ?></td>
+                    <td class="text-sm" data-label="Toplam">₺<?= number_format($c['total_amount'], 0, ',', '.') ?></td>
+                    <td class="text-sm <?= $c['discount_amount'] > 0 ? 'text-danger' : 'text-muted' ?>" data-label="İndirim">
                         <?= $c['discount_amount'] > 0 ? '-₺' . number_format($c['discount_amount'], 0, ',', '.') : '—' ?>
                     </td>
-                    <td class="fw-700">₺<?= number_format($c['net_amount'], 0, ',', '.') ?></td>
-                    <td>
+                    <td class="fw-700" data-label="Net">₺<?= number_format($c['net_amount'], 0, ',', '.') ?></td>
+                    <td data-label="Ödenen">
                         <div class="d-flex align-center" style="gap:.375rem">
                             <div class="progress" style="width:50px">
                                 <div class="progress-bar <?= $pctColor ?>" style="width:<?= $pct ?>%"></div>
@@ -127,9 +129,9 @@
                             <span class="text-xs text-muted">%<?= $pct ?></span>
                         </div>
                     </td>
-                    <td class="text-muted text-sm text-center"><?= $c['installment_count'] ?></td>
-                    <td><span class="badge badge-<?= $sc ?> no-dot"><?= $sl ?></span></td>
-                    <td>
+                    <td class="text-muted text-sm text-center" data-label="Taksit"><?= $c['installment_count'] ?></td>
+                    <td data-label="Durum"><span class="badge badge-<?= $sc ?> no-dot"><?= $sl ?></span></td>
+                    <td class="td-actions" data-label="İşlem">
                         <a href="<?= $base ?>/panel/sozlesme/<?= $c['id'] ?>" class="btn btn-secondary btn-sm">Detay</a>
                     </td>
                 </tr>

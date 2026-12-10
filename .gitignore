@@ -13,6 +13,7 @@ storage/*
 uploads/exams/*
 uploads/students/*
 uploads/website/*
+uploads/assignments/*
 !uploads/.htaccess
 
 # Loglar, çerezler ve geçici dosyalar

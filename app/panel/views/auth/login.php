@@ -2,11 +2,17 @@
 <html lang="tr">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0f172a">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Bilge Tercih">
     <title>Giriş Yap — Bilge Tercih Panel</title>
-    <link rel="icon" type="image/png" href="<?= $base ?? '' ?>/assets/Logo.png">
-    <link rel="shortcut icon" type="image/png" href="<?= $base ?? '' ?>/assets/Logo.png">
-    <link rel="apple-touch-icon" href="<?= $base ?? '' ?>/assets/Logo.png">
+    <link rel="icon" type="image/png" href="<?= $base ?? '' ?>/assets/icons/icon-192.png">
+    <link rel="shortcut icon" type="image/png" href="<?= $base ?? '' ?>/assets/icons/icon-192.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="<?= $base ?? '' ?>/assets/icons/apple-touch-icon-180.png">
+    <link rel="manifest" href="<?= $base ?? '' ?>/manifest.json">
     <style>
         /* ── Reset & Base ─────────────────────────────────── */
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -320,6 +326,15 @@
                 Kayıt Ol
             </a>
         </p>
+        <div data-pwa-install-container style="margin-top:.85rem">
+            <button type="button" data-pwa-install
+                    style="width:100%;padding:.65rem 1rem;border-radius:8px;border:1.5px solid #0f172a;background:#f8fafc;color:#0f172a;font-weight:600;font-size:.85rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:.45rem">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+                </svg>
+                Mobil Uygulama Olarak İndir (Chrome App)
+            </button>
+        </div>
     </div>
 
     <p class="footer-note" style="margin-top:.75rem">
@@ -346,6 +361,14 @@ document.getElementById('loginForm').addEventListener('submit', function () {
     spinner.style.display = 'block';
     text.textContent      = 'Giriş yapılıyor...';
 });
+</script>
+<script src="<?= ($base ?? '') ?>/assets/panel/js/pwa-install.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/pwa-install.js') ?>"></script>
+<script>
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+        navigator.serviceWorker.register('<?= ($base ?? '') ?>/sw.js', {scope: '<?= ($base ?? '') ?>/'}).catch(function () {});
+    });
+}
 </script>
 
 </body>

@@ -1,4 +1,9 @@
 <?php /* Gider Listesi */ ?>
+<?php
+$canUpdate  = !empty($canUpdate);
+$canDelete  = !empty($canDelete);
+$hasActions = $canUpdate || $canDelete;
+?>
 
 <div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
     <div>
@@ -71,7 +76,7 @@
 <!-- Tablo -->
 <div class="card">
     <div class="table-wrap">
-        <table class="table">
+        <table class="table bt-responsive-table">
             <thead>
                 <tr>
                     <th>Tarih</th>
@@ -81,34 +86,57 @@
                     <th>Tutar</th>
                     <th>Yöntem</th>
                     <th>Kaydeden</th>
+                    <?php if ($hasActions): ?><th style="width:140px">İşlem</th><?php endif; ?>
                 </tr>
             </thead>
             <tbody>
             <?php
             $methodMap = ['nakit'=>'Nakit','kart'=>'Kart','havale'=>'Havale','eft'=>'EFT','diger'=>'Diğer'];
             if (empty($expenses)): ?>
-                <tr><td colspan="7">
+                <tr><td colspan="<?= $hasActions ? 8 : 7 ?>" class="td-empty">
                     <div class="empty-state"><p>Gider kaydı bulunamadı.</p></div>
                 </td></tr>
             <?php else: foreach ($expenses as $e): ?>
                 <tr>
-                    <td class="nowrap"><?= date('d.m.Y', strtotime($e['expense_date'])) ?></td>
-                    <td>
+                    <td class="nowrap" data-label="Tarih"><?= date('d.m.Y', strtotime($e['expense_date'])) ?></td>
+                    <td data-label="Kategori">
                         <?php if ($e['category_name']): ?>
                         <span class="badge badge-purple no-dot"><?= htmlspecialchars($e['category_name']) ?></span>
                         <?php else: ?>
                         <span class="text-muted">—</span>
                         <?php endif; ?>
                     </td>
-                    <td class="text-sm"><?= htmlspecialchars($e['description'] ?? '—') ?></td>
-                    <td class="text-muted text-sm"><?= htmlspecialchars($e['vendor'] ?? '—') ?></td>
-                    <td class="fw-700">₺<?= number_format($e['amount'], 2, ',', '.') ?></td>
-                    <td class="text-muted text-sm">
+                    <td class="text-sm" data-label="Açıklama"><?= htmlspecialchars($e['description'] ?? '—') ?></td>
+                    <td class="text-muted text-sm" data-label="Tedarikçi"><?= htmlspecialchars($e['vendor'] ?? '—') ?></td>
+                    <td class="fw-700" data-label="Tutar">₺<?= number_format($e['amount'], 2, ',', '.') ?></td>
+                    <td class="text-muted text-sm" data-label="Yöntem">
                         <?= $e['payment_method'] ? ($methodMap[$e['payment_method']] ?? $e['payment_method']) : '—' ?>
                     </td>
-                    <td class="text-muted text-sm">
+                    <td class="text-muted text-sm" data-label="Kaydeden">
                         <?= $e['entered_by_first'] ? htmlspecialchars($e['entered_by_first'].' '.$e['entered_by_last']) : '—' ?>
                     </td>
+                    <?php if ($hasActions): ?>
+                    <td class="td-actions" data-label="İşlem">
+                        <div class="d-flex align-center" style="gap:.375rem;flex-wrap:wrap">
+                            <?php if ($canUpdate): ?>
+                            <button type="button" class="btn btn-secondary btn-sm"
+                                    onclick='openEditExpenseModal(<?= (int) $e['id'] ?>, <?= (float) $e['amount'] ?>, <?= htmlspecialchars(json_encode((string) ($e['expense_date'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= (int) ($e['category_id'] ?? 0) ?>, <?= htmlspecialchars(json_encode((string) ($e['description'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode((string) ($e['vendor'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode((string) ($e['payment_method'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)'>
+                                Düzenle
+                            </button>
+                            <?php endif; ?>
+                            <?php if ($canDelete): ?>
+                            <form method="POST" action="<?= $base ?>/panel/gider/<?= (int) $e['id'] ?>/sil" style="margin:0;display:inline">
+                                <?= CSRF::field() ?>
+                                <button type="submit" class="btn btn-sm"
+                                        style="background:rgba(239,68,68,.1);color:#dc2626;border:1px solid rgba(239,68,68,.2)"
+                                        data-confirm="Bu gider kaydını silmek istediğinize emin misiniz?">
+                                    Sil
+                                </button>
+                            </form>
+                            <?php endif; ?>
+                        </div>
+                    </td>
+                    <?php endif; ?>
                 </tr>
             <?php endforeach; endif; ?>
             </tbody>
@@ -189,4 +217,80 @@
         </form>
     </div>
 </div>
+<?php endif; ?>
+
+<!-- Modal: Gider Düzenle -->
+<?php if ($canUpdate): ?>
+<div id="editExpenseModal" class="modal-backdrop">
+    <div class="modal" style="max-width:480px">
+        <div class="modal-header">
+            <h3 class="modal-title">Gider Düzenle</h3>
+            <button type="button" class="modal-close" data-modal-close="editExpenseModal">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+        </div>
+        <form method="POST" id="editExpenseForm">
+            <?= CSRF::field() ?>
+            <div class="modal-body" style="display:flex;flex-direction:column;gap:.875rem">
+                <div class="form-row cols-2">
+                    <div class="form-group">
+                        <label class="form-label">Tutar (₺) <span class="req">*</span></label>
+                        <input type="number" name="amount" id="editExpAmount" class="form-control" step="0.01" min="0.01" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Tarih</label>
+                        <input type="date" name="expense_date" id="editExpDate" class="form-control" required>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Kategori</label>
+                    <select name="category_id" id="editExpCategory" class="form-control">
+                        <option value="">— Seçiniz —</option>
+                        <?php foreach ($categories as $cat): ?>
+                        <option value="<?= $cat['id'] ?>"><?= htmlspecialchars($cat['name']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Açıklama</label>
+                    <input type="text" name="description" id="editExpDesc" class="form-control" placeholder="Gider açıklaması...">
+                </div>
+                <div class="form-row cols-2">
+                    <div class="form-group">
+                        <label class="form-label">Tedarikçi / Kişi</label>
+                        <input type="text" name="vendor" id="editExpVendor" class="form-control">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Ödeme Yöntemi</label>
+                        <select name="payment_method" id="editExpMethod" class="form-control">
+                            <option value="">— Seçiniz —</option>
+                            <option value="nakit">Nakit</option>
+                            <option value="kart">Kart</option>
+                            <option value="havale">Havale</option>
+                            <option value="eft">EFT</option>
+                            <option value="diger">Diğer</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-modal-close="editExpenseModal">İptal</button>
+                <button type="submit" class="btn btn-primary">Güncelle</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+function openEditExpenseModal(id, amount, date, categoryId, description, vendor, method) {
+    document.getElementById('editExpenseForm').action = '<?= $base ?>/panel/gider/' + id + '/guncelle';
+    document.getElementById('editExpAmount').value    = parseFloat(amount).toFixed(2);
+    document.getElementById('editExpDate').value      = date || '';
+    document.getElementById('editExpCategory').value  = categoryId ? String(categoryId) : '';
+    document.getElementById('editExpDesc').value      = description || '';
+    document.getElementById('editExpVendor').value    = vendor || '';
+    document.getElementById('editExpMethod').value    = method || '';
+    btModal.open('editExpenseModal');
+}
+</script>
 <?php endif; ?>

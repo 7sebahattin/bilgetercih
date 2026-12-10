@@ -2,8 +2,9 @@
 $base     = defined('APP_BASE') ? APP_BASE : '';
 $logoUrl  = $base . '/assets/bursluluk/bilge.png';
 $money    = [BurslulukController::class, 'money'];
-$canMod   = !empty($can_modify);
-$isAdmin  = !empty($is_burs_admin);
+$canMod     = !empty($can_modify);
+$isAdmin    = !empty($is_burs_admin);
+$canConvert = !empty($can_convert);
 ?>
 <div class="burs-wrap">
     <?php include __DIR__ . '/_subnav.php'; ?>
@@ -46,6 +47,9 @@ $isAdmin  = !empty($is_burs_admin);
             </div>
         </div>
         <div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap">
+            <?php if ($canConvert): ?>
+                <a href="<?= $base ?>/panel/bursluluk/ogrenci/<?= (int) $s['id'] ?>/kesin-kayit" class="burs-btn burs-btn-green burs-btn-sm">&#127891; Kesin Kayda Aktar</a>
+            <?php endif; ?>
             <?php if ($isAdmin): ?>
                 <a href="<?= $base ?>/panel/bursluluk/ogrenci/<?= (int) $s['id'] ?>/duzenle" class="burs-btn burs-btn-orange burs-btn-sm">&#9998; Admin Düzenle</a>
             <?php endif; ?>
@@ -261,7 +265,7 @@ $isAdmin  = !empty($is_burs_admin);
                                 <div class="burs-h-note" style="font-size:11.5px;color:#475569">
                                     <?php
                                     $noteTxt = (string) $int['note'];
-                                    if (str_contains($noteTxt, 'KAYDEDİLDİ')) {
+                                    if (str_contains($noteTxt, 'KAYDEDİLDİ') || str_contains($noteTxt, 'KESİN KAYDA AKTARILDI')) {
                                         echo '<strong style="color:#1B5E20">' . htmlspecialchars($noteTxt) . '</strong>';
                                     } elseif (str_contains($noteTxt, 'İPTAL EDİLDİ')) {
                                         echo '<strong style="color:#C62828">' . htmlspecialchars($noteTxt) . '</strong>';

@@ -99,6 +99,8 @@ require_once APP_ROOT . '/core/helpers.php';
 require_once APP_ROOT . '/config/database.php';
 require_once APP_ROOT . '/core/CSRF.php';
 require_once APP_ROOT . '/core/RateLimit.php';
+require_once APP_ROOT . '/core/Portal.php';
+require_once APP_ROOT . '/core/AuditService.php';
 require_once APP_ROOT . '/core/Auth.php';
 require_once APP_ROOT . '/core/Router.php';
 require_once APP_ROOT . '/core/PanelController.php';
@@ -124,6 +126,72 @@ require_once APP_ROOT . '/config/routes.php';
 
 $rawUrl = trim($_GET['url'] ?? '', '/');
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+
+// ── Bakım Modu Kontrolü ─────────────────────────────────────────
+$maintenanceFile = APP_ROOT . '/storage/maintenance.flag';
+if (is_file($maintenanceFile)) {
+    $flagRaw      = @file_get_contents($maintenanceFile);
+    $flagData     = is_string($flagRaw) ? json_decode($flagRaw, true) : null;
+    $maintEnabled = is_array($flagData) ? !empty($flagData['enabled']) : true;
+
+    if ($maintEnabled) {
+        $maintPath   = '/panel' . ($rawUrl !== '' ? '/' . $rawUrl : '');
+        $bypassPaths = ['/panel/giris', '/panel/cikis', '/panel/impersonate/cikis'];
+        $isMaintAdmin = (Auth::role() === 'admin')
+            || (Auth::isImpersonating() && (Auth::impersonator()['role_name'] ?? '') === 'admin');
+
+        if (!in_array($maintPath, $bypassPaths, true) && !$isMaintAdmin) {
+            $maintMsg = (is_array($flagData) && !empty($flagData['message']))
+                ? (string) $flagData['message']
+                : 'Sistem şu anda planlı bakım çalışması nedeniyle geçici olarak hizmet dışıdır. Lütfen kısa süre sonra tekrar deneyiniz.';
+
+            if (!headers_sent()) {
+                http_response_code(503);
+                header('Retry-After: 300');
+            }
+
+            $isAjax = strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest'
+                || str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json');
+
+            if ($isAjax) {
+                if (!headers_sent()) {
+                    header('Content-Type: application/json; charset=utf-8');
+                }
+                echo json_encode([
+                    'success'     => false,
+                    'error'       => $maintMsg,
+                    'maintenance' => true,
+                ], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+
+            if (!headers_sent()) {
+                header('Content-Type: text/html; charset=utf-8');
+            }
+            $baseHref = htmlspecialchars((defined('APP_BASE') ? APP_BASE : ''), ENT_QUOTES, 'UTF-8');
+            $safeMsg  = nl2br(htmlspecialchars($maintMsg, ENT_QUOTES, 'UTF-8'));
+            echo '<!doctype html><html lang="tr"><head><meta charset="utf-8">'
+               . '<meta name="viewport" content="width=device-width,initial-scale=1">'
+               . '<title>Bakım Çalışması — Bilge Tercih</title>'
+               . '<style>body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f1f5f9;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:1.5rem}'
+               . '.card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:2rem;max-width:480px;width:100%;box-shadow:0 10px 30px rgba(15,23,42,.08);text-align:center}'
+               . '.badge{display:inline-block;padding:.25rem .75rem;border-radius:999px;background:#fff7ed;color:#c2410c;border:1px solid #fed7aa;font-size:.75rem;font-weight:700;margin-bottom:1rem}'
+               . 'h1{margin:0 0 .75rem;font-size:1.375rem;color:#0f172a}p{margin:0 0 1.5rem;color:#475569;line-height:1.6;font-size:.9375rem}'
+               . '.actions{display:flex;gap:.75rem;justify-content:center;flex-wrap:wrap}'
+               . '.btn{display:inline-block;padding:.55rem 1.1rem;border-radius:8px;font-size:.875rem;font-weight:600;text-decoration:none;border:1px solid #cbd5e1;color:#334155;background:#f8fafc}'
+               . '.btn-primary{background:#2563eb;border-color:#2563eb;color:#fff}</style></head>'
+               . '<body><div class="card">'
+               . '<div class="badge">503 &bull; Bakım Modu</div>'
+               . '<h1>Sistem Bakımda</h1>'
+               . '<p>' . $safeMsg . '</p>'
+               . '<div class="actions">'
+               . '<a href="javascript:location.reload()" class="btn">Tekrar Dene</a>'
+               . '<a href="' . $baseHref . '/panel/giris" class="btn btn-primary">Yönetici Girişi</a>'
+               . '</div></div></body></html>';
+            exit;
+        }
+    }
+}
 
 // POST override desteği (?_method=DELETE vs.)
 if ($method === 'POST' && !empty($_POST['_method'])) {

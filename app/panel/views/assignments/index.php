@@ -1,12 +1,12 @@
 <?php /* Ödevler Listesi */ ?>
 
-<div class="d-flex align-center justify-between mb-4">
+<div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
     <div>
         <h1 style="font-size:1.375rem;font-weight:700;margin:0">Ödevler</h1>
         <div class="text-sm text-muted"><?= $total ?> ödev</div>
     </div>
-    <?php if ($isTeacher): ?>
-    <button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('addModal').style.display='flex'">+ Ödev Ekle</button>
+    <?php if (!empty($canCreate)): ?>
+    <button type="button" class="btn btn-primary btn-sm" onclick="openAddModal()">+ Ödev Ekle</button>
     <?php endif; ?>
 </div>
 
@@ -54,14 +54,15 @@
 <?php else: ?>
 <div class="card">
     <div class="table-wrap">
-        <table class="table">
+        <table class="table bt-responsive-table">
             <thead>
                 <tr>
                     <th>Başlık</th>
                     <th>Ders</th>
                     <th>Sınıf</th>
+                    <?php if (!empty($canSeeAll)): ?><th>Öğretmen</th><?php endif; ?>
                     <th>Son Tarih</th>
-                    <?php if ($isTeacher): ?><th>Teslim</th><?php else: ?><th>Durum</th><?php endif; ?>
+                    <?php if ($isTeacher): ?><th>Teslim / Not</th><?php else: ?><th>Durum</th><?php endif; ?>
                     <th></th>
                 </tr>
             </thead>
@@ -72,19 +73,29 @@
                 $isOverdue = !$isTeacher && date('Y-m-d') > $a['due_date'] && (!isset($a['my_status']) || !$a['my_status'] || $a['my_status'] === 'not_submitted');
             ?>
             <tr style="<?= $isOverdue ? 'background:#fef2f2' : '' ?>">
-                <td style="font-weight:600"><?= htmlspecialchars($a['title']) ?></td>
-                <td class="text-sm text-muted"><?= htmlspecialchars($a['course_name']) ?></td>
-                <td class="text-sm text-muted"><?= htmlspecialchars($a['class_name']) ?></td>
-                <td class="text-sm nowrap <?= $isOverdue?'':'text-muted' ?>" style="<?= $isOverdue?'color:#ef4444':'' ?>">
+                <td data-label="Başlık" style="font-weight:600">
+                    <a href="<?= $base ?>/panel/odev/<?= $a['id'] ?>" style="color:inherit;text-decoration:none">
+                        <?= htmlspecialchars($a['title']) ?>
+                    </a>
+                </td>
+                <td data-label="Ders" class="text-sm text-muted"><?= htmlspecialchars($a['course_name']) ?></td>
+                <td data-label="Sınıf" class="text-sm text-muted"><?= htmlspecialchars($a['class_name']) ?></td>
+                <?php if (!empty($canSeeAll)): ?>
+                <td data-label="Öğretmen" class="text-sm text-muted"><?= htmlspecialchars($a['teacher_name'] ?? '—') ?></td>
+                <?php endif; ?>
+                <td data-label="Son Tarih" class="text-sm nowrap <?= $isOverdue?'':'text-muted' ?>" style="<?= $isOverdue?'color:#ef4444':'' ?>">
                     <?= date('d.m.Y', strtotime($a['due_date'])) ?>
                 </td>
                 <?php if ($isTeacher): ?>
-                <td class="text-sm">
+                <td data-label="Teslim / Not" class="text-sm">
                     <span style="font-weight:600"><?= (int)($a['submitted_count']??0) ?></span>
                     <span class="text-muted">/ <?= (int)($a['total_students']??0) ?></span>
+                    <?php if (!empty($a['graded_count'])): ?>
+                    <span class="badge badge-blue no-dot" style="margin-left:.25rem;font-size:.7rem"><?= (int)$a['graded_count'] ?> not</span>
+                    <?php endif; ?>
                 </td>
                 <?php else: ?>
-                <td>
+                <td data-label="Durum">
                     <?php
                     $ms = $a['my_status'] ?? 'not_submitted';
                     [$sl,$sc] = $statusMap[$ms] ?? [$ms,'gray'];
@@ -92,7 +103,7 @@
                     <span class="badge badge-<?= $sc ?> no-dot"><?= $sl ?></span>
                 </td>
                 <?php endif; ?>
-                <td><a href="<?= $base ?>/panel/odev/<?= $a['id'] ?>" class="btn btn-secondary btn-sm">Detay</a></td>
+                <td data-label=""><a href="<?= $base ?>/panel/odev/<?= $a['id'] ?>" class="btn btn-secondary btn-sm">Detay</a></td>
             </tr>
             <?php endforeach; ?>
             </tbody>
@@ -105,7 +116,12 @@
 <div class="d-flex justify-between align-center mt-4">
     <span class="text-sm text-muted">Toplam <?= $total ?> ödev</span>
     <div class="d-flex" style="gap:.375rem">
-        <?php $qBase = '?sayfa='; ?>
+        <?php
+        $qParams = [];
+        if (!empty($classId)) $qParams['sinif'] = $classId;
+        if (!empty($status))  $qParams['durum'] = $status;
+        $qBase = '?' . ($qParams ? http_build_query($qParams) . '&' : '') . 'sayfa=';
+        ?>
         <?php if ($page > 1): ?><a href="<?= $qBase.($page-1) ?>" class="btn btn-secondary btn-sm">‹</a><?php endif; ?>
         <?php for ($i=max(1,$page-2);$i<=min($totalPages,$page+2);$i++): ?>
         <a href="<?= $qBase.$i ?>" class="btn btn-sm <?= $i===$page?'btn-primary':'btn-secondary' ?>"><?= $i ?></a>
@@ -117,12 +133,12 @@
 <?php endif; ?>
 
 <!-- Öğretmen: Ödev Ekle Modal -->
-<?php if ($isTeacher): ?>
+<?php if (!empty($canCreate)): ?>
 <div id="addModal" class="modal-backdrop">
     <div class="modal" style="max-width:520px;width:100%">
         <div class="modal-header">
             <h3 class="modal-title">Ödev Ekle</h3>
-            <button type="button" class="modal-close" onclick="document.getElementById('addModal').style.display='none'">✕</button>
+            <button type="button" class="modal-close" onclick="closeAddModal()" aria-label="Kapat">✕</button>
         </div>
         <form method="POST" action="<?= $base ?>/panel/odev/kaydet">
             <?= CSRF::field() ?>
@@ -165,10 +181,36 @@
                 </div>
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" onclick="document.getElementById('addModal').style.display='none'">İptal</button>
+                <button type="button" class="btn btn-secondary" onclick="closeAddModal()">İptal</button>
                 <button type="submit" class="btn btn-primary">Oluştur</button>
             </div>
         </form>
     </div>
 </div>
+<script>
+function openAddModal() {
+    var el = document.getElementById('addModal');
+    if (!el) return;
+    if (window.btModal && typeof window.btModal.open === 'function') {
+        window.btModal.open('addModal');
+    } else if (typeof openModal === 'function') {
+        openModal('addModal');
+    } else {
+        el.classList.add('open');
+        document.body.style.overflow = 'hidden';
+    }
+}
+function closeAddModal() {
+    var el = document.getElementById('addModal');
+    if (!el) return;
+    if (window.btModal && typeof window.btModal.close === 'function') {
+        window.btModal.close('addModal');
+    } else if (typeof closeModal === 'function') {
+        closeModal('addModal');
+    } else {
+        el.classList.remove('open');
+        document.body.style.overflow = '';
+    }
+}
+</script>
 <?php endif; ?>

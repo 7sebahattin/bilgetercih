@@ -366,26 +366,29 @@ class ExamController extends PanelController
         $studentId = Auth::id();
 
         $stmt = $db->prepare("
-            SELECT er.*, e.title AS exam_title, e.exam_type, e.date_start
+            SELECT er.*,
+                   COALESCE(e.title, 'Sınav') AS exam_title,
+                   COALESCE(e.exam_type, '') AS exam_type,
+                   COALESCE(e.date_start, DATE(er.imported_at)) AS date_start
             FROM exam_results er
-            JOIN applications app ON app.id = er.application_id
-            JOIN exams e ON e.id = app.exam_id
+            LEFT JOIN applications app ON app.id = er.application_id
+            LEFT JOIN exams e ON e.id = COALESCE(NULLIF(er.exam_id, 0), app.exam_id)
             WHERE er.student_id = ?
-            ORDER BY e.date_start DESC
+            ORDER BY COALESCE(e.date_start, DATE(er.imported_at)) DESC, er.id DESC
         ");
         $stmt->execute([$studentId]);
         $results = $stmt->fetchAll();
 
-        // Her sonuç için ders bazlı netleri hazırla
+        // Her sonuç için ders bazlı D/Y/B/Net kırılımını hazırla
         $subjectMap = [];
         if (!empty($results)) {
-            $resultIds = array_column($results, 'id');
+            $resultIds    = array_values(array_unique(array_map('intval', array_column($results, 'id'))));
             $placeholders = implode(',', array_fill(0, count($resultIds), '?'));
             $srStmt = $db->prepare("
                 SELECT result_id, subject_name, correct, wrong, empty, net
                 FROM exam_subject_results
                 WHERE result_id IN ($placeholders)
-                ORDER BY result_id, subject_name
+                ORDER BY result_id, id, subject_name
             ");
             $srStmt->execute($resultIds);
             foreach ($srStmt->fetchAll() as $sr) {

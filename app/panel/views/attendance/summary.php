@@ -14,8 +14,127 @@
     <?php endif; ?>
 </div>
 
+<!-- Günlük Devamsızlık Arama Listesi -->
+<div class="card mb-4">
+    <div class="card-header d-flex align-center justify-between" style="flex-wrap:wrap;gap:.75rem">
+        <div class="d-flex align-center" style="gap:.5rem;flex-wrap:wrap">
+            <h2 class="card-title" style="margin:0">Günlük Devamsızlık Arama Listesi</h2>
+            <span class="badge <?= !empty($dailyAbsences) ? 'badge-red' : 'badge-green' ?> no-dot">
+                <?= count($dailyAbsences ?? []) ?> kayıt · <?= date('d.m.Y', strtotime($selectedDay ?? date('Y-m-d'))) ?>
+            </span>
+        </div>
+        <form method="GET" action="<?= $base ?>/panel/devamsizlik" class="d-flex align-center" style="gap:.5rem;flex-wrap:wrap">
+            <input type="hidden" name="baslangic" value="<?= htmlspecialchars($startDate) ?>">
+            <input type="hidden" name="bitis" value="<?= htmlspecialchars($endDate) ?>">
+            <input type="hidden" name="sinif" value="<?= (int) $classId ?>">
+            <input type="hidden" name="esik" value="<?= (int) $threshold ?>">
+            <input type="date" name="gun" value="<?= htmlspecialchars($selectedDay ?? date('Y-m-d')) ?>"
+                   class="form-control" style="width:auto;min-height:34px;padding:.25rem .625rem"
+                   onchange="this.form.submit()">
+            <button type="submit" class="btn btn-secondary btn-sm">Göster</button>
+        </form>
+    </div>
+    <?php if (empty($dailyAbsences)): ?>
+        <div class="card-body text-sm text-muted">
+            <?= date('d.m.Y', strtotime($selectedDay ?? date('Y-m-d'))) ?> tarihinde devamsız veya geç kalan öğrenci kaydı bulunmuyor.
+        </div>
+    <?php else: ?>
+    <div class="table-wrap">
+        <table class="table bt-responsive-table">
+            <thead>
+                <tr>
+                    <th>Öğrenci</th>
+                    <th>Şube / Ders</th>
+                    <th>Durum</th>
+                    <th>Birincil Veli</th>
+                    <th style="width:220px">Hızlı İletişim</th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($dailyAbsences as $da):
+                $isLate   = ($da['status'] === 'late');
+                $phoneRaw = trim((string) ($da['guardian_phone'] ?? ''));
+                $telHref  = preg_replace('/[^0-9+]/', '', $phoneRaw);
+                $timeStr  = !empty($da['time_start'])
+                    ? date('H:i', strtotime($da['time_start'])) . (!empty($da['time_end']) ? '–' . date('H:i', strtotime($da['time_end'])) : '')
+                    : '';
+            ?>
+                <tr>
+                    <td data-label="Öğrenci">
+                        <div class="fw-600 text-sm">
+                            <a href="<?= $base ?>/panel/ogrenci/<?= (int) $da['student_id'] ?>?sekme=devamsizlik" style="color:inherit">
+                                <?= htmlspecialchars($da['first_name'] . ' ' . $da['last_name']) ?>
+                            </a>
+                        </div>
+                        <?php if (!empty($da['student_number'])): ?>
+                        <div class="text-xs text-muted"><?= htmlspecialchars($da['student_number']) ?></div>
+                        <?php endif; ?>
+                    </td>
+                    <td data-label="Şube / Ders" class="text-sm">
+                        <div class="fw-600"><?= htmlspecialchars($da['class_name'] ?? '—') ?></div>
+                        <div class="text-xs text-muted">
+                            <?= htmlspecialchars($da['course_name'] ?? 'Ders') ?>
+                            <?= $timeStr ? ' · ' . htmlspecialchars($timeStr) : '' ?>
+                        </div>
+                    </td>
+                    <td data-label="Durum">
+                        <?php if ($isLate): ?>
+                        <span class="badge badge-amber no-dot">
+                            Geç<?= !empty($da['late_minutes']) ? ' (' . (int) $da['late_minutes'] . ' dk)' : '' ?>
+                        </span>
+                        <?php else: ?>
+                        <span class="badge badge-red no-dot">Gelmedi</span>
+                        <?php endif; ?>
+                        <?php if (!empty($da['note'])): ?>
+                        <div class="text-xs text-muted" style="margin-top:.2rem"><?= htmlspecialchars($da['note']) ?></div>
+                        <?php endif; ?>
+                    </td>
+                    <td data-label="Birincil Veli" class="text-sm">
+                        <?php if (!empty($da['guardian_name'])): ?>
+                            <div class="fw-600"><?= htmlspecialchars($da['guardian_name']) ?></div>
+                            <div class="text-xs text-muted">
+                                <?= !empty($da['guardian_relation']) ? htmlspecialchars($da['guardian_relation']) . ' · ' : '' ?>
+                                <?= $phoneRaw !== '' ? htmlspecialchars($phoneRaw) : 'Telefon yok' ?>
+                            </div>
+                        <?php else: ?>
+                            <span class="text-muted text-xs">Kayıtlı veli yok</span>
+                        <?php endif; ?>
+                    </td>
+                    <td data-label="Hızlı İletişim">
+                        <div class="d-flex align-center" style="gap:.375rem;flex-wrap:wrap">
+                            <?php if ($telHref !== ''): ?>
+                            <a href="tel:<?= htmlspecialchars($telHref) ?>" class="btn btn-secondary btn-sm" title="Veliyi Ara">
+                                📞 Ara
+                            </a>
+                            <?php endif; ?>
+                            <?php if (!empty($da['guardian_id'])): ?>
+                            <form method="POST" action="<?= $base ?>/panel/devamsizlik/veli-bildir" style="margin:0"
+                                  onsubmit="return confirm('Veliye devamsızlık SMS ve uygulama bildirimi gönderilsin mi?')">
+                                <?= CSRF::field() ?>
+                                <input type="hidden" name="student_id" value="<?= (int) $da['student_id'] ?>">
+                                <input type="hidden" name="session_date" value="<?= htmlspecialchars($da['session_date']) ?>">
+                                <input type="hidden" name="status" value="<?= htmlspecialchars($da['status']) ?>">
+                                <input type="hidden" name="late_minutes" value="<?= (int) ($da['late_minutes'] ?? 0) ?>">
+                                <input type="hidden" name="course_name" value="<?= htmlspecialchars($da['course_name'] ?? 'Ders') ?>">
+                                <input type="hidden" name="return_day" value="<?= htmlspecialchars($selectedDay ?? date('Y-m-d')) ?>">
+                                <button type="submit" class="btn btn-primary btn-sm">SMS Bildir</button>
+                            </form>
+                            <?php else: ?>
+                            <span class="text-xs text-muted">Veli bağlı değil</span>
+                            <?php endif; ?>
+                        </div>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+    <?php endif; ?>
+</div>
+
 <!-- Filtre -->
 <form method="GET" action="<?= $base ?>/panel/devamsizlik" class="card mb-4" style="padding:1rem">
+    <input type="hidden" name="gun" value="<?= htmlspecialchars($selectedDay ?? date('Y-m-d')) ?>">
     <div class="d-flex" style="gap:.75rem;flex-wrap:wrap;align-items:flex-end">
         <div style="flex:1;min-width:140px">
             <label class="form-label">Başlangıç</label>
@@ -48,7 +167,7 @@
 </form>
 
 <!-- Genel Özet Kartlar -->
-<div class="stats-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:1rem">
+<div class="stats-grid stats-grid-4" style="margin-bottom:1rem">
     <div class="stat-card green">
         <div class="stat-card-label">Toplam Katılım</div>
         <div class="stat-card-value"><?= $totals['present'] ?></div>
@@ -118,7 +237,7 @@
         </div>
     <?php else: ?>
     <div class="table-wrap">
-        <table class="table">
+        <table class="table bt-responsive-table">
             <thead>
                 <tr>
                     <th>Öğrenci</th>
@@ -140,7 +259,7 @@
                 $isRisk = $s['absent_count'] >= $threshold;
             ?>
                 <tr <?= $isRisk ? 'style="background:rgba(239,68,68,.04)"' : '' ?>>
-                    <td>
+                    <td data-label="Öğrenci">
                         <div class="d-flex align-center" style="gap:.5rem">
                             <div class="avatar avatar-sm avatar-<?= $isRisk ? 'amber' : 'blue' ?>">
                                 <?= strtoupper(mb_substr($s['first_name'],0,1)) ?>
@@ -158,18 +277,18 @@
                             </div>
                         </div>
                     </td>
-                    <td class="text-muted text-sm"><?= $s['class_name'] ? htmlspecialchars($s['class_name']) : '—' ?></td>
-                    <td class="text-center text-muted"><?= $s['total_sessions'] ?></td>
-                    <td class="text-center fw-600" style="color:var(--success)"><?= $s['present_count'] ?></td>
-                    <td class="text-center fw-700 <?= $s['absent_count'] >= $threshold ? 'text-danger' : '' ?>">
+                    <td data-label="Sınıf" class="text-muted text-sm"><?= $s['class_name'] ? htmlspecialchars($s['class_name']) : '—' ?></td>
+                    <td data-label="Toplam Ders" class="text-center text-muted"><?= $s['total_sessions'] ?></td>
+                    <td data-label="Katıldı" class="text-center fw-600" style="color:var(--success)"><?= $s['present_count'] ?></td>
+                    <td data-label="Gelmedi" class="text-center fw-700 <?= $s['absent_count'] >= $threshold ? 'text-danger' : '' ?>">
                         <?= $s['absent_count'] ?>
                         <?php if ($s['absent_count'] >= $threshold): ?>
                         <span class="badge badge-red no-dot" style="margin-left:.25rem;font-size:.65rem">!</span>
                         <?php endif; ?>
                     </td>
-                    <td class="text-center text-muted"><?= $s['late_count'] ?></td>
-                    <td class="text-center text-muted"><?= $s['excused_count'] ?></td>
-                    <td>
+                    <td data-label="Geç" class="text-center text-muted"><?= $s['late_count'] ?></td>
+                    <td data-label="Mazeretli" class="text-center text-muted"><?= $s['excused_count'] ?></td>
+                    <td data-label="Devam Oranı">
                         <div class="d-flex align-center" style="gap:.5rem">
                             <div class="progress" style="width:60px">
                                 <div class="progress-bar <?= $color ?>" style="width:<?= $pct ?>%"></div>
@@ -177,7 +296,7 @@
                             <span class="text-xs text-muted">%<?= $pct ?></span>
                         </div>
                     </td>
-                    <td>
+                    <td data-label="">
                         <a href="<?= $base ?>/panel/ogrenci/<?= $s['student_id'] ?>?sekme=devamsizlik"
                            class="btn btn-secondary btn-sm">Detay</a>
                     </td>

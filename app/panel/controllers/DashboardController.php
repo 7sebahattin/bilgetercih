@@ -24,8 +24,17 @@ class DashboardController extends PanelController
             $this->redirect('/panel/giris');
         }
 
-        // dashboard_path roles tablosundan geliyor (Auth::attempt sırasında session'a yazılır)
-        $destination = $user['dashboard'] ?? '/panel/giris';
+        if (!class_exists('Portal', false) && file_exists(APP_ROOT . '/core/Portal.php')) {
+            require_once APP_ROOT . '/core/Portal.php';
+        }
+
+        // dashboard_path roles tablosundan geliyor; eksik veya /panel döngüsündeyse Portal fallback kullan
+        $role        = (string) ($user['role_name'] ?? '');
+        $destination = trim((string) ($user['dashboard'] ?? ''));
+        if ($destination === '' || $destination === '/panel' || $destination === '/panel/') {
+            $destination = Portal::defaultDashboard($role, Auth::portal());
+        }
+
         $this->redirect($destination);
     }
 }

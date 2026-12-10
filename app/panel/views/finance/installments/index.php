@@ -9,7 +9,7 @@
 </div>
 
 <!-- Özet -->
-<div class="stats-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:1rem">
+<div class="stats-grid stats-grid-4" style="margin-bottom:1rem">
     <div class="stat-card green">
         <div class="stat-card-label">Toplam Ödenen</div>
         <div class="stat-card-value">₺<?= number_format($summary['paid'] ?? 0, 0, ',', '.') ?></div>
@@ -61,7 +61,7 @@
 <!-- Tablo -->
 <div class="card">
     <div class="table-wrap">
-        <table class="table">
+        <table class="table bt-responsive-table">
             <thead>
                 <tr>
                     <th>Öğrenci</th>
@@ -84,7 +84,7 @@
                 'cancelled' => ['İptal','gray'],
             ];
             if (empty($installments)): ?>
-                <tr><td colspan="8">
+                <tr><td colspan="8" class="td-empty">
                     <div class="empty-state"><p>Taksit bulunamadı.</p></div>
                 </td></tr>
             <?php else: foreach ($installments as $i):
@@ -97,35 +97,39 @@
                     || (in_array($i['status'], ['pending', 'partial']) && strtotime($i['due_date']) < strtotime('today'));
             ?>
                 <tr <?= $overdue && $i['status'] !== 'paid' ? 'style="background:rgba(239,68,68,.04)"' : '' ?>>
-                    <td>
-                        <div class="fw-600">
-                            <a href="<?= $base ?>/panel/ogrenci/<?= $i['student_id'] ?>" style="color:inherit">
-                                <?= htmlspecialchars($i['first_name'].' '.$i['last_name']) ?>
-                            </a>
+                    <td data-label="Öğrenci">
+                        <div>
+                            <div class="fw-600">
+                                <a href="<?= $base ?>/panel/ogrenci/<?= $i['student_id'] ?>" style="color:inherit">
+                                    <?= htmlspecialchars($i['first_name'].' '.$i['last_name']) ?>
+                                </a>
+                            </div>
+                            <?php if ($i['student_number']): ?>
+                            <div class="text-xs text-muted"><?= htmlspecialchars($i['student_number']) ?></div>
+                            <?php endif; ?>
                         </div>
-                        <?php if ($i['student_number']): ?>
-                        <div class="text-xs text-muted"><?= htmlspecialchars($i['student_number']) ?></div>
-                        <?php endif; ?>
                     </td>
-                    <td class="text-muted text-sm"><?= $i['installment_no'] ?>.</td>
-                    <td class="nowrap <?= $overdue && $i['status'] !== 'paid' ? 'text-danger fw-600' : '' ?>">
+                    <td class="text-muted text-sm" data-label="#"><?= $i['installment_no'] ?>.</td>
+                    <td class="nowrap <?= $overdue && $i['status'] !== 'paid' ? 'text-danger fw-600' : '' ?>" data-label="Vade">
                         <?= date('d.m.Y', strtotime($i['due_date'])) ?>
                     </td>
-                    <td class="fw-700">
-                        ₺<?= number_format($i['amount'], 2, ',', '.') ?>
-                        <?php if ($i['status'] !== 'paid' && $i['status'] !== 'cancelled' && $paidAmt > 0): ?>
-                            <div class="text-xs" style="color:#16a34a">Ödenen: ₺<?= number_format($paidAmt, 2, ',', '.') ?></div>
-                            <div class="text-xs" style="color:#b45309">Kalan: ₺<?= number_format($remainAmt, 2, ',', '.') ?></div>
-                        <?php endif; ?>
+                    <td class="fw-700" data-label="Tutar">
+                        <div>
+                            ₺<?= number_format($i['amount'], 2, ',', '.') ?>
+                            <?php if ($i['status'] !== 'paid' && $i['status'] !== 'cancelled' && $paidAmt > 0): ?>
+                                <div class="text-xs" style="color:#16a34a">Ödenen: ₺<?= number_format($paidAmt, 2, ',', '.') ?></div>
+                                <div class="text-xs" style="color:#b45309">Kalan: ₺<?= number_format($remainAmt, 2, ',', '.') ?></div>
+                            <?php endif; ?>
+                        </div>
                     </td>
-                    <td><span class="badge badge-<?= $ic ?> no-dot"><?= $il ?></span></td>
-                    <td class="text-muted nowrap text-sm">
+                    <td data-label="Durum"><span class="badge badge-<?= $ic ?> no-dot"><?= $il ?></span></td>
+                    <td class="text-muted nowrap text-sm" data-label="Ödeme Tarihi">
                         <?= $i['payment_date'] ? date('d.m.Y', strtotime($i['payment_date'])) : '—' ?>
                     </td>
-                    <td class="text-muted text-sm">
+                    <td class="text-muted text-sm" data-label="Yöntem">
                         <?= htmlspecialchars(FinanceHelper::paymentMethodLabel($i['payment_method'] ?? null)) ?>
                     </td>
-                    <td>
+                    <td class="td-actions" data-label="İşlem">
                         <a href="<?= $base ?>/panel/sozlesme/<?= $i['contract_id'] ?>" class="btn btn-secondary btn-sm">Sözleşme</a>
                     </td>
                 </tr>

@@ -25,6 +25,20 @@ $pct = $contract['net_amount'] > 0 ? round($totalPaid2 / $contract['net_amount']
     </div>
     <div class="d-flex align-center" style="gap:.5rem;flex-wrap:wrap">
         <span class="badge badge-<?= $sc ?> no-dot" style="font-size:.875rem;padding:.375rem .875rem"><?= $sl ?></span>
+        <?php if ($canUpdate && $contract['status'] !== 'cancelled'): ?>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="openContractEditModal()">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                 style="margin-right:3px"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+            Sözleşme Düzenle
+        </button>
+        <?php endif; ?>
+        <?php if (!empty($canCancel) && $contract['status'] !== 'cancelled'): ?>
+        <button type="button" class="btn btn-sm"
+                style="background:rgba(239,68,68,.1);color:#dc2626;border:1px solid rgba(239,68,68,.25)"
+                onclick="btModal.open('cancelContractModal')">
+            İptal Et
+        </button>
+        <?php endif; ?>
         <a href="<?= $base ?>/panel/yazdir?type=ekstre&student_id=<?= $contract['student_id'] ?>"
            target="_blank" class="btn btn-secondary btn-sm">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -35,7 +49,7 @@ $pct = $contract['net_amount'] > 0 ? round($totalPaid2 / $contract['net_amount']
 </div>
 
 <!-- Özet Kartlar -->
-<div class="stats-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:1rem">
+<div class="stats-grid stats-grid-4" style="margin-bottom:1rem">
     <div class="stat-card blue">
         <div class="stat-card-label">Toplam Ücret</div>
         <div class="stat-card-value" style="font-size:1.25rem">₺<?= number_format($contract['total_amount'],0,',','.') ?></div>
@@ -91,7 +105,7 @@ $pct = $contract['net_amount'] > 0 ? round($totalPaid2 / $contract['net_amount']
                     <th>Ödeme Tarihi</th>
                     <th>Yöntem</th>
                     <th>Fiş No</th>
-                    <?php if ($canCreate || $canUpdate || $canDelete || $canPrint): ?><th style="width:150px">İşlem</th><?php endif; ?>
+                    <?php if ($canCreate || $canUpdate || $canDelete || $canPrint): ?><th style="width:220px">İşlem</th><?php endif; ?>
                 </tr>
             </thead>
             <tbody>
@@ -139,25 +153,31 @@ $pct = $contract['net_amount'] > 0 ? round($totalPaid2 / $contract['net_amount']
                         <?php else: ?>—<?php endif; ?>
                     </td>
                     <?php if ($canCreate || $canUpdate || $canDelete || $canPrint): ?>
-                    <td>
+                    <td class="td-actions">
                         <div style="display:flex;gap:.25rem;flex-wrap:wrap;align-items:center">
                         <?php $hasAction = false; ?>
-                        <?php if (in_array($inst['status'], ['pending','overdue','partial']) && $canCreate): $hasAction = true; ?>
+                        <?php if (in_array($inst['status'], ['pending','overdue','partial'], true) && $canCreate): $hasAction = true; ?>
                             <?php $payTarget = $instRemainAmt > 0 ? $instRemainAmt : (float) $inst['amount']; ?>
-                            <button class="btn btn-primary btn-sm"
+                            <button type="button" class="btn btn-primary btn-sm"
                                     onclick="openPayModal(<?= (int) $inst['id'] ?>,<?= $payTarget ?>,<?= htmlspecialchars(json_encode(date('d.m.Y', strtotime($inst['due_date'])), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)">
                                 <?= ($inst['status'] === 'partial' || $instPaidAmt > 0) ? 'Kalan Al' : 'Ödeme Al' ?>
                             </button>
                         <?php endif; ?>
+                        <?php if (in_array($inst['status'], ['pending','overdue','partial'], true) && $canUpdate && $contract['status'] !== 'cancelled'): $hasAction = true; ?>
+                            <button type="button" class="btn btn-secondary btn-sm"
+                                    onclick="openInstEditModal(<?= (int) $inst['id'] ?>,<?= htmlspecialchars(json_encode((string) $inst['due_date'], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>,<?= (float) $inst['amount'] ?>,<?= $instPaidAmt ?>,<?= (int) $inst['installment_no'] ?>)">
+                                Tarih/Tutar Düzenle
+                            </button>
+                        <?php endif; ?>
                         <?php if (!empty($inst['payment_id'])): ?>
                             <?php if ($canUpdate): $hasAction = true; ?>
-                            <button class="btn btn-secondary btn-sm"
+                            <button type="button" class="btn btn-secondary btn-sm"
                                     onclick="openEditModal(<?= (int) $inst['payment_id'] ?>,<?= (float) $inst['amount_paid'] ?>,<?= htmlspecialchars(json_encode((string) ($inst['payment_date'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>,<?= htmlspecialchars(json_encode((string) ($inst['payment_method'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>,<?= htmlspecialchars(json_encode((string) ($inst['payment_receipt_no'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>,<?= htmlspecialchars(json_encode((string) ($inst['payment_notes'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)">
-                                Düzenle
+                                Ödeme Düzenle
                             </button>
                             <?php endif; ?>
                             <?php if ($canDelete): $hasAction = true; ?>
-                            <button class="btn btn-sm" style="background:rgba(239,68,68,.1);color:#dc2626;border:1px solid rgba(239,68,68,.2)"
+                            <button type="button" class="btn btn-sm" style="background:rgba(239,68,68,.1);color:#dc2626;border:1px solid rgba(239,68,68,.2)"
                                     onclick="openDeleteModal(<?= (int) $inst['payment_id'] ?>,<?= (int) $inst['installment_no'] ?>)">
                                 Sil
                             </button>
@@ -315,24 +335,140 @@ $pct = $contract['net_amount'] > 0 ? round($totalPaid2 / $contract['net_amount']
 </div>
 <?php endif; ?>
 
-<?php if ($canCreate || $canUpdate || $canDelete): ?>
+<?php if ($canUpdate && $contract['status'] !== 'cancelled'): ?>
+<!-- ── SÖZLEŞME DÜZENLE MODAL ──────────────────────────────── -->
+<div id="editContractModal" class="modal-backdrop">
+    <div class="modal" style="max-width:500px">
+        <div class="modal-header">
+            <h3 class="modal-title">Sözleşme Düzenle — #<?= (int) $contract['id'] ?></h3>
+            <button type="button" class="modal-close" data-modal-close="editContractModal">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+        </div>
+        <form method="POST" action="<?= $base ?>/panel/sozlesme/<?= (int) $contract['id'] ?>/guncelle">
+            <?= CSRF::field() ?>
+            <div class="modal-body" style="display:flex;flex-direction:column;gap:.875rem">
+                <div class="form-row cols-2">
+                    <div class="form-group">
+                        <label class="form-label">Toplam Ücret (₺) <span class="req">*</span></label>
+                        <input type="number" name="total_amount" id="editContractTotal" class="form-control"
+                               step="0.01" min="0.01" required
+                               value="<?= htmlspecialchars(number_format((float) $contract['total_amount'], 2, '.', '')) ?>"
+                               oninput="calcContractEditNet()">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">İndirim (₺)</label>
+                        <input type="number" name="discount_amount" id="editContractDiscount" class="form-control"
+                               step="0.01" min="0"
+                               value="<?= htmlspecialchars(number_format((float) $contract['discount_amount'], 2, '.', '')) ?>"
+                               oninput="calcContractEditNet()">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Net Tutar</label>
+                    <div class="form-control" id="editContractNetDisplay"
+                         style="background:var(--content-bg);font-weight:700;color:var(--primary)">
+                        ₺<?= number_format((float) $contract['net_amount'], 2, ',', '.') ?>
+                    </div>
+                    <?php if ($totalPaid > 0): ?>
+                    <div class="form-hint">Ödenmiş toplam tutar: ₺<?= number_format($totalPaid, 2, ',', '.') ?> (net tutar bunun altına düşemez).</div>
+                    <?php endif; ?>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Kurum Sınıfı</label>
+                    <select name="class_id" class="form-control">
+                        <option value="">— Seçiniz —</option>
+                        <?php foreach (($classes ?? []) as $cl): ?>
+                        <option value="<?= (int) $cl['id'] ?>" <?= (int) ($contract['class_id'] ?? 0) === (int) $cl['id'] ? 'selected' : '' ?>>
+                            <?= htmlspecialchars($cl['name']) ?>
+                        </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="form-row cols-2">
+                    <div class="form-group">
+                        <label class="form-label">Başlangıç Tarihi <span class="req">*</span></label>
+                        <input type="date" name="start_date" class="form-control" required
+                               value="<?= htmlspecialchars((string) $contract['start_date']) ?>">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Bitiş Tarihi</label>
+                        <input type="date" name="end_date" class="form-control"
+                               value="<?= htmlspecialchars((string) ($contract['end_date'] ?? '')) ?>">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Notlar</label>
+                    <textarea name="notes" class="form-control" rows="2"><?= htmlspecialchars((string) ($contract['notes'] ?? '')) ?></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-modal-close="editContractModal">İptal</button>
+                <button type="submit" class="btn btn-primary">Kaydet</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ── TAKSİT TARİH / TUTAR DÜZENLE MODAL ──────────────────── -->
+<div id="editInstallmentModal" class="modal-backdrop">
+    <div class="modal" style="max-width:440px">
+        <div class="modal-header">
+            <h3 class="modal-title">Taksit Düzenle — <span id="editInstTitle"></span></h3>
+            <button type="button" class="modal-close" data-modal-close="editInstallmentModal">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+        </div>
+        <form method="POST" id="editInstForm">
+            <?= CSRF::field() ?>
+            <div class="modal-body" style="display:flex;flex-direction:column;gap:.875rem">
+                <div class="form-group">
+                    <label class="form-label">Vade Tarihi <span class="req">*</span></label>
+                    <input type="date" name="due_date" id="editInstDueDate" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Taksit Tutarı (₺) <span class="req">*</span></label>
+                    <input type="number" name="amount" id="editInstAmount" class="form-control" step="0.01" min="0.01" required>
+                    <div class="form-hint" id="editInstPaidHint" style="display:none"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-modal-close="editInstallmentModal">İptal</button>
+                <button type="submit" class="btn btn-primary">Güncelle</button>
+            </div>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
+
+<?php if (!empty($canCancel) && $contract['status'] !== 'cancelled'): ?>
+<!-- ── SÖZLEŞME İPTAL MODAL ────────────────────────────────── -->
+<div id="cancelContractModal" class="modal-backdrop">
+    <div class="modal" style="max-width:420px">
+        <div class="modal-header">
+            <h3 class="modal-title" style="color:#dc2626">Sözleşmeyi İptal Et</h3>
+            <button type="button" class="modal-close" data-modal-close="cancelContractModal">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+        </div>
+        <div class="modal-body">
+            <p style="margin:0 0 .5rem"><strong>Sözleşme #<?= (int) $contract['id'] ?></strong> iptal durumuna alınacaktır.</p>
+            <p class="text-sm text-muted" style="margin:0">Ödenmemiş (bekleyen/gecikmiş) taksitler iptal edilecek, ödenmiş taksitlere dokunulmayacaktır. Devam edilsin mi?</p>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-modal-close="cancelContractModal">Vazgeç</button>
+            <form method="POST" action="<?= $base ?>/panel/sozlesme/<?= (int) $contract['id'] ?>/iptal" style="margin:0">
+                <?= CSRF::field() ?>
+                <button type="submit" class="btn btn-primary" style="background:#dc2626;border-color:#dc2626">Evet, İptal Et</button>
+            </form>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
+<?php if ($canCreate || $canUpdate || $canDelete || !empty($canCancel)): ?>
 <script>
 const BASE = '<?= $base ?>';
-
-function closeModal(id) {
-    document.getElementById(id).classList.remove('open');
-}
-function openModal(id) {
-    document.getElementById(id).classList.add('open');
-}
-
-// Overlay tıklaması ile kapat (null-safe — bazı modaller olmayabilir)
-['payModal','editModal','deleteModal'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.addEventListener('click', function(e) {
-        if (e.target === this) closeModal(id);
-    });
-});
 
 <?php if ($canCreate): ?>
 function openPayModal(installmentId, amount, label) {
@@ -340,11 +476,45 @@ function openPayModal(installmentId, amount, label) {
     document.getElementById('payAmount').value        = parseFloat(amount).toFixed(2);
     document.getElementById('payAmount').max          = parseFloat(amount).toFixed(2);
     document.getElementById('payModalTitle').textContent = label + ' — ₺' + parseFloat(amount).toLocaleString('tr-TR', {minimumFractionDigits:2});
-    openModal('payModal');
+    btModal.open('payModal');
 }
 <?php endif; ?>
 
 <?php if ($canUpdate): ?>
+function openContractEditModal() {
+    calcContractEditNet();
+    btModal.open('editContractModal');
+}
+
+function calcContractEditNet() {
+    const totalEl = document.getElementById('editContractTotal');
+    const discEl  = document.getElementById('editContractDiscount');
+    const outEl   = document.getElementById('editContractNetDisplay');
+    if (!totalEl || !discEl || !outEl) return;
+    const total = parseFloat(totalEl.value) || 0;
+    const disc  = parseFloat(discEl.value)  || 0;
+    const net   = Math.max(0, total - disc);
+    outEl.textContent = '₺' + net.toLocaleString('tr-TR', {minimumFractionDigits:2});
+}
+
+function openInstEditModal(instId, dueDate, amount, paidAmount, installNo) {
+    document.getElementById('editInstForm').action = BASE + '/panel/taksit/' + instId + '/guncelle';
+    document.getElementById('editInstTitle').textContent = installNo + '. Taksit';
+    document.getElementById('editInstDueDate').value = dueDate;
+    const amtEl  = document.getElementById('editInstAmount');
+    const hintEl = document.getElementById('editInstPaidHint');
+    amtEl.value  = parseFloat(amount).toFixed(2);
+    const paid   = parseFloat(paidAmount) || 0;
+    amtEl.min    = paid > 0 ? paid.toFixed(2) : '0.01';
+    if (paid > 0) {
+        hintEl.textContent = 'Ödenmiş tutar: ₺' + paid.toLocaleString('tr-TR', {minimumFractionDigits:2}) + ' (tutar bunun altına düşemez).';
+        hintEl.style.display = 'block';
+    } else {
+        hintEl.style.display = 'none';
+    }
+    btModal.open('editInstallmentModal');
+}
+
 function openEditModal(paymentId, amount, date, method, receipt, notes) {
     document.getElementById('editForm').action = BASE + '/panel/odeme/' + paymentId + '/guncelle';
     document.getElementById('editAmount').value  = amount;
@@ -353,7 +523,7 @@ function openEditModal(paymentId, amount, date, method, receipt, notes) {
     document.getElementById('editNotes').value   = notes;
     const sel = document.getElementById('editMethod');
     for (let o of sel.options) o.selected = (o.value === method);
-    openModal('editModal');
+    btModal.open('editModal');
 }
 <?php endif; ?>
 
@@ -361,7 +531,7 @@ function openEditModal(paymentId, amount, date, method, receipt, notes) {
 function openDeleteModal(paymentId, installNo) {
     document.getElementById('deleteForm').action = BASE + '/panel/odeme/' + paymentId + '/sil';
     document.getElementById('deleteModalTitle').textContent = installNo + '. Taksit';
-    openModal('deleteModal');
+    btModal.open('deleteModal');
 }
 <?php endif; ?>
 </script>
