@@ -172,14 +172,14 @@ foreach (['attendance', 'myClass', 'guidance'] as $om) {
         $errors[] = "OgrenciController::{$om}() eksik!";
     }
 }
-foreach (['schedule', 'attendance', 'exams', 'guidance'] as $vm) {
+foreach (['schedule', 'attendance', 'guidance'] as $vm) {
     if (!method_exists(VeliController::class, $vm)) {
         $errors[] = "VeliController::{$vm}() eksik!";
     }
 }
 $faz3Views = [
     'ogrenci/attendance', 'ogrenci/my_class', 'ogrenci/guidance',
-    'veli/_child_switcher', 'veli/schedule', 'veli/attendance', 'veli/exams', 'veli/guidance',
+    'veli/_child_switcher', 'veli/schedule', 'veli/attendance', 'veli/guidance',
 ];
 foreach ($faz3Views as $fv) {
     if (!file_exists(APP_ROOT . "/app/panel/views/{$fv}.php")) {

@@ -40,14 +40,6 @@ class HomeController extends Controller {
         $this->view('footer');
     }
 
-    public function sinav() {
-        $homeModel = $this->model('HomeModel');
-        $data = ['exams' => $homeModel->getPublishedExams()];
-        $this->view('header');
-        $this->view('sinav', $data);
-        $this->view('footer');
-    }
-
     public function bursluluk() {
         require_once __DIR__ . '/../../core/QrCodeSvg.php';
 

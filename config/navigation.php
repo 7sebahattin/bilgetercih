@@ -93,7 +93,6 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Ders Programı', 'url' => '/panel/program',             'icon' => 'calendar'],
                     ['label' => 'Birebir / Etüt','url' => '/panel/etut',                'icon' => 'calendar'],
                     ['label' => 'Ödevler',       'url' => '/panel/odevler',             'icon' => 'assignment'],
-                    ['label' => 'Sınavlar',      'url' => '/panel/sinavlar',            'icon' => 'exam'],
                     ['label' => 'Rehberlik',     'url' => '/panel/rehberlik',           'icon' => 'guidance'],
                     ['label' => 'Devamsızlık',   'url' => '/panel/devamsizlik',         'icon' => 'attendance'],
                 ],
@@ -153,7 +152,6 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'items'   => [
                     ['label' => 'Ödevler',      'url' => '/panel/odevler',         'icon' => 'assignment', 'perm' => 'assignments_read'],
                     ['label' => 'Devamsızlık',  'url' => '/panel/devamsizlik',     'icon' => 'attendance', 'perm' => 'attendance_read'],
-                    ['label' => 'Sınavlar',     'url' => '/panel/sinavlar',        'icon' => 'exam',       'perm' => 'exams_read'],
                     ['label' => 'Birebir / Etüt','url' => '/panel/etut',           'icon' => 'calendar'],
                     ['label' => 'Rehberlik',    'url' => '/panel/rehberlik',       'icon' => 'guidance',   'perm' => 'guidance_read'],
                 ],
@@ -259,7 +257,6 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Devamsızlık',    'url' => '/panel/devamsizlik',      'icon' => 'attendance', 'perm' => 'attendance_read'],
                     ['label' => 'Görüşme Notları','url' => '/panel/rehberlik/notlar', 'icon' => 'guidance',   'perm' => 'guidance_read'],
                     ['label' => 'Birebir / Etüt', 'url' => '/panel/etut',             'icon' => 'calendar'],
-                    ['label' => 'Sınavlar',       'url' => '/panel/sinavlar',         'icon' => 'exam',       'perm' => 'exams_read'],
                 ],
             ],
             [
@@ -292,7 +289,6 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Birebir / Etüt', 'url' => '/panel/etut',      'icon' => 'calendar'],
                     ['label' => 'Yoklama Al',     'url' => '/panel/yoklama',   'icon' => 'attendance', 'perm' => 'attendance_read'],
                     ['label' => 'Ödevler',        'url' => '/panel/odevler',   'icon' => 'assignment', 'perm' => 'assignments_read'],
-                    ['label' => 'Sınavlar',       'url' => '/panel/sinavlar',  'icon' => 'exam',       'perm' => 'exams_read'],
                     ['label' => 'Öğrenciler',     'url' => '/panel/ogrenciler','icon' => 'users',      'perm' => 'students_read'],
                 ],
             ],
@@ -327,8 +323,6 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Birebir / Etüt', 'url' => '/panel/etut',                'icon' => 'calendar'],
                     ['label' => 'Devamsızlık',    'url' => '/panel/ogrenci-devamsizlik', 'icon' => 'attendance'],
                     ['label' => 'Ödevlerim',      'url' => '/panel/odevler',             'icon' => 'assignment', 'perm' => 'assignments_read'],
-                    ['label' => 'Sınav Başvurusu','url' => '/panel/sinav-basvuru',       'icon' => 'exam',       'perm' => 'exams_read'],
-                    ['label' => 'Sonuçlarım',     'url' => '/panel/sinav-sonuclarim',    'icon' => 'grade',      'perm' => 'exams_read'],
                     ['label' => 'Notlarım',       'url' => '/panel/notlarim',            'icon' => 'grade',      'perm' => 'reports_read'],
                     ['label' => 'Rehberlik',      'url' => '/panel/rehberlik-kosem',     'icon' => 'guidance'],
                 ],
@@ -353,7 +347,6 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Ders Programı', 'url' => '/panel/veli/ogrenci/0/program',     'icon' => 'calendar'],
                     ['label' => 'Birebir / Etüt','url' => '/panel/etut',                       'icon' => 'calendar'],
                     ['label' => 'Devamsızlık',   'url' => '/panel/veli/ogrenci/0/devamsizlik', 'icon' => 'attendance'],
-                    ['label' => 'Sınavlar',      'url' => '/panel/veli/ogrenci/0/sinavlar',    'icon' => 'exam'],
                     ['label' => 'Rehberlik',     'url' => '/panel/veli/ogrenci/0/rehberlik',   'icon' => 'guidance'],
                     ['label' => 'Ödemelerim',    'url' => '/panel/veli/finans',                'icon' => 'finance', 'perm' => 'finance_read'],
                 ],
@@ -397,7 +390,6 @@ function get_navigation(string $role, ?string $portalType = null): array
                     'items'   => [
                         ['label' => 'Ödevler',         'url' => '/panel/odevler',          'icon' => 'assignment', 'perm' => 'assignments_read'],
                         ['label' => 'Devamsızlık',     'url' => '/panel/devamsizlik',      'icon' => 'attendance', 'perm' => 'attendance_read'],
-                        ['label' => 'Sınavlar',        'url' => '/panel/sinavlar',         'icon' => 'exam',       'perm' => 'exams_read'],
                         ['label' => 'Birebir / Etüt',  'url' => '/panel/etut',             'icon' => 'calendar'],
                         ['label' => 'Rehberlik',       'url' => '/panel/rehberlik',        'icon' => 'guidance',   'perm' => 'guidance_read'],
                         ['label' => 'Görüşme Notları', 'url' => '/panel/rehberlik/notlar', 'icon' => 'guidance',   'perm' => 'guidance_read'],
@@ -513,7 +505,7 @@ function get_bottom_nav(string $role, ?string $portalType = null): array
             ['label' => 'Ana',     'url' => '/panel/ogrenci-panel', 'icon' => 'dashboard',  'exact' => true],
             ['label' => 'Program', 'url' => '/panel/program',       'icon' => 'calendar',   'perm' => 'schedule_read'],
             ['label' => 'Ödev',    'url' => '/panel/odevler',       'icon' => 'assignment', 'perm' => 'assignments_read'],
-            ['label' => 'Sınav',   'url' => '/panel/sinav-basvuru', 'icon' => 'exam',       'perm' => 'exams_read'],
+            ['label' => 'Notlar',  'url' => '/panel/notlarim',      'icon' => 'grade',      'perm' => 'reports_read'],
             ['label' => 'Profil',  'url' => '/panel/profil',        'icon' => 'profile'],
         ],
         'veli'      => [
@@ -535,9 +527,9 @@ function get_bottom_nav(string $role, ?string $portalType = null): array
             Portal::VELI     => $bnav['veli'],
             default          => [
                 ['label' => 'Ana',      'url' => Portal::defaultDashboard($role, $portalType), 'icon' => 'dashboard', 'exact' => true],
-                ['label' => 'Öğrenci',  'url' => '/panel/ogrenciler',  'icon' => 'users',       'perm' => 'students_read'],
-                ['label' => 'Sınavlar', 'url' => '/panel/sinavlar',    'icon' => 'exam',        'perm' => 'exams_read'],
-                ['label' => 'Taksit',   'url' => '/panel/taksitler',   'icon' => 'installment', 'perm' => 'finance_read'],
+                ['label' => 'Öğrenci',   'url' => '/panel/ogrenciler',  'icon' => 'users',       'perm' => 'students_read'],
+                ['label' => 'Bursluluk', 'url' => '/panel/bursluluk',   'icon' => 'bursluluk',   'exact' => true],
+                ['label' => 'Taksit',    'url' => '/panel/taksitler',   'icon' => 'installment', 'perm' => 'finance_read'],
                 ['label' => 'Profil',   'url' => '/panel/profil',      'icon' => 'profile'],
             ],
         };

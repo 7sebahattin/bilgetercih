@@ -37,7 +37,6 @@ $childPillUrl = static function (int $cid) use ($base, $veliTab): string {
     return match ($veliTab) {
         'program'     => $base . '/panel/veli/ogrenci/' . $cid . '/program',
         'devamsizlik' => $base . '/panel/veli/ogrenci/' . $cid . '/devamsizlik',
-        'sinavlar'    => $base . '/panel/veli/ogrenci/' . $cid . '/sinavlar',
         'rehberlik'   => $base . '/panel/veli/ogrenci/' . $cid . '/rehberlik',
         'finans'      => $base . '/panel/veli/finans?cocuk=' . $cid,
         'dashboard'   => $base . '/panel/veli?cocuk=' . $cid,
@@ -49,7 +48,6 @@ $subTabs = [
     ['key' => 'ozet',        'label' => 'Özet',          'url' => $base . '/panel/veli/ogrenci/' . $activeChildId],
     ['key' => 'program',     'label' => 'Ders Programı', 'url' => $base . '/panel/veli/ogrenci/' . $activeChildId . '/program'],
     ['key' => 'devamsizlik', 'label' => 'Devamsızlık',   'url' => $base . '/panel/veli/ogrenci/' . $activeChildId . '/devamsizlik'],
-    ['key' => 'sinavlar',    'label' => 'Sınavlar',      'url' => $base . '/panel/veli/ogrenci/' . $activeChildId . '/sinavlar'],
     ['key' => 'rehberlik',   'label' => 'Rehberlik',     'url' => $base . '/panel/veli/ogrenci/' . $activeChildId . '/rehberlik'],
     ['key' => 'finans',      'label' => 'Ödemeler',      'url' => $base . '/panel/veli/finans?cocuk=' . $activeChildId],
 ];

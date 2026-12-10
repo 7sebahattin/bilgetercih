@@ -115,7 +115,6 @@ $base = defined('APP_BASE') ? APP_BASE : '';
                 'ogrenciler' => ['ogrenci'],
                 'ogretmenler'=> ['ogretmen'],
                 'siniflar'   => ['sinif'],
-                'sinavlar'   => ['sinav-odemeleri', 'sinav'],
                 'odevler'    => ['odev'],
                 'sozlesmeler'=> ['sozlesme'],
                 'giderler'   => ['gider'],
