@@ -2649,7 +2649,7 @@ class BurslulukController extends PanelController
             'stats'          => $stats,
             'filters'        => $filters,
             'seansList'      => $seansList,
-            'sinifList'      => ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM', '12.SINIF'],
+            'sinifList'      => ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM'],
         ]);
     }
 
@@ -2937,7 +2937,7 @@ class BurslulukController extends PanelController
         $totalCapacity   = 0;
         $totalAssigned   = 0;
         $totalUnassigned = 0;
-        $sinifList       = ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM', '12.SINIF'];
+        $sinifList       = ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM'];
 
         foreach ($sinifList as $snf) {
             $classSummary[$snf] = ['total' => 0, 'assigned' => 0, 'unassigned' => 0];
@@ -3125,7 +3125,7 @@ class BurslulukController extends PanelController
         $rawSiniflar = $_POST['sinifler'] ?? [];
         $rawRoomIds  = $_POST['room_ids'] ?? [];
 
-        $allowedSiniflar = ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM', '12.SINIF'];
+        $allowedSiniflar = ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM'];
         $sinifler = array_values(array_intersect(
             $allowedSiniflar,
             is_array($rawSiniflar) ? array_map('strval', $rawSiniflar) : [$rawSiniflar]
@@ -3697,9 +3697,11 @@ class BurslulukController extends PanelController
     public function internalTemplate(array $params = []): void
     {
         $this->requireBursPermission('bursluluk_import', self::ADMIN_ROLES);
-        header('Content-Type: text/csv; charset=UTF-8');
-        header('Content-Disposition: attachment; filename="kurum_ogrenci_sablon.csv"');
-        echo BurslulukInternal::templateCsv();
+        $bytes = BurslulukInternal::templateXlsx();
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment; filename="kurum_ogrenci_sablon.xlsx"');
+        header('Content-Length: ' . strlen($bytes));
+        echo $bytes;
         exit;
     }
 
@@ -3724,15 +3726,12 @@ class BurslulukController extends PanelController
             $this->redirect(self::INTERNAL_URL);
         }
 
-        $ext = strtolower(pathinfo((string) ($file['name'] ?? ''), PATHINFO_EXTENSION));
+        if (strtolower(pathinfo((string) ($file['name'] ?? ''), PATHINFO_EXTENSION)) !== 'xlsx') {
+            $this->flash('error', 'Yalnızca .xlsx (Excel) dosyası yükleyebilirsiniz. Şablonu indirip doldurun.');
+            $this->redirect(self::INTERNAL_URL);
+        }
         try {
-            if ($ext === 'xlsx') {
-                $rows = BurslulukInternal::readXlsxFirstSheet((string) $file['tmp_name']);
-            } elseif ($ext === 'csv' || $ext === 'txt') {
-                $rows = BurslulukInternal::parseCsv((string) file_get_contents((string) $file['tmp_name']));
-            } else {
-                throw new RuntimeException('Yalnızca .xlsx veya .csv dosyası yükleyin.');
-            }
+            $rows = BurslulukInternal::readXlsxFirstSheet((string) $file['tmp_name']);
         } catch (Throwable $e) {
             $this->flash('error', 'Dosya okunamadı: ' . $e->getMessage());
             $this->redirect(self::INTERNAL_URL);

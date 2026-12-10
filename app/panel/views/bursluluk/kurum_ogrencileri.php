@@ -116,7 +116,7 @@ $seansLines = static function (string $label): array {
                                 <?php foreach ($sinifOptions as $k => $lbl): ?><option value="<?= $h($k) ?>"><?= $h($lbl) ?></option><?php endforeach; ?>
                             </select>
                         </div>
-                        <div class="burs-fg"><label>Şube (örn. 12SAY1)</label><input type="text" name="sube" maxlength="80" list="subeDatalist"></div>
+                        <div class="burs-fg"><label>Şube (örn. 11SAY1)</label><input type="text" name="sube" maxlength="80" list="subeDatalist"></div>
                         <div class="burs-fg"><label>Okul</label><input type="text" name="okul_adi" maxlength="150" placeholder="Boşsa: Bilge Tercih Eğitim Kurumu"></div>
                         <div class="burs-fg"><label>Öğrenci Cep Tel</label><input type="tel" name="ogrenci_telefon" maxlength="18" placeholder="05XX XXX XX XX"></div>
                         <div class="burs-fg"><label>Veli Ad Soyad</label><input type="text" name="veli_ad_soyad" maxlength="150"></div>
@@ -130,23 +130,23 @@ $seansLines = static function (string $label): array {
 
         <!-- Excel ile toplu yükle -->
         <div class="burs-card">
-            <div class="burs-card-head"><h3>&#128228; Excel / CSV ile Toplu Yükle</h3></div>
+            <div class="burs-card-head"><h3>&#128228; Excel ile Toplu Yükle</h3></div>
             <div class="burs-card-body">
                 <?php if ($canImport): ?>
                 <p style="font-size:13px;color:#475569;line-height:1.6;margin:0 0 12px">
                     Sütunlar: <strong>Ad Soyad, TC Kimlik No, Sınıf, Şube, Okul, Öğrenci Telefon, Veli Ad Soyad, Veli Telefon</strong>.
-                    Sınıf için <em>8, 9, 10, 11 Sayısal, 11 TM, 12</em> yazabilirsiniz. Aynı TC varsa kayıt <strong>güncellenir</strong>;
+                    Sınıf için <em>8, 9, 10, 11 Sayısal, 11 TM</em> yazabilirsiniz (12. sınıflar bursluluğa girmez). Aynı TC varsa kayıt <strong>güncellenir</strong>;
                     online başvurusu olan öğrenci kurum öğrencisi olarak işaretlenir (seansı korunur). Seans bu dosyadan atanmaz.
                 </p>
                 <form method="POST" action="<?= $base ?>/panel/bursluluk/kurum-ogrencileri/excel-yukle" enctype="multipart/form-data">
                     <?= CSRF::field() ?>
                     <div class="burs-fg" style="margin-bottom:12px">
-                        <label>Dosya (.xlsx veya .csv)</label>
-                        <input type="file" name="excel" accept=".xlsx,.csv,.txt" required>
+                        <label>Excel Dosyası (.xlsx)</label>
+                        <input type="file" name="excel" accept=".xlsx" required>
                     </div>
                     <div style="display:flex;gap:8px;flex-wrap:wrap">
                         <button type="submit" class="burs-btn burs-btn-dark">&#128228; Yükle</button>
-                        <a href="<?= $base ?>/panel/bursluluk/kurum-ogrencileri/sablon" class="burs-btn burs-btn-blue burs-btn-sm" style="align-self:center">&#128229; Şablon İndir (Excel'de açılır)</a>
+                        <a href="<?= $base ?>/panel/bursluluk/kurum-ogrencileri/sablon" class="burs-btn burs-btn-blue burs-btn-sm" style="align-self:center">&#128229; Excel Şablonunu İndir</a>
                     </div>
                 </form>
                 <?php else: ?>

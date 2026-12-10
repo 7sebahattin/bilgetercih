@@ -12,7 +12,7 @@ $apps           = $applications ?? [];
 $stats          = $stats ?? ['total' => 0, 'aktif' => 0, 'today' => 0, 'sinava_girdi' => 0];
 $filters        = $filters ?? ['sinif' => '', 'status' => '', 'seans' => '', 'q' => ''];
 $seansList      = $seansList ?? [];
-$sinifList      = $sinifList ?? ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM', '12.SINIF'];
+$sinifList      = $sinifList ?? ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM'];
 $publicUrl      = (isset($_SERVER['HTTP_HOST']) ? ((isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://') . $_SERVER['HTTP_HOST'] : 'https://bilgetercih.com') . $base . '/bursluluk';
 
 $deadlineRaw = (string) ($settings['deadline'] ?? '');

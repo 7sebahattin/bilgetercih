@@ -58,6 +58,7 @@ Router::post('/panel/super-admin/opcache-temizle',      'SuperAdminController@cl
 Router::post('/panel/super-admin/error-log-temizle',    'SuperAdminController@clearErrorLog',     ['auth', 'role:admin']);
 Router::post('/panel/super-admin/bakim-modu',           'SuperAdminController@toggleMaintenance', ['auth', 'role:admin']);
 Router::get( '/panel/super-admin/migrasyon',            'SuperAdminController@migrations',        ['auth', 'role:admin']);
+Router::get( '/panel/super-admin/migrasyon/uygulanan',   'SuperAdminController@appliedMigrations', ['auth', 'role:admin']);
 Router::post('/panel/super-admin/migrasyon/calistir',   'SuperAdminController@runMigration',      ['auth', 'role:admin']);
 Router::get( '/panel/super-admin/yedek',                'SuperAdminController@backups',           ['auth', 'role:admin']);
 Router::post('/panel/super-admin/yedek/indir',          'SuperAdminController@downloadBackup',    ['auth', 'role:admin']);

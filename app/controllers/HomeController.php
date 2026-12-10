@@ -65,6 +65,7 @@ class HomeController extends Controller {
         $lookupResults = null;
         $lookupQuery   = '';
         $isDuplicate   = false;
+        $infoMsg       = null;
         $fromQrScan    = false;
 
         if (!empty($_SESSION['bursluluk_flash_success'])) {
@@ -126,7 +127,12 @@ class HomeController extends Controller {
                     $lookupResults = $model->lookupVerified($lookupQuery, $lookupPhone);
                     if (empty($lookupResults)) {
                         $_SESSION['bursluluk_lookup_fail'][] = $nowTs;
-                        $errors[] = 'Bilgiler eşleşmedi. TC Kimlik No / Başvuru No ile başvuruda kayıtlı veli veya öğrenci telefonunu doğru girdiğinizden emin olun.';
+                        if ($this->findInternalApplicant($model, $lookupQuery) !== null) {
+                            // Telefon eşleşmese de kurum öğrencisine "kaydınız zaten var" bilgisi verilir (kart açılmaz)
+                            $infoMsg = BurslulukInternal::EXISTS_NOTICE;
+                        } else {
+                            $errors[] = 'Bilgiler eşleşmedi. TC Kimlik No / Başvuru No ile başvuruda kayıtlı veli veya öğrenci telefonunu doğru girdiğinizden emin olun.';
+                        }
                     } else {
                         foreach ($lookupResults as $r) {
                             $ano = strtoupper((string) ($r['application_no'] ?? ''));
@@ -183,8 +189,9 @@ class HomeController extends Controller {
                 if (count($failedTs) >= 8) {
                     $errors[] = 'Çok fazla hatalı doğrulama denemesi yapıldı. Lütfen 10 dakika sonra tekrar deneyin veya 0553 827 51 07 numarasından bize ulaşın.';
                 } elseif (!$phoneOk) {
+                    // Telefon eşleşmese de kurum öğrencisine "kaydınız zaten var" bilgisi verilir (kart açılmaz)
                     $_SESSION['bursluluk_lookup_fail'][] = $nowTs;
-                    $errors[] = 'Bu TC Kimlik Numarası ile zaten bir başvuru kayıtlı. Güvenliğiniz için başvurunuzu bu ekrandan, kayıtlı veli veya öğrenci telefonuyla doğrulayarak görüntüleyebilirsiniz.';
+                    $infoMsg = BurslulukInternal::EXISTS_NOTICE;
                 } else {
                     $appNo = strtoupper((string) $internalApp['application_no']);
                     if (!in_array($appNo, $_SESSION['bursluluk_verified_apps'], true)) {
@@ -332,6 +339,7 @@ class HomeController extends Controller {
             'activeTab'     => $activeTab,
             'errors'        => $errors,
             'successMsg'    => $successMsg,
+            'infoMsg'       => $infoMsg,
             'old'           => $old,
             'cardApp'       => $cardApp,
             'isDuplicate'   => $isDuplicate,
