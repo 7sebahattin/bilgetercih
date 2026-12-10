@@ -57,6 +57,50 @@ $canConvert = !empty($can_convert);
         </div>
     </div>
 
+    <?php if (!empty($matchedApp)): ?>
+    <?php
+        $mDigits = preg_replace('/\D+/', '', (string) ($matchedApp['veli_telefon'] ?? ''));
+        if (str_starts_with($mDigits, '0')) {
+            $mWa = '9' . $mDigits;
+        } elseif (strlen($mDigits) === 10) {
+            $mWa = '90' . $mDigits;
+        } else {
+            $mWa = $mDigits;
+        }
+    ?>
+    <div class="burs-card no-print" style="margin-bottom:18px;border-left:5px solid #6d28d9;background:#faf5ff">
+        <div class="burs-card-body" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:14px 18px">
+            <div style="display:flex;flex-direction:column;gap:4px">
+                <div style="font-size:12px;font-weight:800;color:#6d28d9;text-transform:uppercase;letter-spacing:.5px">
+                    &#128221; Eşleşen Online Başvuru (<?= htmlspecialchars((string) $matchedApp['application_no']) ?>)
+                </div>
+                <div style="font-size:14px;color:#1e293b;display:flex;gap:14px;flex-wrap:wrap">
+                    <span><strong>Veli:</strong> <?= htmlspecialchars((string) $matchedApp['veli_ad_soyad']) ?></span>
+                    <span><strong>Veli Tel:</strong> <?= htmlspecialchars((string) $matchedApp['veli_telefon']) ?></span>
+                    <?php if (!empty($matchedApp['okul_adi'])): ?>
+                        <span><strong>Okul:</strong> <?= htmlspecialchars((string) $matchedApp['okul_adi']) ?></span>
+                    <?php endif; ?>
+                    <?php if (!empty($matchedApp['seans'])): ?>
+                        <span><strong>Oturum:</strong> <?= htmlspecialchars((string) $matchedApp['seans']) ?></span>
+                    <?php endif; ?>
+                </div>
+                <?php if (!empty($matchedApp['notlar'])): ?>
+                    <div style="font-size:12.5px;color:#475569">
+                        <strong>Başvuru Notu:</strong> <?= htmlspecialchars((string) $matchedApp['notlar']) ?>
+                    </div>
+                <?php endif; ?>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <?php if ($mDigits !== ''): ?>
+                    <a href="tel:<?= htmlspecialchars($mDigits) ?>" class="burs-btn burs-btn-blue burs-btn-sm">&#128222; Veliyi Ara</a>
+                    <a href="https://wa.me/<?= htmlspecialchars($mWa) ?>" target="_blank" rel="noopener" class="burs-btn burs-btn-green burs-btn-sm">&#128172; WhatsApp</a>
+                <?php endif; ?>
+                <a href="<?= $base ?>/panel/bursluluk/basvurular?q=<?= urlencode((string) $matchedApp['application_no']) ?>" class="burs-btn burs-btn-outline burs-btn-sm">Başvuruya Git</a>
+            </div>
+        </div>
+    </div>
+    <?php endif; ?>
+
     <div class="burs-view-grid">
         <!-- SOL KOLON -->
         <div>

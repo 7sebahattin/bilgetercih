@@ -1,0 +1,968 @@
+<?php
+// Dosya: /app/views/bursluluk.php — Halka Açık Online Bursluluk Sınavı Başvuru Ekranı
+$b             = defined('BASE_URL') ? BASE_URL : '';
+$tableReady    = !empty($data['tableReady']);
+$settings      = $data['settings'] ?? [];
+$siniflar      = $data['siniflar'] ?? [];
+$csrfToken     = (string) ($data['csrfToken'] ?? '');
+$activeTab     = (string) ($data['activeTab'] ?? 'basvuru');
+$errors        = $data['errors'] ?? [];
+$old           = $data['old'] ?? [];
+$cardApp       = $data['cardApp'] ?? null;
+$isDuplicate   = !empty($data['isDuplicate']);
+$lookupResults = $data['lookupResults'] ?? null;
+$lookupQuery   = (string) ($data['lookupQuery'] ?? '');
+
+$examTitle = (string) ($settings['title'] ?? 'Bilge Tercih Ücretsiz Bursluluk Sınavı');
+$examDate  = (string) ($settings['date'] ?? '');
+$sessions  = is_array($settings['sessions'] ?? null) ? $settings['sessions'] : [];
+$examNote  = (string) ($settings['note'] ?? '');
+$isOpen    = !empty($settings['open']);
+
+$sinifLabel = static function (string $code) use ($siniflar): string {
+    return $siniflar[$code] ?? $code;
+};
+
+$statusBadge = static function (string $status): array {
+    return match ($status) {
+        'onaylandi'    => ['Onaylandı', '#15803d', '#dcfce7'],
+        'sinava_girdi' => ['Sınava Girdi', '#1d4ed8', '#dbeafe'],
+        'eslesti'      => ['Sınav Sonucu Eşleşti', '#6d28d9', '#ede9fe'],
+        'iptal'        => ['İptal', '#b91c1c', '#fee2e2'],
+        default        => ['Başvuru Alındı', '#b45309', '#fef3c7'],
+    };
+};
+?>
+<style>
+    .btb-hero {
+        background: linear-gradient(135deg, #1A2B4C 0%, #243b67 52%, #8B1538 100%);
+        color: #ffffff;
+        padding: 4.5rem 5% 3.5rem;
+        text-align: center;
+        position: relative;
+        overflow: hidden;
+    }
+    .btb-hero::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(circle at 85% 20%, rgba(244, 196, 48, 0.16), transparent 45%);
+        pointer-events: none;
+    }
+    .btb-hero-inner {
+        position: relative;
+        z-index: 1;
+        max-width: 860px;
+        margin: 0 auto;
+    }
+    .btb-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: rgba(244, 196, 48, 0.18);
+        border: 1px solid rgba(244, 196, 48, 0.55);
+        color: #F4C430;
+        padding: 6px 16px;
+        border-radius: 999px;
+        font-size: 0.85rem;
+        font-weight: 800;
+        letter-spacing: 0.6px;
+        text-transform: uppercase;
+        margin-bottom: 16px;
+    }
+    .btb-hero h1 {
+        font-size: 2.45rem;
+        font-weight: 900;
+        line-height: 1.18;
+        margin-bottom: 14px;
+        text-shadow: 0 2px 10px rgba(0,0,0,0.28);
+    }
+    .btb-hero-sub {
+        font-size: 1.06rem;
+        color: rgba(255,255,255,0.9);
+        max-width: 680px;
+        margin: 0 auto 24px;
+    }
+    .btb-pills {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px;
+    }
+    .btb-pill {
+        background: rgba(255,255,255,0.12);
+        border: 1px solid rgba(255,255,255,0.22);
+        backdrop-filter: blur(4px);
+        color: #fff;
+        padding: 8px 15px;
+        border-radius: 10px;
+        font-size: 0.9rem;
+        font-weight: 600;
+    }
+
+    .btb-shell {
+        max-width: 1120px;
+        margin: -28px auto 4rem;
+        padding: 0 20px;
+        position: relative;
+        z-index: 2;
+    }
+
+    .btb-tabs {
+        display: inline-flex;
+        background: #ffffff;
+        padding: 6px;
+        border-radius: 14px;
+        box-shadow: 0 8px 24px rgba(26, 43, 76, 0.14);
+        margin-bottom: 22px;
+        gap: 6px;
+        flex-wrap: wrap;
+    }
+    .btb-tab-btn {
+        border: none;
+        background: transparent;
+        color: #334155;
+        font-weight: 700;
+        font-size: 0.95rem;
+        padding: 11px 20px;
+        border-radius: 10px;
+        cursor: pointer;
+        transition: all 0.2s ease;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .btb-tab-btn.active {
+        background: #1A2B4C;
+        color: #ffffff;
+        box-shadow: 0 4px 12px rgba(26, 43, 76, 0.28);
+    }
+    .btb-tab-btn:not(.active):hover {
+        background: #f1f5f9;
+        color: #1A2B4C;
+    }
+
+    .btb-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.55fr) minmax(290px, 0.9fr);
+        gap: 24px;
+        align-items: start;
+    }
+    .btb-card {
+        background: #ffffff;
+        border-radius: 18px;
+        box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+        border: 1px solid #e2e8f0;
+        overflow: hidden;
+    }
+    .btb-card-head {
+        background: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
+        padding: 18px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+    }
+    .btb-card-head h2 {
+        font-size: 1.25rem;
+        color: #1A2B4C;
+        margin: 0;
+        font-weight: 800;
+    }
+    .btb-card-body {
+        padding: 24px;
+    }
+
+    .btb-alert {
+        border-radius: 12px;
+        padding: 14px 18px;
+        margin-bottom: 20px;
+        font-size: 0.94rem;
+    }
+    .btb-alert-error {
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        color: #991b1b;
+    }
+    .btb-alert-error ul {
+        margin: 6px 0 0 18px;
+    }
+    .btb-alert-success {
+        background: #f0fdf4;
+        border: 1px solid #bbf7d0;
+        color: #166534;
+    }
+    .btb-alert-info {
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+        color: #1e40af;
+    }
+
+    .btb-section-label {
+        font-size: 0.82rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.8px;
+        color: #8B1538;
+        margin: 4px 0 14px;
+        padding-bottom: 6px;
+        border-bottom: 2px solid #f1f5f9;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .btb-form-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+        margin-bottom: 16px;
+    }
+    .btb-fg {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-bottom: 16px;
+    }
+    .btb-form-row .btb-fg {
+        margin-bottom: 0;
+    }
+    .btb-fg label {
+        font-size: 0.9rem;
+        font-weight: 700;
+        color: #1e293b;
+    }
+    .btb-req {
+        color: #8B1538;
+    }
+    .btb-opt {
+        color: #64748b;
+        font-weight: 500;
+        font-size: 0.8rem;
+    }
+    .btb-fg input,
+    .btb-fg select,
+    .btb-fg textarea {
+        width: 100%;
+        padding: 12px 14px;
+        border: 1.5px solid #cbd5e1;
+        border-radius: 10px;
+        font-size: 1rem;
+        color: #0f172a;
+        background: #ffffff;
+        transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .btb-fg input:focus,
+    .btb-fg select:focus,
+    .btb-fg textarea:focus {
+        outline: none;
+        border-color: #1A2B4C;
+        box-shadow: 0 0 0 3px rgba(26, 43, 76, 0.14);
+    }
+
+    .btb-sessions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+    }
+    .btb-session-opt {
+        position: relative;
+    }
+    .btb-session-opt input {
+        position: absolute;
+        opacity: 0;
+        width: 1px;
+        height: 1px;
+    }
+    .btb-session-opt label {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 14px;
+        border: 1.5px solid #cbd5e1;
+        border-radius: 11px;
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 0.92rem;
+        color: #1e293b;
+        background: #f8fafc;
+        transition: all 0.2s ease;
+    }
+    .btb-session-opt input:checked + label {
+        border-color: #8B1538;
+        background: #fff1f5;
+        color: #8B1538;
+        box-shadow: 0 0 0 2px rgba(139, 21, 56, 0.15);
+    }
+
+    .btb-kvkk {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 11px;
+        padding: 13px 15px;
+        margin: 18px 0 22px;
+        font-size: 0.87rem;
+        color: #334155;
+        cursor: pointer;
+    }
+    .btb-kvkk input {
+        width: 18px;
+        height: 18px;
+        margin-top: 2px;
+        flex-shrink: 0;
+        accent-color: #8B1538;
+    }
+
+    .btb-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        border: none;
+        border-radius: 12px;
+        padding: 13px 22px;
+        font-size: 1rem;
+        font-weight: 800;
+        cursor: pointer;
+        text-decoration: none;
+        transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease;
+    }
+    .btb-btn:hover {
+        transform: translateY(-1px);
+    }
+    .btb-btn-primary {
+        background: linear-gradient(135deg, #8B1538 0%, #b11d49 100%);
+        color: #ffffff;
+        box-shadow: 0 6px 18px rgba(139, 21, 56, 0.32);
+        width: 100%;
+    }
+    .btb-btn-navy {
+        background: #1A2B4C;
+        color: #ffffff;
+        box-shadow: 0 4px 12px rgba(26, 43, 76, 0.24);
+    }
+    .btb-btn-whatsapp {
+        background: #16a34a;
+        color: #ffffff;
+    }
+    .btb-btn-outline {
+        background: #ffffff;
+        color: #1A2B4C;
+        border: 1.5px solid #cbd5e1;
+    }
+
+    .btb-side-list {
+        list-style: none;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+    }
+    .btb-side-list li {
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+        font-size: 0.93rem;
+        color: #334155;
+    }
+    .btb-side-icon {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        background: #eff6ff;
+        color: #1A2B4C;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        font-size: 1.05rem;
+    }
+
+    /* Sınav Giriş Kartı */
+    .btb-ticket {
+        border: 2px solid #1A2B4C;
+        border-radius: 18px;
+        background: #ffffff;
+        overflow: hidden;
+        box-shadow: 0 12px 32px rgba(26, 43, 76, 0.14);
+        margin-bottom: 20px;
+    }
+    .btb-ticket-head {
+        background: linear-gradient(135deg, #1A2B4C 0%, #8B1538 100%);
+        color: #ffffff;
+        padding: 20px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+    }
+    .btb-ticket-brand {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+    }
+    .btb-ticket-brand img {
+        width: 58px;
+        height: 58px;
+        border-radius: 50%;
+        background: #ffffff;
+        padding: 3px;
+        object-fit: contain;
+    }
+    .btb-ticket-no {
+        background: #F4C430;
+        color: #1A2B4C;
+        padding: 8px 16px;
+        border-radius: 10px;
+        font-weight: 900;
+        font-size: 1.08rem;
+        letter-spacing: 0.8px;
+    }
+    .btb-ticket-body {
+        padding: 22px 24px;
+    }
+    .btb-ticket-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: 16px;
+    }
+    .btb-ticket-table td {
+        padding: 10px 8px;
+        border-bottom: 1px dashed #cbd5e1;
+        font-size: 0.96rem;
+    }
+    .btb-ticket-table td:first-child {
+        width: 38%;
+        color: #64748b;
+        font-weight: 700;
+    }
+    .btb-ticket-table td:last-child {
+        color: #0f172a;
+        font-weight: 700;
+    }
+    .btb-ticket-foot {
+        background: #f8fafc;
+        border-top: 1px solid #e2e8f0;
+        padding: 14px 24px;
+        font-size: 0.86rem;
+        color: #475569;
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+    }
+    .btb-ticket-actions {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-top: 18px;
+    }
+
+    @media (max-width: 900px) {
+        .btb-hero {
+            padding: 2.6rem 5% 3rem;
+        }
+        .btb-hero h1 {
+            font-size: 1.7rem;
+        }
+        .btb-grid {
+            grid-template-columns: 1fr;
+        }
+        .btb-form-row,
+        .btb-sessions {
+            grid-template-columns: 1fr;
+        }
+        .btb-tabs {
+            width: 100%;
+        }
+        .btb-tab-btn {
+            flex: 1;
+            justify-content: center;
+            font-size: 0.88rem;
+            padding: 10px 12px;
+        }
+        .btb-card-body {
+            padding: 18px;
+        }
+    }
+
+    @media print {
+        .top-header,
+        .mobile-bottom-bar,
+        .mobil-acilir-menu,
+        footer,
+        .btb-hero,
+        .btb-no-print {
+            display: none !important;
+        }
+        body {
+            background: #ffffff !important;
+            padding-bottom: 0 !important;
+        }
+        .btb-shell {
+            margin: 0 !important;
+            padding: 0 !important;
+            max-width: 100% !important;
+        }
+        .btb-ticket {
+            box-shadow: none !important;
+            border: 2px solid #000 !important;
+            page-break-inside: avoid;
+        }
+        .btb-ticket-head {
+            background: #1A2B4C !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+        .btb-ticket-no {
+            background: #F4C430 !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+    }
+</style>
+
+<section class="btb-hero">
+    <div class="btb-hero-inner">
+        <div class="btb-badge">🎓 Ücretsiz Bursluluk Sınavı</div>
+        <h1><?= htmlspecialchars($examTitle) ?></h1>
+        <p class="btb-hero-sub">
+            <?= htmlspecialchars($examDate) ?>
+        </p>
+        <div class="btb-pills">
+            <span class="btb-pill">🏆 %100'e Varan Eğitim Bursu</span>
+            <span class="btb-pill">✅ Ücretsiz Katılım</span>
+            <span class="btb-pill">📊 Detaylı Karne &amp; Rehberlik Analizi</span>
+            <span class="btb-pill">📚 8, 9, 10 ve 11. Sınıflar</span>
+        </div>
+    </div>
+</section>
+
+<main class="btb-shell">
+    <?php if (!$tableReady): ?>
+        <div class="btb-card" style="max-width:720px;margin:24px auto">
+            <div class="btb-card-body" style="text-align:center;padding:38px 24px">
+                <div style="font-size:3rem;margin-bottom:12px">🎓</div>
+                <h2 style="color:#1A2B4C;margin-bottom:10px">Online Bursluluk Başvuru Sistemi Hazırlanıyor</h2>
+                <p style="color:#475569;margin-bottom:22px">
+                    Başvuru formu kısa süre içinde aktif olacaktır. Hemen ön kayıt yaptırmak veya bilgi almak için bizi arayabilirsiniz.
+                </p>
+                <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
+                    <a href="tel:05538275107" class="btb-btn btb-btn-navy">📞 0553 827 51 07</a>
+                    <a href="https://wa.me/905538275107?text=Merhaba%2C%20bursluluk%20s%C4%B1nav%C4%B1%20hakk%C4%B1nda%20bilgi%20almak%20istiyorum." target="_blank" rel="noopener" class="btb-btn btb-btn-whatsapp">💬 WhatsApp Bilgi</a>
+                </div>
+            </div>
+        </div>
+    <?php else: ?>
+
+        <?php
+        $renderTicket = static function (array $app) use ($b, $examTitle, $examNote, $sinifLabel, $statusBadge): void {
+            [$stLabel, $stColor, $stBg] = $statusBadge((string) ($app['status'] ?? 'yeni'));
+            $waText = rawurlencode(
+                "Merhaba, Bilge Tercih Bursluluk Sınavı başvurum hakkında bilgi almak istiyorum.\n"
+                . "Başvuru No: " . ($app['application_no'] ?? '') . "\n"
+                . "Öğrenci: " . ($app['ad_soyad'] ?? '') . " (" . ($app['sinif'] ?? '') . ")"
+            );
+            ?>
+            <div class="btb-ticket">
+                <div class="btb-ticket-head">
+                    <div class="btb-ticket-brand">
+                        <img src="<?= htmlspecialchars($b) ?>/assets/Logo.png" alt="Bilge Tercih">
+                        <div>
+                            <div style="font-size:0.78rem;letter-spacing:1px;opacity:0.85;text-transform:uppercase;font-weight:700">
+                                Sınav Giriş &amp; Başvuru Belgesi
+                            </div>
+                            <div style="font-size:1.15rem;font-weight:900">
+                                <?= htmlspecialchars($examTitle) ?>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="btb-ticket-no">
+                        <?= htmlspecialchars((string) ($app['application_no'] ?? '')) ?>
+                    </div>
+                </div>
+                <div class="btb-ticket-body">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+                        <span style="font-size:0.86rem;color:#64748b">
+                            Başvuru Tarihi: <strong><?= !empty($app['created_at']) ? date('d.m.Y H:i', strtotime((string) $app['created_at'])) : date('d.m.Y H:i') ?></strong>
+                        </span>
+                        <span style="background:<?= $stBg ?>;color:<?= $stColor ?>;padding:4px 12px;border-radius:999px;font-size:0.82rem;font-weight:800">
+                            <?= htmlspecialchars($stLabel) ?>
+                        </span>
+                    </div>
+                    <table class="btb-ticket-table">
+                        <tr>
+                            <td>Öğrenci Adı Soyadı</td>
+                            <td><?= htmlspecialchars((string) ($app['ad_soyad'] ?? '')) ?></td>
+                        </tr>
+                        <tr>
+                            <td>Sınıf Düzeyi</td>
+                            <td><?= htmlspecialchars($sinifLabel((string) ($app['sinif'] ?? ''))) ?></td>
+                        </tr>
+                        <?php if (!empty($app['seans'])): ?>
+                        <tr>
+                            <td>Seçilen Sınav Oturumu</td>
+                            <td style="color:#8B1538"><?= htmlspecialchars((string) $app['seans']) ?></td>
+                        </tr>
+                        <?php endif; ?>
+                        <?php if (!empty($app['okul_adi'])): ?>
+                        <tr>
+                            <td>Okulu</td>
+                            <td><?= htmlspecialchars((string) $app['okul_adi']) ?></td>
+                        </tr>
+                        <?php endif; ?>
+                        <tr>
+                            <td>Veli Adı Soyadı</td>
+                            <td><?= htmlspecialchars((string) ($app['veli_ad_soyad'] ?? '')) ?></td>
+                        </tr>
+                        <tr>
+                            <td>Veli Telefonu</td>
+                            <td><?= htmlspecialchars((string) ($app['veli_telefon'] ?? '')) ?></td>
+                        </tr>
+                        <tr>
+                            <td>Sınav Yeri</td>
+                            <td>Bilge Tercih Eğitim Kurumu — Aşağı Pazarcı Mah. 1003. Sk. No:11 Manavgat / Antalya</td>
+                        </tr>
+                    </table>
+                    <?php if ($examNote !== ''): ?>
+                        <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:11px 14px;font-size:0.86rem;color:#92400e">
+                            <strong>📌 Hatırlatma:</strong> <?= htmlspecialchars($examNote) ?>
+                        </div>
+                    <?php endif; ?>
+                    <div class="btb-ticket-actions btb-no-print">
+                        <button type="button" onclick="window.print()" class="btb-btn btb-btn-navy">
+                            🖨️ Giriş Belgesini Yazdır / PDF
+                        </button>
+                        <a href="https://wa.me/905538275107?text=<?= $waText ?>" target="_blank" rel="noopener" class="btb-btn btb-btn-whatsapp">
+                            💬 WhatsApp'tan Bilgi Al
+                        </a>
+                        <a href="<?= htmlspecialchars($b) ?>/bursluluk" class="btb-btn btb-btn-outline">
+                            ➕ Yeni Öğrenci Başvurusu
+                        </a>
+                    </div>
+                </div>
+                <div class="btb-ticket-foot">
+                    <span>📍 Aşağı Pazarcı Mah. 1003. Sk. No:11 Manavgat / Antalya</span>
+                    <span>📞 0553 827 51 07 &bull; bilgetercih.com</span>
+                </div>
+            </div>
+            <?php
+        };
+        ?>
+
+        <!-- Sekmeler -->
+        <div class="btb-no-print" style="display:flex;justify-content:center">
+            <div class="btb-tabs">
+                <button type="button" class="btb-tab-btn <?= ($activeTab === 'basvuru' && !$cardApp) ? 'active' : '' ?>" id="btnTabBasvuru" onclick="btbSwitchTab('basvuru')">
+                    📝 Online Başvuru Formu
+                </button>
+                <button type="button" class="btb-tab-btn <?= ($activeTab === 'sorgula') ? 'active' : '' ?>" id="btnTabSorgula" onclick="btbSwitchTab('sorgula')">
+                    🔍 Başvuru Sorgula / Giriş Kartı
+                </button>
+            </div>
+        </div>
+
+        <?php if ($cardApp): ?>
+            <div class="btb-alert <?= $isDuplicate ? 'btb-alert-info' : 'btb-alert-success' ?> btb-no-print" style="max-width:820px;margin:0 auto 18px">
+                <?php if ($isDuplicate): ?>
+                    <strong>ℹ️ Kayıtlı Başvurunuz Bulundu:</strong> Bu öğrenci için daha önce oluşturulmuş aktif bursluluk başvurunuz aşağıda görüntülenmektedir.
+                <?php else: ?>
+                    <strong>🎉 Başvurunuz Başarıyla Alındı!</strong> Aşağıdaki <strong>Sınav Giriş Belgesini</strong> yazdırabilir veya ekran görüntüsü olarak saklayabilirsiniz.
+                <?php endif; ?>
+            </div>
+            <div style="max-width:820px;margin:0 auto">
+                <?php $renderTicket($cardApp); ?>
+            </div>
+        <?php endif; ?>
+
+        <!-- SEKME 1: BAŞVURU FORMU -->
+        <div id="paneBasvuru" class="btb-no-print" style="<?= ($activeTab === 'sorgula' || $cardApp) ? 'display:none' : '' ?>">
+            <div class="btb-grid">
+                <div class="btb-card">
+                    <div class="btb-card-head">
+                        <h2>📝 Bursluluk Sınavı Başvuru Formu</h2>
+                        <span style="font-size:0.82rem;color:#64748b;font-weight:600">
+                            <span class="btb-req">*</span> işaretli alanlar zorunludur
+                        </span>
+                    </div>
+                    <div class="btb-card-body">
+                        <?php if (!empty($errors) && $activeTab === 'basvuru'): ?>
+                            <div class="btb-alert btb-alert-error">
+                                <strong>Lütfen aşağıdaki bilgileri kontrol edin:</strong>
+                                <ul>
+                                    <?php foreach ($errors as $err): ?>
+                                        <li><?= htmlspecialchars($err) ?></li>
+                                    <?php endforeach; ?>
+                                </ul>
+                            </div>
+                        <?php endif; ?>
+
+                        <?php if (!$isOpen): ?>
+                            <div class="btb-alert btb-alert-info" style="text-align:center;padding:24px">
+                                <div style="font-size:2rem;margin-bottom:8px">🔒</div>
+                                <strong>Online bursluluk başvuruları şu an kapalıdır.</strong>
+                                <p style="margin-top:8px;color:#334155">
+                                    Yeni dönem sınav tarihleri ve bilgi için kurumumuzla iletişime geçebilirsiniz.
+                                </p>
+                                <div style="margin-top:14px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+                                    <a href="tel:05538275107" class="btb-btn btb-btn-navy">📞 0553 827 51 07</a>
+                                    <button type="button" onclick="btbSwitchTab('sorgula')" class="btb-btn btb-btn-outline">🔍 Mevcut Başvurumu Sorgula</button>
+                                </div>
+                            </div>
+                        <?php else: ?>
+                            <form method="POST" action="<?= htmlspecialchars($b) ?>/bursluluk" novalidate id="btbApplyForm">
+                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                <input type="hidden" name="form_action" value="apply">
+                                <!-- Honeypot spam koruması -->
+                                <div style="position:absolute;left:-9999px;top:-9999px;opacity:0" aria-hidden="true">
+                                    <label>Web sitesi <input type="text" name="website_url" tabindex="-1" autocomplete="off"></label>
+                                </div>
+
+                                <div class="btb-section-label">1. Öğrenci Bilgileri</div>
+
+                                <div class="btb-form-row">
+                                    <div class="btb-fg">
+                                        <label for="f_ad_soyad">Öğrenci Adı Soyadı <span class="btb-req">*</span></label>
+                                        <input type="text" id="f_ad_soyad" name="ad_soyad" required maxlength="150"
+                                               placeholder="Örn: Ahmet Yılmaz"
+                                               value="<?= htmlspecialchars((string) ($old['ad_soyad'] ?? '')) ?>">
+                                    </div>
+                                    <div class="btb-fg">
+                                        <label for="f_sinif">Okuduğu Sınıf Düzeyi <span class="btb-req">*</span></label>
+                                        <select id="f_sinif" name="sinif" required>
+                                            <option value="">-- Sınıf Seçiniz --</option>
+                                            <?php foreach ($siniflar as $code => $lbl): ?>
+                                                <option value="<?= htmlspecialchars($code) ?>" <?= (($old['sinif'] ?? '') === $code) ? 'selected' : '' ?>>
+                                                    <?= htmlspecialchars($lbl) ?>
+                                                </option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="btb-form-row">
+                                    <div class="btb-fg">
+                                        <label for="f_okul">Okuduğu Okul <span class="btb-opt">(İsteğe bağlı)</span></label>
+                                        <input type="text" id="f_okul" name="okul_adi" maxlength="150"
+                                               placeholder="Örn: Manavgat Anadolu Lisesi"
+                                               value="<?= htmlspecialchars((string) ($old['okul_adi'] ?? '')) ?>">
+                                    </div>
+                                    <div class="btb-fg">
+                                        <label for="f_tc">TC Kimlik No <span class="btb-opt">(İsteğe bağlı, 11 hane)</span></label>
+                                        <input type="text" id="f_tc" name="tc_no" maxlength="11" inputmode="numeric"
+                                               placeholder="11 haneli TC Kimlik No"
+                                               value="<?= htmlspecialchars((string) ($old['tc_no'] ?? '')) ?>"
+                                               oninput="this.value=this.value.replace(/\D/g,'').slice(0,11)">
+                                    </div>
+                                </div>
+
+                                <div class="btb-fg">
+                                    <label for="f_ogr_tel">Öğrenci Cep Telefonu <span class="btb-opt">(İsteğe bağlı)</span></label>
+                                    <input type="tel" id="f_ogr_tel" name="ogrenci_telefon" maxlength="18" inputmode="tel"
+                                           placeholder="05XX XXX XX XX"
+                                           value="<?= htmlspecialchars((string) ($old['ogrenci_telefon'] ?? '')) ?>"
+                                           oninput="btbFormatPhone(this)">
+                                </div>
+
+                                <div class="btb-section-label" style="margin-top:22px">2. Veli İletişim Bilgileri</div>
+
+                                <div class="btb-form-row">
+                                    <div class="btb-fg">
+                                        <label for="f_veli_ad">Veli Adı Soyadı <span class="btb-req">*</span></label>
+                                        <input type="text" id="f_veli_ad" name="veli_ad_soyad" required maxlength="150"
+                                               placeholder="Örn: Mehmet Yılmaz"
+                                               value="<?= htmlspecialchars((string) ($old['veli_ad_soyad'] ?? '')) ?>">
+                                    </div>
+                                    <div class="btb-fg">
+                                        <label for="f_veli_tel">Veli Cep Telefonu <span class="btb-req">*</span></label>
+                                        <input type="tel" id="f_veli_tel" name="veli_telefon" required maxlength="18" inputmode="tel"
+                                               placeholder="05XX XXX XX XX"
+                                               value="<?= htmlspecialchars((string) ($old['veli_telefon'] ?? '')) ?>"
+                                               oninput="btbFormatPhone(this)">
+                                    </div>
+                                </div>
+
+                                <?php if (!empty($sessions)): ?>
+                                    <div class="btb-section-label" style="margin-top:22px">3. Sınav Oturumu Tercihi <span class="btb-req">*</span></div>
+                                    <div class="btb-sessions">
+                                        <?php foreach ($sessions as $idx => $seans): ?>
+                                            <?php
+                                            $checked = (($old['seans'] ?? '') === $seans) || (empty($old['seans']) && $idx === 0);
+                                            ?>
+                                            <div class="btb-session-opt">
+                                                <input type="radio" id="seans_<?= $idx ?>" name="seans"
+                                                       value="<?= htmlspecialchars($seans) ?>" <?= $checked ? 'checked' : '' ?> required>
+                                                <label for="seans_<?= $idx ?>">
+                                                    <span>🗓️</span>
+                                                    <span><?= htmlspecialchars($seans) ?></span>
+                                                </label>
+                                            </div>
+                                        <?php endforeach; ?>
+                                    </div>
+                                <?php endif; ?>
+
+                                <div class="btb-fg" style="margin-top:18px">
+                                    <label for="f_notlar">Eklemek İstediğiniz Not <span class="btb-opt">(İsteğe bağlı)</span></label>
+                                    <textarea id="f_notlar" name="notlar" rows="2" maxlength="500"
+                                              placeholder="Örn: Kardeş başvurusu, özel durum veya sormak istedikleriniz..."><?= htmlspecialchars((string) ($old['notlar'] ?? '')) ?></textarea>
+                                </div>
+
+                                <label class="btb-kvkk">
+                                    <input type="checkbox" name="kvkk_onay" value="1" required <?= !empty($old['kvkk_onay']) ? 'checked' : '' ?>>
+                                    <span>
+                                        Bursluluk sınavı başvuru ve sonuç bilgilendirmesi amacıyla girdiğim bilgilerin
+                                        <strong>Bilge Tercih Eğitim Kurumu</strong> tarafından kaydedilmesine ve tarafımla telefon/SMS yoluyla iletişime geçilmesine onay veriyorum. <span class="btb-req">*</span>
+                                    </span>
+                                </label>
+
+                                <button type="submit" class="btb-btn btb-btn-primary">
+                                    🎓 Başvuruyu Tamamla &amp; Giriş Kartı Oluştur
+                                </button>
+                            </form>
+                        <?php endif; ?>
+                    </div>
+                </div>
+
+                <!-- Sağ Bilgi Paneli -->
+                <aside style="display:flex;flex-direction:column;gap:20px">
+                    <div class="btb-card">
+                        <div class="btb-card-head">
+                            <h2>📌 Sınav Hakkında</h2>
+                        </div>
+                        <div class="btb-card-body">
+                            <ul class="btb-side-list">
+                                <li>
+                                    <span class="btb-side-icon">🎯</span>
+                                    <div>
+                                        <strong>Kimler Katılabilir?</strong><br>
+                                        8, 9, 10 ve 11. sınıf (Sayısal &amp; Eşit Ağırlık) öğrencileri tamamen ücretsiz katılabilir.
+                                    </div>
+                                </li>
+                                <li>
+                                    <span class="btb-side-icon">🏆</span>
+                                    <div>
+                                        <strong>Burs Fırsatı</strong><br>
+                                        Sınav sıralamanıza göre yeni dönem eğitim ücretlerinde <strong>%100'e varan burs</strong> kazanma imkanı.
+                                    </div>
+                                </li>
+                                <li>
+                                    <span class="btb-side-icon">📈</span>
+                                    <div>
+                                        <strong>Ücretsiz Karne &amp; Rehberlik</strong><br>
+                                        Sınav sonrası ders bazlı net analizi ve uzman rehberlik görüşmesi sunulur.
+                                    </div>
+                                </li>
+                                <li>
+                                    <span class="btb-side-icon">🪪</span>
+                                    <div>
+                                        <strong>Sınava Gelirken</strong><br>
+                                        Başvuru sonrası oluşan Giriş Belgeniz (veya ekran görüntüsü) ve kimliğinizle sınav saatinden 20 dk önce kurumumuzda olunuz.
+                                    </div>
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <div class="btb-card" style="background:linear-gradient(135deg,#1A2B4C 0%,#263d6b 100%);color:#fff;border:none">
+                        <div class="btb-card-body">
+                            <h3 style="color:#F4C430;margin-bottom:10px;font-size:1.1rem">📍 Kurum İletişim</h3>
+                            <p style="font-size:0.9rem;opacity:0.92;margin-bottom:14px">
+                                Aşağı Pazarcı Mahallesi 1003. Sk. No:11<br>
+                                Manavgat / Antalya
+                            </p>
+                            <div style="display:flex;flex-direction:column;gap:10px">
+                                <a href="tel:05538275107" class="btb-btn" style="background:#F4C430;color:#1A2B4C">
+                                    📞 0553 827 51 07
+                                </a>
+                                <a href="https://wa.me/905538275107?text=Merhaba%2C%20bursluluk%20s%C4%B1nav%C4%B1%20hakk%C4%B1nda%20bilgi%20almak%20istiyorum." target="_blank" rel="noopener" class="btb-btn btb-btn-whatsapp">
+                                    💬 WhatsApp Destek
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </aside>
+            </div>
+        </div>
+
+        <!-- SEKME 2: BAŞVURU SORGULA -->
+        <div id="paneSorgula" style="<?= ($activeTab === 'sorgula') ? '' : 'display:none' ?>">
+            <div class="btb-card btb-no-print" style="max-width:760px;margin:0 auto 24px">
+                <div class="btb-card-head">
+                    <h2>🔍 Başvuru Sorgula &amp; Giriş Kartı Yazdır</h2>
+                </div>
+                <div class="btb-card-body">
+                    <?php if (!empty($errors) && $activeTab === 'sorgula'): ?>
+                        <div class="btb-alert btb-alert-error">
+                            <?php foreach ($errors as $err): ?>
+                                <div><?= htmlspecialchars($err) ?></div>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
+
+                    <form method="POST" action="<?= htmlspecialchars($b) ?>/bursluluk?sekme=sorgula">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                        <input type="hidden" name="form_action" value="lookup">
+                        <div class="btb-fg">
+                            <label for="f_lookup">Başvuru No (BTB-...), Veli Telefonu veya TC Kimlik No</label>
+                            <input type="text" id="f_lookup" name="lookup_query" required
+                                   placeholder="Örn: BTB-2026-0001 veya 0553 123 45 67"
+                                   value="<?= htmlspecialchars($lookupQuery) ?>">
+                        </div>
+                        <button type="submit" class="btb-btn btb-btn-navy" style="width:100%">
+                            🔍 Başvurumu Sorgula
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <?php if (is_array($lookupResults) && !empty($lookupResults)): ?>
+                <div style="max-width:820px;margin:0 auto">
+                    <?php foreach ($lookupResults as $appRow): ?>
+                        <?php $renderTicket($appRow); ?>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+
+    <?php endif; ?>
+</main>
+
+<script>
+function btbSwitchTab(tab) {
+    var pBas = document.getElementById('paneBasvuru');
+    var pSor = document.getElementById('paneSorgula');
+    var bBas = document.getElementById('btnTabBasvuru');
+    var bSor = document.getElementById('btnTabSorgula');
+    if (!pBas || !pSor) return;
+
+    if (tab === 'sorgula') {
+        pBas.style.display = 'none';
+        pSor.style.display = '';
+        if (bBas) bBas.classList.remove('active');
+        if (bSor) bSor.classList.add('active');
+    } else {
+        pBas.style.display = '';
+        pSor.style.display = 'none';
+        if (bBas) bBas.classList.add('active');
+        if (bSor) bSor.classList.remove('active');
+    }
+}
+
+function btbFormatPhone(input) {
+    var d = input.value.replace(/\D/g, '');
+    if (d.length > 0 && d[0] === '5') {
+        d = '0' + d;
+    }
+    d = d.slice(0, 11);
+    var out = d;
+    if (d.length > 4) out = d.slice(0, 4) + ' ' + d.slice(4);
+    if (d.length > 7) out = d.slice(0, 4) + ' ' + d.slice(4, 7) + ' ' + d.slice(7);
+    if (d.length > 9) out = d.slice(0, 4) + ' ' + d.slice(4, 7) + ' ' + d.slice(7, 9) + ' ' + d.slice(9);
+    input.value = out;
+}
+</script>

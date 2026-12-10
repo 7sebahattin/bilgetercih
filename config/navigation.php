@@ -102,6 +102,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'Bursluluk',
                 'items'   => [
                     ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',              'icon' => 'bursluluk', 'exact' => true],
+                    ['label' => 'Online Başvurular','url' => '/panel/bursluluk/basvurular',   'icon' => 'log'],
                     ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',          'icon' => 'users'],
                     ['label' => 'Öğrenci Listesi',  'url' => '/panel/bursluluk/ogrenciler',   'icon' => 'class'],
                     ['label' => 'Bursluluk Raporlar','url' => '/panel/bursluluk/raporlar',    'icon' => 'report'],
@@ -160,6 +161,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'Bursluluk',
                 'items'   => [
                     ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',              'icon' => 'bursluluk', 'exact' => true],
+                    ['label' => 'Online Başvurular','url' => '/panel/bursluluk/basvurular',   'icon' => 'log'],
                     ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',          'icon' => 'users'],
                     ['label' => 'Öğrenci Listesi',  'url' => '/panel/bursluluk/ogrenciler',   'icon' => 'class'],
                     ['label' => 'Bursluluk Raporlar','url' => '/panel/bursluluk/raporlar',    'icon' => 'report'],
@@ -229,6 +231,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'Bursluluk',
                 'items'   => [
                     ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',          'icon' => 'bursluluk', 'exact' => true],
+                    ['label' => 'Online Başvurular','url' => '/panel/bursluluk/basvurular','icon' => 'log'],
                     ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',      'icon' => 'users'],
                     ['label' => 'Bursluluk Raporlar','url' => '/panel/bursluluk/raporlar','icon' => 'report'],
                 ],
@@ -260,6 +263,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'Bursluluk',
                 'items'   => [
                     ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',          'icon' => 'bursluluk', 'exact' => true],
+                    ['label' => 'Online Başvurular','url' => '/panel/bursluluk/basvurular','icon' => 'log'],
                     ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',      'icon' => 'users'],
                     ['label' => 'Bursluluk Raporlar','url' => '/panel/bursluluk/raporlar','icon' => 'report'],
                 ],
@@ -292,6 +296,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'Bursluluk',
                 'items'   => [
                     ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',          'icon' => 'bursluluk', 'exact' => true],
+                    ['label' => 'Online Başvurular','url' => '/panel/bursluluk/basvurular','icon' => 'log'],
                     ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',      'icon' => 'users'],
                     ['label' => 'Bursluluk Raporlar','url' => '/panel/bursluluk/raporlar','icon' => 'report'],
                 ],
@@ -397,6 +402,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                     'section' => 'Bursluluk',
                     'items'   => [
                         ['label' => 'Bursluluk Özet',    'url' => '/panel/bursluluk',               'icon' => 'bursluluk', 'exact' => true],
+                        ['label' => 'Online Başvurular', 'url' => '/panel/bursluluk/basvurular',    'icon' => 'log'],
                         ['label' => 'Öğrenci Bul',       'url' => '/panel/bursluluk/ara',           'icon' => 'users'],
                         ['label' => 'Öğrenci Listesi',   'url' => '/panel/bursluluk/ogrenciler',    'icon' => 'class'],
                         ['label' => 'Bursluluk Raporlar','url' => '/panel/bursluluk/raporlar',      'icon' => 'report'],
