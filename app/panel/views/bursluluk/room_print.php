@@ -11,7 +11,7 @@ $logoUrl  = $base . '/assets/bursluluk/bilge.png';
         <a href="<?= $base ?>/panel/bursluluk/salonlar<?= $seans !== '' ? '?seans=' . urlencode($seans) : '' ?>" class="burs-btn burs-btn-outline burs-btn-sm">
             &#8592; Salonlara Dön
         </a>
-        <button type="button" onclick="window.print()" class="burs-btn burs-btn-blue">
+        <button type="button" onclick="bursPrintRoom()" class="burs-btn burs-btn-blue">
             &#128424; Kapı &amp; Yoklama Listesini Yazdır
         </button>
     </div>
@@ -83,3 +83,38 @@ $logoUrl  = $base . '/assets/bursluluk/bilge.png';
         </div>
     </div>
 </div>
+
+<?php
+$roomRows = [];
+foreach ($students as $stp) {
+    $roomRows[] = [
+        (string) (int) ($stp['seat_no'] ?? 0),
+        (string) ($stp['application_no'] ?? ''),
+        (string) ($stp['ad_soyad'] ?? ''),
+        (string) ($stp['tc_no'] ?? ''),
+        (string) ($stp['sinif'] ?? ''),
+        (string) ($stp['okul_adi'] ?? ''),
+    ];
+}
+?>
+<script src="<?= $base ?>/assets/panel/js/bursluluk-print.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/bursluluk-print.js') ?>"></script>
+<script>
+function bursPrintRoom() {
+    bursPrint({
+        title: <?= json_encode('Sınav Salonu Kapı & Yoklama Listesi', JSON_UNESCAPED_UNICODE) ?>,
+        meta: <?= json_encode(array_values(array_filter([
+            ['Salon', trim((string) ($room['floor'] ?? '') . ' — ' . (string) ($room['name'] ?? ''), ' —')],
+            ['Seans', $seans],
+            ['Mevcut / Kapasite', count($students) . ' / ' . (int) ($room['capacity'] ?? 0)],
+        ], static fn($m) => $m[1] !== '')), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>,
+        headers: ['Sıra No', 'Başvuru No', 'Öğrenci Adı Soyadı', 'TC Kimlik No', 'Sınıf', 'Okul'],
+        align: ['c', '', '', '', 'c', ''],
+        widths: ['55px', '', '', '', '', ''],
+        rows: <?= json_encode($roomRows, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>,
+        numbered: false,
+        blankCols: ['İmza'],
+        signature: 'Salon Gözetmeni Ad Soyad / İmza: ____________________________      Tarih: <?= date('d.m.Y') ?>',
+        landscape: false
+    });
+}
+</script>

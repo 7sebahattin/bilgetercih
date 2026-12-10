@@ -39,6 +39,7 @@ require_once APP_ROOT . '/core/AuditService.php';
 require_once APP_ROOT . '/core/FinanceHelper.php';
 require_once APP_ROOT . '/core/TermIsolation.php';
 require_once APP_ROOT . '/core/BurslulukTerm.php';
+require_once APP_ROOT . '/app/models/BurslulukPublicModel.php';
 require_once APP_ROOT . '/core/TermRollover.php';
 require_once APP_ROOT . '/core/Auth.php';
 require_once APP_ROOT . '/core/Router.php';
@@ -780,6 +781,7 @@ $runSection(7, 'JS Sözdizimi Kontrolü (Node)', function (): array {
         'sw.js',
         'assets/panel/js/panel.js',
         'assets/panel/js/pwa-install.js',
+        'assets/panel/js/bursluluk-print.js',
     ];
 
     foreach ($jsFiles as $rel) {
@@ -1294,6 +1296,90 @@ $runSection(11, 'Bursluluk Dönem Filtresi', function (): array {
     }
 
     return ['errors' => $errors, 'note' => 'students.term_id migrasyonu + filtre yardımcıları + başvuru kapsamı + atama ucu doğrulandı'];
+});
+
+// =========================================================================
+// 12. Bursluluk Halka Açık Başvuru Güvenliği & Yazdırma Şablonları
+// =========================================================================
+$runSection(12, 'Bursluluk Başvuru Doğrulama & Yazdırma', function (): array {
+    $errors = [];
+
+    // --- Telefon doğrulaması (veli VEYA öğrenci telefonu, biçimden bağımsız) ---
+    $app = ['veli_telefon' => '0553 827 51 07', 'ogrenci_telefon' => '0532 111 22 33'];
+    $cases = [
+        ['05538275107', true], ['0553 827 51 07', true], ['553 827 51 07', true], ['+90 553 827 51 07', true],
+        ['0532-111-22-33', true],
+        ['05550000000', false], ['', false], ['123', false], ['05538275108', false],
+    ];
+    foreach ($cases as [$in, $want]) {
+        if (BurslulukPublicModel::phoneMatches($app, $in) !== $want) {
+            $errors[] = "phoneMatches('{$in}') " . ($want ? 'true' : 'false') . ' olmalı.';
+        }
+    }
+    if (BurslulukPublicModel::phoneMatches(['veli_telefon' => '', 'ogrenci_telefon' => null], '05538275107')) {
+        $errors[] = 'Kayıtlı telefon boşken eşleşme sayılmamalı.';
+    }
+
+    $model = (string) file_get_contents(APP_ROOT . '/app/models/BurslulukPublicModel.php');
+    if (!str_contains($model, "1, 'onaylandi', ?)")) {
+        $errors[] = "createApplication: yeni online başvuru otomatik 'onaylandi' olmalı.";
+    }
+    if (str_contains($model, "1, 'yeni', ?)")) {
+        $errors[] = "createApplication hâlâ 'yeni' durumuyla kayıt açıyor.";
+    }
+
+    $home = (string) file_get_contents(APP_ROOT . '/app/controllers/HomeController.php');
+    if (!str_contains($home, 'lookupVerified($lookupQuery, $lookupPhone)') || str_contains($home, '$model->lookup($lookupQuery)')) {
+        $errors[] = 'HomeController: sorgulama telefonla doğrulamalı lookupVerified() kullanmalı (doğrulamasız lookup() kalmamalı).';
+    }
+    if (!str_contains($home, 'bursluluk_lookup_fail')) {
+        $errors[] = 'HomeController: hatalı doğrulama denemeleri sınırlanmalı (bursluluk_lookup_fail).';
+    }
+    if (substr_count($home, 'BurslulukPublicModel::phoneMatches(') < 2) {
+        $errors[] = 'HomeController: aynı TC ile mükerrer başvuruda kart erişimi telefon doğrulaması istemeli.';
+    }
+
+    $view = (string) file_get_contents(APP_ROOT . '/app/views/bursluluk.php');
+    foreach ([
+        '(Yoksa Veli Telefonu yazınız)' => 'öğrenci telefonu notu',
+        'name="lookup_phone"'           => 'sorgulamada doğrulama telefonu alanı',
+    ] as $needle => $what) {
+        if (!str_contains($view, $needle)) {
+            $errors[] = "app/views/bursluluk.php: {$what} eksik.";
+        }
+    }
+    if (substr_count($view, '$btbSeansHtml((string)') < 2) {
+        $errors[] = 'app/views/bursluluk.php: hem başvuru hem seans değiştirme kartları 2 satırlı etiket kullanmalı.';
+    }
+
+    // Seans etiketi bölme düzenli ifadesi (panel ile aynı)
+    $split = static function (string $l): array {
+        return preg_match('/^(.*?)[\s—–-]*(\d{1,2}:\d{2}.*)$/u', $l, $m) && trim($m[1]) !== '' ? [trim($m[1]), trim($m[2])] : [$l, ''];
+    };
+    if ($split('20 Şubat 2027 Cumartesi — 10:00 (1. Seans)') !== ['20 Şubat 2027 Cumartesi', '10:00 (1. Seans)']) {
+        $errors[] = 'Seans etiketi gün / saat olarak iki satıra bölünmeli.';
+    }
+
+    // --- Panel: üst sekme çubuğu kaldırıldı, yazdırma şablonları ---
+    $sub = (string) file_get_contents(APP_ROOT . '/app/panel/views/bursluluk/_subnav.php');
+    if (str_contains($sub, 'burs-subnav-link')) {
+        $errors[] = '_subnav.php: sol sidebar varken üst sekme çubuğu tekrar edilmemeli.';
+    }
+    $js = APP_ROOT . '/assets/panel/js/bursluluk-print.js';
+    if (!is_file($js) || !str_contains((string) file_get_contents($js), 'window.bursPrintTable')) {
+        $errors[] = 'assets/panel/js/bursluluk-print.js (bursPrint / bursPrintTable) eksik.';
+    }
+    foreach (['applications.php' => 'bursPrintApplications', 'room_print.php' => 'bursPrintRoom', 'index.php' => 'bursPrintTable', 'reports.php' => 'bursPrintTable'] as $f => $needle) {
+        $src = (string) file_get_contents(APP_ROOT . '/app/panel/views/bursluluk/' . $f);
+        if (!str_contains($src, $needle)) {
+            $errors[] = "bursluluk/{$f}: Excel tarzı yazdırma ({$needle}) bağlı değil.";
+        }
+        if (in_array($f, ['applications.php', 'room_print.php'], true) && str_contains($src, 'window.print()')) {
+            $errors[] = "bursluluk/{$f}: tüm sayfayı basan window.print() kalmamalı (bildirimler çıktıya girer).";
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'telefon doğrulama + otomatik onay + 2 satır seans + sekme kaldırma + yazdırma şablonları doğrulandı'];
 });
 
 // =========================================================================

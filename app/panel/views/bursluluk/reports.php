@@ -56,7 +56,7 @@ $repBase    = $base . '/panel/bursluluk/raporlar';
                     </select>
                 </form>
 
-                <button type="button" onclick="bursPrintReport('burs-report-card', <?= htmlspecialchars(json_encode($reportTitle, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)"
+                <button type="button" onclick="bursPrintTable('burs-report-card', {title: <?= htmlspecialchars(json_encode($reportTitle, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, meta:[['Dönem', <?= htmlspecialchars(json_encode((string) ($burs_term_name ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>]]})"
                         class="burs-btn burs-btn-blue burs-btn-sm">
                     &#128424; Listeyi Yazdır
                 </button>
@@ -138,19 +138,4 @@ $repBase    = $base . '/panel/bursluluk/raporlar';
     </div>
 </div>
 
-<script>
-function bursPrintReport(divId, title) {
-    var content = document.getElementById(divId).innerHTML;
-    content = content.replace(/<button[\s\S]*?<\/button>/gi, '');
-    content = content.replace(/<form[\s\S]*?<\/form>/gi, '');
-    var win = window.open('', '', 'width=900,height=700');
-    win.document.write('<html><head><title>' + title + '</title>');
-    win.document.write('<style>body{font-family:"Segoe UI",Arial,sans-serif;padding:30px;color:#000;}table{width:100%;border-collapse:collapse;margin-top:20px;font-size:13px;}th{background:#eee;text-align:left;padding:9px;border-bottom:2px solid #000;}td{padding:9px;border-bottom:1px solid #ccc;}.burs-badge{padding:2px 6px;border:1px solid #000;border-radius:4px;font-weight:bold;}.no-print{display:none!important;}h3{border-bottom:2px solid #000;padding-bottom:10px;text-transform:uppercase;}a{text-decoration:none;color:#000;}</style></head><body>');
-    win.document.write('<h3>' + title + '</h3><div style="margin-bottom:16px;font-size:12px;color:#555;">Oluşturulma: ' + new Date().toLocaleString('tr-TR') + '</div>');
-    win.document.write(content);
-    win.document.write('</body></html>');
-    win.document.close();
-    win.focus();
-    setTimeout(function () { win.print(); }, 400);
-}
-</script>
+

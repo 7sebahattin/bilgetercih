@@ -25,6 +25,22 @@ $roomsPublished   = !empty($settings['rooms_published']);
 $sessions         = is_array($settings['sessions'] ?? null) ? $settings['sessions'] : [];
 $examNote         = (string) ($settings['note'] ?? '');
 
+/** Seans etiketini iki satıra böler: "20 Şubat 2027 Cumartesi — 10:00 (1. Seans)" → [gün, saat (seans)] */
+$btbSeansLines = static function (string $label): array {
+    if (preg_match('/^(.*?)[\s—–-]*(\d{1,2}:\d{2}.*)$/u', $label, $m) && trim($m[1]) !== '') {
+        return [trim($m[1]), trim($m[2])];
+    }
+    return [$label, ''];
+};
+$btbSeansHtml = static function (string $label) use ($btbSeansLines): string {
+    [$l1, $l2] = $btbSeansLines($label);
+    $h = '<span class="btb-sl1">' . htmlspecialchars($l1) . '</span>';
+    if ($l2 !== '') {
+        $h .= '<span class="btb-sl2">' . htmlspecialchars($l2) . '</span>';
+    }
+    return '<span class="btb-sl">' . $h . '</span>';
+};
+
 $sinifLabel = static function (string $code) use ($siniflar): string {
     return $siniflar[$code] ?? $code;
 };
@@ -301,6 +317,9 @@ $statusBadge = static function (string $status): array {
         background: #f8fafc;
         transition: all 0.2s ease;
     }
+    .btb-sl { display: block; line-height: 1.35; }
+    .btb-sl .btb-sl1 { display: block; font-weight: 700; }
+    .btb-sl .btb-sl2 { display: block; font-weight: 600; font-size: 0.86rem; opacity: 0.85; }
     .btb-session-opt input:checked + label {
         border-color: #8B1538;
         background: #fff1f5;
@@ -646,7 +665,7 @@ $statusBadge = static function (string $status): array {
     <?php else: ?>
 
         <?php
-        $renderTicket = static function (array $app) use ($b, $examTitle, $examNote, $sinifLabel, $statusBadge, $sessions, $canApply, $roomsPublished, $csrfToken, $deadlineTs): void {
+        $renderTicket = static function (array $app) use ($b, $examTitle, $examNote, $sinifLabel, $statusBadge, $sessions, $canApply, $roomsPublished, $csrfToken, $deadlineTs, $btbSeansHtml): void {
             [$stLabel, $stColor, $stBg] = $statusBadge((string) ($app['status'] ?? 'yeni'));
             $appNo    = (string) ($app['application_no'] ?? '');
             $curSeans = (string) ($app['seans'] ?? '');
@@ -797,7 +816,7 @@ $statusBadge = static function (string $status): array {
                                                    value="<?= htmlspecialchars($seansItem) ?>" <?= ($curSeans === $seansItem) ? 'checked' : '' ?> required>
                                             <label for="chg_<?= $uid ?>_<?= $sIdx ?>">
                                                 <span>🗓️</span>
-                                                <span><?= htmlspecialchars($seansItem) ?></span>
+                                                <?= $btbSeansHtml((string) $seansItem) ?>
                                             </label>
                                         </div>
                                     <?php endforeach; ?>
@@ -952,7 +971,7 @@ $statusBadge = static function (string $status): array {
                                 </div>
 
                                 <div class="btb-fg">
-                                    <label for="f_ogr_tel">Öğrenci Cep Telefonu <span class="btb-req">*</span></label>
+                                    <label for="f_ogr_tel">Öğrenci Cep Telefonu <span style="font-weight:500;color:#64748b;font-size:0.85em">(Yoksa Veli Telefonu yazınız)</span> <span class="btb-req">*</span></label>
                                     <input type="tel" id="f_ogr_tel" name="ogrenci_telefon" required maxlength="18" inputmode="tel"
                                            placeholder="05XX XXX XX XX"
                                            value="<?= htmlspecialchars((string) ($old['ogrenci_telefon'] ?? '')) ?>"
@@ -992,7 +1011,7 @@ $statusBadge = static function (string $status): array {
                                                        value="<?= htmlspecialchars($seans) ?>" <?= $checked ? 'checked' : '' ?> required>
                                                 <label for="seans_<?= $idx ?>">
                                                     <span>🗓️</span>
-                                                    <span><?= htmlspecialchars($seans) ?></span>
+                                                    <?= $btbSeansHtml((string) $seans) ?>
                                                 </label>
                                             </div>
                                         <?php endforeach; ?>
@@ -1040,7 +1059,7 @@ $statusBadge = static function (string $status): array {
                                     <span class="btb-side-icon">🔄</span>
                                     <div>
                                         <strong>Kolay Seans Değişikliği</strong><br>
-                                        Başvuru süresi dolmadan <strong>TC Kimlik No / Başvuru No / Telefon</strong> ile giriş yapıp tekrar bilgi girmeden seansınızı değiştirebilirsiniz.
+                                        Başvuru süresi dolmadan <strong>TC Kimlik No / Başvuru No</strong> ve kayıtlı <strong>veli veya öğrenci telefonu</strong> ile doğrulama yapıp tekrar bilgi girmeden seansınızı değiştirebilirsiniz.
                                     </div>
                                 </li>
                                 <li>
@@ -1104,10 +1123,17 @@ $statusBadge = static function (string $status): array {
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                         <input type="hidden" name="form_action" value="lookup">
                         <div class="btb-fg">
-                            <label for="f_lookup">TC Kimlik No, Başvuru No (BTB-...) veya Veli / Öğrenci Telefonu</label>
+                            <label for="f_lookup">TC Kimlik No veya Başvuru No (BTB-...)</label>
                             <input type="text" id="f_lookup" name="lookup_query" required
-                                   placeholder="Örn: 12345678901, BTB-26-7K4M9P veya 0553 123 45 67"
+                                   placeholder="Örn: 12345678901 veya BTB-26-7K4M9P"
                                    value="<?= htmlspecialchars($lookupQuery) ?>">
+                        </div>
+                        <div class="btb-fg">
+                            <label for="f_lookup_tel">Doğrulama: Veli veya Öğrenci Cep Telefonu <span class="btb-req">*</span></label>
+                            <input type="tel" id="f_lookup_tel" name="lookup_phone" required maxlength="18" inputmode="tel"
+                                   placeholder="Başvuruda yazdığınız 05XX XXX XX XX"
+                                   oninput="btbFormatPhone(this)">
+                            <small style="display:block;margin-top:5px;color:#64748b;font-size:0.8rem">Güvenliğiniz için başvuruda kayıtlı veli veya öğrenci telefonunu girmeniz gerekir.</small>
                         </div>
                         <button type="submit" class="btb-btn btb-btn-navy" style="width:100%">
                             🔍 Başvurumu Bul

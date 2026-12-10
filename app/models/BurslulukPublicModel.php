@@ -242,7 +242,7 @@ class BurslulukPublicModel extends Model
             INSERT INTO bursluluk_applications
                 (application_no, ad_soyad, tc_no, sinif, okul_adi, ogrenci_telefon,
                  veli_ad_soyad, veli_telefon, seans, notlar, kvkk_onay, status, ip_address)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'yeni', ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'onaylandi', ?)
         ";
         $stmt = $this->db->prepare($sql);
 
@@ -311,6 +311,47 @@ class BurslulukPublicModel extends Model
         $st->execute([strtoupper(trim($appNo))]);
         $row = $st->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
+    }
+
+    /** Kayıtlı veli veya öğrenci telefonu verilen telefonla eşleşiyor mu? (rakam bazlı) */
+    public static function phoneMatches(array $app, string $rawPhone): bool
+    {
+        $in = self::normalizePhone($rawPhone);
+        if (!preg_match('/^05\d{9}$/', $in)) {
+            return false;
+        }
+        foreach (['veli_telefon', 'ogrenci_telefon'] as $col) {
+            $stored = self::normalizePhone((string) ($app[$col] ?? ''));
+            if ($stored !== '' && hash_equals($stored, $in)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Doğrulamalı sorgu: yalnızca TC Kimlik No veya Başvuru No (BTB-...) ile bulunur ve kayıtlı
+     * veli/öğrenci telefonu eşleşmezse HİÇBİR sonuç dönmez (kayıt varlığı sızdırılmaz).
+     */
+    public function lookupVerified(string $query, string $phone): array
+    {
+        $q = trim($query);
+        if ($q === '') {
+            return [];
+        }
+        $row = null;
+        if (stripos($q, 'BTB-') === 0) {
+            $row = $this->findByAppNo($q);
+        } else {
+            $digits = preg_replace('/\D+/', '', $q);
+            if (self::isValidTcNo($digits)) {
+                $row = $this->findActiveByTcNo($digits);
+            }
+        }
+        if (!$row || ($row['status'] ?? '') === 'iptal' || !self::phoneMatches($row, $phone)) {
+            return [];
+        }
+        return [$row];
     }
 
     public function lookup(string $query): array

@@ -449,7 +449,8 @@
 }
 
 @media print {
-  .sidebar, .topbar, .bottom-nav, .burs-subnav, .no-print {
+  .sidebar, .topbar, .bottom-nav, .burs-subnav, .no-print,
+  .alert, #termBanner, .toast-container {
     display: none !important;
   }
   .panel-main {

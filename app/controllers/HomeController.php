@@ -109,12 +109,23 @@ class HomeController extends Controller {
             } elseif ($action === 'lookup') {
                 $activeTab   = 'sorgula';
                 $lookupQuery = trim((string) ($_POST['lookup_query'] ?? ''));
-                if ($lookupQuery === '') {
-                    $errors[] = 'Lütfen TC Kimlik Numaranızı, Başvuru Numaranızı veya Veli/Öğrenci Telefon Numaranızı girin.';
+                $lookupPhone = trim((string) ($_POST['lookup_phone'] ?? ''));
+                $nowTs       = time();
+                $failedTs    = array_filter(
+                    $_SESSION['bursluluk_lookup_fail'] ?? [],
+                    static fn($ts) => ($nowTs - (int) $ts) < 600
+                );
+                $_SESSION['bursluluk_lookup_fail'] = array_values($failedTs);
+
+                if ($lookupQuery === '' || $lookupPhone === '') {
+                    $errors[] = 'Lütfen TC Kimlik Numaranızı (veya Başvuru Numaranızı) ve başvuruda kayıtlı Veli/Öğrenci Cep Telefonunuzu girin.';
+                } elseif (count($failedTs) >= 8) {
+                    $errors[] = 'Çok fazla hatalı doğrulama denemesi yapıldı. Lütfen 10 dakika sonra tekrar deneyin veya 0553 827 51 07 numarasından bize ulaşın.';
                 } else {
-                    $lookupResults = $model->lookup($lookupQuery);
+                    $lookupResults = $model->lookupVerified($lookupQuery, $lookupPhone);
                     if (empty($lookupResults)) {
-                        $errors[] = 'Girilen bilgilere ait aktif bir bursluluk başvurusu bulunamadı.';
+                        $_SESSION['bursluluk_lookup_fail'][] = $nowTs;
+                        $errors[] = 'Bilgiler eşleşmedi. TC Kimlik No / Başvuru No ile başvuruda kayıtlı veli veya öğrenci telefonunu doğru girdiğinizden emin olun.';
                     } else {
                         foreach ($lookupResults as $r) {
                             $ano = strtoupper((string) ($r['application_no'] ?? ''));
@@ -223,6 +234,13 @@ class HomeController extends Controller {
                             // Aynı TC Kimlik No ile aktif başvuru varsa mükerrer kayıt açmadan mevcut kartı ve seans değiştirme ekranını aç
                             $existing = $model->findActiveByTcNo($old['tc_no']);
                             if ($existing) {
+                                // Mevcut başvuruya erişim (kart/seans değiştirme) yalnızca kayıtlı telefonlardan biri girildiyse açılır
+                                if (!BurslulukPublicModel::phoneMatches($existing, $old['veli_telefon'])
+                                    && !BurslulukPublicModel::phoneMatches($existing, $old['ogrenci_telefon'])) {
+                                    $activeTab = 'sorgula';
+                                    $errors[]  = 'Bu TC Kimlik Numarası ile zaten bir başvuru kayıtlı. Güvenliğiniz için başvurunuzu "Başvuru Sorgula / Seans Değiştir" sekmesinden, başvuruda kayıtlı veli veya öğrenci telefonuyla doğrulayarak görüntüleyebilirsiniz.';
+                                    throw new \DomainException('dup_unverified');
+                                }
                                 $appNo = strtoupper((string) $existing['application_no']);
                                 if (!in_array($appNo, $_SESSION['bursluluk_verified_apps'], true)) {
                                     $_SESSION['bursluluk_verified_apps'][] = $appNo;
@@ -259,6 +277,8 @@ class HomeController extends Controller {
                             $base = defined('BASE_URL') ? BASE_URL : '';
                             header('Location: ' . $base . '/bursluluk?kart=' . urlencode($appNo));
                             exit;
+                        } catch (\DomainException $e) {
+                            // Mevcut başvuru telefon doğrulaması geçmedi; kullanıcıya hata zaten eklendi
                         } catch (Throwable $e) {
                             error_log('Public bursluluk apply error: ' . $e->getMessage());
                             $errors[] = 'Başvuru kaydedilirken geçici bir hata oluştu. Lütfen tekrar deneyin veya 0553 827 51 07 numarasından bize ulaşın.';

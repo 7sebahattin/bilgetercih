@@ -65,8 +65,8 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
                 <?php if ($tableReady): ?>
-                    <button type="button" onclick="window.print()" class="burs-btn burs-btn-sm" style="background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35)">
-                        &#128424; Salon Yoklama Yazdır
+                    <button type="button" onclick="bursPrintApplications()" class="burs-btn burs-btn-sm" style="background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35)">
+                        &#128424; Başvuru / Yoklama Listesi Yazdır
                     </button>
                     <a href="<?= $base ?>/panel/bursluluk/basvurular/excel<?= $exportQuery !== '' ? '?' . htmlspecialchars($exportQuery) : '' ?>" class="burs-btn burs-btn-blue burs-btn-sm">
                         &#128229; Excel (CSV) İndir
@@ -437,11 +437,53 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
     <?php endif; ?>
 </div>
 
-<style>
-@media print {
-    .only-print { display: inline !important; }
+<?php
+// Yazdırma: ekrandaki (filtrelenmiş) listeden Excel benzeri düz tablo verisi
+$printRows = [];
+foreach ($apps ?? [] as $pa) {
+    $printRows[] = [
+        (string) ($pa['seans'] ?? ''),
+        !empty($pa['room_name']) ? ((string) ($pa['room_floor'] ?? '') . ' ' . (string) $pa['room_name']) : '',
+        (int) ($pa['seat_no'] ?? 0),
+        (string) ($pa['application_no'] ?? ''),
+        (string) ($pa['ad_soyad'] ?? ''),
+        (string) ($pa['sinif'] ?? ''),
+        (string) ($pa['okul_adi'] ?? ''),
+        (string) ($pa['tc_no'] ?? ''),
+        (string) ($pa['veli_ad_soyad'] ?? ''),
+        trim((string) ($pa['veli_telefon'] ?? '')),
+        trim((string) ($pa['ogrenci_telefon'] ?? '')),
+        (string) ($statusLabels[$pa['status'] ?? '']['0'] ?? ($pa['status'] ?? '')),
+    ];
 }
-</style>
+// Seans → salon → sıra → ad sırasıyla
+usort($printRows, static function (array $x, array $y): int {
+    return [$x[0], $x[1], $x[2] ?: PHP_INT_MAX, $x[4]] <=> [$y[0], $y[1], $y[2] ?: PHP_INT_MAX, $y[4]];
+});
+$printData = array_map(static function (array $r): array {
+    return [$r[0], $r[1], $r[2] > 0 ? (string) $r[2] : '', $r[3], $r[4], $r[5], $r[6], $r[7], $r[8], $r[9], $r[10], $r[11]];
+}, $printRows);
+$printFilters = array_filter([
+    ['Dönem', (string) ($burs_term_name ?? '')],
+    ['Sınıf', (string) ($filters['sinif'] ?? '')],
+    ['Seans', (string) ($filters['seans'] ?? '')],
+    ['Durum', (string) (($statusLabels[$filters['status'] ?? '']['0'] ?? ''))],
+    ['Arama', (string) ($filters['q'] ?? '')],
+], static fn($m) => $m[1] !== '');
+?>
+<script>
+function bursPrintApplications() {
+    bursPrint({
+        title: 'Online Bursluluk Başvuru / Yoklama Listesi',
+        meta: <?= json_encode(array_values($printFilters), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>,
+        headers: ['Seans', 'Salon', 'Sıra', 'Başvuru No', 'Öğrenci Adı Soyadı', 'Sınıf', 'Okul', 'TC Kimlik No', 'Veli', 'Veli Tel', 'Öğrenci Tel', 'Durum'],
+        align: ['', '', 'c', '', '', 'c', '', '', '', '', '', 'c'],
+        rows: <?= json_encode($printData, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>,
+        blankCols: ['İmza'],
+        landscape: true
+    });
+}
+</script>
 
 <script>
 function btbToggleSettings() {
