@@ -1,9 +1,10 @@
 <?php
 /**
  * BurslulukPublicModel
- * Halka açık https://bilgetercih.com/bursluluk başvuru ve sorgulama işlemleri.
+ * Halka açık https://bilgetercih.com/bursluluk yeni dönem başvuru, sorgulama
+ * ve tekrar bilgi girmeden sınav günü/seans değiştirme işlemleri.
  * Ana veritabanındaki (derspros_bilgetercihcom) bursluluk_applications tablosunu kullanır.
- * Asla otomatik DDL çalıştırmaz; tablo yoksa güvenli fallback döner.
+ * Asla otomatik DDL çalıştırmaz; eski öğrenci veritabanından veri çekmez.
  */
 
 require_once __DIR__ . '/../../core/Model.php';
@@ -31,16 +32,20 @@ class BurslulukPublicModel extends Model
     public function getSettings(): array
     {
         $defaults = [
-            'open'     => true,
-            'title'    => 'Bilge Tercih Ücretsiz Bursluluk Sınavı',
-            'date'     => 'Sınav tarihi seçtiğiniz oturuma göre kurumumuz tarafından SMS/telefon ile teyit edilecektir.',
-            'sessions' => [
-                'Cumartesi 10:00 (1. Oturum)',
-                'Cumartesi 14:00 (2. Oturum)',
-                'Pazar 10:00 (3. Oturum)',
-                'Pazar 14:00 (4. Oturum)',
+            'open'              => true,
+            'title'             => 'Bilge Tercih Ücretsiz Bursluluk Sınavı',
+            'date'              => 'Sınav 2 gün boyunca 4 seansta yapılacaktır. Size en uygun gün ve seansı seçebilirsiniz.',
+            'deadline'          => '',
+            'deadline_ts'       => null,
+            'is_deadline_passed'=> false,
+            'can_apply'         => true,
+            'sessions'          => [
+                '1. Gün — Cumartesi 10:00 (1. Seans)',
+                '1. Gün — Cumartesi 14:00 (2. Seans)',
+                '2. Gün — Pazar 10:00 (3. Seans)',
+                '2. Gün — Pazar 14:00 (4. Seans)',
             ],
-            'note'     => 'Sınav ücretsizdir. Sınav saatinden en az 20 dakika önce kimlik belgeniz ve sınav giriş kartınızla kurumumuzda hazır bulunmanız rica olunur.',
+            'note'              => 'Sınav ücretsizdir. Sınav saatinden en az 20 dakika önce kimlik belgeniz ve sınav giriş kartınızla kurumumuzda hazır bulunmanız rica olunur.',
         ];
 
         try {
@@ -51,6 +56,7 @@ class BurslulukPublicModel extends Model
                     'bursluluk_applications_open',
                     'bursluluk_exam_title',
                     'bursluluk_exam_date',
+                    'bursluluk_application_deadline',
                     'bursluluk_exam_sessions',
                     'bursluluk_exam_note'
                 )
@@ -69,6 +75,19 @@ class BurslulukPublicModel extends Model
             if (array_key_exists('bursluluk_exam_date', $map) && trim($map['bursluluk_exam_date']) !== '') {
                 $defaults['date'] = trim($map['bursluluk_exam_date']);
             }
+            if (array_key_exists('bursluluk_application_deadline', $map)) {
+                $rawDeadline = trim($map['bursluluk_application_deadline']);
+                $defaults['deadline'] = $rawDeadline;
+                if ($rawDeadline !== '') {
+                    $ts = strtotime(str_replace('T', ' ', $rawDeadline));
+                    if ($ts !== false) {
+                        $defaults['deadline_ts'] = $ts;
+                        if (time() > $ts) {
+                            $defaults['is_deadline_passed'] = true;
+                        }
+                    }
+                }
+            }
             if (array_key_exists('bursluluk_exam_sessions', $map)) {
                 $lines = preg_split('/\r\n|\r|\n/', $map['bursluluk_exam_sessions']);
                 $clean = array_values(array_filter(array_map('trim', is_array($lines) ? $lines : []), fn($v) => $v !== ''));
@@ -83,7 +102,28 @@ class BurslulukPublicModel extends Model
             // Varsayılanlarla devam et
         }
 
+        $defaults['can_apply'] = $defaults['open'] && !$defaults['is_deadline_passed'];
+
         return $defaults;
+    }
+
+    public static function isValidTcNo(string $tc): bool
+    {
+        if (!preg_match('/^[1-9]\d{10}$/', $tc)) {
+            return false;
+        }
+        $d = array_map('intval', str_split($tc));
+        $oddSum  = $d[0] + $d[2] + $d[4] + $d[6] + $d[8];
+        $evenSum = $d[1] + $d[3] + $d[5] + $d[7];
+        $digit10 = (($oddSum * 7) - $evenSum) % 10;
+        if ($digit10 < 0) {
+            $digit10 += 10;
+        }
+        if ($digit10 !== $d[9]) {
+            return false;
+        }
+        $sumFirst10 = array_sum(array_slice($d, 0, 10));
+        return ($sumFirst10 % 10) === $d[10];
     }
 
     public static function normalizePhone(string $raw): string
@@ -106,49 +146,16 @@ class BurslulukPublicModel extends Model
         return $digits;
     }
 
-    public static function normalizeNameKey(string $name): string
+    public function findActiveByTcNo(string $tcNo): ?array
     {
-        $upper = mb_strtoupper(trim($name), 'UTF-8');
-        $ascii = strtr($upper, [
-            'Ç' => 'C', 'Ğ' => 'G', 'İ' => 'I', 'I' => 'I',
-            'Ö' => 'O', 'Ş' => 'S', 'Ü' => 'U',
-        ]);
-        return preg_replace('/\s+/', ' ', $ascii) ?? $ascii;
-    }
-
-    public function findDuplicate(string $adSoyad, string $veliTelNormalized, ?string $tcNo): ?array
-    {
-        if ($tcNo !== null && $tcNo !== '') {
-            $st = $this->db->prepare("
-                SELECT * FROM bursluluk_applications
-                WHERE tc_no = ? AND status <> 'iptal'
-                ORDER BY id DESC LIMIT 1
-            ");
-            $st->execute([$tcNo]);
-            $row = $st->fetch(PDO::FETCH_ASSOC);
-            if ($row) {
-                return $row;
-            }
-        }
-
-        if ($veliTelNormalized !== '') {
-            $targetKey = self::normalizeNameKey($adSoyad);
-            $st = $this->db->prepare("
-                SELECT * FROM bursluluk_applications
-                WHERE REPLACE(REPLACE(REPLACE(REPLACE(veli_telefon, ' ', ''), '-', ''), '(', ''), ')', '') = ?
-                  AND status <> 'iptal'
-                ORDER BY id DESC
-                LIMIT 10
-            ");
-            $st->execute([$veliTelNormalized]);
-            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
-                if (self::normalizeNameKey((string) $row['ad_soyad']) === $targetKey) {
-                    return $row;
-                }
-            }
-        }
-
-        return null;
+        $st = $this->db->prepare("
+            SELECT * FROM bursluluk_applications
+            WHERE tc_no = ? AND status <> 'iptal'
+            ORDER BY id DESC LIMIT 1
+        ");
+        $st->execute([$tcNo]);
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
     }
 
     public function createApplication(array $data): array
@@ -181,13 +188,13 @@ class BurslulukPublicModel extends Model
                 $stmt->execute([
                     $appNo,
                     $data['ad_soyad'],
-                    $data['tc_no'] ?: null,
+                    $data['tc_no'],
                     $data['sinif'],
-                    $data['okul_adi'] ?: null,
-                    $data['ogrenci_telefon'] ?: null,
+                    $data['okul_adi'],
+                    $data['ogrenci_telefon'],
                     $data['veli_ad_soyad'],
                     $data['veli_telefon'],
-                    $data['seans'] ?: null,
+                    $data['seans'],
                     $data['notlar'] ?: null,
                     $data['ip_address'] ?: null,
                 ]);
@@ -202,6 +209,17 @@ class BurslulukPublicModel extends Model
         $id = (int) $this->db->lastInsertId();
         $row = $this->findById($id);
         return $row ?: array_merge($data, ['id' => $id, 'application_no' => $appNo, 'created_at' => date('Y-m-d H:i:s')]);
+    }
+
+    public function updateSession(int $id, string $newSession): ?array
+    {
+        $st = $this->db->prepare("
+            UPDATE bursluluk_applications
+            SET seans = ?, updated_at = NOW()
+            WHERE id = ? AND status NOT IN ('iptal', 'sinava_girdi')
+        ");
+        $st->execute([$newSession, $id]);
+        return $this->findById($id);
     }
 
     public function findById(int $id): ?array
@@ -227,10 +245,9 @@ class BurslulukPublicModel extends Model
             return [];
         }
 
-        // Başvuru numarası (BTB-...)
         if (stripos($q, 'BTB-') === 0) {
             $row = $this->findByAppNo($q);
-            return $row ? [$row] : [];
+            return ($row && $row['status'] !== 'iptal') ? [$row] : [];
         }
 
         $digits = preg_replace('/\D+/', '', $q);

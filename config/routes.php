@@ -237,10 +237,8 @@ Router::get( '/panel/bursluluk',                        'BurslulukController@ind
 Router::get( '/panel/bursluluk/basvurular',             'BurslulukController@applications',     $bursStaff);
 Router::get( '/panel/bursluluk/basvurular/excel',       'BurslulukController@exportApplicationsCsv', $bursStaff);
 Router::post('/panel/bursluluk/basvurular/ayarlar',     'BurslulukController@saveApplicationSettings', $bursAdmin);
-Router::post('/panel/bursluluk/basvurular/otomatik-eslestir', 'BurslulukController@autoMatchApplications', $bursAction);
 Router::post('/panel/bursluluk/basvuru/{id}/durum',     'BurslulukController@updateApplicationStatus', $bursAction);
-Router::post('/panel/bursluluk/basvuru/{id}/eslestir',  'BurslulukController@matchApplication', $bursAction);
-Router::post('/panel/bursluluk/basvuru/{id}/aday-aktar','BurslulukController@pushApplicationToBursluluk', $bursAction);
+Router::post('/panel/bursluluk/basvuru/{id}/seans',     'BurslulukController@updateApplicationSession', $bursAction);
 Router::post('/panel/bursluluk/basvuru/{id}/sil',       'BurslulukController@deleteApplication',$bursAdmin);
 Router::get( '/panel/bursluluk/ara',                    'BurslulukController@search',           $bursStaff);
 Router::get( '/panel/bursluluk/raporlar',               'BurslulukController@reports',          $bursStaff);

@@ -1,5 +1,5 @@
 <?php
-// Dosya: /app/views/bursluluk.php — Halka Açık Online Bursluluk Sınavı Başvuru Ekranı
+// Dosya: /app/views/bursluluk.php — Halka Açık Online Bursluluk Sınavı Başvuru & Seans Değiştirme Ekranı
 $b             = defined('BASE_URL') ? BASE_URL : '';
 $tableReady    = !empty($data['tableReady']);
 $settings      = $data['settings'] ?? [];
@@ -7,17 +7,20 @@ $siniflar      = $data['siniflar'] ?? [];
 $csrfToken     = (string) ($data['csrfToken'] ?? '');
 $activeTab     = (string) ($data['activeTab'] ?? 'basvuru');
 $errors        = $data['errors'] ?? [];
+$successMsg    = $data['successMsg'] ?? null;
 $old           = $data['old'] ?? [];
 $cardApp       = $data['cardApp'] ?? null;
 $isDuplicate   = !empty($data['isDuplicate']);
 $lookupResults = $data['lookupResults'] ?? null;
 $lookupQuery   = (string) ($data['lookupQuery'] ?? '');
 
-$examTitle = (string) ($settings['title'] ?? 'Bilge Tercih Ücretsiz Bursluluk Sınavı');
-$examDate  = (string) ($settings['date'] ?? '');
-$sessions  = is_array($settings['sessions'] ?? null) ? $settings['sessions'] : [];
-$examNote  = (string) ($settings['note'] ?? '');
-$isOpen    = !empty($settings['open']);
+$examTitle        = (string) ($settings['title'] ?? 'Bilge Tercih Ücretsiz Bursluluk Sınavı');
+$examDate         = (string) ($settings['date'] ?? '');
+$deadlineTs       = $settings['deadline_ts'] ?? null;
+$isDeadlinePassed = !empty($settings['is_deadline_passed']);
+$canApply         = !empty($settings['can_apply']);
+$sessions         = is_array($settings['sessions'] ?? null) ? $settings['sessions'] : [];
+$examNote         = (string) ($settings['note'] ?? '');
 
 $sinifLabel = static function (string $code) use ($siniflar): string {
     return $siniflar[$code] ?? $code;
@@ -27,7 +30,6 @@ $statusBadge = static function (string $status): array {
     return match ($status) {
         'onaylandi'    => ['Onaylandı', '#15803d', '#dcfce7'],
         'sinava_girdi' => ['Sınava Girdi', '#1d4ed8', '#dbeafe'],
-        'eslesti'      => ['Sınav Sonucu Eşleşti', '#6d28d9', '#ede9fe'],
         'iptal'        => ['İptal', '#b91c1c', '#fee2e2'],
         default        => ['Başvuru Alındı', '#b45309', '#fef3c7'],
     };
@@ -81,7 +83,7 @@ $statusBadge = static function (string $status): array {
         font-size: 1.06rem;
         color: rgba(255,255,255,0.9);
         max-width: 680px;
-        margin: 0 auto 24px;
+        margin: 0 auto 22px;
     }
     .btb-pills {
         display: flex;
@@ -98,6 +100,12 @@ $statusBadge = static function (string $status): array {
         border-radius: 10px;
         font-size: 0.9rem;
         font-weight: 600;
+    }
+    .btb-pill-warn {
+        background: rgba(244, 196, 48, 0.22);
+        border-color: rgba(244, 196, 48, 0.65);
+        color: #F4C430;
+        font-weight: 800;
     }
 
     .btb-shell {
@@ -389,7 +397,7 @@ $statusBadge = static function (string $status): array {
         background: #ffffff;
         overflow: hidden;
         box-shadow: 0 12px 32px rgba(26, 43, 76, 0.14);
-        margin-bottom: 20px;
+        margin-bottom: 22px;
     }
     .btb-ticket-head {
         background: linear-gradient(135deg, #1A2B4C 0%, #8B1538 100%);
@@ -461,6 +469,24 @@ $statusBadge = static function (string $status): array {
         gap: 10px;
         flex-wrap: wrap;
         margin-top: 18px;
+    }
+    .btb-change-box {
+        margin-top: 18px;
+        background: #f8fafc;
+        border: 1.5px solid #cbd5e1;
+        border-radius: 14px;
+        padding: 16px 18px;
+    }
+    .btb-change-box h4 {
+        margin: 0 0 6px;
+        color: #1A2B4C;
+        font-size: 1rem;
+        font-weight: 800;
+    }
+    .btb-change-box p {
+        margin: 0 0 12px;
+        font-size: 0.86rem;
+        color: #475569;
     }
 
     @media (max-width: 900px) {
@@ -536,9 +562,13 @@ $statusBadge = static function (string $status): array {
         </p>
         <div class="btb-pills">
             <span class="btb-pill">🏆 %100'e Varan Eğitim Bursu</span>
-            <span class="btb-pill">✅ Ücretsiz Katılım</span>
-            <span class="btb-pill">📊 Detaylı Karne &amp; Rehberlik Analizi</span>
-            <span class="btb-pill">📚 8, 9, 10 ve 11. Sınıflar</span>
+            <span class="btb-pill">🗓️ 2 Gün &bull; <?= count($sessions) ?> Seans Seçeneği</span>
+            <span class="btb-pill">🔄 Başvuru Süresince Seans Değişikliği</span>
+            <?php if ($deadlineTs): ?>
+                <span class="btb-pill btb-pill-warn">
+                    ⏳ Son Başvuru: <?= date('d.m.Y H:i', (int) $deadlineTs) ?>
+                </span>
+            <?php endif; ?>
         </div>
     </div>
 </section>
@@ -561,13 +591,18 @@ $statusBadge = static function (string $status): array {
     <?php else: ?>
 
         <?php
-        $renderTicket = static function (array $app) use ($b, $examTitle, $examNote, $sinifLabel, $statusBadge): void {
+        $renderTicket = static function (array $app) use ($b, $examTitle, $examNote, $sinifLabel, $statusBadge, $sessions, $canApply, $csrfToken, $deadlineTs): void {
             [$stLabel, $stColor, $stBg] = $statusBadge((string) ($app['status'] ?? 'yeni'));
-            $waText = rawurlencode(
+            $appNo    = (string) ($app['application_no'] ?? '');
+            $curSeans = (string) ($app['seans'] ?? '');
+            $waText   = rawurlencode(
                 "Merhaba, Bilge Tercih Bursluluk Sınavı başvurum hakkında bilgi almak istiyorum.\n"
-                . "Başvuru No: " . ($app['application_no'] ?? '') . "\n"
-                . "Öğrenci: " . ($app['ad_soyad'] ?? '') . " (" . ($app['sinif'] ?? '') . ")"
+                . "Başvuru No: " . $appNo . "\n"
+                . "Öğrenci: " . ($app['ad_soyad'] ?? '') . " (" . ($app['sinif'] ?? '') . ")\n"
+                . "Seans: " . $curSeans
             );
+            $canChangeSession = $canApply && !in_array((string) ($app['status'] ?? ''), ['iptal', 'sinava_girdi'], true) && !empty($sessions);
+            $uid = preg_replace('/[^A-Za-z0-9]/', '', $appNo);
             ?>
             <div class="btb-ticket">
                 <div class="btb-ticket-head">
@@ -583,7 +618,7 @@ $statusBadge = static function (string $status): array {
                         </div>
                     </div>
                     <div class="btb-ticket-no">
-                        <?= htmlspecialchars((string) ($app['application_no'] ?? '')) ?>
+                        <?= htmlspecialchars($appNo) ?>
                     </div>
                 </div>
                 <div class="btb-ticket-body">
@@ -601,21 +636,25 @@ $statusBadge = static function (string $status): array {
                             <td><?= htmlspecialchars((string) ($app['ad_soyad'] ?? '')) ?></td>
                         </tr>
                         <tr>
+                            <td>TC Kimlik No</td>
+                            <td><?= htmlspecialchars((string) ($app['tc_no'] ?? '')) ?></td>
+                        </tr>
+                        <tr>
                             <td>Sınıf Düzeyi</td>
                             <td><?= htmlspecialchars($sinifLabel((string) ($app['sinif'] ?? ''))) ?></td>
                         </tr>
-                        <?php if (!empty($app['seans'])): ?>
                         <tr>
-                            <td>Seçilen Sınav Oturumu</td>
-                            <td style="color:#8B1538"><?= htmlspecialchars((string) $app['seans']) ?></td>
+                            <td>Okuduğu Okul</td>
+                            <td><?= htmlspecialchars((string) ($app['okul_adi'] ?? '')) ?></td>
                         </tr>
-                        <?php endif; ?>
-                        <?php if (!empty($app['okul_adi'])): ?>
                         <tr>
-                            <td>Okulu</td>
-                            <td><?= htmlspecialchars((string) $app['okul_adi']) ?></td>
+                            <td>Öğrenci Telefonu</td>
+                            <td><?= htmlspecialchars((string) ($app['ogrenci_telefon'] ?? '')) ?></td>
                         </tr>
-                        <?php endif; ?>
+                        <tr>
+                            <td>Seçilen Sınav Günü &amp; Seansı</td>
+                            <td style="color:#8B1538;font-size:1.02rem"><?= htmlspecialchars($curSeans) ?></td>
+                        </tr>
                         <tr>
                             <td>Veli Adı Soyadı</td>
                             <td><?= htmlspecialchars((string) ($app['veli_ad_soyad'] ?? '')) ?></td>
@@ -634,6 +673,44 @@ $statusBadge = static function (string $status): array {
                             <strong>📌 Hatırlatma:</strong> <?= htmlspecialchars($examNote) ?>
                         </div>
                     <?php endif; ?>
+
+                    <!-- Tekrar bilgi girmeden Sınav Günü / Seans Değiştirme -->
+                    <?php if ($canChangeSession): ?>
+                        <div class="btb-change-box btb-no-print">
+                            <h4>🔄 Sınav Günü / Seansını Değiştir</h4>
+                            <p>
+                                Tekrar bilgi girmenize gerek kalmadan aşağıdan yeni sınav gün ve seansınızı seçip anında güncelleyebilirsiniz.
+                                <?php if ($deadlineTs): ?>
+                                    <br><strong>Son değişiklik tarihi:</strong> <?= date('d.m.Y H:i', (int) $deadlineTs) ?>
+                                <?php endif; ?>
+                            </p>
+                            <form method="POST" action="<?= htmlspecialchars($b) ?>/bursluluk?sekme=sorgula">
+                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                <input type="hidden" name="form_action" value="change_session">
+                                <input type="hidden" name="application_no" value="<?= htmlspecialchars($appNo) ?>">
+                                <div class="btb-sessions" style="margin-bottom:12px">
+                                    <?php foreach ($sessions as $sIdx => $seansItem): ?>
+                                        <div class="btb-session-opt">
+                                            <input type="radio" id="chg_<?= $uid ?>_<?= $sIdx ?>" name="seans"
+                                                   value="<?= htmlspecialchars($seansItem) ?>" <?= ($curSeans === $seansItem) ? 'checked' : '' ?> required>
+                                            <label for="chg_<?= $uid ?>_<?= $sIdx ?>">
+                                                <span>🗓️</span>
+                                                <span><?= htmlspecialchars($seansItem) ?></span>
+                                            </label>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                                <button type="submit" class="btb-btn btb-btn-navy" style="padding:10px 18px;font-size:0.92rem">
+                                    🔄 Yeni Seansı Kaydet &amp; Giriş Kartını Güncelle
+                                </button>
+                            </form>
+                        </div>
+                    <?php elseif (!$canApply): ?>
+                        <div class="btb-alert btb-alert-info btb-no-print" style="margin-top:16px;margin-bottom:0;font-size:0.86rem">
+                            🔒 Başvuru süresi sona erdiği için online seans değişikliği kapanmıştır. Acil seans değişikliği için <strong>0553 827 51 07</strong> numarasından bize ulaşabilirsiniz.
+                        </div>
+                    <?php endif; ?>
+
                     <div class="btb-ticket-actions btb-no-print">
                         <button type="button" onclick="window.print()" class="btb-btn btb-btn-navy">
                             🖨️ Giriş Belgesini Yazdır / PDF
@@ -659,22 +736,30 @@ $statusBadge = static function (string $status): array {
         <div class="btb-no-print" style="display:flex;justify-content:center">
             <div class="btb-tabs">
                 <button type="button" class="btb-tab-btn <?= ($activeTab === 'basvuru' && !$cardApp) ? 'active' : '' ?>" id="btnTabBasvuru" onclick="btbSwitchTab('basvuru')">
-                    📝 Online Başvuru Formu
+                    📝 Yeni Başvuru Formu
                 </button>
                 <button type="button" class="btb-tab-btn <?= ($activeTab === 'sorgula') ? 'active' : '' ?>" id="btnTabSorgula" onclick="btbSwitchTab('sorgula')">
-                    🔍 Başvuru Sorgula / Giriş Kartı
+                    🔍 Başvuru Sorgula / Seans Değiştir
                 </button>
             </div>
         </div>
 
+        <?php if ($successMsg): ?>
+            <div class="btb-alert btb-alert-success btb-no-print" style="max-width:820px;margin:0 auto 18px">
+                <strong>✅ <?= htmlspecialchars($successMsg) ?></strong>
+            </div>
+        <?php endif; ?>
+
         <?php if ($cardApp): ?>
+            <?php if (!$successMsg): ?>
             <div class="btb-alert <?= $isDuplicate ? 'btb-alert-info' : 'btb-alert-success' ?> btb-no-print" style="max-width:820px;margin:0 auto 18px">
                 <?php if ($isDuplicate): ?>
-                    <strong>ℹ️ Kayıtlı Başvurunuz Bulundu:</strong> Bu öğrenci için daha önce oluşturulmuş aktif bursluluk başvurunuz aşağıda görüntülenmektedir.
+                    <strong>ℹ️ Kayıtlı Başvurunuz Bulundu:</strong> Bu TC Kimlik Numarası ile daha önce oluşturulmuş aktif başvurunuz aşağıda görüntülenmektedir. Dilerseniz tekrar bilgi girmeden sınav gün ve seansınızı aşağıdan değiştirebilirsiniz.
                 <?php else: ?>
                     <strong>🎉 Başvurunuz Başarıyla Alındı!</strong> Aşağıdaki <strong>Sınav Giriş Belgesini</strong> yazdırabilir veya ekran görüntüsü olarak saklayabilirsiniz.
                 <?php endif; ?>
             </div>
+            <?php endif; ?>
             <div style="max-width:820px;margin:0 auto">
                 <?php $renderTicket($cardApp); ?>
             </div>
@@ -686,8 +771,8 @@ $statusBadge = static function (string $status): array {
                 <div class="btb-card">
                     <div class="btb-card-head">
                         <h2>📝 Bursluluk Sınavı Başvuru Formu</h2>
-                        <span style="font-size:0.82rem;color:#64748b;font-weight:600">
-                            <span class="btb-req">*</span> işaretli alanlar zorunludur
+                        <span style="font-size:0.82rem;color:#8B1538;font-weight:700">
+                            <span class="btb-req">*</span> Tüm öğrenci ve veli bilgileri zorunludur
                         </span>
                     </div>
                     <div class="btb-card-body">
@@ -702,20 +787,20 @@ $statusBadge = static function (string $status): array {
                             </div>
                         <?php endif; ?>
 
-                        <?php if (!$isOpen): ?>
+                        <?php if (!$canApply): ?>
                             <div class="btb-alert btb-alert-info" style="text-align:center;padding:24px">
                                 <div style="font-size:2rem;margin-bottom:8px">🔒</div>
-                                <strong>Online bursluluk başvuruları şu an kapalıdır.</strong>
+                                <strong><?= $isDeadlinePassed ? 'Online bursluluk başvuru süresi dolmuştur.' : 'Online bursluluk başvuruları şu an kapalıdır.' ?></strong>
                                 <p style="margin-top:8px;color:#334155">
-                                    Yeni dönem sınav tarihleri ve bilgi için kurumumuzla iletişime geçebilirsiniz.
+                                    Mevcut başvurunuzun giriş kartını görüntülemek için sorgulama sekmesini kullanabilir veya kurumumuzla iletişime geçebilirsiniz.
                                 </p>
                                 <div style="margin-top:14px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
                                     <a href="tel:05538275107" class="btb-btn btb-btn-navy">📞 0553 827 51 07</a>
-                                    <button type="button" onclick="btbSwitchTab('sorgula')" class="btb-btn btb-btn-outline">🔍 Mevcut Başvurumu Sorgula</button>
+                                    <button type="button" onclick="btbSwitchTab('sorgula')" class="btb-btn btb-btn-outline">🔍 Başvurumu Sorgula</button>
                                 </div>
                             </div>
                         <?php else: ?>
-                            <form method="POST" action="<?= htmlspecialchars($b) ?>/bursluluk" novalidate id="btbApplyForm">
+                            <form method="POST" action="<?= htmlspecialchars($b) ?>/bursluluk" id="btbApplyForm">
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                                 <input type="hidden" name="form_action" value="apply">
                                 <!-- Honeypot spam koruması -->
@@ -728,7 +813,7 @@ $statusBadge = static function (string $status): array {
                                 <div class="btb-form-row">
                                     <div class="btb-fg">
                                         <label for="f_ad_soyad">Öğrenci Adı Soyadı <span class="btb-req">*</span></label>
-                                        <input type="text" id="f_ad_soyad" name="ad_soyad" required maxlength="150"
+                                        <input type="text" id="f_ad_soyad" name="ad_soyad" required minlength="3" maxlength="150"
                                                placeholder="Örn: Ahmet Yılmaz"
                                                value="<?= htmlspecialchars((string) ($old['ad_soyad'] ?? '')) ?>">
                                     </div>
@@ -747,14 +832,15 @@ $statusBadge = static function (string $status): array {
 
                                 <div class="btb-form-row">
                                     <div class="btb-fg">
-                                        <label for="f_okul">Okuduğu Okul <span class="btb-opt">(İsteğe bağlı)</span></label>
-                                        <input type="text" id="f_okul" name="okul_adi" maxlength="150"
+                                        <label for="f_okul">Okuduğu Okul <span class="btb-req">*</span></label>
+                                        <input type="text" id="f_okul" name="okul_adi" required minlength="2" maxlength="150"
                                                placeholder="Örn: Manavgat Anadolu Lisesi"
                                                value="<?= htmlspecialchars((string) ($old['okul_adi'] ?? '')) ?>">
                                     </div>
                                     <div class="btb-fg">
-                                        <label for="f_tc">TC Kimlik No <span class="btb-opt">(İsteğe bağlı, 11 hane)</span></label>
-                                        <input type="text" id="f_tc" name="tc_no" maxlength="11" inputmode="numeric"
+                                        <label for="f_tc">TC Kimlik No <span class="btb-req">*</span></label>
+                                        <input type="text" id="f_tc" name="tc_no" required minlength="11" maxlength="11"
+                                               pattern="[1-9][0-9]{10}" inputmode="numeric"
                                                placeholder="11 haneli TC Kimlik No"
                                                value="<?= htmlspecialchars((string) ($old['tc_no'] ?? '')) ?>"
                                                oninput="this.value=this.value.replace(/\D/g,'').slice(0,11)">
@@ -762,8 +848,8 @@ $statusBadge = static function (string $status): array {
                                 </div>
 
                                 <div class="btb-fg">
-                                    <label for="f_ogr_tel">Öğrenci Cep Telefonu <span class="btb-opt">(İsteğe bağlı)</span></label>
-                                    <input type="tel" id="f_ogr_tel" name="ogrenci_telefon" maxlength="18" inputmode="tel"
+                                    <label for="f_ogr_tel">Öğrenci Cep Telefonu <span class="btb-req">*</span></label>
+                                    <input type="tel" id="f_ogr_tel" name="ogrenci_telefon" required maxlength="18" inputmode="tel"
                                            placeholder="05XX XXX XX XX"
                                            value="<?= htmlspecialchars((string) ($old['ogrenci_telefon'] ?? '')) ?>"
                                            oninput="btbFormatPhone(this)">
@@ -774,7 +860,7 @@ $statusBadge = static function (string $status): array {
                                 <div class="btb-form-row">
                                     <div class="btb-fg">
                                         <label for="f_veli_ad">Veli Adı Soyadı <span class="btb-req">*</span></label>
-                                        <input type="text" id="f_veli_ad" name="veli_ad_soyad" required maxlength="150"
+                                        <input type="text" id="f_veli_ad" name="veli_ad_soyad" required minlength="3" maxlength="150"
                                                placeholder="Örn: Mehmet Yılmaz"
                                                value="<?= htmlspecialchars((string) ($old['veli_ad_soyad'] ?? '')) ?>">
                                     </div>
@@ -788,7 +874,10 @@ $statusBadge = static function (string $status): array {
                                 </div>
 
                                 <?php if (!empty($sessions)): ?>
-                                    <div class="btb-section-label" style="margin-top:22px">3. Sınav Oturumu Tercihi <span class="btb-req">*</span></div>
+                                    <div class="btb-section-label" style="margin-top:22px">3. Sınav Günü ve Seansı Seçimi <span class="btb-req">*</span></div>
+                                    <p style="font-size:0.85rem;color:#475569;margin:-6px 0 12px">
+                                        Size en uygun gün ve seansı seçiniz. Başvuru süresi dolana kadar <strong>"Başvuru Sorgula / Seans Değiştir"</strong> sekmesinden tekrar bilgi girmeden seansınızı değiştirebilirsiniz.
+                                    </p>
                                     <div class="btb-sessions">
                                         <?php foreach ($sessions as $idx => $seans): ?>
                                             <?php
@@ -815,7 +904,7 @@ $statusBadge = static function (string $status): array {
                                 <label class="btb-kvkk">
                                     <input type="checkbox" name="kvkk_onay" value="1" required <?= !empty($old['kvkk_onay']) ? 'checked' : '' ?>>
                                     <span>
-                                        Bursluluk sınavı başvuru ve sonuç bilgilendirmesi amacıyla girdiğim bilgilerin
+                                        Bursluluk sınavı başvurusu, burs kazanımı ve sonuç bilgilendirmesi amacıyla girdiğim bilgilerin
                                         <strong>Bilge Tercih Eğitim Kurumu</strong> tarafından kaydedilmesine ve tarafımla telefon/SMS yoluyla iletişime geçilmesine onay veriyorum. <span class="btb-req">*</span>
                                     </span>
                                 </label>
@@ -837,24 +926,24 @@ $statusBadge = static function (string $status): array {
                         <div class="btb-card-body">
                             <ul class="btb-side-list">
                                 <li>
-                                    <span class="btb-side-icon">🎯</span>
+                                    <span class="btb-side-icon">🗓️</span>
                                     <div>
-                                        <strong>Kimler Katılabilir?</strong><br>
-                                        8, 9, 10 ve 11. sınıf (Sayısal &amp; Eşit Ağırlık) öğrencileri tamamen ücretsiz katılabilir.
+                                        <strong>2 Gün &bull; Esnek Seanslar</strong><br>
+                                        Sınav 2 güne yayılmış 4 ana seansta (yoğunluğa göre ek seanslarla) düzenlenir.
+                                    </div>
+                                </li>
+                                <li>
+                                    <span class="btb-side-icon">🔄</span>
+                                    <div>
+                                        <strong>Kolay Seans Değişikliği</strong><br>
+                                        Başvuru süresi dolmadan <strong>TC Kimlik No / Başvuru No / Telefon</strong> ile giriş yapıp tekrar bilgi girmeden seansınızı değiştirebilirsiniz.
                                     </div>
                                 </li>
                                 <li>
                                     <span class="btb-side-icon">🏆</span>
                                     <div>
-                                        <strong>Burs Fırsatı</strong><br>
-                                        Sınav sıralamanıza göre yeni dönem eğitim ücretlerinde <strong>%100'e varan burs</strong> kazanma imkanı.
-                                    </div>
-                                </li>
-                                <li>
-                                    <span class="btb-side-icon">📈</span>
-                                    <div>
-                                        <strong>Ücretsiz Karne &amp; Rehberlik</strong><br>
-                                        Sınav sonrası ders bazlı net analizi ve uzman rehberlik görüşmesi sunulur.
+                                        <strong>%100'e Varan Burs Fırsatı</strong><br>
+                                        Burs kazanım süreçlerinin sağlıklı yürütülebilmesi için tüm öğrenci ve veli iletişim bilgileri eksiksiz alınmaktadır.
                                     </div>
                                 </li>
                                 <li>
@@ -889,13 +978,16 @@ $statusBadge = static function (string $status): array {
             </div>
         </div>
 
-        <!-- SEKME 2: BAŞVURU SORGULA -->
+        <!-- SEKME 2: BAŞVURU SORGULA & SEANS DEĞİŞTİR -->
         <div id="paneSorgula" style="<?= ($activeTab === 'sorgula') ? '' : 'display:none' ?>">
             <div class="btb-card btb-no-print" style="max-width:760px;margin:0 auto 24px">
                 <div class="btb-card-head">
-                    <h2>🔍 Başvuru Sorgula &amp; Giriş Kartı Yazdır</h2>
+                    <h2>🔍 Başvuru Sorgula / Seans Değiştir</h2>
                 </div>
                 <div class="btb-card-body">
+                    <p style="font-size:0.9rem;color:#475569;margin-bottom:14px">
+                        Daha önce yaptığınız başvuruyu görüntüleyip <strong>Sınav Giriş Belgenizi</strong> yazdırabilir veya başvuru süresi dolmadan <strong>tekrar bilgi girmeden sınav gün ve seansınızı değiştirebilirsiniz.</strong>
+                    </p>
                     <?php if (!empty($errors) && $activeTab === 'sorgula'): ?>
                         <div class="btb-alert btb-alert-error">
                             <?php foreach ($errors as $err): ?>
@@ -908,13 +1000,13 @@ $statusBadge = static function (string $status): array {
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                         <input type="hidden" name="form_action" value="lookup">
                         <div class="btb-fg">
-                            <label for="f_lookup">Başvuru No (BTB-...), Veli Telefonu veya TC Kimlik No</label>
+                            <label for="f_lookup">TC Kimlik No, Başvuru No (BTB-...) veya Veli / Öğrenci Telefonu</label>
                             <input type="text" id="f_lookup" name="lookup_query" required
-                                   placeholder="Örn: BTB-2026-0001 veya 0553 123 45 67"
+                                   placeholder="Örn: 12345678901, BTB-2026-0001 veya 0553 123 45 67"
                                    value="<?= htmlspecialchars($lookupQuery) ?>">
                         </div>
                         <button type="submit" class="btb-btn btb-btn-navy" style="width:100%">
-                            🔍 Başvurumu Sorgula
+                            🔍 Başvurumu Bul
                         </button>
                     </form>
                 </div>
