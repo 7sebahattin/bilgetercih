@@ -1317,6 +1317,22 @@ class SuperAdminController extends PanelController
                 ? "«ortak» rolü hâlâ mevcut ({$ortakUsers} kullanıcı) — kurucuya birleştirilecek."
                 : "«kurucu» rolü tanımlı değil — migrasyon oluşturacak.");
 
+        // 14. clear_user_exceptions
+        $exTotal = $exDeny = $exGrant = $exUsers = 0;
+        if ($this->tableExists($db, 'user_permissions')) {
+            try {
+                $row = $db->query("SELECT COUNT(*) AS t, COALESCE(SUM(type = 'deny'), 0) AS d, COALESCE(SUM(type = 'grant'), 0) AS g, COUNT(DISTINCT user_id) AS u FROM user_permissions")->fetch();
+                $exTotal = (int) ($row['t'] ?? 0);
+                $exDeny  = (int) ($row['d'] ?? 0);
+                $exGrant = (int) ($row['g'] ?? 0);
+                $exUsers = (int) ($row['u'] ?? 0);
+            } catch (\Throwable $e) { /* okunamadı */ }
+        }
+        $exApplied = ($exTotal === 0);
+        $exDetail  = $exApplied
+            ? 'Kullanıcıya özel istisna yok; tüm kullanıcılar yalnızca rollerindeki yetkileri kullanıyor.'
+            : "{$exUsers} kullanıcıda {$exTotal} kullanıcıya özel istisna var ({$exDeny} engel, {$exGrant} ekstra) — silinecek.";
+
         return [
             [
                 'key'         => 'portal_roles',

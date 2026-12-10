@@ -156,10 +156,10 @@ class PrintController extends PanelController
                    p_agg.last_payment_id AS payment_id,
                    COALESCE(p_agg.total_paid_via_payments,
                             CASE WHEN i.status = 'paid' THEN COALESCE(NULLIF(i.paid_amount, 0), i.amount) ELSE COALESCE(i.paid_amount, 0) END) AS amount_paid,
-                   COALESCE(p_agg.last_payment_date, i.payment_date) AS payment_date,
-                   COALESCE(p.payment_method, i.payment_method) AS payment_method,
+                   p_agg.last_payment_date AS payment_date,
+                   p.payment_method AS payment_method,
                    p.receipt_no,
-                   COALESCE(p.receipt_number, p.receipt_no, i.receipt_no) AS receipt_number
+                   COALESCE(p.receipt_number, p.receipt_no) AS receipt_number
             FROM installments i
             LEFT JOIN (
                 SELECT installment_id,

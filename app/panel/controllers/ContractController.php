@@ -274,10 +274,10 @@ class ContractController extends PanelController
                    p_agg.payment_count,
                    p_agg.last_payment_id AS payment_id,
                    p.amount_paid,
-                   COALESCE(p_agg.last_payment_date, i.payment_date) AS payment_date,
-                   COALESCE(p.payment_method, i.payment_method) AS payment_method,
+                   p_agg.last_payment_date AS payment_date,
+                   p.payment_method AS payment_method,
                    p.receipt_no AS payment_receipt_no,
-                   COALESCE(p.receipt_number, p.receipt_no, i.receipt_no) AS receipt_no,
+                   COALESCE(p.receipt_number, p.receipt_no) AS receipt_no,
                    p.notes AS payment_notes,
                    pcb.first_name AS p_collector_first, pcb.last_name AS p_collector_last
             FROM installments i

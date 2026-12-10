@@ -74,12 +74,25 @@
 /* ── 2. RESET ──────────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html { font-size: 16px; -webkit-text-size-adjust: 100%; overflow-x: clip; }
+
+/* Masaüstü ölçeği: panel %80 yakınlaştırılmış gibi görünür (tarayıcı zoom'u gerekmez).
+   Ölçeği değiştirmek için yalnızca --ui-zoom değerini güncelleyin. vh birimleri zoom ile
+   küçüldüğünden tam ekran yükseklikleri --vh100 ile telafi edilir. Mobil/tablet (<1024px) etkilenmez. */
+:root { --ui-zoom: 1; --vh100: 100vh; }
+@media (min-width: 1024px) {
+  :root { --ui-zoom: 0.8; --vh100: calc(100vh / var(--ui-zoom)); }
+  html  { zoom: var(--ui-zoom); }
+}
+@media print {
+  :root { --ui-zoom: 1; --vh100: 100vh; }
+  html  { zoom: 1; }
+}
 body {
   font-family: var(--font);
   background:  var(--content-bg);
   color:       var(--text-primary);
   line-height: 1.5;
-  min-height:  100vh;
+  min-height:  var(--vh100);
   overflow-x:  hidden;
   overflow-x:  clip;
 }
@@ -92,7 +105,7 @@ input, select, textarea { font-family: var(--font); }
 /* ── 3. LAYOUT WRAPPER ─────────────────────────────────────────── */
 .panel-wrapper {
   display: flex;
-  min-height: 100vh;
+  min-height: var(--vh100);
 }
 
 /* ── 4. SIDEBAR ────────────────────────────────────────────────── */
@@ -101,7 +114,7 @@ input, select, textarea { font-family: var(--font); }
   top:        0;
   left:       0;
   width:      var(--sb-width);
-  height:     100vh;
+  height:     var(--vh100);
   background: var(--sb-bg);
   display:    flex;
   flex-direction: column;
@@ -1147,7 +1160,7 @@ textarea.form-control { resize: vertical; min-height: 100px; }
   box-shadow:    0 20px 60px rgba(0,0,0,.2);
   width:         100%;
   max-width:     520px;
-  max-height:    90vh;
+  max-height:    calc(90 * var(--vh100) / 100);
   display:       flex;
   flex-direction: column;
   animation:     modal-in .2s ease;
