@@ -498,7 +498,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -522,6 +522,7 @@ class SuperAdminController extends PanelController
                 'bursluluk_internal'     => $this->applyBurslulukInternalMigration($db),
                 'auth_hardening'         => $this->applyAuthHardeningMigration($db),
                 'merge_ortak_kurucu'     => $this->applyMergeOrtakKurucuMigration($db),
+                'clear_user_exceptions'  => $this->applyClearUserExceptionsMigration($db),
             };
 
             $this->audit('MIGRATION_RUN', 'super_admin', $cardKey, null, null, [
@@ -1408,7 +1409,53 @@ class SuperAdminController extends PanelController
                 'applied'     => $mergeApplied,
                 'detail'      => $mergeDetail,
             ],
+            [
+                'key'         => 'clear_user_exceptions',
+                'title'       => 'Kullanıcıya Özel Yetki İstisnalarını Temizle (yalnızca rol yetkileri geçerli)',
+                'description' => 'user_permissions tablosundaki tüm kullanıcıya özel «Engel» ve «Ekstra» kayıtlarını siler. Böylece her kullanıcı yalnızca rolündeki (Roller & Yetkiler) yetkileri kullanır; eski kişiye özel engeller rolü ezmez. Silinen kayıtlar denetim günlüğüne yazılır. Süper Admin\'i etkilemez. Tekrar çalıştırılabilir.',
+                'applied'     => $exApplied,
+                'detail'      => $exDetail,
+            ],
         ];
+    }
+
+    private function applyClearUserExceptionsMigration(PDO $db): string
+    {
+        if (!$this->tableExists($db, 'user_permissions')) {
+            return 'user_permissions tablosu yok; yapılacak bir şey yok.';
+        }
+
+        $rows = $db->query("SELECT user_id, permission_id, type, expires_at FROM user_permissions ORDER BY user_id, permission_id")->fetchAll();
+        if (!$rows) {
+            return 'Kullanıcıya özel istisna zaten yok.';
+        }
+
+        $perUser = [];
+        foreach ($rows as $r) {
+            $uid = (int) $r['user_id'];
+            $perUser[$uid][$r['type'] === 'deny' ? 'denies' : 'grants'][] = (int) $r['permission_id'];
+        }
+
+        $db->beginTransaction();
+        try {
+            $deleted = $db->exec("DELETE FROM user_permissions");
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $e;
+        }
+
+        // Silinenleri kullanıcı bazında denetim günlüğüne yaz (geri dönüş için kayıt)
+        foreach ($perUser as $uid => $set) {
+            $this->audit('USER_PERMISSIONS_CLEARED', 'users', 'user', $uid, [
+                'grants' => $set['grants'] ?? [],
+                'denies' => $set['denies'] ?? [],
+            ], null);
+        }
+
+        Auth::flushPermissionCache();
+
+        return (int) $deleted . ' istisna kaydı silindi (' . count($perUser) . ' kullanıcı); artık yalnızca rol yetkileri geçerli.';
     }
 
     private function countPendingMigrations(PDO $db): int

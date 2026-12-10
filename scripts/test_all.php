@@ -1731,7 +1731,7 @@ $runSection(14, 'Roller, Yetkiler & Kullanıcılar (v14)', function (): array {
 
     // 14.6 Migrasyonlar: birleştirme + oturum güvenliği; portal migrasyonu özel rolleri ezmez
     $sa = $read('app/panel/controllers/SuperAdminController.php');
-    foreach (["'auth_hardening'", "'merge_ortak_kurucu'", 'function applyAuthHardeningMigration', 'function applyMergeOrtakKurucuMigration',
+    foreach (["'auth_hardening'", "'merge_ortak_kurucu'", "'clear_user_exceptions'", 'function applyAuthHardeningMigration', 'function applyMergeOrtakKurucuMigration', 'function applyClearUserExceptionsMigration',
               'INSERT IGNORE INTO role_permissions', "name IN ('admin','ogretmen','ogrenci','veli','yonetici','muhasebe','kurucu','rehberlik','ortak')"] as $needle) {
         if (!str_contains($sa, $needle)) {
             $errors[] = "SuperAdminController: {$needle} eksik.";
