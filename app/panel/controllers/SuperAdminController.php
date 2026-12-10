@@ -298,18 +298,41 @@ class SuperAdminController extends PanelController
         Auth::requireRole('admin');
 
         $db    = Database::getInstance()->getConnection();
-        $cards = $this->inspectMigrations($db);
+        $all   = $this->inspectMigrations($db);
 
-        $appliedCount = count(array_filter($cards, static fn(array $c): bool => !empty($c['applied'])));
-        $pendingCount = count($cards) - $appliedCount;
+        $appliedCount = count(array_filter($all, static fn(array $c): bool => !empty($c['applied'])));
+        $pending      = array_values(array_filter($all, static fn(array $c): bool => empty($c['applied'])));
+        $pendingCount = count($pending);
 
         $this->view('super_admin/migrations', [
             'page_title'        => 'Kontrollü Migrasyon Merkezi',
             'sa_tab'            => 'migrations',
-            'cards'             => $cards,
+            'cards'             => $pending,   // yalnızca bekleyenler; uygulananlar ayrı sayfada
+            'totalCount'        => count($all),
             'appliedCount'      => $appliedCount,
             'pendingCount'      => $pendingCount,
             'pendingMigrations' => $pendingCount,
+            'trashCount'        => $this->countTrashItems($db),
+            'maintenance'       => $this->maintenanceStatus(),
+        ]);
+    }
+
+    /** Uygulanmış (tamamlanmış) migrasyon kartları — Migrasyon Merkezi'nden ayrı ekran. */
+    public function appliedMigrations(array $params = []): void
+    {
+        Auth::requireRole('admin');
+
+        $db    = Database::getInstance()->getConnection();
+        $all   = $this->inspectMigrations($db);
+        $done  = array_values(array_filter($all, static fn(array $c): bool => !empty($c['applied'])));
+
+        $this->view('super_admin/migrations_applied', [
+            'page_title'        => 'Uygulanan Migrasyonlar',
+            'sa_tab'            => 'migrations_applied',
+            'cards'             => $done,
+            'totalCount'        => count($all),
+            'appliedCount'      => count($done),
+            'pendingMigrations' => count($all) - count($done),
             'trashCount'        => $this->countTrashItems($db),
             'maintenance'       => $this->maintenanceStatus(),
         ]);

@@ -8,7 +8,7 @@
  *
  * Depolama: mevcut `bursluluk_applications` tablosu (ana DB) + iki nullable kolon:
  *   - is_internal TINYINT(1) NOT NULL DEFAULT 0   (kurum öğrencisi mi)
- *   - sube        VARCHAR(80) NULL                (örn. 12SAY1)
+ *   - sube        VARCHAR(80) NULL                (örn. 11SAY1)
  * Böylece seans yoğunluğu, salon dağıtımı, yoklama/yazdırma ve halka açık giriş kartı AYNI altyapıyı kullanır.
  * Seans atanmamış kurum öğrencisinin `seans` değeri boş string ('') tutulur (kolon NOT NULL).
  *
@@ -21,20 +21,22 @@ final class BurslulukInternal
 {
     public const TABLE = 'bursluluk_applications';
 
-    /** Kurum öğrencileri için kullanılabilir sınıf düzeyleri (12. sınıf yalnızca kurum öğrencilerine açıktır). */
+    /** Bursluluk sınıf düzeyleri (12. sınıflar bursluluk sınavına girmez). */
     public const SINIFLAR = [
         '8.SINIF'  => '8. Sınıf',
         '9.SINIF'  => '9. Sınıf',
         '10.SINIF' => '10. Sınıf',
         '11SAY'    => '11. Sınıf — Sayısal',
         '11TM'     => '11. Sınıf — Eşit Ağırlık',
-        '12.SINIF' => '12. Sınıf',
     ];
 
     public const DEFAULT_SCHOOL = 'Bilge Tercih Eğitim Kurumu';
 
     /** Halka açık sayfada seansı henüz atanmamış kurum öğrencisine gösterilen mesaj. */
     public const PENDING_NOTICE = 'Bilge Tercih öğrencisi olduğunuz için kaydınız zaten var. Gün ve Seans bilgileri kurum tarafından size verilecek. Gün ve Seanslar belli olunca buradan giriş kartınızı alabilirsiniz.';
+
+    /** Telefon doğrulanmasa bile TC kurum öğrencisine aitse gösterilen uyarı (kartı açmaz). */
+    public const EXISTS_NOTICE = 'Bilge Tercih öğrencisi olduğunuz için kaydınız zaten var. Gün ve seans bilgileri kurum tarafından verilir; seansınız belli olunca giriş kartınızı bu ekrandan TC Kimlik No ve kayıtlı veli/öğrenci telefonunuzla alabilirsiniz.';
 
     /** Seansı atanmış kurum öğrencisinin giriş kartında gösterilen bilgi. */
     public const FIXED_NOTICE = 'Bilge Tercih öğrencisi olduğunuz için sınav gün ve seansınız kurum tarafından belirlenmiştir; online seans değişikliği yapılamaz. Değişiklik için kurumumuzla iletişime geçebilirsiniz.';
@@ -77,7 +79,7 @@ final class BurslulukInternal
         return (string) preg_replace('/[^A-Z0-9]+/', '', $s);
     }
 
-    /** "8", "8. Sınıf", "11 Sayısal", "11.SINIF TM", "12SAY1" → standart sınıf kodu; anlaşılamazsa null. */
+    /** "8", "8. Sınıf", "11 Sayısal", "11.SINIF TM" → standart sınıf kodu; anlaşılamazsa (12. sınıf dahil) null. */
     public static function normalizeSinif(string $raw): ?string
     {
         $k = self::key($raw);
@@ -94,7 +96,7 @@ final class BurslulukInternal
             }
             return null; // 11. sınıf için alan (SAY/TM) belirtilmeli
         }
-        return in_array($n, [8, 9, 10, 12], true) ? $n . '.SINIF' : null;
+        return in_array($n, [8, 9, 10], true) ? $n . '.SINIF' : null;
     }
 
     public static function normalizeSube(string $raw): string
@@ -104,7 +106,7 @@ final class BurslulukInternal
     }
 
     // ------------------------------------------------------------------
-    // Excel / CSV başlık eşleme ve satır doğrulama
+    // Excel başlık eşleme ve satır doğrulama
     // ------------------------------------------------------------------
 
     /** Şablonun sütun başlıkları (sıra önemli). */
@@ -226,7 +228,7 @@ final class BurslulukInternal
 
         $sinif = self::normalizeSinif((string) ($in['sinif'] ?? ''));
         if ($sinif === null) {
-            return [null, 'Sınıf anlaşılamadı ("' . (string) ($in['sinif'] ?? '') . '"). 8, 9, 10, 11 Sayısal, 11 TM veya 12 yazın.'];
+            return [null, 'Sınıf anlaşılamadı ("' . (string) ($in['sinif'] ?? '') . '"). 8, 9, 10, 11 Sayısal veya 11 TM yazın (12. sınıflar bursluluğa girmez).'];
         }
 
         $ogr   = \BurslulukPublicModel::normalizePhone((string) ($in['ogrenci_telefon'] ?? ''));
@@ -287,49 +289,8 @@ final class BurslulukInternal
     }
 
     // ------------------------------------------------------------------
-    // Dosya okuma (CSV / XLSX) ve şablon
+    // Dosya okuma (XLSX) ve şablon
     // ------------------------------------------------------------------
-
-    /**
-     * CSV'yi satır dizisine çevirir: UTF-8 BOM atılır, UTF-8 değilse Windows-1254'ten çevrilir,
-     * ayırıcı (; , veya sekme) başlık satırından otomatik seçilir.
-     *
-     * @return array<int,array<int,string>>
-     */
-    public static function parseCsv(string $content): array
-    {
-        $content = (string) preg_replace('/^\xEF\xBB\xBF/', '', $content);
-        if (!mb_check_encoding($content, 'UTF-8')) {
-            $conv    = @mb_convert_encoding($content, 'UTF-8', 'Windows-1254');
-            $content = is_string($conv) ? $conv : $content;
-        }
-        $lines = preg_split('/\r\n|\r|\n/', $content) ?: [];
-        $first = '';
-        foreach ($lines as $l) {
-            if (trim($l) !== '') {
-                $first = $l;
-                break;
-            }
-        }
-        $delim = ';';
-        $best  = -1;
-        foreach ([';', ',', "\t"] as $d) {
-            $c = substr_count($first, $d);
-            if ($c > $best) {
-                $best  = $c;
-                $delim = $d;
-            }
-        }
-        $rows = [];
-        foreach ($lines as $l) {
-            if (trim($l) === '') {
-                $rows[] = [];
-                continue;
-            }
-            $rows[] = array_map('strval', str_getcsv($l, $delim, '"', ''));
-        }
-        return $rows;
-    }
 
     /**
      * .xlsx dosyasının İLK sayfasını satır dizisine çevirir (hücre indeksi = sütun sırası).
@@ -416,18 +377,44 @@ final class BurslulukInternal
         }
     }
 
-    /** Excel'in Türkçe ayarlarında doğrudan açılan (UTF-8 BOM + noktalı virgül) örnek şablon. */
-    public static function templateCsv(): string
+    /**
+     * Örnek .xlsx şablonunu üretir (başlık + 2 örnek satır). Hücreler metin (inlineStr) olduğundan
+     * TC ve telefonlardaki baştaki sıfırlar Excel'de kaybolmaz. Dönen değer dosyanın ham baytlarıdır.
+     */
+    public static function templateXlsx(): string
     {
-        $lines = [
+        $rows = [
             self::templateHeaders(),
-            ['Ayşe Yılmaz', '10000000146', '12', '12SAY1', 'Bilge Tercih Eğitim Kurumu', '0532 111 22 33', 'Mehmet Yılmaz', '0533 444 55 66'],
-            ['Ali Demir', '11111111110', '11 Sayısal', '11SAY2', '', '', '', '0535 777 88 99'],
+            ['Ayşe Yılmaz', '10000000146', '11 Sayısal', '11SAY1', 'Bilge Tercih Eğitim Kurumu', '0532 111 22 33', 'Mehmet Yılmaz', '0533 444 55 66'],
+            ['Ali Demir', '11111111110', '9', '9A', '', '', '', '0535 777 88 99'],
         ];
-        $out = "\xEF\xBB\xBF";
-        foreach ($lines as $cols) {
-            $out .= implode(';', array_map(static fn($c) => '"' . str_replace('"', '""', (string) $c) . '"', $cols)) . "\r\n";
+        $esc = static fn(string $v): string => htmlspecialchars($v, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+        $sheet = '';
+        foreach ($rows as $ri => $cols) {
+            $sheet .= '<row r="' . ($ri + 1) . '">';
+            foreach ($cols as $ci => $val) {
+                if ($val === '') {
+                    continue;
+                }
+                $sheet .= '<c r="' . chr(65 + $ci) . ($ri + 1) . '" t="inlineStr"><is><t xml:space="preserve">' . $esc((string) $val) . '</t></is></c>';
+            }
+            $sheet .= '</row>';
         }
-        return $out;
+        $cols = '<cols><col min="1" max="1" width="26" customWidth="1"/><col min="2" max="2" width="16" customWidth="1"/><col min="3" max="4" width="14" customWidth="1"/><col min="5" max="5" width="28" customWidth="1"/><col min="6" max="8" width="20" customWidth="1"/></cols>';
+
+        $tmp = tempnam(sys_get_temp_dir(), 'bit');
+        $zip = new \ZipArchive();
+        if ($zip->open($tmp, \ZipArchive::OVERWRITE) !== true) {
+            throw new \RuntimeException('Şablon oluşturulamadı.');
+        }
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
+        $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+        $zip->addFromString('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Kurum Ogrencileri" sheetId="1" r:id="rId1"/></sheets></workbook>');
+        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
+        $zip->addFromString('xl/worksheets/sheet1.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' . $cols . '<sheetData>' . $sheet . '</sheetData></worksheet>');
+        $zip->close();
+        $bytes = (string) file_get_contents($tmp);
+        @unlink($tmp);
+        return $bytes;
     }
 }

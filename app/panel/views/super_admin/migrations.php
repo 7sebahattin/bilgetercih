@@ -12,11 +12,11 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
     <div class="page-header mb-0">
         <div class="page-header-left">
             <h1>Kontrollü Migrasyon Merkezi</h1>
-            <p>INFORMATION_SCHEMA canlı durum denetimi ile idempotent şema ve seed yönetimi</p>
+            <p>Bekleyen migrasyonlar — uygulananlar «Uygulanan Migrasyonlar» sayfasında</p>
         </div>
         <div class="page-header-right">
             <span class="badge badge-<?= $pendingCount > 0 ? 'amber' : 'green' ?>" style="padding:.45rem .85rem;font-size:.82rem">
-                <?= (int) $appliedCount ?> / <?= count($cards) ?> Uygulandı
+                <?= (int) $appliedCount ?> / <?= (int) $totalCount ?> Uygulandı
                 <?= $pendingCount > 0 ? '· ' . (int) $pendingCount . ' Bekliyor' : '· Tümü Hazır' ?>
             </span>
         </div>
@@ -36,47 +36,27 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
         </div>
     </div>
 
-    <div class="card-row" style="margin-bottom:0">
-        <?php foreach ($cards as $card):
-            $isApplied = !empty($card['applied']);
-        ?>
-        <div class="card" style="display:flex;flex-direction:column;border-left:4px solid <?= $isApplied ? 'var(--success)' : 'var(--warning)' ?>">
-            <div class="card-header">
-                <div>
-                    <div class="text-xs text-muted mb-1"><code><?= $e($card['key']) ?></code></div>
-                    <h2 class="card-title"><?= $e($card['title']) ?></h2>
-                </div>
-                <span class="badge badge-<?= $isApplied ? 'green' : 'amber' ?>">
-                    <?= $isApplied ? 'Uygulandı' : 'Bekliyor' ?>
-                </span>
-            </div>
-
-            <div class="card-body" style="flex:1;display:flex;flex-direction:column;gap:.75rem">
-                <p class="text-sm text-muted" style="margin:0">
-                    <?= $e($card['description']) ?>
-                </p>
-
-                <div style="padding:.65rem .8rem;border-radius:var(--r-sm);background:var(--content-bg);border:1px solid var(--border);font-size:.82rem">
-                    <div class="text-xs fw-600 text-muted mb-1">Canlı INFORMATION_SCHEMA Durumu</div>
-                    <div class="<?= $isApplied ? 'text-success' : 'text-warning' ?> fw-600">
-                        <?= $e($card['detail']) ?>
-                    </div>
-                </div>
-            </div>
-
-            <div class="card-footer d-flex justify-between align-center" style="flex-wrap:wrap;gap:.5rem">
-                <span class="text-xs text-muted">Idempotent (tekrar çalıştırılabilir)</span>
-                <form method="POST" action="<?= $e($base) ?>/panel/super-admin/migrasyon/calistir" class="sa-inline-form"
-                      onsubmit="return confirm('<?= $e($card['title']) ?> (<?= $e($card['key']) ?>) migrasyon kartını çalıştırmak istediğinize emin misiniz?')">
-                    <?= CSRF::field() ?>
-                    <input type="hidden" name="card" value="<?= $e($card['key']) ?>">
-                    <button type="submit" class="btn <?= $isApplied ? 'btn-secondary' : 'btn-primary' ?> btn-sm">
-                        <?= $isApplied ? 'Tekrar Doğrula / Uygula' : 'Uygula' ?>
-                    </button>
-                </form>
-            </div>
+    <?php if (empty($cards)): ?>
+    <div class="card">
+        <div class="card-body" style="text-align:center;padding:2rem">
+            <div style="font-size:2rem">&#9989;</div>
+            <strong>Bekleyen migrasyon yok.</strong>
+            <p class="text-sm text-muted" style="margin:.5rem 0 1rem">Tüm şema/seed adımları uygulanmış. Uygulananları görmek ve gerekirse tekrar doğrulamak için aşağıdaki sayfayı açın.</p>
+            <a href="<?= $e($base) ?>/panel/super-admin/migrasyon/uygulanan" class="btn btn-secondary btn-sm">Uygulanan Migrasyonlar (<?= (int) $appliedCount ?>) →</a>
         </div>
+    </div>
+    <?php else: ?>
+    <div class="card-row" style="margin-bottom:0">
+        <?php foreach ($cards as $card): ?>
+        <?php include __DIR__ . '/_migration_card.php'; ?>
         <?php endforeach; ?>
     </div>
+    <?php if ($appliedCount > 0): ?>
+    <div class="text-sm text-muted">
+        <?= (int) $appliedCount ?> migrasyon zaten uygulandı ve bu listeden çıkarıldı.
+        <a href="<?= $e($base) ?>/panel/super-admin/migrasyon/uygulanan">Uygulanan Migrasyonlar →</a>
+    </div>
+    <?php endif; ?>
+    <?php endif; ?>
 
 </div>

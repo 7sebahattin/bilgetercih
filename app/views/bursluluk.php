@@ -8,6 +8,7 @@ $csrfToken     = (string) ($data['csrfToken'] ?? '');
 $activeTab     = (string) ($data['activeTab'] ?? 'basvuru');
 $errors        = $data['errors'] ?? [];
 $successMsg    = $data['successMsg'] ?? null;
+$infoMsg       = $data['infoMsg'] ?? null;
 $old           = $data['old'] ?? [];
 $cardApp       = $data['cardApp'] ?? null;
 $isDuplicate   = !empty($data['isDuplicate']);
@@ -1134,6 +1135,9 @@ $statusBadge = static function (string $status): array {
                     <p style="font-size:0.9rem;color:#475569;margin-bottom:14px">
                         Daha önce yaptığınız başvuruyu görüntüleyip <strong>Sınav Giriş Belgenizi</strong> yazdırabilir veya başvuru süresi dolmadan <strong>tekrar bilgi girmeden sınav gün ve seansınızı değiştirebilirsiniz.</strong>
                     </p>
+                    <?php if (!empty($infoMsg)): ?>
+                        <div class="btb-alert btb-alert-info">🎓 <?= htmlspecialchars((string) $infoMsg) ?></div>
+                    <?php endif; ?>
                     <?php if (!empty($errors) && $activeTab === 'sorgula'): ?>
                         <div class="btb-alert btb-alert-error">
                             <?php foreach ($errors as $err): ?>

@@ -135,7 +135,7 @@ foreach (['isImpersonating', 'impersonator', 'startImpersonation', 'stopImperson
         $errors[] = "Auth::{$am}() eksik!";
     }
 }
-foreach (['index', 'health', 'clearOpcache', 'clearErrorLog', 'toggleMaintenance', 'migrations', 'runMigration', 'backups', 'downloadBackup', 'trash', 'restoreTrash', 'purgeTrash', 'sessions', 'revokeSession', 'revokeAllSessions', 'startImpersonate', 'stopImpersonate'] as $sm) {
+foreach (['index', 'health', 'clearOpcache', 'clearErrorLog', 'toggleMaintenance', 'migrations', 'appliedMigrations', 'runMigration', 'backups', 'downloadBackup', 'trash', 'restoreTrash', 'purgeTrash', 'sessions', 'revokeSession', 'revokeAllSessions', 'startImpersonate', 'stopImpersonate'] as $sm) {
     if (!method_exists(SuperAdminController::class, $sm)) {
         $errors[] = "SuperAdminController::{$sm}() eksik!";
     }
@@ -143,7 +143,7 @@ foreach (['index', 'health', 'clearOpcache', 'clearErrorLog', 'toggleMaintenance
 if (!method_exists(AdminController::class, 'createRole')) {
     $errors[] = 'AdminController::createRole() eksik!';
 }
-foreach (['_nav', 'index', 'health', 'migrations', 'backups', 'trash', 'sessions'] as $sv) {
+foreach (['_nav', 'index', 'health', 'migrations', 'migrations_applied', 'backups', 'trash', 'sessions'] as $sv) {
     if (!file_exists(APP_ROOT . "/app/panel/views/super_admin/{$sv}.php")) {
         $errors[] = "View eksik: super_admin/{$sv}.php";
     }

@@ -648,7 +648,7 @@ $runSection(5, 'Navigasyon & 4+1 Ekran Görünüm Testleri', function (): array 
 
     // 5.2 Temel 4+1 view klasörleri ve dosyaları
     $requiredViews = [
-        'super_admin' => ['_nav', 'index', 'health', 'migrations', 'backups', 'trash', 'sessions'],
+        'super_admin' => ['_nav', 'index', 'health', 'migrations', 'migrations_applied', 'backups', 'trash', 'sessions'],
         'bursluluk'   => ['_subnav', 'db_error', 'index', 'applications', 'rooms', 'room_print', 'search', 'student_view', 'reports', 'students', 'student_edit', 'import', 'classes', 'convert_form'],
         'ogrenci'     => ['dashboard', 'attendance', 'my_class', 'guidance', 'grades'],
         'veli'        => ['_child_switcher', 'dashboard', 'student', 'schedule', 'attendance', 'guidance', 'finance'],
@@ -1389,7 +1389,7 @@ $runSection(13, 'Bursluluk Kurum İçi Öğrenci Atama', function (): array {
 
     // --- Sınıf normalizasyonu ---
     foreach ([
-        '8' => '8.SINIF', '8. Sınıf' => '8.SINIF', '9.SINIF' => '9.SINIF', '10' => '10.SINIF', '12' => '12.SINIF', '12SAY1' => '12.SINIF',
+        '8' => '8.SINIF', '8. Sınıf' => '8.SINIF', '9.SINIF' => '9.SINIF', '10' => '10.SINIF',
         '11 Sayısal' => '11SAY', '11SAY' => '11SAY', '11. Sınıf SAY' => '11SAY', '11TM' => '11TM', '11 Eşit Ağırlık' => '11TM', '11 EA' => '11TM',
     ] as $in => $exp) {
         $got = BurslulukInternal::normalizeSinif((string) $in);
@@ -1397,9 +1397,9 @@ $runSection(13, 'Bursluluk Kurum İçi Öğrenci Atama', function (): array {
             $errors[] = "normalizeSinif('{$in}') = " . var_export($got, true) . " (beklenen {$exp})";
         }
     }
-    foreach (['11', '7', '13', '', 'abc'] as $bad) {
+    foreach (['11', '7', '12', '12. Sınıf', '12SAY1', '13', '', 'abc'] as $bad) {
         if (BurslulukInternal::normalizeSinif($bad) !== null) {
-            $errors[] = "normalizeSinif('{$bad}') null dönmeli (11. sınıfta alan belirtilmeli).";
+            $errors[] = "normalizeSinif('{$bad}') null dönmeli (11. sınıfta alan belirtilmeli, 12. sınıf bursluluğa girmez).";
         }
     }
 
@@ -1413,13 +1413,16 @@ $runSection(13, 'Bursluluk Kurum İçi Öğrenci Atama', function (): array {
         }
     }
 
-    // --- Şablon CSV'si geri okunabilmeli (BOM + ; ayırıcı) ve geçerli satırları üretmeli ---
-    $parsed = BurslulukInternal::parseRows(BurslulukInternal::parseCsv(BurslulukInternal::templateCsv()));
+    // --- Şablon .xlsx dosyası geri okunabilmeli ve geçerli satırları üretmeli ---
+    $tplFile = tempnam(sys_get_temp_dir(), 'bit');
+    file_put_contents($tplFile, BurslulukInternal::templateXlsx());
+    $parsed = BurslulukInternal::parseRows(BurslulukInternal::readXlsxFirstSheet($tplFile));
+    @unlink($tplFile);
     if (count($parsed['records']) !== 2 || !empty($parsed['errors'])) {
-        $errors[] = 'Şablon CSV 2 geçerli kayıt üretmeli: ' . json_encode($parsed['errors'], JSON_UNESCAPED_UNICODE);
+        $errors[] = 'Şablon .xlsx 2 geçerli kayıt üretmeli: ' . json_encode($parsed['errors'], JSON_UNESCAPED_UNICODE);
     } else {
         $r0 = $parsed['records'][0];
-        if ($r0['sinif'] !== '12.SINIF' || $r0['sube'] !== '12SAY1' || $r0['ogrenci_telefon'] !== '0532 111 22 33') {
+        if ($r0['sinif'] !== '11SAY' || $r0['sube'] !== '11SAY1' || $r0['ogrenci_telefon'] !== '0532 111 22 33') {
             $errors[] = 'Şablon ilk kayıt alanları yanlış normalize edildi: ' . json_encode($r0, JSON_UNESCAPED_UNICODE);
         }
         if ($parsed['records'][1]['okul_adi'] !== BurslulukInternal::DEFAULT_SCHOOL) {
@@ -1435,6 +1438,7 @@ $runSection(13, 'Bursluluk Kurum İçi Öğrenci Atama', function (): array {
         ['Kısa', '10000000146', '9', '', ''],              // ad < 3 ... "Kısa" 4 harf; TC tekrar
         ['Ayşe Kaya', '12345', '9', '', '05320000002'],    // geçersiz TC
         ['Can Er', '11111111110', '11', '', '05320000003'], // 11. sınıf alan yok
+        ['Zeynep Ak', '10000000146', '12', '', '05320000005'], // 12. sınıf bursluluğa girmez
         ['Deniz Su', '12345678950', '10', '', ''],          // telefon yok
         ['', '', '', '', ''],
         ['Efe Dağ', '12345678950', '10', '10B', '5320000004'], // telefon 10 haneli (Excel baştaki 0'ı atar)
@@ -1443,8 +1447,8 @@ $runSection(13, 'Bursluluk Kurum İçi Öğrenci Atama', function (): array {
     if (count($p['records']) !== 2) {
         $errors[] = 'parseRows 2 geçerli kayıt üretmeli, üretilen: ' . count($p['records']) . ' / ' . json_encode($p['errors'], JSON_UNESCAPED_UNICODE);
     }
-    if (count($p['errors']) !== 4 || $p['skipped'] !== 1) {
-        $errors[] = 'parseRows 4 hata ve 1 boş satır bildirmeli, bildirilen: ' . count($p['errors']) . ' hata / ' . $p['skipped'] . ' boş. ' . json_encode($p['errors'], JSON_UNESCAPED_UNICODE);
+    if (count($p['errors']) !== 5 || $p['skipped'] !== 1) {
+        $errors[] = 'parseRows 5 hata ve 1 boş satır bildirmeli, bildirilen: ' . count($p['errors']) . ' hata / ' . $p['skipped'] . ' boş. ' . json_encode($p['errors'], JSON_UNESCAPED_UNICODE);
     }
     if (($p['records'][1]['veli_telefon'] ?? '') !== '0532 000 00 04') {
         $errors[] = 'Baştaki 0 atılmış 10 haneli telefon (5320000004) 05XX biçimine tamamlanmalı.';
@@ -1452,13 +1456,6 @@ $runSection(13, 'Bursluluk Kurum İçi Öğrenci Atama', function (): array {
     $none = BurslulukInternal::parseRows([['Foo', 'Bar'], ['1', '2']]);
     if (!empty($none['records']) || empty($none['errors'])) {
         $errors[] = 'Başlıksız dosya hata vermeli.';
-    }
-
-    // --- Windows-1254 kodlu CSV (Türkçe Excel) ---
-    $cp = mb_convert_encoding("Ad Soyad;TC Kimlik No;Sınıf;Veli Telefon\nŞule Öztürk;10000000146;8;0532 111 22 33\n", 'Windows-1254', 'UTF-8');
-    $pc = BurslulukInternal::parseRows(BurslulukInternal::parseCsv($cp));
-    if (($pc['records'][0]['ad_soyad'] ?? '') !== 'Şule Öztürk') {
-        $errors[] = 'Windows-1254 CSV UTF-8\'e doğru çevrilmeli: ' . json_encode($pc, JSON_UNESCAPED_UNICODE);
     }
 
     // --- Gerçek bir .xlsx (sharedStrings + sayısal hücre) okunabilmeli ---
@@ -1579,8 +1576,14 @@ $runSection(13, 'Bursluluk Kurum İçi Öğrenci Atama', function (): array {
             $errors[] = "BurslulukController::{$fn}: CSRF ve yetki denetimi zorunlu.";
         }
     }
-    if (!str_contains($ctl, "'sinifList'      => ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM', '12.SINIF']")) {
-        $errors[] = 'Online Başvurular sınıf listesine 12. sınıf eklenmeli (kurum öğrencileri).';
+    if (str_contains($ctl, '12.SINIF') || isset(BurslulukInternal::SINIFLAR['12.SINIF'])) {
+        $errors[] = '12. sınıflar bursluluğa girmez: 12.SINIF hiçbir sınıf listesinde olmamalı.';
+    }
+    if (str_contains($ctl, 'parseCsv') || str_contains($ctl, 'templateCsv') || !str_contains($ctl, 'templateXlsx')) {
+        $errors[] = 'Kurum öğrencisi aktarımı yalnızca .xlsx olmalı (CSV yok, şablon .xlsx).';
+    }
+    if (!str_contains($home_src = (string) file_get_contents(APP_ROOT . '/app/controllers/HomeController.php'), 'BurslulukInternal::EXISTS_NOTICE') || substr_count($home_src, 'BurslulukInternal::EXISTS_NOTICE') < 2) {
+        $errors[] = 'HomeController: telefon eşleşmese de kurum öğrencisine "kaydınız zaten var" uyarısı hem başvuruda hem sorgulamada gösterilmeli.';
     }
 
     $sa = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/SuperAdminController.php');
@@ -1604,6 +1607,20 @@ $runSection(13, 'Bursluluk Kurum İçi Öğrenci Atama', function (): array {
         $errors[] = 'app/views/bursluluk.php: kurum öğrencisi için bilgilendirme kartı ve seans değiştirme engeli eksik.';
     }
 
+    // --- Migrasyon Merkezi: yalnızca bekleyenler; uygulananlar ayrı ekranda ---
+    $saCtl = $sa;
+    if (!str_contains($saCtl, 'function appliedMigrations') || !str_contains($saCtl, "'cards'             => \$pending")) {
+        $errors[] = 'SuperAdminController: Migrasyon Merkezi yalnızca bekleyen kartları, appliedMigrations ise uygulananları göstermeli.';
+    }
+    if (!str_contains((string) file_get_contents(APP_ROOT . '/config/routes.php'), '/panel/super-admin/migrasyon/uygulanan')) {
+        $errors[] = 'routes.php: /panel/super-admin/migrasyon/uygulanan rotası eksik.';
+    }
+    foreach (['migrations_applied', '_migration_card'] as $v) {
+        if (!is_file(APP_ROOT . '/app/panel/views/super_admin/' . $v . '.php')) {
+            $errors[] = "super_admin/{$v}.php eksik.";
+        }
+    }
+
     // --- Üst dönem rozeti yalnızca aktif olmayan dönemde ---
     $sub = (string) file_get_contents(APP_ROOT . '/app/panel/views/bursluluk/_subnav.php');
     if (!str_contains($sub, '&& !$bTermIsActive')) {
@@ -1613,7 +1630,7 @@ $runSection(13, 'Bursluluk Kurum İçi Öğrenci Atama', function (): array {
         $errors[] = 'BurslulukController: termViewData ve appTermViewData burs_term_is_active vermeli.';
     }
 
-    return ['errors' => $errors, 'note' => 'sınıf/başlık eşleme + CSV/XLSX aktarım + dengeli rastgele dağıtım + rota/menü/migrasyon/CSRF + halka açık akış doğrulandı'];
+    return ['errors' => $errors, 'note' => 'sınıf/başlık eşleme + XLSX aktarım/şablon + dengeli rastgele dağıtım + rota/menü/migrasyon/CSRF + halka açık akış doğrulandı'];
 });
 
 // =========================================================================

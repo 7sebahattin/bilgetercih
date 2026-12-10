@@ -12,6 +12,7 @@ $saTabs = [
     ['key' => 'index',      'label' => 'Kontrol Kulesi',   'url' => '/panel/super-admin'],
     ['key' => 'health',     'label' => 'Sağlık & Bakım',   'url' => '/panel/super-admin/saglik'],
     ['key' => 'migrations', 'label' => 'Migrasyon Merkezi','url' => '/panel/super-admin/migrasyon', 'badge' => $pendingCount, 'badge_cls' => 'amber'],
+    ['key' => 'migrations_applied', 'label' => 'Uygulanan Migrasyonlar','url' => '/panel/super-admin/migrasyon/uygulanan'],
     ['key' => 'backups',    'label' => 'DB Yedekleme',     'url' => '/panel/super-admin/yedek'],
     ['key' => 'trash',      'label' => 'Çöp Kutusu',       'url' => '/panel/super-admin/cop',       'badge' => $trashBadge,   'badge_cls' => 'gray'],
     ['key' => 'sessions',   'label' => 'Oturumlar & Taklit','url' => '/panel/super-admin/oturumlar'],
