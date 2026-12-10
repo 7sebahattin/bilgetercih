@@ -6,7 +6,7 @@ PHP 8+ & MySQL (PDO), çerçevesiz (Vanilla PHP + Vanilla CSS/JS), Chrome indiri
 
 - **Canlı Adres:** `https://bilgetercih.com` (Panel: `/panel`, Süper Admin: `/panel/super-admin`, Bursluluk: `/panel/bursluluk`)
 - **Depo:** `https://github.com/7sebahattin/bilgetercih` (`main`)
-- **Sürüm / SW Cache:** `v5` (`config/version.php` `APP_VERSION` ↔ `sw.js` `CACHE_NAME = 'bilgetercih-v5'`)
+- **Sürüm / SW Cache:** `v6` (`config/version.php` `APP_VERSION` ↔ `sw.js` `CACHE_NAME = 'bilgetercih-v6'`)
 
 ## Mimari & Dosya Haritası
 
@@ -17,7 +17,7 @@ PHP 8+ & MySQL (PDO), çerçevesiz (Vanilla PHP + Vanilla CSS/JS), Chrome indiri
 | Panel Yapılandırma | `config/routes.php`, `config/navigation.php`, `config/database.php`, `config/version.php` | Rotalar, 4+1 rol/portal bazlı sidebar ve mobil bottom-nav, DB bağlantısı, sürüm sabiti |
 | Süper Admin Kontrol Kulesi | `app/panel/controllers/SuperAdminController.php`, `app/panel/views/super_admin/*` | Kontrol Kulesi (`/panel/super-admin`), sistem sağlığı/OPcache/log, migrasyon merkezi, DB yedek indirme, çöp kutusu geri yükleme/kalıcı silme, aktif oturum iptali ve kullanıcı gözüyle gör (impersonate) |
 | Akademik, Öğrenci, Veli & Etüt | `app/panel/controllers/OgrenciController.php`, `app/panel/controllers/VeliController.php`, `app/panel/controllers/EtutController.php`, `app/panel/controllers/AttendanceController.php`, `app/panel/controllers/AssignmentController.php`, `app/panel/views/{ogrenci,veli,ortak,etut}/*` | Öğrenci ve çok-çocuklu Veli ekranları (program, devamsızlık, sınav, rehberlik, finans), ödev notlama, devamsızlık veli bildirimi ve etüt/birebir ders yönetimi (`EtutController.php`) |
-| Bursluluk Modülü | `core/BurslulukDatabase.php`, `app/panel/controllers/BurslulukController.php`, `app/panel/views/bursluluk/*`, `assets/panel/css/bursluluk.css`, `assets/bursluluk/bilge.png` | Eski `bilgetercih.derspros.com.tr` içeriğinin panel içine birleştirilmiş hâli (`/panel/bursluluk/*`) ve tek tıkla kesin kayıt dönüşümü (`convert_form.php`) |
+| Bursluluk Modülü | `core/BurslulukDatabase.php`, `app/models/BurslulukPublicModel.php`, `app/views/bursluluk.php`, `app/panel/controllers/BurslulukController.php`, `app/panel/views/bursluluk/*`, `assets/panel/css/bursluluk.css`, `assets/bursluluk/bilge.png` | Halka açık yeni dönem online başvuru & seans değiştirme ekranı (`/bursluluk`), panelde bağımsız yeni başvuru ve seans yoğunluk yönetimi (`/panel/bursluluk/basvurular`, Kart 7) ve mevcut bursluluk sonuç/görüşme modülü (`/panel/bursluluk/*`) |
 | Chrome PWA & Mobil UX | `manifest.json`, `offline.html`, `sw.js`, `assets/panel/js/pwa-install.js`, `assets/panel/js/panel.js`, `assets/panel/css/panel.css`, `assets/icons/*` | İndirilebilir standalone Chrome PWA (192/512 any & maskable + Apple 180 PNG ikonları), çevrimdışı sayfa, kurulum afişi, `window.btModal`, mobil-öncelikli `.bt-responsive-table` |
 | Test, CI & Deploy | `scripts/lint.php`, `scripts/smoke_test.php`, `scripts/test_all.php`, `.github/workflows/ci.yml`, `scripts/deploy_webhook.php`, `scripts/deploy.php`, `docs/DEPLOY_WORKFLOW.md` | DB gerektirmeyen 7 bölümlü otomatik test paketi (`test_all.php`), GitHub Actions PHP 8.3 + Node 22 CI, push webhook otomatik deploy; `scripts/` ve `docs/` web'e kapalı |
 
@@ -36,4 +36,4 @@ PHP 8+ & MySQL (PDO), çerçevesiz (Vanilla PHP + Vanilla CSS/JS), Chrome indiri
 - **Bursluluk CSS izolasyonu:** Bursluluk stilleri `assets/panel/css/bursluluk.css` içinde `.burs-wrap` kapsamındadır; `panel.css`'i etkilemez.
 
 ## Planlanan Sıradaki Özel İşler
-- **Faz 0–5 Yol Haritası** tamamlandıktan sonra: halka açık **Bursluluk Başvuru Ekranı** (`https://bilgetercih.com/bursluluk`) tasarlanacak ve alınan başvurular paneldeki Bursluluk modülüyle eşleştirilecek.
+- **Dönem Mantığı İyileştirmesi:** `terms`/`term_id` tutarsızlıklarının giderilmesi, tüm modüllerin seçili dönemle senkronize edilmesi ve yıl sonu devir / kayıt yenileme sihirbazı.
