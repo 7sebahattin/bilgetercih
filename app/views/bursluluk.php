@@ -11,6 +11,7 @@ $successMsg    = $data['successMsg'] ?? null;
 $old           = $data['old'] ?? [];
 $cardApp       = $data['cardApp'] ?? null;
 $isDuplicate   = !empty($data['isDuplicate']);
+$fromQrScan    = !empty($data['fromQrScan']);
 $lookupResults = $data['lookupResults'] ?? null;
 $lookupQuery   = (string) ($data['lookupQuery'] ?? '');
 
@@ -433,6 +434,45 @@ $statusBadge = static function (string $status): array {
         font-size: 1.08rem;
         letter-spacing: 0.8px;
     }
+    .btb-ticket-qr-wrap {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 20px;
+        flex-wrap: wrap;
+    }
+    .btb-ticket-info-col {
+        flex: 1;
+        min-width: 260px;
+    }
+    .btb-qr-box {
+        width: 138px;
+        flex-shrink: 0;
+        background: #ffffff;
+        border: 1.5px solid #cbd5e1;
+        border-radius: 14px;
+        padding: 10px;
+        text-align: center;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+    }
+    .btb-qr-box svg {
+        display: block;
+        width: 116px;
+        height: 116px;
+        margin: 0 auto 6px;
+    }
+    .btb-qr-code-txt {
+        font-size: 0.72rem;
+        font-weight: 900;
+        color: #1A2B4C;
+        letter-spacing: 0.5px;
+    }
+    .btb-qr-caption {
+        font-size: 0.67rem;
+        color: #64748b;
+        line-height: 1.25;
+        margin-top: 2px;
+    }
     .btb-ticket-body {
         padding: 22px 24px;
     }
@@ -516,6 +556,9 @@ $statusBadge = static function (string $status): array {
         }
         .btb-card-body {
             padding: 18px;
+        }
+        .btb-qr-box {
+            margin: 0 auto;
         }
     }
 
@@ -607,6 +650,17 @@ $statusBadge = static function (string $status): array {
             [$stLabel, $stColor, $stBg] = $statusBadge((string) ($app['status'] ?? 'yeni'));
             $appNo    = (string) ($app['application_no'] ?? '');
             $curSeans = (string) ($app['seans'] ?? '');
+            $scheme   = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://';
+            $host     = $_SERVER['HTTP_HOST'] ?? 'bilgetercih.com';
+            $qrTarget = $scheme . $host . $b . '/bursluluk?kod=' . rawurlencode($appNo);
+            $qrSvg    = '';
+            if (class_exists('QrCodeSvg') && $appNo !== '') {
+                try {
+                    $qrSvg = QrCodeSvg::render($qrTarget, 116, '#0f172a', '#ffffff');
+                } catch (Throwable $ignore) {
+                    $qrSvg = '';
+                }
+            }
             $waText   = rawurlencode(
                 "Merhaba, Bilge Tercih Bursluluk Sınavı başvurum hakkında bilgi almak istiyorum.\n"
                 . "Başvuru No: " . $appNo . "\n"
@@ -642,6 +696,8 @@ $statusBadge = static function (string $status): array {
                             <?= htmlspecialchars($stLabel) ?>
                         </span>
                     </div>
+                    <div class="btb-ticket-qr-wrap">
+                        <div class="btb-ticket-info-col">
                     <table class="btb-ticket-table">
                         <tr>
                             <td>Öğrenci Adı Soyadı</td>
@@ -705,6 +761,15 @@ $statusBadge = static function (string $status): array {
                             <td>Bilge Tercih Eğitim Kurumu — Aşağı Pazarcı Mah. 1003. Sk. No:11 Manavgat / Antalya</td>
                         </tr>
                     </table>
+                        </div>
+                        <?php if ($qrSvg !== ''): ?>
+                        <div class="btb-qr-box">
+                            <?= $qrSvg ?>
+                            <div class="btb-qr-code-txt"><?= htmlspecialchars($appNo) ?></div>
+                            <div class="btb-qr-caption">Karekodu okutarak belge &amp; salon bilgisini doğrulayın</div>
+                        </div>
+                        <?php endif; ?>
+                    </div>
                     <?php if ($examNote !== ''): ?>
                         <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:11px 14px;font-size:0.86rem;color:#92400e">
                             <strong>📌 Hatırlatma:</strong> <?= htmlspecialchars($examNote) ?>
@@ -789,8 +854,10 @@ $statusBadge = static function (string $status): array {
 
         <?php if ($cardApp): ?>
             <?php if (!$successMsg): ?>
-            <div class="btb-alert <?= $isDuplicate ? 'btb-alert-info' : 'btb-alert-success' ?> btb-no-print" style="max-width:820px;margin:0 auto 18px">
-                <?php if ($isDuplicate): ?>
+            <div class="btb-alert <?= ($isDuplicate || $fromQrScan) ? 'btb-alert-info' : 'btb-alert-success' ?> btb-no-print" style="max-width:820px;margin:0 auto 18px">
+                <?php if ($fromQrScan): ?>
+                    <strong>📱 Karekod Doğrulaması Başarılı:</strong> Belge numarasına ait güncel Sınav Giriş Belgesi ve salon bilgisi aşağıda görüntülenmektedir.
+                <?php elseif ($isDuplicate): ?>
                     <strong>ℹ️ Kayıtlı Başvurunuz Bulundu:</strong> Bu TC Kimlik Numarası ile daha önce oluşturulmuş aktif başvurunuz aşağıda görüntülenmektedir. Dilerseniz tekrar bilgi girmeden sınav gün ve seansınızı aşağıdan değiştirebilirsiniz.
                 <?php else: ?>
                     <strong>🎉 Başvurunuz Başarıyla Alındı!</strong> Aşağıdaki <strong>Sınav Giriş Belgesini</strong> yazdırabilir veya ekran görüntüsü olarak saklayabilirsiniz.
@@ -1039,7 +1106,7 @@ $statusBadge = static function (string $status): array {
                         <div class="btb-fg">
                             <label for="f_lookup">TC Kimlik No, Başvuru No (BTB-...) veya Veli / Öğrenci Telefonu</label>
                             <input type="text" id="f_lookup" name="lookup_query" required
-                                   placeholder="Örn: 12345678901, BTB-2026-0001 veya 0553 123 45 67"
+                                   placeholder="Örn: 12345678901, BTB-26-7K4M9P veya 0553 123 45 67"
                                    value="<?= htmlspecialchars($lookupQuery) ?>">
                         </div>
                         <button type="submit" class="btb-btn btb-btn-navy" style="width:100%">

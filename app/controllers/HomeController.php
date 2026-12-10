@@ -49,6 +49,8 @@ class HomeController extends Controller {
     }
 
     public function bursluluk() {
+        require_once __DIR__ . '/../../core/QrCodeSvg.php';
+
         $model      = $this->model('BurslulukPublicModel');
         $tableReady = $model->isTableReady();
         $settings   = $model->getSettings();
@@ -70,14 +72,33 @@ class HomeController extends Controller {
         $lookupResults = null;
         $lookupQuery   = '';
         $isDuplicate   = false;
+        $fromQrScan    = false;
 
         if (!empty($_SESSION['bursluluk_flash_success'])) {
             $successMsg = (string) $_SESSION['bursluluk_flash_success'];
             unset($_SESSION['bursluluk_flash_success']);
         }
 
+        // Karekod (?kod=BTB-26-XXXXXX) taraması ile doğrudan Sınav Giriş Belgesi açma
+        if (!empty($_GET['kod']) && $tableReady) {
+            $qrKod = strtoupper(trim((string) $_GET['kod']));
+            if (preg_match('/^BTB-[A-Z0-9\-]{6,20}$/', $qrKod)) {
+                $foundQr = $model->findByAppNo($qrKod);
+                if ($foundQr && ($foundQr['status'] ?? '') !== 'iptal') {
+                    $cardApp    = $foundQr;
+                    $fromQrScan = true;
+                    if (!in_array($qrKod, $_SESSION['bursluluk_verified_apps'], true)) {
+                        $_SESSION['bursluluk_verified_apps'][] = $qrKod;
+                    }
+                } else {
+                    $activeTab = 'sorgula';
+                    $errors[]  = 'Karekod ile sorgulanan belge numarasına ait aktif bir başvuru bulunamadı.';
+                }
+            }
+        }
+
         // Başvuru veya seans değişikliği sonrası yönlendirme ile gelen Sınav Giriş Kartı
-        if (!empty($_GET['kart']) && $tableReady) {
+        if (!$cardApp && !empty($_GET['kart']) && $tableReady) {
             $kartNo = strtoupper(trim((string) $_GET['kart']));
             if (in_array($kartNo, $_SESSION['bursluluk_verified_apps'], true)) {
                 $cardApp = $model->findByAppNo($kartNo);
@@ -266,6 +287,7 @@ class HomeController extends Controller {
             'old'           => $old,
             'cardApp'       => $cardApp,
             'isDuplicate'   => $isDuplicate,
+            'fromQrScan'    => $fromQrScan,
             'lookupResults' => $lookupResults,
             'lookupQuery'   => $lookupQuery,
         ];

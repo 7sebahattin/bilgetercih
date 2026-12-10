@@ -223,17 +223,20 @@ class BurslulukPublicModel extends Model
         return $row ?: null;
     }
 
+    public static function generateApplicationNo(): string
+    {
+        // Karışmayan karakter kümesi (0/O ve 1/I/L hariç) — başvuru sayısını belli etmez
+        $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        $maxIdx   = strlen($alphabet) - 1;
+        $code     = '';
+        for ($i = 0; $i < 6; $i++) {
+            $code .= $alphabet[random_int(0, $maxIdx)];
+        }
+        return 'BTB-' . date('y') . '-' . $code;
+    }
+
     public function createApplication(array $data): array
     {
-        $year = date('Y');
-        $nextNum = 1;
-        try {
-            $maxId = (int) $this->db->query("SELECT COALESCE(MAX(id), 0) FROM bursluluk_applications")->fetchColumn();
-            $nextNum = $maxId + 1;
-        } catch (Throwable $e) {
-            $nextNum = random_int(100, 999);
-        }
-
         $sql = "
             INSERT INTO bursluluk_applications
                 (application_no, ad_soyad, tc_no, sinif, okul_adi, ogrenci_telefon,
@@ -243,11 +246,8 @@ class BurslulukPublicModel extends Model
         $stmt = $this->db->prepare($sql);
 
         $appNo = '';
-        for ($attempt = 0; $attempt < 5; $attempt++) {
-            $suffix = $attempt === 0
-                ? str_pad((string) $nextNum, 4, '0', STR_PAD_LEFT)
-                : str_pad((string) ($nextNum + random_int(1, 999)), 4, '0', STR_PAD_LEFT);
-            $appNo = "BTB-{$year}-{$suffix}";
+        for ($attempt = 0; $attempt < 10; $attempt++) {
+            $appNo = self::generateApplicationNo();
 
             try {
                 $stmt->execute([
@@ -265,7 +265,7 @@ class BurslulukPublicModel extends Model
                 ]);
                 break;
             } catch (PDOException $e) {
-                if ($e->getCode() !== '23000' || $attempt === 4) {
+                if ($e->getCode() !== '23000' || $attempt === 9) {
                     throw $e;
                 }
             }
