@@ -72,10 +72,13 @@
                                     onclick="openEditModal(<?= $t['id'] ?>, '<?= htmlspecialchars(addslashes($t['name'])) ?>', '<?= $t['start_date'] ?>', '<?= $t['end_date'] ?>')">
                                 Düzenle
                             </button>
+                            <!-- Dönem Geçiş Sihirbazı (devir) -->
+                            <a href="<?= $base ?>/panel/admin/donem/<?= $t['id'] ?>/devir" class="btn btn-primary btn-xs"
+                               title="Önceki dönemin şube ve öğrencilerini bu döneme taşı">Devir Sihirbazı</a>
                             <!-- Öğrenci Aktar -->
                             <button type="button" class="btn btn-secondary btn-xs"
                                     onclick="migrateStudents(<?= $t['id'] ?>, '<?= htmlspecialchars(addslashes($t['name'])) ?>')">
-                                Öğrenci Aktar
+                                Dönemsiz Kayıtları Bağla
                             </button>
                             <?php if (!$t['is_active']): ?>
                             <!-- Aktif Yap -->
@@ -163,7 +166,7 @@ function migrateStudents(id, name) {
     .then(r => r.json())
     .then(d => {
         btn.disabled    = false;
-        btn.textContent = 'Öğrenci Aktar';
+        btn.textContent = 'Dönemsiz Kayıtları Bağla';
         if (d.success) {
             alert('✅ ' + d.message);
             if (d.updated > 0) location.reload();
@@ -173,7 +176,7 @@ function migrateStudents(id, name) {
     })
     .catch(() => {
         btn.disabled    = false;
-        btn.textContent = 'Öğrenci Aktar';
+        btn.textContent = 'Dönemsiz Kayıtları Bağla';
         alert('❌ Sunucu hatası.');
     });
 }

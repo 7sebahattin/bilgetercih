@@ -106,6 +106,7 @@ require_once APP_ROOT . '/core/Router.php';
 require_once APP_ROOT . '/core/PanelController.php';
 require_once APP_ROOT . '/core/SmsService.php';
 require_once APP_ROOT . '/core/TermIsolation.php';
+require_once APP_ROOT . '/core/TermRollover.php';
 
 // ── Ortak Controller'lar (diğer controller'lar tarafından kullanılır) ──
 require_once APP_ROOT . '/app/panel/controllers/TermController.php';

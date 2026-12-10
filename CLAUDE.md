@@ -6,7 +6,7 @@ PHP 8+ & MySQL (PDO), çerçevesiz (Vanilla PHP + Vanilla CSS/JS), Chrome indiri
 
 - **Canlı Adres:** `https://bilgetercih.com` (Panel: `/panel`, Süper Admin: `/panel/super-admin`, Bursluluk: `/panel/bursluluk`)
 - **Depo:** `https://github.com/7sebahattin/bilgetercih` (`main`)
-- **Sürüm / SW Cache:** `v7` (`config/version.php` `APP_VERSION` ↔ `sw.js` `CACHE_NAME = 'bilgetercih-v7'`)
+- **Sürüm / SW Cache:** `v8` (`config/version.php` `APP_VERSION` ↔ `sw.js` `CACHE_NAME = 'bilgetercih-v8'`)
 
 ## Mimari & Dosya Haritası
 
@@ -20,7 +20,8 @@ PHP 8+ & MySQL (PDO), çerçevesiz (Vanilla PHP + Vanilla CSS/JS), Chrome indiri
 | Bursluluk Modülü | `core/BurslulukDatabase.php`, `app/models/BurslulukPublicModel.php`, `app/views/bursluluk.php`, `app/panel/controllers/BurslulukController.php`, `app/panel/views/bursluluk/*`, `assets/panel/css/bursluluk.css`, `assets/bursluluk/bilge.png` | Halka açık yeni dönem online başvuru & seans değiştirme ekranı (`/bursluluk`), panelde bağımsız yeni başvuru ve seans yoğunluk yönetimi (`/panel/bursluluk/basvurular`, Kart 7) ve mevcut bursluluk sonuç/görüşme modülü (`/panel/bursluluk/*`) |
 | Chrome PWA & Mobil UX | `manifest.json`, `offline.html`, `sw.js`, `assets/panel/js/pwa-install.js`, `assets/panel/js/panel.js`, `assets/panel/css/panel.css`, `assets/icons/*` | İndirilebilir standalone Chrome PWA (192/512 any & maskable + Apple 180 PNG ikonları), çevrimdışı sayfa, kurulum afişi, `window.btModal`, mobil-öncelikli `.bt-responsive-table` |
 | Dönem İzolasyonu (term_id) | `core/TermIsolation.php`, `app/panel/controllers/TermController.php`, `SuperAdminController.php` (migrasyon kartı `term_isolation`) | `classes`, `class_schedules`, `exams`, `expenses`, `assignments`, `attendance_sessions`, `bursluluk_applications` tablolarında nullable `term_id` + index; tarih/akademik yıl ile tekrar çalıştırılabilir backfill; yeni kayıtlar `TermIsolation::stamp()` ile damgalanır; okuma `TermIsolation::classScope()` (term_id → academic_year geri dönüşü) |
-| Test, CI & Deploy | `scripts/lint.php`, `scripts/smoke_test.php`, `scripts/test_all.php`, `.github/workflows/ci.yml`, `scripts/deploy_webhook.php`, `scripts/deploy.php`, `docs/DEPLOY_WORKFLOW.md` | DB gerektirmeyen 9 bölümlü otomatik test paketi (`test_all.php`), GitHub Actions PHP 8.3 + Node 22 CI, push webhook otomatik deploy; `scripts/` ve `docs/` web'e kapalı |
+| Dönem Geçiş Sihirbazı (Devir) | `app/panel/controllers/TermRolloverController.php`, `core/TermRollover.php`, `app/panel/views/admin/term_rollover.php`, `StudentController@lookupByTc/renewEnrollment`, `FinanceHelper::carryOverDebt()` | `/panel/admin/donem/{id}/devir`: önceki dönem şubelerini kopyalama (sınıf seviyesi +1 opsiyonu), öğrencileri toplu aktarma, 12. sınıfı Mezun yapma (taşı / pasife al); öğrenci ekranında TC ile kayıt yenileme (`/panel/ogrenci/tc-ara`, `/kayit-yenile`); yeni sözleşmede önceki dönemden devreden borç uyarısı. Kaynak dönem kayıtları silinmez |
+| Test, CI & Deploy | `scripts/lint.php`, `scripts/smoke_test.php`, `scripts/test_all.php`, `.github/workflows/ci.yml`, `scripts/deploy_webhook.php`, `scripts/deploy.php`, `docs/DEPLOY_WORKFLOW.md` | DB gerektirmeyen 10 bölümlü otomatik test paketi (`test_all.php`), GitHub Actions PHP 8.3 + Node 22 CI, push webhook otomatik deploy; `scripts/` ve `docs/` web'e kapalı |
 
 ## Veritabanları (Canlıda Korunur)
 

@@ -660,6 +660,132 @@ class StudentController extends PanelController
     }
 
     // ----------------------------------------------------------------
+    // TC İLE KAYIT YENİLEME (yeni dönemde kimlik/veli bilgisi baştan yazılmaz)
+    // ----------------------------------------------------------------
+
+    /** GET /panel/ogrenci/tc-ara?tc=... — TC ile mevcut öğrenciyi bul (AJAX). */
+    public function lookupByTc(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('students_read');
+        header('Content-Type: application/json; charset=utf-8');
+
+        $tc = preg_replace('/\D/', '', (string) $this->query('tc', ''));
+        if (strlen($tc) !== 11) {
+            echo json_encode(['found' => false]);
+            exit;
+        }
+
+        $db   = Database::getInstance()->getConnection();
+        $stmt = $db->prepare("
+            SELECT u.id, u.first_name, u.last_name, u.status, sp.school_grade
+            FROM users u
+            LEFT JOIN student_profiles sp ON sp.user_id = u.id
+            WHERE u.tc_no = ? AND u.role_id = 7 LIMIT 1
+        ");
+        $stmt->execute([$tc]);
+        $u = $stmt->fetch();
+        if (!$u) {
+            echo json_encode(['found' => false]);
+            exit;
+        }
+
+        $termId = (int) TermController::activeTermId();
+        $last = $db->prepare("
+            SELECT c.name AS class_name, t.name AS term_name
+            FROM class_enrollments ce
+            LEFT JOIN classes c ON c.id = ce.class_id
+            LEFT JOIN terms t   ON t.id = ce.term_id
+            WHERE ce.student_id = ?
+            ORDER BY ce.id DESC LIMIT 1
+        ");
+        $last->execute([$u['id']]);
+        $l = $last->fetch() ?: [];
+
+        $cur = $db->prepare("SELECT 1 FROM class_enrollments WHERE student_id = ? AND term_id = ? LIMIT 1");
+        $cur->execute([$u['id'], $termId]);
+
+        echo json_encode([
+            'found'       => true,
+            'id'          => (int) $u['id'],
+            'name'        => trim($u['first_name'] . ' ' . $u['last_name']),
+            'status'      => $u['status'],
+            'school_grade'=> $u['school_grade'],
+            'next_grade'  => TermRollover::nextGrade($u['school_grade']),
+            'last_class'  => $l['class_name'] ?? null,
+            'last_term'   => $l['term_name'] ?? null,
+            'term_id'     => $termId,
+            'term_name'   => TermController::activeTerm()['name'] ?? '',
+            'enrolled_in_term' => (bool) $cur->fetchColumn(),
+        ]);
+        exit;
+    }
+
+    /** POST /panel/ogrenci/{id}/kayit-yenile — mevcut öğrenciyi çalışılan döneme (şube ile) kaydet. */
+    public function renewEnrollment(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('students_update');
+        CSRF::verifyOrFail();
+
+        $id = (int) ($params['id'] ?? 0);
+        $db = Database::getInstance()->getConnection();
+
+        $stmt = $db->prepare("
+            SELECT u.id, u.first_name, u.last_name, u.status, sp.school_grade
+            FROM users u LEFT JOIN student_profiles sp ON sp.user_id = u.id
+            WHERE u.id = ? AND u.role_id = 7 LIMIT 1
+        ");
+        $stmt->execute([$id]);
+        $student = $stmt->fetch();
+        if (!$student) {
+            $this->flash('error', 'Öğrenci bulunamadı.');
+            $this->redirect('/panel/ogrenciler');
+        }
+
+        $termId  = (int) ($_POST['term_id'] ?? 0) ?: (int) TermController::activeTermId();
+        $classId = (int) ($_POST['class_id'] ?? 0);
+        $bump    = ($_POST['bump_grade'] ?? '0') === '1';
+        if (!$termId || TermController::termById($termId) === null) {
+            $this->flash('error', 'Geçerli bir dönem seçilmedi.');
+            $this->redirect('/panel/ogrenci/' . $id . '/duzenle');
+        }
+
+        $db->beginTransaction();
+        try {
+            $this->syncEnrollmentForTerm($db, $id, $classId, $termId);
+
+            $newGrade = $bump ? TermRollover::nextGrade($student['school_grade']) : null;
+            if ($newGrade !== null && $newGrade !== '' && $newGrade !== $student['school_grade']) {
+                $db->prepare("UPDATE student_profiles SET school_grade = ? WHERE user_id = ?")->execute([$newGrade, $id]);
+            }
+            if ($student['status'] !== 'active') {
+                $db->prepare("UPDATE users SET status = 'active' WHERE id = ? AND role_id = 7")->execute([$id]);
+            }
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            error_log('StudentController::renewEnrollment: ' . $e->getMessage());
+            $this->flash('error', 'Kayıt yenilenemedi: ' . $e->getMessage());
+            $this->redirect('/panel/ogrenci/' . $id . '/duzenle');
+        }
+
+        if (class_exists('AuditService')) {
+            AuditService::log('STUDENT_RENEW', 'students', 'user', $id, null, [
+                'term_id'    => $termId,
+                'class_id'   => $classId ?: null,
+                'bump_grade' => $bump,
+                'old_grade'  => $student['school_grade'],
+            ]);
+        }
+        $term = TermController::termById($termId);
+        $this->flash('success', "{$student['first_name']} {$student['last_name']} için '{$term['name']}' dönemi kaydı yenilendi. Bilgileri kontrol edip kaydedin.");
+        $this->redirect('/panel/ogrenci/' . $id . '/duzenle');
+    }
+
+    // ----------------------------------------------------------------
     // EXCEL — ÖRNEK ŞABLON İNDİR
     // ----------------------------------------------------------------
 

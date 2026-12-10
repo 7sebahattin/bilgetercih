@@ -79,6 +79,9 @@ Router::post('/panel/admin/donem/{id}/guncelle',         'TermController@update'
 Router::post('/panel/admin/donem/{id}/sil',              'TermController@delete',          ['auth', 'role:admin,yonetici']);
 Router::post('/panel/admin/donem/{id}/aktif',            'TermController@activate',        ['auth', 'role:admin,yonetici']);
 Router::post('/panel/admin/donem/{id}/ogrenci-ekle',     'TermController@migrateStudents', ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/admin/donem/{id}/devir',             'TermRolloverController@index',         ['auth', 'role:admin,yonetici']);
+Router::post('/panel/admin/donem/{id}/devir/subeler',     'TermRolloverController@copyClasses',   ['auth', 'role:admin,yonetici']);
+Router::post('/panel/admin/donem/{id}/devir/ogrenciler',  'TermRolloverController@carryStudents', ['auth', 'role:admin,yonetici']);
 Router::post('/panel/donem-degistir',                    'TermController@switchTerm',      ['auth']);
 
 // ================================================================
@@ -98,6 +101,8 @@ Router::get( '/panel/ogrenciler',               'StudentController@index',      
 Router::get( '/panel/ogrenci/yeni',             'StudentController@create',         ['auth', 'role:admin,yonetici']);
 Router::post('/panel/ogrenci/kaydet',           'StudentController@store',          ['auth', 'role:admin,yonetici']);
 Router::get( '/panel/ogrenci/veli-ara',         'StudentController@lookupGuardian', ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/ogrenci/tc-ara',           'StudentController@lookupByTc',     ['auth', 'role:admin,yonetici']);
+Router::post('/panel/ogrenci/{id}/kayit-yenile','StudentController@renewEnrollment',['auth', 'role:admin,yonetici']);
 Router::get( '/panel/ogrenci/{id}',             'StudentController@show',           ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
 Router::get( '/panel/ogrenci/{id}/duzenle',     'StudentController@edit',           ['auth', 'role:admin,yonetici']);
 Router::post('/panel/ogrenci/{id}/guncelle',    'StudentController@update',         ['auth', 'role:admin,yonetici']);

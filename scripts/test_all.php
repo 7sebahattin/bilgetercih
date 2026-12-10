@@ -4,7 +4,7 @@
  *
  * Kullanım: php scripts/test_all.php
  *
- * 9 modüler denetim bölümü:
+ * 10 modüler denetim bölümü:
  *   1. Router ↔ Controller Parite Testi
  *   2. Güvenlik & CSRF Denetimi
  *   3. 4+1 Portal & AuditService Birim Testleri
@@ -14,6 +14,7 @@
  *   7. JS Sözdizimi Kontrolü (Node varsa)
  *   8. Dönem (Sezon) Mantığı Testleri
  *   9. Dönem İzolasyonu (term_id) Migrasyonu
+ *  10. Dönem Geçiş Sihirbazı (Devir)
  */
 
 declare(strict_types=1);
@@ -37,6 +38,7 @@ require_once APP_ROOT . '/core/Portal.php';
 require_once APP_ROOT . '/core/AuditService.php';
 require_once APP_ROOT . '/core/FinanceHelper.php';
 require_once APP_ROOT . '/core/TermIsolation.php';
+require_once APP_ROOT . '/core/TermRollover.php';
 require_once APP_ROOT . '/core/Auth.php';
 require_once APP_ROOT . '/core/Router.php';
 require_once APP_ROOT . '/core/PanelController.php';
@@ -1031,6 +1033,100 @@ $runSection(9, 'Dönem İzolasyonu (term_id) Migrasyonu', function (): array {
     }
 
     return ['errors' => $errors, 'note' => '7 tablo backfill SQL + sahte şemada apply() idempotentliği + yazma noktaları doğrulandı'];
+});
+
+// =========================================================================
+// 10. Dönem Geçiş Sihirbazı (Devir) Testleri — DB gerektirmez
+// =========================================================================
+$runSection(10, 'Dönem Geçiş Sihirbazı (Devir)', function (): array {
+    $errors = [];
+
+    // Sınıf seviyesi
+    $grades = ['9' => '10', '10' => '11', '11' => '12', '12' => 'Mezun', '11. Sınıf' => '12. Sınıf', '12. Sınıf' => 'Mezun',
+               'Mezun' => 'Mezun', 'mezun' => 'Mezun', 'Hazırlık' => 'Hazırlık'];
+    foreach ($grades as $in => $out) {
+        $in = (string) $in; // sayısal dizi anahtarları PHP'de int'e dönüşür
+        if (TermRollover::nextGrade($in) !== $out) {
+            $errors[] = "nextGrade('{$in}') = '" . TermRollover::nextGrade($in) . "', beklenen '{$out}'.";
+        }
+    }
+    if (TermRollover::nextGrade(null) !== null || TermRollover::nextGrade('') !== '') {
+        $errors[] = 'nextGrade(null/boş) değeri değiştirmemeli.';
+    }
+    if (!TermRollover::isFinalGrade('12') || !TermRollover::isFinalGrade('12. Sınıf') || TermRollover::isFinalGrade('11') || TermRollover::isFinalGrade('Mezun')) {
+        $errors[] = 'isFinalGrade yalnızca 12. sınıfı yakalamalı.';
+    }
+
+    // Şube adı
+    $names = [['9-A', true, '10-A'], ['11-B', true, '12-B'], ['12-A', true, null], ['12-A', false, '12-A'],
+              ['10 Say 1', true, '11 Say 1'], ['Sayısal', true, 'Sayısal'], ['  ', true, null]];
+    foreach ($names as [$n, $bump, $exp]) {
+        $got = TermRollover::targetClassName($n, $bump);
+        if ($got !== $exp) {
+            $errors[] = "targetClassName('{$n}', " . ($bump ? 'true' : 'false') . ") = " . var_export($got, true) . ", beklenen " . var_export($exp, true) . '.';
+        }
+    }
+
+    // Devir kararı
+    $d = TermRollover::decide('12', true, 'mezun');
+    if (!$d['carry'] || $d['new_grade'] !== 'Mezun' || !$d['graduate'] || $d['deactivate']) {
+        $errors[] = '12. sınıf + mezun politikası: Mezun olarak taşınmalı.';
+    }
+    $d = TermRollover::decide('12', true, 'pasif');
+    if ($d['carry'] || $d['new_grade'] !== 'Mezun' || !$d['deactivate']) {
+        $errors[] = '12. sınıf + pasif politikası: taşınmamalı, Mezun + pasif olmalı.';
+    }
+    $d = TermRollover::decide('10', true, 'pasif');
+    if (!$d['carry'] || $d['new_grade'] !== '11' || $d['graduate'] || $d['deactivate']) {
+        $errors[] = '10. sınıf öğrencisi her politikada 11. sınıfa taşınmalı.';
+    }
+    $d = TermRollover::decide('12', false, 'mezun');
+    if (!$d['carry'] || $d['new_grade'] !== '12') {
+        $errors[] = 'Seviye yükseltme kapalıyken sınıf değişmemeli.';
+    }
+
+    // Statik denetimler: yazma uçları, rotalar, kayıt yenileme, devreden bakiye
+    $roll = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/TermRolloverController.php');
+    foreach (['CSRF::verifyOrFail()', 'beginTransaction', 'rollBack', 'TermIsolation::stamp', "AuditService::log('TERM_ROLLOVER_STUDENTS'",
+              'NOT EXISTS', 'requireRole'] as $needle) {
+        if (!str_contains($roll, $needle)) {
+            $errors[] = "TermRolloverController: '{$needle}' eksik.";
+        }
+    }
+    if (preg_match('/DELETE\s+FROM/i', $roll)) {
+        $errors[] = 'TermRolloverController hiçbir kaydı silmemeli (kaynak dönem arşivde kalır).';
+    }
+    $routes = (string) file_get_contents(APP_ROOT . '/config/routes.php');
+    foreach (["'/panel/admin/donem/{id}/devir'", "'/panel/admin/donem/{id}/devir/subeler'", "'/panel/admin/donem/{id}/devir/ogrenciler'",
+              "'/panel/ogrenci/tc-ara'", "'/panel/ogrenci/{id}/kayit-yenile'"] as $r) {
+        if (!str_contains($routes, $r)) {
+            $errors[] = "Rota eksik: {$r}";
+        }
+    }
+    $tcPos = strpos($routes, "'/panel/ogrenci/tc-ara'");
+    $idPos = strpos($routes, "'/panel/ogrenci/{id}'");
+    if ($tcPos === false || $idPos === false || $tcPos > $idPos) {
+        $errors[] = "'/panel/ogrenci/tc-ara' rotası '/panel/ogrenci/{id}' rotasından ÖNCE tanımlanmalı.";
+    }
+    if (!str_contains((string) file_get_contents(APP_ROOT . '/app/panel/controllers/StudentController.php'), 'function renewEnrollment')) {
+        $errors[] = 'StudentController::renewEnrollment eksik.';
+    }
+    if (!str_contains((string) file_get_contents(APP_ROOT . '/app/panel/controllers/ContractController.php'), 'carryOverDebt')) {
+        $errors[] = 'ContractController::create devreden borcu göstermeli.';
+    }
+
+    // FinanceHelper::carryOverDebt — dönem yoksa/öğrenci yoksa boş; sorgu parametreleri doğru
+    $pdo = new FakeSchemaPDO();
+    $e = FinanceHelper::carryOverDebt($pdo, 5, null);
+    if ($e['total'] !== 0.0 || $e['count'] !== 0 || $e['terms'] !== []) {
+        $errors[] = 'carryOverDebt(termId=null) boş dönmeli.';
+    }
+    $q = file_get_contents(APP_ROOT . '/core/FinanceHelper.php');
+    if (!str_contains($q, "ct.term_id IS NULL OR ct.term_id <> ?") || !str_contains($q, "ct.status <> 'cancelled'")) {
+        $errors[] = 'carryOverDebt: iptal sözleşmeleri hariç tutup dönemsiz eski sözleşmeleri dahil etmeli.';
+    }
+
+    return ['errors' => $errors, 'note' => 'sınıf/şube/mezun kuralları + yazma ucu güvenliği + rotalar + devreden bakiye doğrulandı'];
 });
 
 // =========================================================================

@@ -109,6 +109,24 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
                     <input type="text" name="tc_no" class="form-control <?= isset($errors['tc_no']) ? 'is-error' : '' ?>"
                            value="<?= $val('tc_no') ?>" maxlength="11" pattern="\d{11}" inputmode="numeric" required>
                     <?= $err('tc_no') ?>
+                    <?php if (!$isEdit): ?>
+                    <!-- TC ile kayıt yenileme: kayıtlı öğrenci bulunursa kimlik/veli bilgisi yeniden yazılmadan yeni döneme bağlanır -->
+                    <div id="tcRenewBox" style="display:none;margin-top:.5rem;padding:.75rem;border:1px solid #bfdbfe;background:#eff6ff;border-radius:8px;font-size:.85rem">
+                        <div id="tcRenewMsg" style="margin-bottom:.5rem"></div>
+                        <div class="d-flex" style="gap:.5rem;flex-wrap:wrap;align-items:center">
+                            <select name="class_id" form="tcRenewForm" class="form-control form-control-sm" style="max-width:200px">
+                                <option value="0">Şube seçmeden</option>
+                                <?php foreach ($classes as $c): ?>
+                                <option value="<?= (int) $c['id'] ?>"><?= htmlspecialchars($c['name']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <label style="display:flex;align-items:center;gap:.25rem;margin:0">
+                                <input type="checkbox" name="bump_grade" value="1" form="tcRenewForm" checked> Sınıf seviyesini +1 yükselt
+                            </label>
+                            <button type="submit" form="tcRenewForm" class="btn btn-primary btn-sm" id="tcRenewBtn">Bu Döneme Kaydı Yenile</button>
+                        </div>
+                    </div>
+                    <?php endif; ?>
                 </div>
                 <div class="form-group">
                     <label class="form-label">Telefon <?= $req ?></label>
@@ -392,6 +410,13 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
 
 </div><!-- /#sfp -->
 
+<?php if (!$isEdit): ?>
+<form id="tcRenewForm" method="POST" action="" style="display:none">
+    <?= CSRF::field() ?>
+    <input type="hidden" name="term_id" value="<?= (int) $selTermId ?>">
+</form>
+<?php endif; ?>
+
 <script>
 const BASE     = '<?= $base ?>';
 const CSRF_TOK = document.querySelector('meta[name="csrf-token"]')?.content || '';
@@ -539,4 +564,45 @@ if (EXISTING_GUARDIANS.length > 0) {
     addGuardianCard({ is_primary: 1 });
 }
 
+
+// ── TC ile kayıt yenileme ────────────────────────────────────────
+(function () {
+    const tcInput = document.querySelector('input[name="tc_no"]');
+    const box     = document.getElementById('tcRenewBox');
+    const form    = document.getElementById('tcRenewForm');
+    if (!tcInput || !box || !form) return;
+    let timer = null;
+
+    async function lookup() {
+        const tc = tcInput.value.replace(/\D/g, '');
+        if (tc.length !== 11) { box.style.display = 'none'; return; }
+        try {
+            const r = await fetch(BASE + '/panel/ogrenci/tc-ara?tc=' + encodeURIComponent(tc), {
+                headers: { 'X-Requested-With': 'XMLHttpRequest' }
+            });
+            const d = await r.json();
+            if (!d.found) { box.style.display = 'none'; return; }
+
+            const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+            let html = '<strong>' + esc(d.name) + '</strong> sistemde kayıtlı'
+                     + (d.last_term ? ' (son kayıt: ' + esc(d.last_term) + (d.last_class ? ' · ' + esc(d.last_class) : '') + ')' : '')
+                     + '.';
+            if (d.school_grade) html += ' Sınıf: ' + esc(d.school_grade) + (d.next_grade && d.next_grade !== d.school_grade ? ' → ' + esc(d.next_grade) : '') + '.';
+            const btn = document.getElementById('tcRenewBtn');
+            if (d.enrolled_in_term) {
+                html += '<br><span style="color:#b45309">Bu öğrenci <strong>' + esc(d.term_name) + '</strong> döneminde zaten kayıtlı; yeni kayıt açmak yerine düzenleyebilirsiniz.</span>';
+                btn.textContent = 'Şube / Dönem Kaydını Güncelle';
+            } else {
+                html += '<br>Yeni kayıt açmak yerine <strong>' + esc(d.term_name) + '</strong> dönemine kaydını yenileyin; kimlik ve veli bilgileri yeniden yazılmaz.';
+                btn.textContent = 'Bu Döneme Kaydı Yenile';
+            }
+            document.getElementById('tcRenewMsg').innerHTML = html;
+            form.action = BASE + '/panel/ogrenci/' + d.id + '/kayit-yenile';
+            box.style.display = 'block';
+        } catch (e) { box.style.display = 'none'; }
+    }
+    tcInput.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(lookup, 350); });
+    tcInput.addEventListener('blur', lookup);
+    if (tcInput.value.replace(/\D/g, '').length === 11) lookup();
+})();
 </script>

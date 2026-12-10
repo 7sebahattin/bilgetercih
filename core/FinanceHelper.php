@@ -81,4 +81,49 @@ class FinanceHelper
 
         return $map[$key] ?? $trimmed;
     }
+
+    /**
+     * Önceki dönemlerden devreden (ödenmemiş) borç.
+     * $termId dışındaki dönemlerin (ve dönemsiz eski sözleşmelerin) bekleyen/gecikmiş/kısmi taksitlerinin kalan tutarı.
+     * $termId null ise tüm sözleşmeler "önceki" sayılmaz → boş sonuç.
+     *
+     * @return array{total:float,count:int,terms:array<int,array{term_id:?int,term_name:string,total:float,count:int}>}
+     */
+    public static function carryOverDebt(\PDO $db, int $studentId, ?int $termId): array
+    {
+        $empty = ['total' => 0.0, 'count' => 0, 'terms' => []];
+        if ($studentId <= 0 || !$termId) {
+            return $empty;
+        }
+        $stmt = $db->prepare("
+            SELECT ct.term_id, COALESCE(t.name, 'Dönemsiz (eski kayıt)') AS term_name,
+                   COUNT(i.id) AS cnt,
+                   COALESCE(SUM(GREATEST(0, i.amount - COALESCE(i.paid_amount, 0))), 0) AS remaining
+            FROM installments i
+            JOIN contracts ct ON ct.id = i.contract_id
+            LEFT JOIN terms t ON t.id = ct.term_id
+            WHERE i.student_id = ?
+              AND ct.status <> 'cancelled'
+              AND i.status IN ('pending', 'overdue', 'partial')
+              AND (ct.term_id IS NULL OR ct.term_id <> ?)
+            GROUP BY ct.term_id, term_name
+            HAVING remaining > 0
+            ORDER BY MIN(i.due_date)
+        ");
+        $stmt->execute([$studentId, $termId]);
+        $out = $empty;
+        foreach ($stmt->fetchAll() as $r) {
+            $row = [
+                'term_id'   => $r['term_id'] !== null ? (int) $r['term_id'] : null,
+                'term_name' => (string) $r['term_name'],
+                'total'     => round((float) $r['remaining'], 2),
+                'count'     => (int) $r['cnt'],
+            ];
+            $out['terms'][] = $row;
+            $out['total']  += $row['total'];
+            $out['count']  += $row['count'];
+        }
+        $out['total'] = round($out['total'], 2);
+        return $out;
+    }
 }

@@ -135,6 +135,8 @@ class ContractController extends PanelController
             'page_title' => 'Yeni Sözleşme',
             'student'    => $student,
             'classes'    => $classes,
+            // Önceki dönemlerden devreden borç (silinmez; yeni sözleşmede uyarı olarak gösterilir)
+            'carryOver'  => FinanceHelper::carryOverDebt($db, $studentId, TermController::activeTermId()),
             'errors'     => $_SESSION['form_errors'] ?? [],
             'old'        => $_SESSION['form_old'] ?? [],
         ]);
