@@ -64,22 +64,17 @@ function get_navigation(string $role, ?string $portalType = null): array
             [
                 'section' => 'Sistem',
                 'items'   => [
-                    ['label' => 'Kontrol Kulesi',       'url' => '/panel/super-admin',           'icon' => 'shield',   'exact' => true],
-                    ['label' => 'Loglar & Denetim',     'url' => '/panel/super-admin/loglar',    'icon' => 'log'],
-                    ['label' => 'Sistem Sağlığı',       'url' => '/panel/super-admin/saglik',    'icon' => 'activity'],
-                    ['label' => 'Sistem Ayarları',      'url' => '/panel/super-admin/ayarlar',   'icon' => 'settings'],
-                    ['label' => 'Migrasyon Merkezi',    'url' => '/panel/super-admin/migrasyon', 'icon' => 'database'],
-                    ['label' => 'Veritabanı Yedek',     'url' => '/panel/super-admin/yedek',     'icon' => 'server'],
-                    ['label' => 'Çöp Kutusu',           'url' => '/panel/super-admin/cop',       'icon' => 'trash'],
-                    ['label' => 'Geri Bildirimler',     'url' => '/panel/super-admin/geribildirimler', 'icon' => 'message'],
-                ],
-            ],
-            [
-                'section' => 'Kullanıcı & Erişim',
-                'items'   => [
+                    ['label' => 'Kontrol Kulesi',       'url' => '/panel/super-admin',              'icon' => 'shield',   'exact' => true],
                     ['label' => 'Kullanıcılar',         'url' => '/panel/super-admin/kullanicilar', 'icon' => 'users'],
                     ['label' => 'Roller & Yetkiler',    'url' => '/panel/super-admin/roller',       'icon' => 'shield'],
                     ['label' => 'Oturumlar & Taklit',   'url' => '/panel/super-admin/oturumlar',    'icon' => 'activity'],
+                    ['label' => 'Loglar & Denetim',     'url' => '/panel/super-admin/loglar',       'icon' => 'log'],
+                    ['label' => 'Sistem Sağlığı',       'url' => '/panel/super-admin/saglik',       'icon' => 'activity'],
+                    ['label' => 'Sistem Ayarları',      'url' => '/panel/super-admin/ayarlar',      'icon' => 'settings'],
+                    ['label' => 'Migrasyon Merkezi',    'url' => '/panel/super-admin/migrasyon',    'icon' => 'database'],
+                    ['label' => 'Veritabanı Yedek',     'url' => '/panel/super-admin/yedek',        'icon' => 'server'],
+                    ['label' => 'Çöp Kutusu',           'url' => '/panel/super-admin/cop',          'icon' => 'trash'],
+                    ['label' => 'Geri Bildirimler',     'url' => '/panel/super-admin/geribildirimler', 'icon' => 'message'],
                 ],
             ],
             [

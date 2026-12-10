@@ -1770,8 +1770,20 @@ $runSection(14, 'Roller, Yetkiler & Kullanıcılar (v14)', function (): array {
     }
     $nav = get_navigation('admin');
     $secs = array_column($nav, 'section');
-    if (in_array('Genel', $secs, true) || !in_array('Sistem', $secs, true) || !in_array('Kullanıcı & Erişim', $secs, true)) {
-        $errors[] = "admin navigasyonu: 'Genel' bölümü kalkmalı; 'Sistem' ve 'Kullanıcı & Erişim' bölümleri olmalı (" . implode(', ', $secs) . ').';
+    if (in_array('Genel', $secs, true) || in_array('Kullanıcı & Erişim', $secs, true) || !in_array('Sistem', $secs, true)) {
+        $errors[] = "admin navigasyonu: 'Genel' ve 'Kullanıcı & Erişim' bölümleri kalkmalı; tümü 'Sistem' altında olmalı (" . implode(', ', $secs) . ').';
+    }
+    $sistemItems = [];
+    foreach ($nav as $sec) {
+        if (($sec['section'] ?? '') === 'Sistem') {
+            $sistemItems = array_column($sec['items'] ?? [], 'url');
+            break;
+        }
+    }
+    foreach (['/panel/super-admin/kullanicilar', '/panel/super-admin/roller', '/panel/super-admin/oturumlar'] as $reqUrl) {
+        if (!in_array($reqUrl, $sistemItems, true)) {
+            $errors[] = "admin 'Sistem' bölümü '{$reqUrl}' öğesini içermeli.";
+        }
     }
     $kn = get_navigation('kurucu');
     if (empty($kn) || strpos(json_encode($kn, JSON_UNESCAPED_SLASHES), '/panel/kurucu') === false) {
