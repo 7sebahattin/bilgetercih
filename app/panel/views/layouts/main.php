@@ -76,11 +76,11 @@ $base = defined('APP_BASE') ? APP_BASE : '';
     <meta name="csrf-token" content="<?= CSRF::token() ?>">
     <title><?= htmlspecialchars($pageTitle) ?> — Bilge Tercih</title>
     <!-- Favicon & PWA Icons -->
-    <link rel="icon" type="image/png" href="<?= $base ?>/assets/icons/icon-192.png">
-    <link rel="shortcut icon" type="image/png" href="<?= $base ?>/assets/icons/icon-192.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="<?= $base ?>/assets/icons/apple-touch-icon-180.png">
+    <link rel="icon" type="image/png" href="<?= $base ?>/assets/icons/icon-192.png?v=2">
+    <link rel="shortcut icon" type="image/png" href="<?= $base ?>/assets/icons/icon-192.png?v=2">
+    <link rel="apple-touch-icon" sizes="180x180" href="<?= $base ?>/assets/icons/apple-touch-icon-180.png?v=2">
     <!-- PWA Manifest -->
-    <link rel="manifest" href="<?= $base ?>/manifest.json">
+    <link rel="manifest" href="<?= $base ?>/manifest.json?v=2">
     <!-- Panel CSS -->
     <link rel="stylesheet" href="<?= $base ?>/assets/panel/css/panel.css?v=<?= filemtime(APP_ROOT . '/assets/panel/css/panel.css') ?>">
     <!-- Sayfa özel CSS varsa -->

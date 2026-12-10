@@ -321,7 +321,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -338,6 +338,7 @@ class SuperAdminController extends PanelController
                 'soft_delete'            => $this->applySoftDeleteMigration($db),
                 'attendance_sms_setting' => $this->applyAttendanceSmsSettingMigration($db),
                 'etut_system'            => $this->applyEtutSystemMigration($db),
+                'bursluluk_applications' => $this->applyBurslulukApplicationsMigration($db),
             };
 
             $this->audit('MIGRATION_RUN', 'super_admin', $cardKey, null, null, [
@@ -985,6 +986,24 @@ class SuperAdminController extends PanelController
             ? 'etut_slots ve etut_bookings tabloları veritabanında mevcut.'
             : 'Eksik tablolar: ' . implode(', ', $etutMissing);
 
+        // 7. bursluluk_applications
+        $hasBursApps   = $this->tableExists($db, 'bursluluk_applications');
+        $bursOpenKey   = false;
+        try {
+            $bStmt = $db->prepare("SELECT COUNT(*) FROM system_settings WHERE setting_key = 'bursluluk_applications_open'");
+            $bStmt->execute();
+            $bursOpenKey = ((int) $bStmt->fetchColumn() > 0);
+        } catch (\Throwable $e) {
+            $bursOpenKey = false;
+        }
+        $bursAppsApplied = $hasBursApps && $bursOpenKey;
+        $bursAppsMissing = [];
+        if (!$hasBursApps) $bursAppsMissing[] = 'bursluluk_applications tablosu';
+        if (!$bursOpenKey) $bursAppsMissing[] = 'system_settings bursluluk ayarları';
+        $bursAppsDetail = $bursAppsApplied
+            ? 'bursluluk_applications tablosu ve sınav başvuru ayarları hazır.'
+            : 'Eksik: ' . implode(', ', $bursAppsMissing);
+
         return [
             [
                 'key'         => 'portal_roles',
@@ -1027,6 +1046,13 @@ class SuperAdminController extends PanelController
                 'description' => 'Birebir ve etüt randevu modülü için etut_slots ile etut_bookings tablolarını idempotent (CREATE TABLE IF NOT EXISTS) olarak oluşturur.',
                 'applied'     => $etutApplied,
                 'detail'      => $etutDetail,
+            ],
+            [
+                'key'         => 'bursluluk_applications',
+                'title'       => 'Online Bursluluk Başvuru Sistemi (/bursluluk)',
+                'description' => 'bilgetercih.com/bursluluk halka açık başvuru ekranı ve panel eşleştirme modülü için bursluluk_applications tablosunu ve sınav ayarlarını oluşturur.',
+                'applied'     => $bursAppsApplied,
+                'detail'      => $bursAppsDetail,
             ],
         ];
     }
@@ -1254,6 +1280,132 @@ class SuperAdminController extends PanelController
         return !empty($created)
             ? 'Oluşturulan tablolar: ' . implode(', ', $created) . '.'
             : 'etut_slots ve etut_bookings tabloları zaten mevcut.';
+    }
+
+    private function applyBurslulukApplicationsMigration(PDO $db): string
+    {
+        $hadTable = $this->tableExists($db, 'bursluluk_applications');
+
+        $db->exec("
+            CREATE TABLE IF NOT EXISTS `bursluluk_applications` (
+                `id` INT AUTO_INCREMENT PRIMARY KEY,
+                `application_no` VARCHAR(24) NOT NULL UNIQUE,
+                `ad_soyad` VARCHAR(150) NOT NULL,
+                `tc_no` VARCHAR(11) NOT NULL,
+                `sinif` VARCHAR(20) NOT NULL,
+                `okul_adi` VARCHAR(150) NOT NULL,
+                `ogrenci_telefon` VARCHAR(25) NOT NULL,
+                `veli_ad_soyad` VARCHAR(150) NOT NULL,
+                `veli_telefon` VARCHAR(25) NOT NULL,
+                `seans` VARCHAR(120) NOT NULL,
+                `notlar` TEXT NULL,
+                `kvkk_onay` TINYINT(1) NOT NULL DEFAULT 1,
+                `status` ENUM('yeni','onaylandi','sinava_girdi','iptal') NOT NULL DEFAULT 'yeni',
+                `ip_address` VARCHAR(45) NULL,
+                `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX `idx_ba_sinif` (`sinif`),
+                INDEX `idx_ba_seans` (`seans`),
+                INDEX `idx_ba_status` (`status`),
+                INDEX `idx_ba_veli_tel` (`veli_telefon`),
+                INDEX `idx_ba_tc` (`tc_no`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        $defaults = [
+            [
+                'setting_key'   => 'bursluluk_applications_open',
+                'setting_value' => '1',
+                'setting_group' => 'bursluluk',
+                'label'         => 'Bursluluk Başvuruları Açık',
+                'description'   => 'bilgetercih.com/bursluluk üzerinden online başvuru alımını açar/kapatır (1=Açık, 0=Kapalı).',
+                'input_type'    => 'checkbox',
+                'is_secret'     => 0,
+            ],
+            [
+                'setting_key'   => 'bursluluk_exam_title',
+                'setting_value' => 'Bilge Tercih Ücretsiz Bursluluk Sınavı',
+                'setting_group' => 'bursluluk',
+                'label'         => 'Bursluluk Sınavı Başlığı',
+                'description'   => 'Başvuru sayfası ve sınav giriş belgesinde görünen başlık.',
+                'input_type'    => 'text',
+                'is_secret'     => 0,
+            ],
+            [
+                'setting_key'   => 'bursluluk_exam_date',
+                'setting_value' => 'Sınav 2 gün boyunca 4 seansta yapılacaktır. Size en uygun gün ve seansı seçebilirsiniz.',
+                'setting_group' => 'bursluluk',
+                'label'         => 'Bursluluk Sınavı Tarih / Bilgilendirme',
+                'description'   => 'Başvuru ekranında öne çıkarılan tarih veya duyuru metni.',
+                'input_type'    => 'text',
+                'is_secret'     => 0,
+            ],
+            [
+                'setting_key'   => 'bursluluk_application_deadline',
+                'setting_value' => '',
+                'setting_group' => 'bursluluk',
+                'label'         => 'Son Başvuru ve Seans Değiştirme Tarihi',
+                'description'   => 'Boş bırakılırsa manuel kapatılana kadar açık kalır (YYYY-MM-DD HH:MM).',
+                'input_type'    => 'text',
+                'is_secret'     => 0,
+            ],
+            [
+                'setting_key'   => 'bursluluk_exam_sessions',
+                'setting_value' => "1. Gün — Cumartesi 10:00 (1. Seans)\n1. Gün — Cumartesi 14:00 (2. Seans)\n2. Gün — Pazar 10:00 (3. Seans)\n2. Gün — Pazar 14:00 (4. Seans)",
+                'setting_group' => 'bursluluk',
+                'label'         => 'Sınav Günleri ve Seansları (Her satır bir seans)',
+                'description'   => 'Başvuru formunda ve seans değişikliğinde sunulan oturumlar. Yoğunluğa göre yeni satır ekleyerek ek seans açabilirsiniz.',
+                'input_type'    => 'textarea',
+                'is_secret'     => 0,
+            ],
+            [
+                'setting_key'   => 'bursluluk_exam_note',
+                'setting_value' => 'Sınav ücretsizdir. Sınav saatinden en az 20 dakika önce kimlik belgeniz ve sınav giriş kartınızla kurumumuzda hazır bulunmanız rica olunur.',
+                'setting_group' => 'bursluluk',
+                'label'         => 'Sınav Giriş Belgesi Notu',
+                'description'   => 'Başvuru sonrası oluşan sınav giriş kartında yer alan bilgilendirme metni.',
+                'input_type'    => 'textarea',
+                'is_secret'     => 0,
+            ],
+        ];
+
+        $cols  = $this->getTableColumns($db, 'system_settings');
+        $added = 0;
+        if (!empty($cols)) {
+            $chkStmt = $db->prepare("SELECT COUNT(*) FROM system_settings WHERE setting_key = ?");
+            foreach ($defaults as $row) {
+                $chkStmt->execute([$row['setting_key']]);
+                if ((int) $chkStmt->fetchColumn() > 0) {
+                    continue;
+                }
+                $insertCols = [];
+                $insertVals = [];
+                foreach ($row as $col => $val) {
+                    if (in_array($col, $cols, true)) {
+                        $insertCols[] = "`{$col}`";
+                        $insertVals[] = $val;
+                    }
+                }
+                if (!empty($insertCols)) {
+                    $placeholders = implode(', ', array_fill(0, count($insertCols), '?'));
+                    $sql = 'INSERT IGNORE INTO system_settings (' . implode(', ', $insertCols) . ") VALUES ({$placeholders})";
+                    $db->prepare($sql)->execute($insertVals);
+                    $added++;
+                }
+            }
+        }
+
+        $parts = [];
+        if (!$hadTable) {
+            $parts[] = 'bursluluk_applications tablosu oluşturuldu';
+        }
+        if ($added > 0) {
+            $parts[] = "{$added} bursluluk ayarı eklendi";
+        }
+
+        return !empty($parts)
+            ? implode(', ', $parts) . '.'
+            : 'bursluluk_applications tablosu ve ayarları zaten güncel.';
     }
 
     private function permissionCatalog(): array
