@@ -102,6 +102,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'items'   => [
                     ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',              'icon' => 'bursluluk', 'exact' => true],
                     ['label' => 'Online Başvurular','url' => '/panel/bursluluk/basvurular',   'icon' => 'log'],
+                    ['label' => 'Kurum İçi Öğrenci Ekle/Düzenle', 'url' => '/panel/bursluluk/kurum-ogrencileri', 'icon' => 'users'],
                     ['label' => 'Sınav Salonları',  'url' => '/panel/bursluluk/salonlar',     'icon' => 'class'],
                     ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',          'icon' => 'users'],
                     ['label' => 'Öğrenci Listesi',  'url' => '/panel/bursluluk/ogrenciler',   'icon' => 'class'],
@@ -161,6 +162,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'items'   => [
                     ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',              'icon' => 'bursluluk', 'exact' => true],
                     ['label' => 'Online Başvurular','url' => '/panel/bursluluk/basvurular',   'icon' => 'log'],
+                    ['label' => 'Kurum İçi Öğrenci Ekle/Düzenle', 'url' => '/panel/bursluluk/kurum-ogrencileri', 'icon' => 'users'],
                     ['label' => 'Sınav Salonları',  'url' => '/panel/bursluluk/salonlar',     'icon' => 'class'],
                     ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',          'icon' => 'users'],
                     ['label' => 'Öğrenci Listesi',  'url' => '/panel/bursluluk/ogrenciler',   'icon' => 'class'],
@@ -400,6 +402,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                     'items'   => [
                         ['label' => 'Bursluluk Özet',    'url' => '/panel/bursluluk',               'icon' => 'bursluluk', 'exact' => true],
                         ['label' => 'Online Başvurular', 'url' => '/panel/bursluluk/basvurular',    'icon' => 'log'],
+                        ['label' => 'Kurum İçi Öğrenci Ekle/Düzenle', 'url' => '/panel/bursluluk/kurum-ogrencileri', 'icon' => 'users'],
                         ['label' => 'Sınav Salonları',   'url' => '/panel/bursluluk/salonlar',      'icon' => 'class'],
                         ['label' => 'Öğrenci Bul',       'url' => '/panel/bursluluk/ara',           'icon' => 'users'],
                         ['label' => 'Öğrenci Listesi',   'url' => '/panel/bursluluk/ogrenciler',    'icon' => 'class'],

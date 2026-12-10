@@ -8,5 +8,5 @@
  */
 
 if (!defined('APP_VERSION')) {
-    define('APP_VERSION', 'v11');
+    define('APP_VERSION', 'v12');
 }

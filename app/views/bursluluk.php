@@ -686,7 +686,22 @@ $statusBadge = static function (string $status): array {
                 . "Öğrenci: " . ($app['ad_soyad'] ?? '') . " (" . ($app['sinif'] ?? '') . ")\n"
                 . "Seans: " . $curSeans
             );
-            $canChangeSession = $canApply && !in_array((string) ($app['status'] ?? ''), ['iptal', 'sinava_girdi'], true) && !empty($sessions);
+            $isInternal = !empty($app['is_internal']);
+            // Kurum öğrencisi: seansı kurum atar. Henüz atanmadıysa giriş kartı yerine bilgilendirme gösterilir.
+            if ($isInternal && trim($curSeans) === '') {
+                ?>
+                <div class="btb-alert btb-alert-info btb-no-print" style="margin:0 0 18px;padding:22px;text-align:center">
+                    <div style="font-size:2rem;margin-bottom:6px">🎓</div>
+                    <strong style="font-size:1.05rem"><?= htmlspecialchars((string) ($app['ad_soyad'] ?? '')) ?></strong>
+                    <p style="margin:10px 0 0;color:#334155;line-height:1.6"><?= htmlspecialchars(BurslulukInternal::PENDING_NOTICE) ?></p>
+                    <div style="margin-top:14px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+                        <a href="tel:05538275107" class="btb-btn btb-btn-navy">📞 0553 827 51 07</a>
+                    </div>
+                </div>
+                <?php
+                return;
+            }
+            $canChangeSession = !$isInternal && $canApply && !in_array((string) ($app['status'] ?? ''), ['iptal', 'sinava_girdi'], true) && !empty($sessions);
             $uid = preg_replace('/[^A-Za-z0-9]/', '', $appNo);
             ?>
             <div class="btb-ticket">
@@ -826,6 +841,10 @@ $statusBadge = static function (string $status): array {
                                 </button>
                             </form>
                         </div>
+                    <?php elseif ($isInternal): ?>
+                        <div class="btb-alert btb-alert-info btb-no-print" style="margin-top:16px;margin-bottom:0;font-size:0.86rem">
+                            🎓 <?= htmlspecialchars(BurslulukInternal::FIXED_NOTICE) ?>
+                        </div>
                     <?php elseif (!$canApply): ?>
                         <div class="btb-alert btb-alert-info btb-no-print" style="margin-top:16px;margin-bottom:0;font-size:0.86rem">
                             🔒 Başvuru süresi sona erdiği için online seans değişikliği kapanmıştır. Acil seans değişikliği için <strong>0553 827 51 07</strong> numarasından bize ulaşabilirsiniz.
@@ -923,6 +942,10 @@ $statusBadge = static function (string $status): array {
                                 </div>
                             </div>
                         <?php else: ?>
+                            <div class="btb-alert btb-alert-info" style="font-size:0.86rem;margin-bottom:14px">
+                                🎓 <strong>Bilge Tercih öğrencisi misiniz?</strong> Kurum öğrencilerinin gün ve seansı kurumumuz tarafından belirlenir; bu formu doldurmanız gerekmez.
+                                «Başvuru Sorgula» sekmesinden TC Kimlik No ve kayıtlı telefonunuzla giriş kartınızı alabilirsiniz.
+                            </div>
                             <form method="POST" action="<?= htmlspecialchars($b) ?>/bursluluk" id="btbApplyForm">
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                                 <input type="hidden" name="form_action" value="apply">
