@@ -8,7 +8,15 @@ $hasActions = $canUpdate || $canDelete;
 <div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
     <div>
         <h1 style="font-size:1.375rem;font-weight:700;margin:0">Giderler</h1>
-        <div class="text-sm text-muted"><?= $total ?> kayıt</div>
+        <div class="text-sm text-muted"><?= $total ?> kayıt
+            <?php if (!empty($termRange)): ?>
+                · <strong><?= htmlspecialchars($termName) ?></strong> dönemi
+                (<?= date('d.m.Y', strtotime($termRange[0])) ?> – <?= date('d.m.Y', strtotime($termRange[1])) ?>)
+                · <a href="<?= $base ?>/panel/giderler?tum=1">Tüm dönemleri göster</a>
+            <?php else: ?>
+                · Tüm dönemler · <a href="<?= $base ?>/panel/giderler">Seçili döneme dön</a>
+            <?php endif; ?>
+        </div>
     </div>
     <?php if ($canCreate): ?>
     <button class="btn btn-primary" data-modal-open="addExpenseModal">
@@ -148,7 +156,7 @@ $hasActions = $canUpdate || $canDelete;
         <div class="text-sm text-muted">Sayfa <?= $page ?> / <?= $totalPages ?></div>
         <div class="d-flex" style="gap:.375rem">
             <?php for ($p = max(1,$page-2); $p <= min($totalPages,$page+2); $p++): ?>
-            <a href="<?= $base ?>/panel/giderler?sayfa=<?= $p ?>&kategori=<?= $categoryId ?>&ay=<?= $month ?>&ara=<?= urlencode($search) ?>"
+            <a href="<?= $base ?>/panel/giderler?sayfa=<?= $p ?>&kategori=<?= $categoryId ?>&ay=<?= $month ?>&ara=<?= urlencode($search) ?><?= empty($termRange) ? '&tum=1' : '' ?>"
                class="btn btn-sm <?= $p === $page ? 'btn-primary' : 'btn-secondary' ?>"><?= $p ?></a>
             <?php endfor; ?>
         </div>

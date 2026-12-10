@@ -42,15 +42,31 @@ class StudentController extends PanelController
         if (!in_array($status, ['active', 'passive', 'suspended', 'all'], true)) {
             $status = 'active';
         }
-        $filterTermId = (int) $this->query('donem', 0);
+        // ?donem=<id> → o dönem, ?donem=0 → tüm dönemler, parametre yoksa → sidebar'da seçili dönem
+        $filterTermId = array_key_exists('donem', $_GET)
+            ? max(0, (int) $_GET['donem'])
+            : (int) TermController::activeTermId();
         $pag          = $this->paginate(20);
 
         $terms = TermController::allTerms();
 
         $where  = ["u.role_id = 7"];
         $binds  = [];
-        $termJoin = $filterTermId ? "AND ce.term_id = :term_id" : "";
-        if ($filterTermId) $binds[':term_id'] = $filterTermId;
+        // Dönem filtresi: öğrencinin O dönemdeki kaydı (varsa aktif olan, yoksa en yeni) ile eşleştirilir
+        // ve WHERE tarafında zorunlu kılınır; böylece o dönemde kaydı olmayan öğrenci listelenmez.
+        if ($filterTermId) {
+            $termJoin = "AND ce.id = (
+                SELECT ce2.id FROM class_enrollments ce2
+                WHERE ce2.student_id = u.id AND ce2.term_id = :term_id
+                ORDER BY (ce2.left_at IS NULL) DESC, ce2.id DESC LIMIT 1
+            )";
+            $binds[':term_id'] = $filterTermId;
+            $where[] = "ce.id IS NOT NULL";
+            $leftedJoin = "";
+        } else {
+            $termJoin   = "";
+            $leftedJoin = "AND ce.left_at IS NULL";
+        }
 
         if ($status !== 'all') {
             if ($status === 'passive') {
@@ -77,7 +93,7 @@ class StudentController extends PanelController
                      FROM users u
                      LEFT JOIN student_profiles sp ON sp.user_id = u.id
                      LEFT JOIN class_enrollments ce ON ce.student_id = u.id
-                         AND ce.left_at IS NULL $termJoin
+                         $leftedJoin $termJoin
                      $whereStr";
         $countStmt = $db->prepare($countSql);
         $countStmt->execute($binds);
@@ -89,7 +105,7 @@ class StudentController extends PanelController
                 FROM users u
                 LEFT JOIN student_profiles sp ON sp.user_id = u.id
                 LEFT JOIN class_enrollments ce ON ce.student_id = u.id
-                    AND ce.left_at IS NULL $termJoin
+                    $leftedJoin $termJoin
                 LEFT JOIN classes c ON c.id = ce.class_id
                 $whereStr
                 GROUP BY u.id
@@ -376,11 +392,17 @@ class StudentController extends PanelController
         $guardStmt->execute([$id]);
         $guardians = $guardStmt->fetchAll();
 
-        // Mevcut aktif şube kaydı
-        $enrolledStmt = $db->prepare("SELECT class_id FROM class_enrollments WHERE student_id=? AND left_at IS NULL ORDER BY id DESC LIMIT 1");
-        $enrolledStmt->execute([$id]);
+        // Mevcut aktif şube kaydı: önce çalışılan dönemdeki, yoksa en yeni aktif kayıt
+        $workTermId = (int) TermController::activeTermId();
+        $enrolledStmt = $db->prepare("
+            SELECT class_id, term_id FROM class_enrollments
+            WHERE student_id=? AND left_at IS NULL
+            ORDER BY (term_id <=> ?) DESC, id DESC LIMIT 1
+        ");
+        $enrolledStmt->execute([$id, $workTermId ?: null]);
         $enrolledRow = $enrolledStmt->fetch();
-        $enrolled = $enrolledRow ? [$enrolledRow['class_id']] : [];
+        $enrolled    = $enrolledRow && $enrolledRow['class_id'] ? [$enrolledRow['class_id']] : [];
+        $formTermId  = $enrolledRow && $enrolledRow['term_id'] ? (int) $enrolledRow['term_id'] : $workTermId;
 
         $this->view('students/form', [
             'page_title' => 'Öğrenci Düzenle',
@@ -388,7 +410,7 @@ class StudentController extends PanelController
             'profile'    => $student,
             'classes'    => $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll(),
             'terms'      => TermController::allTerms(),
-            'termId'     => TermController::activeTermId(),
+            'termId'     => $formTermId,
             'enrolled'   => $enrolled,
             'guardians'  => $guardians,
             'branches'   => [],
@@ -529,16 +551,7 @@ class StudentController extends PanelController
             $termId  = (int)($_POST['term_id']  ?? 0);
             if (!$termId) $termId = TermController::findTermByDate();
 
-            if ($classId > 0) {
-                $chk = $db->prepare("SELECT id FROM class_enrollments WHERE student_id=? AND class_id=? AND left_at IS NULL LIMIT 1");
-                $chk->execute([$id, $classId]);
-                if (!$chk->fetch()) {
-                    $db->prepare("UPDATE class_enrollments SET left_at=NOW() WHERE student_id=? AND left_at IS NULL")
-                       ->execute([$id]);
-                    $db->prepare("INSERT INTO class_enrollments (student_id, class_id, term_id, enrolled_at) VALUES (?,?,?,NOW())")
-                       ->execute([$id, $classId, $termId ?: null]);
-                }
-            }
+            $this->syncEnrollmentForTerm($db, $id, $classId, $termId);
 
             // Veliler
             $this->handleGuardians($db, $id, true);
@@ -1787,21 +1800,19 @@ class StudentController extends PanelController
         $className = trim($className);
         if ($className === '') return null;
 
-        // İsme göre bul (case-insensitive)
-        $stmt = $db->prepare("SELECT id FROM classes WHERE LOWER(name) = LOWER(?) AND is_active = 1 LIMIT 1");
-        $stmt->execute([$className]);
+        // Çalışılan dönemin akademik yılı (sabit yıl yok): dönem adından, olmazsa takvimden türetilir
+        $academicYear = TermController::academicYear();
+        if ($academicYear === null) {
+            $y  = (int) date('Y');
+            $y0 = (int) date('n') >= 8 ? $y : $y - 1; // Eylül'de başlayan akademik takvim
+            $academicYear = $y0 . '-' . ($y0 + 1);
+        }
+
+        // İsme göre bul (case-insensitive) — yalnızca aynı akademik yılın şubesi (eski yılın aynı adlısı dönmez)
+        $stmt = $db->prepare("SELECT id FROM classes WHERE LOWER(name) = LOWER(?) AND academic_year = ? AND is_active = 1 LIMIT 1");
+        $stmt->execute([$className, $academicYear]);
         $id = $stmt->fetchColumn();
         if ($id) return (int)$id;
-
-        // Aktif dönemi bul → academic_year
-        $term = $db->query("SELECT name FROM terms WHERE is_active = 1 LIMIT 1")->fetch();
-        $academicYear = '2025-2026';
-        if ($term) {
-            // "2025-2026 Dönem" → "2025-2026"
-            if (preg_match('/(\d{4}-\d{4})/', $term['name'], $m)) {
-                $academicYear = $m[1];
-            }
-        }
 
         // Oluştur
         $db->prepare("
@@ -1818,21 +1829,65 @@ class StudentController extends PanelController
      */
     private function enrollStudentInClass(\PDO $db, int $studentId, int $classId): void
     {
-        // Aktif dönem
-        $termId = TermController::activeTermId() ?: TermController::findTermByDate();
+        $termId = (int) (TermController::activeTermId() ?: TermController::findTermByDate());
+        $this->syncEnrollmentForTerm($db, $studentId, $classId, $termId);
+    }
 
-        // Aynı şubede mi?
-        $chk = $db->prepare("SELECT id FROM class_enrollments WHERE student_id=? AND class_id=? AND left_at IS NULL LIMIT 1");
-        $chk->execute([$studentId, $classId]);
-        if ($chk->fetch()) return; // zaten kayıtlı
+    /**
+     * Öğrencinin ($termId) dönemindeki şube kaydını $classId ile eşitler.
+     * Diğer dönemlerdeki aktif kayıtlara DOKUNMAZ (erken kayıt mevcut dönemi kapatmaz).
+     *
+     *  - Bu dönemde zaten aynı şubede aktif kayıt varsa: değişiklik yok.
+     *  - Aynı şubede, farklı/boş dönemli aktif kayıt varsa: kaydın term_id'si düzeltilir
+     *    (yalnız dönem değiştirildiğinde de kaydedilir) — hedef dönemde zaten kaydı yoksa.
+     *  - Aksi halde: yalnızca aynı dönemdeki (ve dönemsiz/eski) aktif kayıtlar kapatılır, yeni kayıt açılır.
+     *  - $classId = 0 ise ve öğrencinin bu dönemde hiç kaydı yoksa şubesiz dönem kaydı açılır.
+     */
+    private function syncEnrollmentForTerm(\PDO $db, int $studentId, int $classId, int $termId): void
+    {
+        $tid = $termId > 0 && TermController::termById($termId) !== null ? $termId : null;
 
-        // Eski aktif kaydı kapat
-        $db->prepare("UPDATE class_enrollments SET left_at = CURDATE() WHERE student_id = ? AND left_at IS NULL")
-           ->execute([$studentId]);
+        if ($classId <= 0) {
+            if ($tid !== null) {
+                $has = $db->prepare("SELECT 1 FROM class_enrollments WHERE student_id=? AND term_id=? LIMIT 1");
+                $has->execute([$studentId, $tid]);
+                if (!$has->fetchColumn()) {
+                    $db->prepare("INSERT INTO class_enrollments (student_id, class_id, term_id, enrolled_at) VALUES (?, NULL, ?, NOW())")
+                       ->execute([$studentId, $tid]);
+                }
+            }
+            return;
+        }
 
-        // Yeni kayıt
+        // Bu dönemde aynı şubede aktif kayıt var mı?
+        $same = $db->prepare("
+            SELECT id, term_id FROM class_enrollments
+            WHERE student_id=? AND class_id=? AND left_at IS NULL
+            ORDER BY (term_id <=> ?) DESC, id DESC LIMIT 1
+        ");
+        $same->execute([$studentId, $classId, $tid]);
+        $row = $same->fetch();
+
+        if ($row) {
+            $rowTerm = $row['term_id'] !== null ? (int) $row['term_id'] : null;
+            if ($rowTerm === $tid || $tid === null) {
+                return; // zaten doğru dönemde kayıtlı
+            }
+            // Hedef dönemde başka kaydı yoksa mevcut kaydın dönemini düzelt
+            $dup = $db->prepare("SELECT 1 FROM class_enrollments WHERE student_id=? AND term_id=? AND left_at IS NULL LIMIT 1");
+            $dup->execute([$studentId, $tid]);
+            if (!$dup->fetchColumn()) {
+                $db->prepare("UPDATE class_enrollments SET term_id=? WHERE id=?")->execute([$tid, $row['id']]);
+                return;
+            }
+        }
+
+        // Yalnızca aynı dönemin (ve dönemsiz eski) aktif kayıtlarını kapat — diğer dönemlere dokunma
+        $db->prepare("UPDATE class_enrollments SET left_at = CURDATE() WHERE student_id = ? AND left_at IS NULL AND (term_id <=> ? OR term_id IS NULL)")
+           ->execute([$studentId, $tid]);
+
         $db->prepare("INSERT INTO class_enrollments (student_id, class_id, term_id, enrolled_at) VALUES (?, ?, ?, CURDATE())")
-           ->execute([$studentId, $classId, $termId ?: null]);
+           ->execute([$studentId, $classId, $tid]);
     }
 
     private function normalizeRelationship(string $v): string

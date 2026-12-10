@@ -16,14 +16,13 @@ class ClassController extends PanelController
         Auth::requirePermission('classes_read');
         $db = Database::getInstance()->getConnection();
 
-        // Aktif dönemin academic_year'ına göre filtrele
-        $termRow = $db->query("SELECT name FROM terms WHERE is_active = 1 LIMIT 1")->fetch();
-        $termName = $termRow['name'] ?? '';
+        // Kenar çubuğunda SEÇİLİ dönemin academic_year'ına göre filtrele (gelecek/arşiv dönem şubeleri de görülebilir)
         $ayFilter = '';
         $ayBind   = [];
-        if (preg_match('/(\d{4}-\d{4})/', $termName, $m)) {
+        $ay = TermController::academicYear();
+        if ($ay !== null) {
             $ayFilter = 'WHERE c.academic_year = :ay';
-            $ayBind   = [':ay' => $m[1]];
+            $ayBind   = [':ay' => $ay];
         }
 
         $stmt = $db->prepare("
@@ -63,13 +62,9 @@ class ClassController extends PanelController
 
         $db = Database::getInstance()->getConnection();
 
-        // Aktif dönemden academic_year türet, yoksa mevcut yılı kullan
-        $termRow = $db->query("SELECT name FROM terms WHERE is_active = 1 LIMIT 1")->fetch();
-        $termName = $termRow['name'] ?? '';
-        // "2025-2026 Bahar" → "2025-2026" (ilk 9 karakter veya YYYY formatı)
-        if (preg_match('/(\d{4}-\d{4})/', $termName, $m)) {
-            $academicYear = $m[1];
-        } else {
+        // Seçili dönemden academic_year türet (gelecek döneme şube açılabilir), yoksa mevcut yılı kullan
+        $academicYear = TermController::academicYear();
+        if ($academicYear === null) {
             $y = (int) date('Y');
             $academicYear = $y . '-' . ($y + 1);
         }
@@ -257,13 +252,15 @@ class ClassController extends PanelController
                 }
             }
 
-            // Başka aktif şube kaydı varsa otomatik kapat (left_at = CURDATE())
+            // Aynı dönemdeki (veya dönemsiz eski) başka aktif şube kaydını otomatik kapat.
+            // Diğer dönemlerin kayıtlarına dokunulmaz (erken kayıt mevcut dönemi bozmaz).
             $closeOldStmt = $db->prepare("
                 UPDATE class_enrollments
                 SET left_at = CURDATE()
                 WHERE student_id = ?
                   AND left_at IS NULL
                   AND (class_id IS NULL OR class_id <> ?)
+                  AND (term_id <=> ? OR term_id IS NULL)
             ");
             $insertStmt = $db->prepare("
                 INSERT INTO class_enrollments (class_id, term_id, student_id, enrolled_at)
@@ -278,7 +275,7 @@ class ClassController extends PanelController
 
             $transferredCount = 0;
             foreach ($toEnroll as $sid) {
-                $closeOldStmt->execute([$sid, $classId]);
+                $closeOldStmt->execute([$sid, $classId, $termId ?: null]);
                 if ($closeOldStmt->rowCount() > 0) {
                     $transferredCount++;
                 }

@@ -6,7 +6,7 @@ PHP 8+ & MySQL (PDO), çerçevesiz (Vanilla PHP + Vanilla CSS/JS), Chrome indiri
 
 - **Canlı Adres:** `https://bilgetercih.com` (Panel: `/panel`, Süper Admin: `/panel/super-admin`, Bursluluk: `/panel/bursluluk`)
 - **Depo:** `https://github.com/7sebahattin/bilgetercih` (`main`)
-- **Sürüm / SW Cache:** `v5` (`config/version.php` `APP_VERSION` ↔ `sw.js` `CACHE_NAME = 'bilgetercih-v5'`)
+- **Sürüm / SW Cache:** `v6` (`config/version.php` `APP_VERSION` ↔ `sw.js` `CACHE_NAME = 'bilgetercih-v6'`)
 
 ## Mimari & Dosya Haritası
 
@@ -33,6 +33,7 @@ PHP 8+ & MySQL (PDO), çerçevesiz (Vanilla PHP + Vanilla CSS/JS), Chrome indiri
 - **Sürüm senkronu:** Asset/kod deploy'larında `config/version.php` (`APP_VERSION`) ve `sw.js` (`CACHE_NAME`) birlikte artırılır (`v4` → `v5` ...).
 - **"Canlıya al" = `main`'e merge/push:** Ayrıntılar `docs/DEPLOY_WORKFLOW.md` ve `.claude/skills/canliya-al/SKILL.md` dosyalarındadır.
 - **CSRF, ACL & Prepared Statements:** Paneldeki her POST/PUT/DELETE ucunda `CSRF::verifyOrFail()`, yetki denetimi (yönetici privilege-escalation koruması dahil) ve PDO prepared statement kullanılır.
+- **Dönem (sezon) tek kaynağı:** Aktif dönem YALNIZCA `TermController::activeTermId(): ?int` (oturum seçimi → `is_active=1`; dönem yoksa `null`, asla `0`) ile okunur; `terms` tablosu/`system_settings.academic_year` doğrudan okunmaz. Gerçek aktif dönem için `realActiveTermId()`, akademik yıl için `academicYear()`, tarih-bazlı tablolar için `dateRange()`. Bir öğrencinin şube kaydı kapatılırken (`left_at`) MUTLAKA aynı `term_id` ile sınırlanır (erken kayıt mevcut dönemi bozmaz).
 - **Bursluluk CSS izolasyonu:** Bursluluk stilleri `assets/panel/css/bursluluk.css` içinde `.burs-wrap` kapsamındadır; `panel.css`'i etkilemez.
 
 ## Planlanan Sıradaki Özel İşler

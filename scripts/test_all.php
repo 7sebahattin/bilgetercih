@@ -4,7 +4,7 @@
  *
  * Kullanım: php scripts/test_all.php
  *
- * 7 modüler denetim bölümü:
+ * 8 modüler denetim bölümü:
  *   1. Router ↔ Controller Parite Testi
  *   2. Güvenlik & CSRF Denetimi
  *   3. 4+1 Portal & AuditService Birim Testleri
@@ -12,6 +12,7 @@
  *   5. Navigasyon & 4+1 Ekran Görünüm Testleri
  *   6. Chrome PWA & Mobil UX Denetimi
  *   7. JS Sözdizimi Kontrolü (Node varsa)
+ *   8. Dönem (Sezon) Mantığı Testleri
  */
 
 declare(strict_types=1);
@@ -687,6 +688,131 @@ $runSection(7, 'JS Sözdizimi Kontrolü (Node)', function (): array {
     }
 
     return ['errors' => $errors, 'note' => count($jsFiles) . " JS dosyası doğrulandı (node {$nodeVer})"];
+});
+
+// =========================================================================
+// 8. Dönem (Sezon) Mantığı Testleri — DB gerektirmez
+// =========================================================================
+$runSection(8, 'Dönem (Sezon) Mantığı Testleri', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/app/panel/controllers/TermController.php';
+
+    $rc    = new ReflectionClass(TermController::class);
+    $cache = $rc->getProperty('termCache');
+    $cache->setAccessible(true);
+    $setTerms = static function (array $rows) use ($cache): void {
+        $map = [];
+        foreach ($rows as $r) {
+            $map[(int) $r['id']] = $r;
+        }
+        $cache->setValue(null, $map);
+    };
+
+    $t24 = ['id' => 1, 'name' => '2024-2025 Güz',   'start_date' => '2024-09-01', 'end_date' => '2025-06-30', 'is_active' => 0];
+    $t25 = ['id' => 2, 'name' => '2025-2026 Güz',   'start_date' => '2025-09-01', 'end_date' => '2026-06-30', 'is_active' => 1];
+    $t26 = ['id' => 3, 'name' => '2026-2027 Güz',   'start_date' => '2026-09-01', 'end_date' => '2027-06-30', 'is_active' => 0];
+
+    $savedSession = $_SESSION ?? [];
+    $_SESSION = [];
+
+    // 1) Dönem yoksa 0 değil NULL döner
+    $setTerms([]);
+    if (TermController::activeTermId() !== null) {
+        $errors[] = 'Dönem yokken activeTermId() null dönmeli (0 değil).';
+    }
+    if (TermController::activeTerm() !== null) {
+        $errors[] = 'Dönem yokken activeTerm() null dönmeli.';
+    }
+
+    // 2) Oturumda seçim yoksa is_active=1 dönem kullanılır
+    $setTerms([$t26, $t25, $t24]); // start_date DESC
+    $_SESSION = [];
+    if (TermController::activeTermId() !== 2) {
+        $errors[] = 'Oturum seçimi yokken aktif dönem (is_active=1) dönmeli.';
+    }
+
+    // 3) Oturumdaki geçerli seçim önceliklidir
+    $_SESSION['active_term_id'] = 1;
+    if (TermController::activeTermId() !== 1) {
+        $errors[] = 'Oturumda seçili geçerli dönem önceliklidir.';
+    }
+    if (TermController::viewStatus() !== 'archive') {
+        $errors[] = 'Geçmiş dönem seçiliyken viewStatus() "archive" olmalı.';
+    }
+    $_SESSION['active_term_id'] = 3;
+    if (TermController::viewStatus() !== 'future') {
+        $errors[] = 'Gelecek dönem seçiliyken viewStatus() "future" olmalı.';
+    }
+    $_SESSION['active_term_id'] = 2;
+    if (TermController::viewStatus() !== null) {
+        $errors[] = 'Aktif dönem seçiliyken uyarı bandı (viewStatus) olmamalı.';
+    }
+
+    // 4) Silinmiş (artık var olmayan) dönem oturumdan temizlenir ve aktif döneme düşer
+    $_SESSION['active_term_id'] = 999;
+    if (TermController::activeTermId() !== 2) {
+        $errors[] = 'Geçersiz oturum dönemi aktif döneme düşmeli.';
+    }
+    if (($_SESSION['active_term_id'] ?? null) === 999) {
+        $errors[] = 'Geçersiz oturum dönemi temizlenmeli.';
+    }
+    if (TermController::termById(999) !== null || TermController::termById(0) !== null) {
+        $errors[] = 'Var olmayan dönem için termById() null dönmeli.';
+    }
+
+    // 5) academic_year / tarih aralığı / tarihe göre dönem
+    if (TermController::academicYearFromName('2025-2026 Bahar') !== '2025-2026') {
+        $errors[] = 'academicYearFromName() "2025-2026 Bahar" için 2025-2026 dönmeli.';
+    }
+    if (TermController::academicYearFromName('Yaz Kampı') !== null) {
+        $errors[] = 'Yıl içermeyen dönem adı için academicYearFromName() null dönmeli.';
+    }
+    if (TermController::academicYear(3) !== '2026-2027') {
+        $errors[] = 'academicYear(3) 2026-2027 dönmeli.';
+    }
+    if (TermController::dateRange(2) !== ['2025-09-01', '2026-06-30']) {
+        $errors[] = 'dateRange(2) dönem başlangıç/bitiş tarihlerini dönmeli.';
+    }
+    if (TermController::findTermByDate('2024-10-01') !== 1) {
+        $errors[] = 'findTermByDate() tarihi kapsayan dönemi bulmalı.';
+    }
+    // Çakışan dönemlerde aktif olan tercih edilir (yaz kampı vb.)
+    $setTerms([
+        ['id' => 5, 'name' => 'Yaz Kampı 2025-2026', 'start_date' => '2026-06-01', 'end_date' => '2026-08-31', 'is_active' => 0],
+        $t25,
+    ]);
+    if (TermController::findTermByDate('2026-06-15') !== 2) {
+        $errors[] = 'Çakışan dönemlerde findTermByDate() aktif dönemi tercih etmeli.';
+    }
+
+    $_SESSION = $savedSession;
+    TermController::resetCache();
+
+    // 6) Statik kaynak denetimi — raporlanan veri bozan kalıpların geri gelmemesi
+    $classSrc   = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/ClassController.php');
+    $studentSrc = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/StudentController.php');
+    $termSrc    = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/TermController.php');
+
+    if (preg_match('/left_at\s*=\s*(?:CURDATE\(\)|NOW\(\))\s+WHERE\s+student_id\s*=\s*\?\s+AND\s+left_at\s+IS\s+NULL["\']/i', $studentSrc)) {
+        $errors[] = 'StudentController: dönem filtresiz "UPDATE class_enrollments SET left_at" kalıbı (erken kayıt mevcut dönemi kapatır).';
+    }
+    if (!str_contains($classSrc, 'term_id <=> ?')) {
+        $errors[] = 'ClassController::enroll() eski şube kaydını yalnızca aynı dönemde kapatmalı (term_id <=> ?).';
+    }
+    if (str_contains($studentSrc, "'2025-2026'")) {
+        $errors[] = 'StudentController: sabit (hardcoded) 2025-2026 yılı kalmamalı.';
+    }
+    if (preg_match('/FROM terms WHERE is_active = 1 LIMIT 1/', $classSrc)) {
+        $errors[] = 'ClassController: seçili dönemi yok sayan "is_active = 1" okuması kalmamalı (TermController kullanılmalı).';
+    }
+    if (!str_contains($termSrc, 'beginTransaction') || !str_contains($termSrc, "academic_year")) {
+        $errors[] = 'TermController::activate() transaction + system_settings.academic_year senkronu içermeli.';
+    }
+    if (!str_contains($termSrc, "FROM `\$tbl` WHERE term_id = ?")) {
+        $errors[] = 'TermController::delete() bağlı kayıt koruması içermeli.';
+    }
+
+    return ['errors' => $errors, 'note' => 'TermContext davranışı (null/oturum/silinmiş/arşiv/tarih) + veri bozan kalıp regresyonları doğrulandı'];
 });
 
 // =========================================================================
