@@ -539,8 +539,8 @@ $runSection(5, 'Navigasyon & 4+1 Ekran Görünüm Testleri', function (): array 
     $requiredViews = [
         'super_admin' => ['_nav', 'index', 'health', 'migrations', 'backups', 'trash', 'sessions'],
         'bursluluk'   => ['_subnav', 'db_error', 'index', 'applications', 'rooms', 'room_print', 'search', 'student_view', 'reports', 'students', 'student_edit', 'import', 'classes', 'convert_form'],
-        'ogrenci'     => ['dashboard', 'attendance', 'my_class', 'guidance', 'exam_apply', 'exam_results', 'grades'],
-        'veli'        => ['_child_switcher', 'dashboard', 'student', 'schedule', 'attendance', 'exams', 'guidance', 'finance'],
+        'ogrenci'     => ['dashboard', 'attendance', 'my_class', 'guidance', 'grades'],
+        'veli'        => ['_child_switcher', 'dashboard', 'student', 'schedule', 'attendance', 'guidance', 'finance'],
         'ortak'       => ['dashboard', 'financials', 'statistics'],
     ];
 

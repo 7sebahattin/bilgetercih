@@ -72,15 +72,6 @@ require __DIR__ . '/_child_switcher.php';
             <div class="text-xs text-muted">Aylık yoklama geçmişi</div>
         </div>
     </a>
-    <a href="<?= $base ?>/panel/veli/ogrenci/<?= $sid ?>/sinavlar" class="veli-quick-card">
-        <div class="stat-card-icon amber">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-        </div>
-        <div>
-            <div style="font-weight:700;font-size:.875rem;color:var(--text-primary)">Sınavlar</div>
-            <div class="text-xs text-muted">Net grafiği &amp; ders analizi</div>
-        </div>
-    </a>
     <a href="<?= $base ?>/panel/veli/ogrenci/<?= $sid ?>/rehberlik" class="veli-quick-card">
         <div class="stat-card-icon purple">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
@@ -214,7 +205,6 @@ require __DIR__ . '/_child_switcher.php';
         <div class="card">
             <div class="card-header">
                 <h3 class="card-title">Son Sınav Sonuçları</h3>
-                <a href="<?= $base ?>/panel/veli/ogrenci/<?= $sid ?>/sinavlar" class="btn btn-secondary btn-xs">Tümü &rarr;</a>
             </div>
             <?php if (empty($recentResults)): ?>
             <div class="card-body text-sm text-muted">Henüz sınav sonucu yok.</div>

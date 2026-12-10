@@ -19,21 +19,4 @@ class HomeModel extends Model {
         $stmt = $this->db->query("SELECT * FROM gallery ORDER BY id DESC");
         return $stmt->fetchAll();
     }
-
-    public function getPublishedExams() {
-        // is_published=1 → admin tarafından elle yayından kaldırılmamış
-        // registration_open_at  <= NOW() → başvuru dönemi başlamış
-        // registration_close_at >= NOW() → başvuru dönemi bitmemiş (NULL ise süresiz)
-        $stmt = $this->db->query("
-            SELECT e.*,
-                   (SELECT GROUP_CONCAT(ef.field_name ORDER BY ef.sort_order SEPARATOR ', ')
-                    FROM exam_fields ef WHERE ef.exam_id=e.id) AS fields
-            FROM exams e
-            WHERE e.is_published = 1
-              AND (e.registration_open_at  IS NULL OR e.registration_open_at  <= NOW())
-              AND (e.registration_close_at IS NULL OR e.registration_close_at >= NOW())
-            ORDER BY e.date_start ASC
-        ");
-        return $stmt->fetchAll();
-    }
 }

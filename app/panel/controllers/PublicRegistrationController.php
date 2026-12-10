@@ -173,8 +173,8 @@ class PublicRegistrationController extends PanelController
             $this->redirect('/panel/kayit');
         }
 
-        // ── 6. Otomatik giriş yap ve sınav başvuru sayfasına yönlendir ──
+        // ── 6. Otomatik giriş yap ve öğrenci paneline yönlendir ──
         Auth::attempt($tcNo, $defaultPassword);
-        $this->redirect('/panel/sinav-basvuru');
+        $this->redirect('/panel/ogrenci-panel');
     }
 }

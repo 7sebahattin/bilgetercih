@@ -126,15 +126,6 @@
                 box-shadow: 0 2px 5px rgba(0,0,0,0.05);
             }
             .modal-kutu a span { font-size: 1.3rem; }
-            
-            /* Sınavlar Butonu (modal) */
-            .btn-sinav-basvuru {
-                background: linear-gradient(135deg, #e07b00 0%, #f59300 100%) !important;
-                color: var(--beyaz) !important;
-                justify-content: center;
-                font-size: 1.2rem !important;
-                box-shadow: 0 5px 15px rgba(224, 123, 0, 0.4) !important;
-            }
         }
     </style>
 </head>
@@ -152,7 +143,6 @@
                 <li><a href="<?= $b ?>/galeri">Galeri</a></li>
                 <li><a href="<?= $b ?>/iletisim">İletişim</a></li>
                 <li><a href="<?= $b ?>/bursluluk" style="background:linear-gradient(135deg,#8B1538,#b11d49);color:#fff;padding:8px 14px;border-radius:6px;font-weight:800;box-shadow:0 4px 10px rgba(139,21,56,0.4);">🎓 Bursluluk</a></li>
-                <li><a href="<?= $b ?>/?url=sinav" style="color:#e07b00;font-weight:bold;">Sınavlar</a></li>
                 <li><a href="<?= $b ?>/panel/giris" style="background-color:var(--sari);color:var(--lacivert);padding:8px 15px;border-radius:5px;font-weight:800;box-shadow:0 4px 10px rgba(244,196,48,0.4);">Giriş</a></li>
             </ul>
         </nav>
@@ -178,7 +168,6 @@
             <a href="<?= $b ?>/anasayfa#yorumlar"><span>⭐</span> Yorumlar</a>
             <a href="<?= $b ?>/iletisim"><span>📍</span> İletişim Bilgileri</a>
             <a href="<?= $b ?>/galeri"><span>🖼️</span> Galeri</a>
-            <a href="<?= $b ?>/?url=sinav" class="btn-sinav-basvuru"><span>📝</span> Sınavlar</a>
         </div>
     </div>
 
