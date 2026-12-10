@@ -57,6 +57,92 @@ class BurslulukController extends PanelController
         return BurslulukDatabase::getInstance()->getConnection();
     }
 
+    /** Çalışılan (sidebar'da seçili) dönem; dönem yoksa null. */
+    private function workingTermId(): ?int
+    {
+        return TermController::activeTermId();
+    }
+
+    /**
+     * students sorgularına eklenecek dönem filtresi (konumsal parametre).
+     * Kolon yoksa (migrasyon uygulanmadıysa) filtre uygulanmaz.
+     *
+     * @return array{0:string,1:array<int,int>}
+     */
+    private function termWhere(PDO $pdo, string $alias = ''): array
+    {
+        return BurslulukTerm::where($pdo, $this->workingTermId(), $alias);
+    }
+
+    /** Görünümlere geçirilecek dönem bilgisi (başlık rozeti, dönemsiz kayıt uyarısı, migrasyon uyarısı). */
+    private function termViewData(PDO $pdo): array
+    {
+        $termId = $this->workingTermId();
+        $term   = $termId ? TermController::termById($termId) : null;
+        $active = BurslulukTerm::active($pdo, $termId);
+        $unassigned = $active ? BurslulukTerm::countUnassigned($pdo) : 0;
+        return [
+            'burs_term_name'       => $term ? (string) ($term['name'] ?? '') : '',
+            'burs_term_filtered'   => $active,
+            'burs_term_missing'    => $termId !== null && !BurslulukTerm::has($pdo),
+            'burs_unassigned'      => $unassigned,
+            'burs_terms'           => ($unassigned > 0 && $this->isBursAdmin()) ? TermController::allTerms() : [],
+            'burs_suggest_term_id' => ($unassigned > 0 && $this->isBursAdmin()) ? $this->suggestTermForUnassigned($pdo) : null,
+        ];
+    }
+
+    /**
+     * bursluluk_applications (ana DB) için dönem filtresi (konumsal parametre).
+     * term_id kolonu varsa: (term_id = ? OR (term_id IS NULL AND başvuru tarihi dönem aralığında)).
+     * Kolon yoksa veya dönem yoksa filtre uygulanmaz.
+     *
+     * @return array{0:string,1:array<int,mixed>}
+     */
+    private function appTermWhere(PDO $mainDb, string $alias = ''): array
+    {
+        $termId = $this->workingTermId();
+        if (!$termId || !TermIsolation::has($mainDb, 'bursluluk_applications')) {
+            return ['', []];
+        }
+        if ($alias !== '' && !preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $alias)) {
+            return ['', []];
+        }
+        $p    = $alias !== '' ? $alias . '.' : '';
+        $term = TermController::termById($termId);
+        if ($term && !empty($term['start_date']) && !empty($term['end_date'])) {
+            return [
+                " AND ({$p}term_id = ? OR ({$p}term_id IS NULL AND DATE({$p}created_at) BETWEEN ? AND ?))",
+                [$termId, (string) $term['start_date'], (string) $term['end_date']],
+            ];
+        }
+        return [" AND {$p}term_id = ?", [$termId]];
+    }
+
+    /** Başvuru ekranları için dönem bilgisi (başlık rozeti). */
+    private function appTermViewData(PDO $mainDb): array
+    {
+        $termId = $this->workingTermId();
+        $term   = $termId ? TermController::termById($termId) : null;
+        return [
+            'burs_term_name'     => $term ? (string) ($term['name'] ?? '') : '',
+            'burs_term_filtered' => $termId !== null && TermIsolation::has($mainDb, 'bursluluk_applications'),
+            'burs_term_missing'  => $termId !== null && !TermIsolation::has($mainDb, 'bursluluk_applications'),
+            'burs_unassigned'    => 0,
+            'burs_terms'         => [],
+            'burs_suggest_term_id' => null,
+        ];
+    }
+
+    private function suggestTermForUnassigned(PDO $pdo): ?int
+    {
+        $date = BurslulukTerm::earliestUnassignedDate($pdo);
+        try {
+            return TermIsolation::termForDate(Database::getInstance()->getConnection(), $date);
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
     private function isPermissionManaged(string $permission): bool
     {
         if (array_key_exists($permission, self::$_managedPermCache)) {
@@ -213,25 +299,34 @@ class BurslulukController extends PanelController
         $userId      = (int) ($user['id'] ?? 0);
         $teacherName = trim((string) ($user['full_name'] ?? ''));
 
-        $totalStudents      = (int) $pdo->query("SELECT COUNT(*) FROM students")->fetchColumn();
-        $totalInteractions  = (int) $pdo->query("SELECT COUNT(DISTINCT student_id) FROM interviews")->fetchColumn();
-        $gorulduCount       = (int) $pdo->query("SELECT COUNT(*) FROM students WHERE goruldu = 1")->fetchColumn();
-        $registeredStudents = (int) $pdo->query("SELECT COUNT(*) FROM students WHERE kayit_durumu = 1")->fetchColumn();
+        [$tw, $twp]   = $this->termWhere($pdo);       // students (alias yok)
+        [$twS, $twpS] = $this->termWhere($pdo, 's');  // alias s
 
-        $myStmt = $pdo->prepare(
-            "SELECT COUNT(DISTINCT student_id) FROM interviews WHERE user_id = ? OR (teacher_name <> '' AND teacher_name = ?)"
+        $cnt = function (string $sql, array $args = []) use ($pdo): int {
+            $st = $pdo->prepare($sql);
+            $st->execute($args);
+            return (int) $st->fetchColumn();
+        };
+
+        $totalStudents      = $cnt("SELECT COUNT(*) FROM students WHERE 1=1{$tw}", $twp);
+        $totalInteractions  = $cnt("SELECT COUNT(DISTINCT i.student_id) FROM interviews i JOIN students s ON s.id = i.student_id WHERE 1=1{$twS}", $twpS);
+        $gorulduCount       = $cnt("SELECT COUNT(*) FROM students WHERE goruldu = 1{$tw}", $twp);
+        $registeredStudents = $cnt("SELECT COUNT(*) FROM students WHERE kayit_durumu = 1{$tw}", $twp);
+
+        $myInteractions = $cnt(
+            "SELECT COUNT(DISTINCT i.student_id) FROM interviews i JOIN students s ON s.id = i.student_id
+             WHERE (i.user_id = ? OR (i.teacher_name <> '' AND i.teacher_name = ?)){$twS}",
+            array_merge([$userId, $teacherName], $twpS)
         );
-        $myStmt->execute([$userId, $teacherName]);
-        $myInteractions = (int) $myStmt->fetchColumn();
 
-        $sinifler = $pdo->query(
-            "SELECT sinif, COUNT(*) AS cnt FROM students GROUP BY sinif ORDER BY sinif"
-        )->fetchAll();
+        $sinStmt = $pdo->prepare("SELECT sinif, COUNT(*) AS cnt FROM students WHERE 1=1{$tw} GROUP BY sinif ORDER BY sinif");
+        $sinStmt->execute($twp);
+        $sinifler = $sinStmt->fetchAll();
 
         // ONLY_FULL_GROUP_BY uyumlu son 50 görüşülen öğrenci listesi
         $gorusmeler = [];
         try {
-            $gorusmeler = $pdo->query("
+            $gStmt = $pdo->prepare("
                 SELECT
                     agg.last_contact,
                     s.id,
@@ -249,14 +344,17 @@ class BurslulukController extends PanelController
                     GROUP BY student_id
                 ) agg
                 JOIN students s ON s.id = agg.student_id
+                WHERE 1=1{$twS}
                 ORDER BY agg.last_contact DESC
                 LIMIT 50
-            ")->fetchAll();
+            ");
+            $gStmt->execute($twpS);
+            $gorusmeler = $gStmt->fetchAll();
         } catch (Throwable $e) {
             error_log('Bursluluk index gorusmeler error: ' . $e->getMessage());
         }
 
-        $this->view('bursluluk/index', [
+        $this->view('bursluluk/index', $this->termViewData($pdo) + [
             'page_title'         => 'Bursluluk Özet',
             'extra_css'          => $this->extraCss(),
             'burs_tab'           => 'index',
@@ -290,6 +388,7 @@ class BurslulukController extends PanelController
         $students = [];
 
         if ($sinif !== '' || mb_strlen($q) >= 1) {
+            [$tw, $twp] = $this->termWhere($pdo);
             $where  = '1=1';
             $qParam = [];
             if ($sinif !== '') {
@@ -300,14 +399,17 @@ class BurslulukController extends PanelController
                 $where   .= ' AND ad_soyad LIKE ?';
                 $qParam[] = '%' . $q . '%';
             }
-            $st = $pdo->prepare("SELECT * FROM students WHERE {$where} ORDER BY sira, ad_soyad");
-            $st->execute($qParam);
+            $st = $pdo->prepare("SELECT * FROM students WHERE {$where}{$tw} ORDER BY sira, ad_soyad");
+            $st->execute(array_merge($qParam, $twp));
             $students = $st->fetchAll();
         }
 
-        $sinifler = $pdo->query("SELECT DISTINCT sinif FROM students ORDER BY sinif")->fetchAll(PDO::FETCH_COLUMN);
+        [$tw, $twp] = $this->termWhere($pdo);
+        $sfSt = $pdo->prepare("SELECT DISTINCT sinif FROM students WHERE 1=1{$tw} ORDER BY sinif");
+        $sfSt->execute($twp);
+        $sinifler = $sfSt->fetchAll(PDO::FETCH_COLUMN);
 
-        $this->view('bursluluk/search', [
+        $this->view('bursluluk/search', $this->termViewData($pdo) + [
             'page_title'    => 'Bursluluk — Öğrenci Bul',
             'extra_css'     => $this->extraCss(),
             'burs_tab'      => 'search',
@@ -594,7 +696,12 @@ class BurslulukController extends PanelController
             $tab = 'all';
         }
 
-        $sinifler = $pdo->query("SELECT DISTINCT sinif FROM students ORDER BY sinif")->fetchAll(PDO::FETCH_COLUMN);
+        [$tw, $twp]   = $this->termWhere($pdo);
+        [$twS, $twpS] = $this->termWhere($pdo, 's');
+
+        $sfSt = $pdo->prepare("SELECT DISTINCT sinif FROM students WHERE 1=1{$tw} ORDER BY sinif");
+        $sfSt->execute($twp);
+        $sinifler = $sfSt->fetchAll(PDO::FETCH_COLUMN);
 
         $students    = [];
         $teachers    = [];
@@ -612,9 +719,9 @@ class BurslulukController extends PanelController
                 $qParams[] = $selectedSinif;
                 $reportTitle .= " ({$selectedSinif})";
             }
-            $sql .= " ORDER BY ad_soyad";
+            $sql .= $tw . " ORDER BY ad_soyad";
             $stmt = $pdo->prepare($sql);
-            $stmt->execute($qParams);
+            $stmt->execute(array_merge($qParams, $twp));
             $students = $stmt->fetchAll();
         } elseif ($tab === 'contacted') {
             $reportTitle = 'Görüşülen Öğrenciler';
@@ -625,9 +732,9 @@ class BurslulukController extends PanelController
                 $qParams[] = $selectedSinif;
                 $reportTitle .= " ({$selectedSinif})";
             }
-            $sql .= " ORDER BY ad_soyad";
+            $sql .= $tw . " ORDER BY ad_soyad";
             $stmt = $pdo->prepare($sql);
-            $stmt->execute($qParams);
+            $stmt->execute(array_merge($qParams, $twp));
             $students = $stmt->fetchAll();
         } elseif ($tab === 'uncontacted') {
             $reportTitle = 'Henüz Görüşülmeyen Öğrenciler';
@@ -638,9 +745,9 @@ class BurslulukController extends PanelController
                 $qParams[] = $selectedSinif;
                 $reportTitle .= " ({$selectedSinif})";
             }
-            $sql .= " ORDER BY ad_soyad";
+            $sql .= $tw . " ORDER BY ad_soyad";
             $stmt = $pdo->prepare($sql);
-            $stmt->execute($qParams);
+            $stmt->execute(array_merge($qParams, $twp));
             $students = $stmt->fetchAll();
         } elseif ($tab === 'registered') {
             $reportTitle = 'Kayıt Olan Öğrenciler';
@@ -651,9 +758,9 @@ class BurslulukController extends PanelController
                 $qParams[] = $selectedSinif;
                 $reportTitle .= " ({$selectedSinif})";
             }
-            $sql .= " ORDER BY ad_soyad";
+            $sql .= $tw . " ORDER BY ad_soyad";
             $stmt = $pdo->prepare($sql);
-            $stmt->execute($qParams);
+            $stmt->execute(array_merge($qParams, $twp));
             $students = $stmt->fetchAll();
         } elseif ($tab === 'my_contacts') {
             $reportTitle = 'Kendi Görüştüğüm Öğrenciler';
@@ -674,9 +781,9 @@ class BurslulukController extends PanelController
                 $qParams[] = $selectedSinif;
                 $reportTitle .= " ({$selectedSinif})";
             }
-            $sql .= " ORDER BY agg.last_contact DESC";
+            $sql .= $twS . " ORDER BY agg.last_contact DESC";
             $stmt = $pdo->prepare($sql);
-            $stmt->execute($qParams);
+            $stmt->execute(array_merge($qParams, $twpS));
             $students = $stmt->fetchAll();
         } elseif ($tab === 'teachers') {
             $reportTitle = 'Öğretmen Görüşme Analizi';
@@ -692,9 +799,9 @@ class BurslulukController extends PanelController
                 $qParams[] = $selectedSinif;
                 $reportTitle .= " ({$selectedSinif})";
             }
-            $sql .= " GROUP BY i.teacher_name ORDER BY total_contact DESC";
+            $sql .= $twS . " GROUP BY i.teacher_name ORDER BY total_contact DESC";
             $stmt = $pdo->prepare($sql);
-            $stmt->execute($qParams);
+            $stmt->execute(array_merge($qParams, $twpS));
             $teachers = $stmt->fetchAll();
         } elseif ($tab === 'teacher_detail') {
             $reportTitle = ($tname !== '' ? $tname : 'Sistem/İsimsiz') . ' Tarafından Görüşülen Öğrenciler';
@@ -715,13 +822,13 @@ class BurslulukController extends PanelController
                 $qParams[] = $selectedSinif;
                 $reportTitle .= " ({$selectedSinif})";
             }
-            $sql .= " ORDER BY agg.last_contact DESC";
+            $sql .= $twS . " ORDER BY agg.last_contact DESC";
             $stmt = $pdo->prepare($sql);
-            $stmt->execute($qParams);
+            $stmt->execute(array_merge($qParams, $twpS));
             $students = $stmt->fetchAll();
         }
 
-        $this->view('bursluluk/reports', [
+        $this->view('bursluluk/reports', $this->termViewData($pdo) + [
             'page_title'    => 'Bursluluk — Raporlar',
             'extra_css'     => $this->extraCss(),
             'burs_tab'      => 'reports',
@@ -764,13 +871,16 @@ class BurslulukController extends PanelController
             $qParams[] = '%' . $search . '%';
         }
 
-        $st = $pdo->prepare("SELECT * FROM students WHERE {$where} ORDER BY sira, ad_soyad");
-        $st->execute($qParams);
+        [$tw, $twp] = $this->termWhere($pdo);
+        $st = $pdo->prepare("SELECT * FROM students WHERE {$where}{$tw} ORDER BY sira, ad_soyad");
+        $st->execute(array_merge($qParams, $twp));
         $students = $st->fetchAll();
 
-        $sinifler = $pdo->query("SELECT DISTINCT sinif FROM students ORDER BY sinif")->fetchAll(PDO::FETCH_COLUMN);
+        $sfSt = $pdo->prepare("SELECT DISTINCT sinif FROM students WHERE 1=1{$tw} ORDER BY sinif");
+        $sfSt->execute($twp);
+        $sinifler = $sfSt->fetchAll(PDO::FETCH_COLUMN);
 
-        $this->view('bursluluk/students', [
+        $this->view('bursluluk/students', $this->termViewData($pdo) + [
             'page_title'    => 'Bursluluk — Öğrenci Listesi',
             'extra_css'     => $this->extraCss(),
             'burs_tab'      => 'students',
@@ -951,7 +1061,7 @@ class BurslulukController extends PanelController
     {
         $this->requireBursPermission('bursluluk_import', self::ADMIN_ROLES);
 
-        $this->view('bursluluk/import', [
+        $this->view('bursluluk/import', $this->termViewData($this->db()) + [
             'page_title'    => 'Bursluluk — Excel Yükle',
             'extra_css'     => $this->extraCss(),
             'burs_tab'      => 'import',
@@ -1072,8 +1182,13 @@ class BurslulukController extends PanelController
                 if ($h === 'YAYIN' || $h === 'YAYIN UCRETI') $yayinCol = $ci;
             }
 
+            // Dönem izolasyonu: temizleme yalnızca çalışılan dönemin sınıfını siler; yeni kayıtlar döneme damgalanır.
+            $termStamp = BurslulukTerm::stampValue($pdo, $this->workingTermId());
+            $termOn    = BurslulukTerm::has($pdo);
+
             if ($clearFirst) {
-                $pdo->prepare("DELETE FROM students WHERE sinif = ?")->execute([$sinif]);
+                [$twDel, $twpDel] = $this->termWhere($pdo);
+                $pdo->prepare("DELETE FROM students WHERE sinif = ?{$twDel}")->execute(array_merge([$sinif], $twpDel));
             }
 
             $stmt = $pdo->prepare("
@@ -1082,13 +1197,13 @@ class BurslulukController extends PanelController
                    toplam_dogru, toplam_yanlis, toplam_net,
                    kis_ucreti, burs_orani, ucret_kis,
                    yaz_ucreti, yayin_ucreti, ucret_hepsi, ucret_yaz_haric,
-                   teklif, detay, goruldu)
+                   teklif, detay, goruldu" . ($termOn ? ", term_id" : "") . ")
                 VALUES
                   (?, ?, ?, ?, ?,
                    ?, ?, ?,
                    ?, ?, ?,
                    ?, ?, ?, ?,
-                   ?, ?, ?)
+                   ?, ?, ?" . ($termOn ? ", ?" : "") . ")
             ");
 
             $siraNo   = 0;
@@ -1165,7 +1280,7 @@ class BurslulukController extends PanelController
                     $kis, $burs, round($uk, 2),
                     $yaz, $yayin, round($uh, 2), round($uyh, 2),
                     $teklif, $detay, $goruldu,
-                ]);
+                ] + ($termOn ? [18 => $termStamp] : []));
                 $imported++;
             }
 
@@ -1178,6 +1293,7 @@ class BurslulukController extends PanelController
                     null,
                     [
                         'sinif'       => $sinif,
+                        'term_id'     => $termStamp,
                         'clear_first' => $clearFirst,
                         'imported'    => $imported,
                         'file_name'   => $file['name'] ?? null,
@@ -1476,9 +1592,12 @@ class BurslulukController extends PanelController
             return;
         }
 
-        $siniflar = $pdo->query("SELECT sinif, COUNT(*) AS sayi FROM students GROUP BY sinif ORDER BY sinif")->fetchAll();
+        [$tw, $twp] = $this->termWhere($pdo);
+        $clsSt = $pdo->prepare("SELECT sinif, COUNT(*) AS sayi FROM students WHERE 1=1{$tw} GROUP BY sinif ORDER BY sinif");
+        $clsSt->execute($twp);
+        $siniflar = $clsSt->fetchAll();
 
-        $this->view('bursluluk/classes', [
+        $this->view('bursluluk/classes', $this->termViewData($pdo) + [
             'page_title'    => 'Bursluluk — Sınıf Adı Düzenle',
             'extra_css'     => $this->extraCss(),
             'burs_tab'      => 'classes',
@@ -1507,12 +1626,13 @@ class BurslulukController extends PanelController
             $this->redirect('/panel/bursluluk/sinif-duzenle');
         }
 
-        $cStmt = $pdo->prepare("SELECT COUNT(*) FROM students WHERE sinif = ?");
-        $cStmt->execute([$eski]);
+        [$tw, $twp] = $this->termWhere($pdo);
+        $cStmt = $pdo->prepare("SELECT COUNT(*) FROM students WHERE sinif = ?{$tw}");
+        $cStmt->execute(array_merge([$eski], $twp));
         $num = (int) $cStmt->fetchColumn();
 
         if ($num > 0) {
-            $pdo->prepare("UPDATE students SET sinif = ? WHERE sinif = ?")->execute([$yeni, $eski]);
+            $pdo->prepare("UPDATE students SET sinif = ? WHERE sinif = ?{$tw}")->execute(array_merge([$yeni, $eski], $twp));
             if (class_exists('AuditService')) {
                 AuditService::log(
                     'BURSLULUK_CLASS_RENAME',
@@ -1529,6 +1649,51 @@ class BurslulukController extends PanelController
         }
 
         $this->redirect('/panel/bursluluk/sinif-duzenle');
+    }
+
+    // ================================================================
+    // DÖNEMSİZ KAYITLARI BİR DÖNEME ATA (/panel/bursluluk/donemsiz-ata)
+    // ================================================================
+    public function assignUnassignedTerm(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
+        CSRF::verifyOrFail();
+
+        try {
+            $pdo = $this->db();
+        } catch (Throwable $e) {
+            $this->renderDbError($e);
+            return;
+        }
+
+        $back   = '/panel/bursluluk';
+        $termId = (int) ($_POST['term_id'] ?? 0);
+        $term   = $termId > 0 ? TermController::termById($termId) : null;
+
+        if (!$term) {
+            $this->flash('error', 'Geçerli bir dönem seçin.');
+            $this->redirect($back);
+        }
+        if (!BurslulukTerm::has($pdo)) {
+            $this->flash('error', 'Önce Süper Admin > Migrasyon Merkezi\'nden Bursluluk dönem filtresi migrasyonunu çalıştırın.');
+            $this->redirect($back);
+        }
+
+        $count = BurslulukTerm::assignUnassigned($pdo, $termId);
+
+        if (class_exists('AuditService')) {
+            AuditService::log(
+                'BURSLULUK_TERM_ASSIGN',
+                'bursluluk',
+                'bursluluk_students',
+                null,
+                ['term_id' => null],
+                ['term_id' => $termId, 'student_count' => $count]
+            );
+        }
+
+        $this->flash('success', "{$count} dönemsiz bursluluk kaydı '" . (string) ($term['name'] ?? $termId) . "' dönemine atandı.");
+        $this->redirect($back);
     }
 
     // ================================================================
@@ -2310,7 +2475,7 @@ class BurslulukController extends PanelController
         return array_values(array_filter(array_map('trim', is_array($lines) ? $lines : []), fn($v) => $v !== ''));
     }
 
-    private function buildApplicationsFilterSql(array $get): array
+    private function buildApplicationsFilterSql(array $get, ?PDO $mainDb = null, string $alias = ''): array
     {
         $sinif  = trim((string) ($get['sinif'] ?? ''));
         $status = trim((string) ($get['status'] ?? ''));
@@ -2319,6 +2484,14 @@ class BurslulukController extends PanelController
 
         $where  = ['1=1'];
         $params = [];
+
+        if ($mainDb !== null) {
+            [$twA, $twpA] = $this->appTermWhere($mainDb, $alias);
+            if ($twA !== '') {
+                $where[] = ltrim(substr($twA, 5)); // baştaki " AND " atılır
+                $params  = array_merge($params, $twpA);
+            }
+        }
 
         if ($sinif !== '') {
             $where[]  = 'sinif = ?';
@@ -2378,7 +2551,7 @@ class BurslulukController extends PanelController
         }
 
         if ($tableReady) {
-            $f       = $this->buildApplicationsFilterSql($_GET);
+            $f       = $this->buildApplicationsFilterSql($_GET, $mainDb, $roomsReady ? 'a' : '');
             $filters = $f['filters'];
 
             if ($roomsReady) {
@@ -2404,14 +2577,19 @@ class BurslulukController extends PanelController
             $stmt->execute($f['params']);
             $applications = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-            $statRow = $mainDb->query("
+            [$twA, $twpA] = $this->appTermWhere($mainDb);
+
+            $statStmt = $mainDb->prepare("
                 SELECT
                     COUNT(*) AS total,
                     SUM(CASE WHEN status <> 'iptal' THEN 1 ELSE 0 END) AS aktif,
                     SUM(CASE WHEN DATE(created_at) = CURDATE() AND status <> 'iptal' THEN 1 ELSE 0 END) AS today,
                     SUM(CASE WHEN status = 'sinava_girdi' THEN 1 ELSE 0 END) AS sinava_girdi
                 FROM bursluluk_applications
-            ")->fetch(PDO::FETCH_ASSOC);
+                WHERE 1=1{$twA}
+            ");
+            $statStmt->execute($twpA);
+            $statRow = $statStmt->fetch(PDO::FETCH_ASSOC);
 
             if ($statRow) {
                 $stats = [
@@ -2422,12 +2600,14 @@ class BurslulukController extends PanelController
                 ];
             }
 
-            $sRows = $mainDb->query("
+            $sStmt = $mainDb->prepare("
                 SELECT seans, COUNT(*) AS cnt
                 FROM bursluluk_applications
-                WHERE status <> 'iptal' AND seans IS NOT NULL AND seans <> ''
+                WHERE status <> 'iptal' AND seans IS NOT NULL AND seans <> ''{$twA}
                 GROUP BY seans
-            ")->fetchAll(PDO::FETCH_ASSOC);
+            ");
+            $sStmt->execute($twpA);
+            $sRows = $sStmt->fetchAll(PDO::FETCH_ASSOC);
 
             foreach ($sRows as $sr) {
                 $sn = (string) $sr['seans'];
@@ -2437,19 +2617,21 @@ class BurslulukController extends PanelController
                 }
             }
 
-            $cRows = $mainDb->query("
+            $cStmt = $mainDb->prepare("
                 SELECT sinif, COUNT(*) AS cnt
                 FROM bursluluk_applications
-                WHERE status <> 'iptal'
+                WHERE status <> 'iptal'{$twA}
                 GROUP BY sinif
-            ")->fetchAll(PDO::FETCH_ASSOC);
+            ");
+            $cStmt->execute($twpA);
+            $cRows = $cStmt->fetchAll(PDO::FETCH_ASSOC);
 
             foreach ($cRows as $cr) {
                 $classCounts[(string) $cr['sinif']] = (int) $cr['cnt'];
             }
         }
 
-        $this->view('bursluluk/applications', [
+        $this->view('bursluluk/applications', $this->appTermViewData($mainDb) + [
             'page_title'     => 'Bursluluk — Online Başvurular',
             'extra_css'      => $this->extraCss(),
             'burs_tab'       => 'applications',
@@ -2479,8 +2661,8 @@ class BurslulukController extends PanelController
             $this->redirect('/panel/bursluluk/basvurular');
         }
 
-        $f          = $this->buildApplicationsFilterSql($_GET);
         $roomsReady = $this->bursRoomsReady($mainDb);
+        $f          = $this->buildApplicationsFilterSql($_GET, $mainDb, $roomsReady ? 'a' : '');
 
         if ($roomsReady) {
             $whereA = str_replace(
@@ -2727,11 +2909,14 @@ class BurslulukController extends PanelController
 
         $seansList = $activeSessions;
         if ($tableReady) {
-            $dbSeans = $mainDb->query("
+            [$twA, $twpA] = $this->appTermWhere($mainDb);
+            $dbsStmt = $mainDb->prepare("
                 SELECT DISTINCT seans FROM bursluluk_applications
-                WHERE status <> 'iptal' AND seans IS NOT NULL AND seans <> ''
+                WHERE status <> 'iptal' AND seans IS NOT NULL AND seans <> ''{$twA}
                 ORDER BY seans
-            ")->fetchAll(PDO::FETCH_COLUMN);
+            ");
+            $dbsStmt->execute($twpA);
+            $dbSeans = $dbsStmt->fetchAll(PDO::FETCH_COLUMN);
             foreach ($dbSeans as $s) {
                 if (!in_array((string) $s, $seansList, true)) {
                     $seansList[] = (string) $s;
@@ -2774,10 +2959,10 @@ class BurslulukController extends PanelController
                            COUNT(*) AS total_cnt,
                            SUM(CASE WHEN room_id IS NOT NULL THEN 1 ELSE 0 END) AS assigned_cnt
                     FROM bursluluk_applications
-                    WHERE seans = ? AND status <> 'iptal'
+                    WHERE seans = ? AND status <> 'iptal'{$twA}
                     GROUP BY sinif
                 ");
-                $cStmt->execute([$selectedSeans]);
+                $cStmt->execute(array_merge([$selectedSeans], $twpA));
                 foreach ($cStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
                     $snf  = (string) $row['sinif'];
                     $tot  = (int) $row['total_cnt'];
@@ -2791,10 +2976,10 @@ class BurslulukController extends PanelController
                 $aStmt = $mainDb->prepare("
                     SELECT id, application_no, ad_soyad, tc_no, sinif, okul_adi, veli_telefon, room_id, seat_no
                     FROM bursluluk_applications
-                    WHERE seans = ? AND status <> 'iptal' AND room_id IS NOT NULL
+                    WHERE seans = ? AND status <> 'iptal' AND room_id IS NOT NULL{$twA}
                     ORDER BY room_id ASC, seat_no ASC, ad_soyad ASC
                 ");
-                $aStmt->execute([$selectedSeans]);
+                $aStmt->execute(array_merge([$selectedSeans], $twpA));
                 foreach ($aStmt->fetchAll(PDO::FETCH_ASSOC) as $stRow) {
                     $rid = (int) $stRow['room_id'];
                     $roomStudents[$rid][] = $stRow;
@@ -2802,7 +2987,7 @@ class BurslulukController extends PanelController
             }
         }
 
-        $this->view('bursluluk/rooms', [
+        $this->view('bursluluk/rooms', $this->appTermViewData($mainDb) + [
             'page_title'      => 'Bursluluk — Sınav Salonları & Dağıtım',
             'extra_css'       => $this->extraCss(),
             'burs_tab'        => 'rooms',
@@ -2972,19 +3157,20 @@ class BurslulukController extends PanelController
 
             // 1. Seçili sınıfların eski atamalarını sıfırlama modu seçildiyse temizle
             $sinifPh = implode(',', array_fill(0, count($sinifler), '?'));
+            [$twA, $twpA] = $this->appTermWhere($mainDb);
             if ($mode === 'reset_scope') {
-                $clrSql = "UPDATE bursluluk_applications SET room_id = NULL, seat_no = NULL WHERE seans = ? AND sinif IN ({$sinifPh}) AND status <> 'iptal'";
-                $mainDb->prepare($clrSql)->execute(array_merge([$seans], $sinifler));
+                $clrSql = "UPDATE bursluluk_applications SET room_id = NULL, seat_no = NULL WHERE seans = ? AND sinif IN ({$sinifPh}) AND status <> 'iptal'{$twA}";
+                $mainDb->prepare($clrSql)->execute(array_merge([$seans], $sinifler, $twpA));
             }
 
             // 2. Dağıtılacak (atanmamış) öğrencileri çek
             $appSql = "
                 SELECT id, ad_soyad, sinif
                 FROM bursluluk_applications
-                WHERE seans = ? AND sinif IN ({$sinifPh}) AND status <> 'iptal' AND room_id IS NULL
+                WHERE seans = ? AND sinif IN ({$sinifPh}) AND status <> 'iptal' AND room_id IS NULL{$twA}
             ";
             $appStmt = $mainDb->prepare($appSql);
-            $appStmt->execute(array_merge([$seans], $sinifler));
+            $appStmt->execute(array_merge([$seans], $sinifler, $twpA));
             $candidates = $appStmt->fetchAll(PDO::FETCH_ASSOC);
 
             if (empty($candidates)) {
@@ -3020,13 +3206,13 @@ class BurslulukController extends PanelController
             // 5. Her hedef salondaki boş koltuk havuzunu oluştur
             $occStmt = $mainDb->prepare("
                 SELECT seat_no FROM bursluluk_applications
-                WHERE seans = ? AND room_id = ? AND status <> 'iptal' AND seat_no IS NOT NULL
+                WHERE seans = ? AND room_id = ? AND status <> 'iptal' AND seat_no IS NOT NULL{$twA}
             ");
             $freeSlots = [];
             foreach ($targetRooms as $rm) {
                 $rid = (int) $rm['id'];
                 $cap = (int) $rm['capacity'];
-                $occStmt->execute([$seans, $rid]);
+                $occStmt->execute(array_merge([$seans, $rid], $twpA));
                 $taken = array_flip(array_map('intval', $occStmt->fetchAll(PDO::FETCH_COLUMN)));
                 for ($seat = 1; $seat <= $cap; $seat++) {
                     if (!isset($taken[$seat])) {
@@ -3096,14 +3282,15 @@ class BurslulukController extends PanelController
             $this->redirect($retUrl);
         }
 
+        [$twA, $twpA] = $this->appTermWhere($mainDb);
         if ($roomId > 0) {
-            $st = $mainDb->prepare("UPDATE bursluluk_applications SET room_id = NULL, seat_no = NULL WHERE seans = ? AND room_id = ?");
-            $st->execute([$seans, $roomId]);
+            $st = $mainDb->prepare("UPDATE bursluluk_applications SET room_id = NULL, seat_no = NULL WHERE seans = ? AND room_id = ?{$twA}");
+            $st->execute(array_merge([$seans, $roomId], $twpA));
             $cnt = $st->rowCount();
             $this->flash('info', "Seçili salondaki {$cnt} öğrencinin ataması temizlendi.");
         } else {
-            $st = $mainDb->prepare("UPDATE bursluluk_applications SET room_id = NULL, seat_no = NULL WHERE seans = ?");
-            $st->execute([$seans]);
+            $st = $mainDb->prepare("UPDATE bursluluk_applications SET room_id = NULL, seat_no = NULL WHERE seans = ?{$twA}");
+            $st->execute(array_merge([$seans], $twpA));
             $cnt = $st->rowCount();
             $this->flash('info', "Bu seanstaki tüm ({$cnt}) salon atamaları sıfırlandı.");
         }
@@ -3172,7 +3359,9 @@ class BurslulukController extends PanelController
             $sql .= " AND seans = ?";
             $qParams[] = $seans;
         }
-        $sql .= " ORDER BY seat_no ASC, ad_soyad ASC";
+        [$twA, $twpA] = $this->appTermWhere($mainDb);
+        $sql    .= $twA . " ORDER BY seat_no ASC, ad_soyad ASC";
+        $qParams = array_merge($qParams, $twpA);
 
         $aStmt = $mainDb->prepare($sql);
         $aStmt->execute($qParams);

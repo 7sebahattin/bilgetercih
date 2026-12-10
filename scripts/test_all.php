@@ -38,6 +38,7 @@ require_once APP_ROOT . '/core/Portal.php';
 require_once APP_ROOT . '/core/AuditService.php';
 require_once APP_ROOT . '/core/FinanceHelper.php';
 require_once APP_ROOT . '/core/TermIsolation.php';
+require_once APP_ROOT . '/core/BurslulukTerm.php';
 require_once APP_ROOT . '/core/TermRollover.php';
 require_once APP_ROOT . '/core/Auth.php';
 require_once APP_ROOT . '/core/Router.php';
@@ -87,12 +88,24 @@ final class FakeSchemaStatement extends \PDOStatement
     {
         $this->params = $params ?? [];
         $this->pdo->log[] = $this->sql;
+        $this->pdo->executed[] = [$this->sql, $this->params];
         return true;
+    }
+
+    public function fetchAll(int $mode = \PDO::FETCH_DEFAULT, mixed ...$args): array
+    {
+        if (str_contains($this->sql, 'MIN(i.created_at)')) {
+            return $this->pdo->backfillRows;
+        }
+        return [];
     }
 
     public function fetchColumn(int $column = 0): mixed
     {
         $sql = $this->sql;
+        if (str_contains($sql, 'FROM terms')) {
+            return $this->pdo->termForDay[$this->params[0] ?? ''] ?? 0;
+        }
         if (str_contains($sql, 'information_schema.TABLES')) {
             return in_array($this->params[0], $this->pdo->tables, true) ? 1 : 0;
         }
@@ -123,6 +136,12 @@ final class FakeSchemaPDO extends \PDO
     public array $log = [];
     /** @var string[] */
     public array $ddl = [];
+    /** @var array<int,array{0:string,1:array<int,mixed>}> */
+    public array $executed = [];
+    /** @var array<int,array<string,mixed>> */
+    public array $backfillRows = [];
+    /** @var array<string,int> gün (Y-m-d) => dönem id */
+    public array $termForDay = [];
 
     public function __construct() {}
 
@@ -144,6 +163,12 @@ final class FakeSchemaPDO extends \PDO
         $this->ddl[] = $statement;
         if (preg_match('/ALTER TABLE `(\w+)` ADD COLUMN `term_id`/', $statement, $m)) {
             $this->columns[$m[1]] = true;
+        }
+        if (preg_match('/ALTER TABLE (\w+) ADD COLUMN term_id/', $statement, $m)) {
+            $this->columns[$m[1]] = true;
+        }
+        if (preg_match('/ALTER TABLE (\w+) ADD INDEX (\w+)/', $statement, $m)) {
+            $this->indexes[$m[1] . '.' . $m[2]] = true;
         }
         if (preg_match('/ALTER TABLE `(\w+)` ADD INDEX `(\w+)`/', $statement, $m)) {
             $this->indexes[$m[1] . '.' . $m[2]] = true;
@@ -1126,6 +1151,149 @@ $runSection(10, 'Dönem Geçiş Sihirbazı (Devir)', function (): array {
     }
 
     return ['errors' => $errors, 'note' => 'sınıf/şube/mezun kuralları + yazma ucu güvenliği + rotalar + devreden bakiye doğrulandı'];
+});
+
+// =========================================================================
+// 11. Bursluluk Dönem Filtresi (students.term_id + bursluluk_applications kapsamı)
+// =========================================================================
+$runSection(11, 'Bursluluk Dönem Filtresi', function (): array {
+    $errors = [];
+
+    // --- where(): kolon yokken filtre YOK (migrasyon öncesi uyumluluk) ---
+    BurslulukTerm::resetCache();
+    $pdo = new FakeSchemaPDO();
+    $pdo->tables = ['students', 'interviews'];
+    [$sql, $par] = BurslulukTerm::where($pdo, 5, 's');
+    if ($sql !== '' || $par !== [] || BurslulukTerm::active($pdo, 5)) {
+        $errors[] = 'Kolon yokken where() boş dönmeli ve active() false olmalı.';
+    }
+
+    // --- migrasyon sonrası: filtre + alias + dönem yoksa filtre yok ---
+    $pdo->columns['students'] = true;
+    BurslulukTerm::resetCache();
+    [$sql, $par] = BurslulukTerm::where($pdo, 7, 's');
+    if ($sql !== ' AND s.term_id = ?' || $par !== [7]) {
+        $errors[] = "where(alias=s): ' AND s.term_id = ?' + [7] beklenirdi, gelen: '{$sql}'.";
+    }
+    [$sql] = BurslulukTerm::where($pdo, 7);
+    if ($sql !== ' AND term_id = ?') {
+        $errors[] = "where() aliassız ' AND term_id = ?' dönmeli.";
+    }
+    [$sql] = BurslulukTerm::where($pdo, null, 's');
+    if ($sql !== '') {
+        $errors[] = 'Dönem yokken (null) filtre uygulanmamalı (asla term_id = 0 değil).';
+    }
+    [$sql] = BurslulukTerm::where($pdo, 7, 's; DROP TABLE x');
+    if ($sql !== '') {
+        $errors[] = 'Geçersiz alias reddedilmeli (SQL enjeksiyon koruması).';
+    }
+    if (BurslulukTerm::stampValue($pdo, 7) !== 7 || BurslulukTerm::stampValue($pdo, null) !== null) {
+        $errors[] = 'stampValue(): kolon varsa dönem id, dönem yoksa null dönmeli.';
+    }
+    BurslulukTerm::resetCache();
+    $noCol = new FakeSchemaPDO();
+    $noCol->tables = ['students'];
+    if (BurslulukTerm::stampValue($noCol, 7) !== null) {
+        $errors[] = 'stampValue(): kolon yokken null dönmeli (INSERT eski şemada çalışmalı).';
+    }
+
+    // --- apply(): kolon+index ekler, ilk görüşme tarihine göre döneme bağlar, tekrar çalıştırılabilir ---
+    BurslulukTerm::resetCache();
+    $bursDb = new FakeSchemaPDO();
+    $bursDb->tables = ['students', 'interviews'];
+    $mainDb = new FakeSchemaPDO();
+    $mainDb->termForDay = ['2026-04-18' => 4, '2027-02-20' => 5];
+    $bursDb->backfillRows = [
+        ['student_id' => 1, 'first_contact' => '2026-04-18 10:00:00'],
+        ['student_id' => 2, 'first_contact' => '2026-04-18 15:30:00'],
+        ['student_id' => 3, 'first_contact' => '2027-02-20 09:00:00'],
+        ['student_id' => 4, 'first_contact' => '2031-01-01 09:00:00'], // hiçbir dönemi kapsamıyor → NULL kalmalı
+    ];
+    $res = BurslulukTerm::apply($bursDb, $mainDb);
+    if ($res['errors']) {
+        $errors[] = 'apply() hata döndürdü: ' . implode(' | ', $res['errors']);
+    }
+    $ddl = implode(' ', $bursDb->ddl);
+    if (!str_contains($ddl, 'ADD COLUMN term_id INT NULL') || !str_contains($ddl, 'ADD INDEX ' . BurslulukTerm::INDEX)) {
+        $errors[] = 'apply(): students.term_id kolonu ve index eklenmeli.';
+    }
+    $updates = array_values(array_filter($bursDb->executed, static fn($e) => str_starts_with(ltrim($e[0]), 'UPDATE students SET term_id')));
+    if (count($updates) !== 2) {
+        $errors[] = 'apply(): iki farklı dönem için iki toplu UPDATE beklenirdi, gelen: ' . count($updates);
+    } else {
+        foreach ($updates as $u) {
+            if (!str_contains($u[0], 'term_id IS NULL')) {
+                $errors[] = 'apply(): backfill yalnızca term_id IS NULL satırlara dokunmalı.';
+            }
+        }
+        if ($updates[0][1] !== [4, 1, 2] || $updates[1][1] !== [5, 3]) {
+            $errors[] = 'apply(): öğrenciler ilk görüşme tarihini kapsayan döneme gruplanmalı: ' . json_encode([$updates[0][1], $updates[1][1]]);
+        }
+    }
+    $ddlBefore = count($bursDb->ddl);
+    BurslulukTerm::resetCache();
+    BurslulukTerm::apply($bursDb, $mainDb);
+    if (count($bursDb->ddl) !== $ddlBefore) {
+        $errors[] = 'apply() ikinci çalıştırmada DDL üretmemeli (idempotent).';
+    }
+    if (!BurslulukTerm::isApplied(BurslulukTerm::inspect($bursDb))) {
+        $errors[] = 'apply() sonrası inspect() uygulanmış görünmeli.';
+    }
+
+    // students tablosu yoksa hata dönmeli
+    BurslulukTerm::resetCache();
+    $empty = new FakeSchemaPDO();
+    $empty->tables = [];
+    if (!BurslulukTerm::apply($empty, $mainDb)['errors']) {
+        $errors[] = 'students tablosu yokken apply() hata raporlamalı.';
+    }
+    BurslulukTerm::resetCache();
+
+    // --- Controller bağlantıları ---
+    $ctl = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/BurslulukController.php');
+    $needles = [
+        'termWhere(' => 'students sorgularında dönem filtresi',
+        'appTermWhere(' => 'bursluluk_applications sorgularında dönem filtresi',
+        'BurslulukTerm::stampValue(' => 'Excel içe aktarma term_id damgası',
+        'function assignUnassignedTerm' => 'dönemsiz kayıtları atama ucu',
+        'BURSLULUK_TERM_ASSIGN' => 'atama denetim kaydı',
+    ];
+    foreach ($needles as $needle => $what) {
+        if (!str_contains($ctl, $needle)) {
+            $errors[] = "BurslulukController: {$what} ('{$needle}') eksik.";
+        }
+    }
+    // Ham (filtresiz) listeleme sorguları kalmamalı
+    foreach (['SELECT COUNT(*) FROM students")', 'SELECT DISTINCT sinif FROM students ORDER BY', 'FROM students GROUP BY sinif'] as $raw) {
+        if (str_contains($ctl, $raw)) {
+            $errors[] = "BurslulukController: dönem filtresiz ham sorgu kalmış: {$raw}";
+        }
+    }
+    $assign = substr($ctl, (int) strpos($ctl, 'function assignUnassignedTerm'), 1800);
+    if (!str_contains($assign, 'CSRF::verifyOrFail()') || !str_contains($assign, 'ADMIN_ROLES')) {
+        $errors[] = 'assignUnassignedTerm: CSRF ve yönetici yetkisi zorunlu.';
+    }
+    $routes = (string) file_get_contents(APP_ROOT . '/config/routes.php');
+    if (!preg_match("#Router::post\('/panel/bursluluk/donemsiz-ata',\s+'BurslulukController@assignUnassignedTerm',\s+\\\$bursAdmin\)#", $routes)) {
+        $errors[] = "POST /panel/bursluluk/donemsiz-ata rotası \$bursAdmin ile tanımlı olmalı.";
+    }
+    $sa = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/SuperAdminController.php');
+    foreach (["'bursluluk_students_term'", 'applyBurslulukStudentsTermMigration'] as $needle) {
+        if (!str_contains($sa, $needle)) {
+            $errors[] = "SuperAdminController: '{$needle}' bağlantısı eksik.";
+        }
+    }
+    if (!str_contains((string) file_get_contents(APP_ROOT . '/panel/index.php'), 'core/BurslulukTerm.php')) {
+        $errors[] = 'panel/index.php BurslulukTerm.php dosyasını yüklemeli.';
+    }
+
+    // Seans kartı etiketi iki satıra bölünmeli
+    $apps = (string) file_get_contents(APP_ROOT . '/app/panel/views/bursluluk/applications.php');
+    if (!str_contains($apps, '$snLine2')) {
+        $errors[] = 'applications.php: seans kartı etiketi 2 satıra bölünmeli ($snLine1/$snLine2).';
+    }
+
+    return ['errors' => $errors, 'note' => 'students.term_id migrasyonu + filtre yardımcıları + başvuru kapsamı + atama ucu doğrulandı'];
 });
 
 // =========================================================================

@@ -234,6 +234,7 @@ Router::post('/panel/bursluluk/excel-yukle',            'BurslulukController@imp
 Router::get( '/panel/bursluluk/sablon-indir',           'BurslulukController@downloadTemplate', $bursAdmin);
 Router::get( '/panel/bursluluk/sinif-duzenle',          'BurslulukController@classesForm',      $bursAdmin);
 Router::post('/panel/bursluluk/sinif-duzenle',          'BurslulukController@renameClass',      $bursAdmin);
+Router::post('/panel/bursluluk/donemsiz-ata',           'BurslulukController@assignUnassignedTerm', $bursAdmin);
 Router::get( '/panel/bursluluk/ogrenci/{id}/duzenle',    'BurslulukController@edit',             $bursAdmin);
 Router::post('/panel/bursluluk/ogrenci/{id}/duzenle',    'BurslulukController@update',           $bursAdmin);
 Router::get( '/panel/bursluluk/ogrenci/{id}/kesin-kayit','BurslulukController@convertForm',      ['auth', 'role:admin,yonetici,muhasebe']);

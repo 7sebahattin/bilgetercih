@@ -321,7 +321,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -341,6 +341,7 @@ class SuperAdminController extends PanelController
                 'bursluluk_applications' => $this->applyBurslulukApplicationsMigration($db),
                 'bursluluk_rooms'        => $this->applyBurslulukRoomsMigration($db),
                 'term_isolation'         => $this->applyTermIsolationMigration($db),
+                'bursluluk_students_term' => $this->applyBurslulukStudentsTermMigration($db),
             };
 
             $this->audit('MIGRATION_RUN', 'super_admin', $cardKey, null, null, [
@@ -1033,6 +1034,16 @@ class SuperAdminController extends PanelController
         $termIsoApplied = TermIsolation::isApplied($termIso);
         $termIsoDetail  = TermIsolation::describe($termIso);
 
+        // 10. bursluluk_students_term (Bursluluk eski sonuç/görüşme kayıtları için dönem izolasyonu)
+        $bursStuApplied = false;
+        try {
+            $bursStu        = BurslulukTerm::inspect(BurslulukDatabase::getInstance()->getConnection());
+            $bursStuApplied = BurslulukTerm::isApplied($bursStu);
+            $bursStuDetail  = BurslulukTerm::describe($bursStu);
+        } catch (\Throwable $e) {
+            $bursStuDetail = 'Bursluluk veritabanına bağlanılamadı: ' . $e->getMessage();
+        }
+
         return [
             [
                 'key'         => 'portal_roles',
@@ -1096,6 +1107,13 @@ class SuperAdminController extends PanelController
                 'description' => 'classes, class_schedules, exams, expenses, assignments, attendance_sessions ve bursluluk_applications tablolarına nullable term_id + index ekler; mevcut kayıtları tarih aralığı / akademik yıl eşleşmesiyle döneme bağlar. Tekrar çalıştırılabilir, dolu term_id değerlerini ezmez.',
                 'applied'     => $termIsoApplied,
                 'detail'      => $termIsoDetail,
+            ],
+            [
+                'key'         => 'bursluluk_students_term',
+                'title'       => 'Bursluluk Sonuç/Görüşme Kayıtları için Dönem Filtresi',
+                'description' => 'Bursluluk veritabanındaki students tablosuna nullable term_id + index ekler ve öğrencileri ilk görüşme tarihini kapsayan döneme bağlar. Görüşmesi olmayan kayıtlar dönemsiz kalır; Bursluluk Özet sayfasından bir döneme atanır. Tekrar çalıştırılabilir, dolu term_id değerlerini ezmez.',
+                'applied'     => $bursStuApplied,
+                'detail'      => $bursStuDetail,
             ],
         ];
     }
@@ -1242,6 +1260,16 @@ class SuperAdminController extends PanelController
     private function applyTermIsolationMigration(PDO $db): string
     {
         $result = TermIsolation::apply($db);
+        if (!empty($result['errors'])) {
+            throw new \RuntimeException($result['summary'] . ' HATALAR: ' . implode(' | ', $result['errors']));
+        }
+        return $result['summary'];
+    }
+
+    private function applyBurslulukStudentsTermMigration(PDO $db): string
+    {
+        $bursDb = BurslulukDatabase::getInstance()->getConnection();
+        $result = BurslulukTerm::apply($bursDb, $db);
         if (!empty($result['errors'])) {
             throw new \RuntimeException($result['summary'] . ' HATALAR: ' . implode(' | ', $result['errors']));
         }

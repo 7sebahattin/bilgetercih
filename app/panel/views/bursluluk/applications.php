@@ -217,7 +217,21 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                         <?php $isSel = ($filters['seans'] === $snName); ?>
                         <a href="<?= $base ?>/panel/bursluluk/basvurular?seans=<?= urlencode($snName) ?>"
                            style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:12px;text-decoration:none;border:2px solid <?= $isSel ? '#8B1538' : '#e2e8f0' ?>;background:<?= $isSel ? '#fff1f5' : '#f8fafc' ?>;color:#0f172a">
-                            <span style="font-size:12.5px;font-weight:700;line-height:1.3"><?= htmlspecialchars($snName) ?></span>
+                            <?php
+                            // "1. Gün — Cumartesi 14:00 (2. Seans)" → 2 satır: gün/tarih  |  saat (seans)
+                            $snLine1 = (string) $snName;
+                            $snLine2 = '';
+                            if (preg_match('/^(.*?)[\s—–-]*(\d{1,2}:\d{2}.*)$/u', (string) $snName, $snM) && trim($snM[1]) !== '') {
+                                $snLine1 = trim($snM[1]);
+                                $snLine2 = trim($snM[2]);
+                            }
+                            ?>
+                            <span style="font-size:12.5px;font-weight:700;line-height:1.35">
+                                <span style="display:block"><?= htmlspecialchars($snLine1) ?></span>
+                                <?php if ($snLine2 !== ''): ?>
+                                <span style="display:block;color:#475569"><?= htmlspecialchars($snLine2) ?></span>
+                                <?php endif; ?>
+                            </span>
                             <span style="background:<?= $isSel ? '#8B1538' : '#1A2B4C' ?>;color:#fff;padding:4px 10px;border-radius:999px;font-size:13px;font-weight:900;flex-shrink:0">
                                 <?= (int) $snCnt ?>
                             </span>
