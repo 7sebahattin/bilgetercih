@@ -24,11 +24,11 @@ class Portal
 
     /** @var array<string, string> */
     private const KNOWN_DASHBOARDS = [
-        'admin'     => '/panel/admin',
+        'admin'     => '/panel/super-admin',
         'yonetici'  => '/panel/yonetici',
         'muhasebe'  => '/panel/muhasebe',
-        'ortak'     => '/panel/ortak',
-        'kurucu'    => '/panel/ortak',
+        'kurucu'    => '/panel/kurucu',
+        'ortak'     => '/panel/kurucu', // geçiş uyumluluğu (merge_ortak_kurucu migrasyonu öncesi)
         'rehberlik' => '/panel/rehberlik',
         'ogretmen'  => '/panel/ogretmen',
         'ogrenci'   => '/panel/ogrenci-panel',
@@ -92,7 +92,7 @@ class Portal
         $resolvedPortal = self::forRole($role, $portalType);
 
         return match ($resolvedPortal) {
-            self::SUPER_ADMIN => '/panel/admin',
+            self::SUPER_ADMIN => '/panel/super-admin',
             self::OGRETMEN    => '/panel/ogretmen',
             self::OGRENCI     => '/panel/ogrenci-panel',
             self::VELI        => '/panel/veli',

@@ -62,11 +62,19 @@ class SalaryController extends PanelController
         $summary = $summary->fetch();
 
         // Personel listesi (yeni maaş eklerken)
+        // Rol adına göre (sabit ID yok): kurucu, muhasebe, rehberlik, öğretmen ve özel personel rolleri.
+        // Özel öğrenci/veli ailesindeki roller hariç tutulur (base_role kolonu migrasyonla gelir).
+        $baseFilter = '';
+        try {
+            if ($db->query("SHOW COLUMNS FROM roles LIKE 'base_role'")->fetch()) {
+                $baseFilter = " AND (r.base_role IS NULL OR r.base_role NOT IN ('ogrenci','veli'))";
+            }
+        } catch (\Throwable $e) { /* kolon yoksa filtre uygulanmaz */ }
         $staff = $db->query("
             SELECT u.id, u.first_name, u.last_name, r.label AS role_label
             FROM users u
             JOIN roles r ON r.id = u.role_id
-            WHERE u.role_id IN (3,4,5,6) AND u.status = 'active'
+            WHERE r.name NOT IN ('admin','yonetici','ogrenci','veli') AND u.status = 'active'{$baseFilter}
             ORDER BY u.first_name
         ")->fetchAll();
 

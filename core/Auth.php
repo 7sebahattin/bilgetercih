@@ -30,6 +30,15 @@ class Auth
     /** [userId => ['module_action' => bool]] */
     private static array $_permCache = [];
 
+    /** Sistem (yerleşik) roller — bunların dışındaki roller "özel rol"dür ve base_role ailesine dahildir. */
+    public const SYSTEM_ROLES = ['admin', 'yonetici', 'muhasebe', 'kurucu', 'rehberlik', 'ogretmen', 'ogrenci', 'veli'];
+
+    /** Oturum doğrulama aralığı (sn): rol/durum/oturum sürümü DB'den bu sıklıkla yeniden okunur. */
+    private const REVALIDATE_EVERY = 60;
+
+    /** @var array<string,bool> tablo.kolon varlık önbelleği */
+    private static array $_colCache = [];
+
     // ----------------------------------------------------------------
     // GİRİŞ DENEME
     // ----------------------------------------------------------------
@@ -47,7 +56,7 @@ class Auth
 
         $db   = Database::getInstance()->getConnection();
         $stmt = $db->prepare("
-            SELECT u.*, r.name AS role_name, r.label AS role_label, r.dashboard_path
+            SELECT u.*, r.name AS role_name, r.label AS role_label, r.dashboard_path" . self::roleBaseSelect($db) . "
             FROM users u
             JOIN roles r ON r.id = u.role_id
             WHERE (u.tc_no = :id OR u.username = :id2 OR u.email = :id3)
@@ -63,24 +72,11 @@ class Auth
             return false;
         }
 
-        $dbPortalType = self::fetchRolePortalType($db, (int) $user['role_id']);
-        $portalType   = Portal::forRole($user['role_name'], $dbPortalType);
-
         // Oturum sabitleme saldırısını engelle
         session_regenerate_id(true);
 
-        $_SESSION['auth'] = [
-            'id'                  => (int) $user['id'],
-            'role_id'             => (int) $user['role_id'],
-            'role_name'           => $user['role_name'],
-            'role_label'          => $user['role_label'],
-            'portal_type'         => $portalType,
-            'first_name'          => $user['first_name'],
-            'last_name'           => $user['last_name'],
-            'full_name'           => $user['first_name'] . ' ' . $user['last_name'],
-            'dashboard'           => $user['dashboard_path'] ?: Portal::defaultDashboard($user['role_name'], $portalType),
-            'must_change_password'=> !empty($user['must_change_password']),
-        ];
+        $_SESSION['auth'] = self::buildSessionAuth($db, $user);
+        self::touchAuthSession((int) $user['id']);
 
         // "Beni Hatırla" token
         if ($remember) {
@@ -111,7 +107,10 @@ class Auth
             ) {
                 self::stopImpersonation();
             }
-            return isset($_SESSION['auth']['id']);
+            if (!isset($_SESSION['auth']['id'])) {
+                return false;
+            }
+            return self::revalidateSession();
         }
 
         // "Beni Hatırla" cookie kontrolü
@@ -181,7 +180,7 @@ class Auth
         try {
             $db   = Database::getInstance()->getConnection();
             $stmt = $db->prepare("
-                SELECT u.*, r.name AS role_name, r.label AS role_label, r.dashboard_path
+                SELECT u.*, r.name AS role_name, r.label AS role_label, r.dashboard_path" . self::roleBaseSelect($db) . "
                 FROM users u
                 JOIN roles r ON r.id = u.role_id
                 WHERE u.id = ? AND u.status = 'active'
@@ -197,9 +196,7 @@ class Auth
             return false;
         }
 
-        $cleanReason  = mb_substr(trim($reason), 0, 200);
-        $dbPortalType = self::fetchRolePortalType($db, (int) $target['role_id']);
-        $portalType   = Portal::forRole($target['role_name'], $dbPortalType);
+        $cleanReason = mb_substr(trim($reason), 0, 200);
 
         $_SESSION['impersonator']           = $_SESSION['auth'];
         $_SESSION['impersonate_expires_at'] = time() + 1800;
@@ -209,18 +206,8 @@ class Auth
         $_SESSION['impersonator_term_id'] = $_SESSION['active_term_id'] ?? null;
         unset($_SESSION['active_term_id']);
 
-        $_SESSION['auth'] = [
-            'id'                   => (int) $target['id'],
-            'role_id'              => (int) $target['role_id'],
-            'role_name'            => $target['role_name'],
-            'role_label'           => $target['role_label'],
-            'portal_type'          => $portalType,
-            'first_name'           => $target['first_name'],
-            'last_name'            => $target['last_name'],
-            'full_name'            => $target['first_name'] . ' ' . $target['last_name'],
-            'dashboard'            => $target['dashboard_path'] ?: Portal::defaultDashboard($target['role_name'], $portalType),
-            'must_change_password' => false,
-        ];
+        $_SESSION['auth'] = self::buildSessionAuth($db, $target);
+        $_SESSION['auth']['must_change_password'] = false;
 
         self::flushPermissionCache();
         AuditService::log(
@@ -270,7 +257,36 @@ class Auth
         if (!self::check()) {
             return false;
         }
-        return in_array($_SESSION['auth']['role_name'], (array) $roles, true);
+        $roles = (array) $roles;
+        if (in_array($_SESSION['auth']['role_name'], $roles, true)) {
+            return true;
+        }
+        // Özel rol: klon/portal kaynaklı base_role ailesi (granüler denetim requirePermission/modül kapısında)
+        $base = $_SESSION['auth']['base_role'] ?? null;
+        return is_string($base) && $base !== '' && $base !== 'admin' && in_array($base, $roles, true);
+    }
+
+    /**
+     * Rol kapısı: admin (Süper Admin) her şeye yetkilidir. Yalnızca kişisel öğrenci/veli
+     * işlemleri (listede yalnızca ogrenci/veli varsa) için bypass uygulanmaz.
+     */
+    public static function roleGate(string|array $roles): bool
+    {
+        if (!self::check()) {
+            return false;
+        }
+        $roles = (array) $roles;
+        if (($_SESSION['auth']['role_name'] ?? '') === 'admin' && array_diff($roles, ['ogrenci', 'veli']) !== []) {
+            return true;
+        }
+        return self::hasRole($roles);
+    }
+
+    /** Oturumdaki rol sistem rolü değil (Süper Admin'in oluşturduğu özel rol) mü? */
+    public static function isCustomRole(): bool
+    {
+        // 'ortak': merge_ortak_kurucu migrasyonu öncesi geçiş rolü, özel rol sayılmaz
+        return self::check() && !in_array($_SESSION['auth']['role_name'] ?? '', [...self::SYSTEM_ROLES, 'ortak'], true);
     }
 
     // ----------------------------------------------------------------
@@ -297,7 +313,7 @@ class Auth
     public static function requireRole(string|array $roles, string $redirect = '/panel/yetkisiz'): void
     {
         self::require();
-        if (!self::hasRole($roles)) {
+        if (!self::roleGate($roles)) {
             if (!self::isAjax()) {
                 header('Location: ' . self::prefixBase($redirect));
             } else {
@@ -323,7 +339,7 @@ class Auth
         string       $redirect = '/panel/yetkisiz'
     ): void {
         self::require();
-        if (self::hasRole($roles)) return;
+        if (self::roleGate($roles)) return;
         if (self::hasExplicitGrant($permission)) return;
 
         if (!self::isAjax()) {
@@ -388,6 +404,7 @@ class Auth
     {
         if (self::check()) {
             AuditService::log('LOGOUT', 'auth', null, self::id());
+            self::forgetCurrentAuthSession();
         }
 
         // Remember me token'ı temizle
@@ -583,9 +600,7 @@ class Auth
         try {
             $db   = Database::getInstance()->getConnection();
             $stmt = $db->prepare("
-                SELECT us.user_id, u.status, u.first_name, u.last_name, u.role_id,
-                       u.must_change_password,
-                       r.name AS role_name, r.label AS role_label, r.dashboard_path
+                SELECT u.*, r.name AS role_name, r.label AS role_label, r.dashboard_path" . self::roleBaseSelect($db) . "
                 FROM user_sessions us
                 JOIN users u ON u.id = us.user_id
                 JOIN roles r ON r.id = u.role_id
@@ -601,33 +616,225 @@ class Auth
                 return false;
             }
 
-            $dbPortalType = self::fetchRolePortalType($db, (int) $row['role_id']);
-            $portalType   = Portal::forRole($row['role_name'], $dbPortalType);
-
             session_regenerate_id(true);
-            $_SESSION['auth'] = [
-                'id'                   => (int) $row['user_id'],
-                'role_id'              => (int) $row['role_id'],
-                'role_name'            => $row['role_name'],
-                'role_label'           => $row['role_label'],
-                'portal_type'          => $portalType,
-                'first_name'           => $row['first_name'],
-                'last_name'            => $row['last_name'],
-                'full_name'            => $row['first_name'] . ' ' . $row['last_name'],
-                'dashboard'            => $row['dashboard_path'] ?: Portal::defaultDashboard($row['role_name'], $portalType),
-                'must_change_password' => !empty($row['must_change_password']),
-            ];
+            $_SESSION['auth'] = self::buildSessionAuth($db, $row);
+            self::touchAuthSession((int) $row['id']);
 
             $db->prepare("UPDATE user_sessions SET last_used_at = NOW() WHERE session_token = ?")
                ->execute([$token]);
             $db->prepare("UPDATE users SET last_login_at = NOW() WHERE id = ?")
-               ->execute([$row['user_id']]);
+               ->execute([$row['id']]);
 
             return true;
 
         } catch (Exception $e) {
             return false;
         }
+    }
+
+    // ----------------------------------------------------------------
+    // OTURUM DOĞRULAMA / İPTAL (Süper Admin: pasifleştir, rol/şifre değiştir, oturum iptal)
+    // ----------------------------------------------------------------
+
+    /** `, r.base_role AS role_base` (kolon varsa) — SELECT listesine eklenecek parça. */
+    private static function roleBaseSelect(\PDO $db): string
+    {
+        return self::colExists($db, 'roles', 'base_role') ? ', r.base_role AS role_base' : ', NULL AS role_base';
+    }
+
+    private static function colExists(\PDO $db, string $table, string $col): bool
+    {
+        $key = $table . '.' . $col;
+        if (!array_key_exists($key, self::$_colCache)) {
+            try {
+                $st = $db->prepare("SHOW COLUMNS FROM `{$table}` LIKE ?");
+                $st->execute([$col]);
+                self::$_colCache[$key] = (bool) $st->fetch();
+            } catch (\Throwable $e) {
+                self::$_colCache[$key] = false;
+            }
+        }
+        return self::$_colCache[$key];
+    }
+
+    private static function tableExists(\PDO $db, string $table): bool
+    {
+        $key = 'table:' . $table;
+        if (!array_key_exists($key, self::$_colCache)) {
+            try {
+                $st = $db->prepare("SHOW TABLES LIKE ?");
+                $st->execute([$table]);
+                self::$_colCache[$key] = (bool) $st->fetch();
+            } catch (\Throwable $e) {
+                self::$_colCache[$key] = false;
+            }
+        }
+        return self::$_colCache[$key];
+    }
+
+    /** users satırı + rol alanlarından oturum dizisini üretir (giriş, çerez, taklit ortak yolu). */
+    private static function buildSessionAuth(\PDO $db, array $row): array
+    {
+        $roleName   = (string) $row['role_name'];
+        $portalType = Portal::forRole($roleName, self::fetchRolePortalType($db, (int) $row['role_id']));
+        $base       = (string) ($row['role_base'] ?? '');
+        if (in_array($roleName, self::SYSTEM_ROLES, true)) {
+            $base = '';
+        } elseif ($roleName === 'ortak') {
+            // Geçiş uyumluluğu: «merge_ortak_kurucu» migrasyonu çalışana kadar eski ortak rolü kurucu gibi davranır
+            $base = 'kurucu';
+        }
+
+        return [
+            'id'                   => (int) $row['id'],
+            'role_id'              => (int) $row['role_id'],
+            'role_name'            => $roleName,
+            'role_label'           => $row['role_label'],
+            'base_role'            => $base,
+            'portal_type'          => $portalType,
+            'first_name'           => $row['first_name'],
+            'last_name'            => $row['last_name'],
+            'full_name'            => $row['first_name'] . ' ' . $row['last_name'],
+            'dashboard'            => $row['dashboard_path'] ?: Portal::defaultDashboard($base !== '' ? $base : $roleName, $portalType),
+            'must_change_password' => !empty($row['must_change_password']),
+            'session_version'      => isset($row['session_version']) ? (int) $row['session_version'] : null,
+            'checked_at'           => time(),
+        ];
+    }
+
+    /** Bu PHP oturumunu auth_sessions tablosuna kaydeder (tablo yoksa sessizce atlar). */
+    private static function touchAuthSession(int $userId): void
+    {
+        try {
+            $db = Database::getInstance()->getConnection();
+            if (!self::tableExists($db, 'auth_sessions')) {
+                return;
+            }
+            $db->prepare("
+                INSERT INTO auth_sessions (sid_hash, user_id, ip_address, user_agent, created_at, last_seen_at)
+                VALUES (?, ?, ?, ?, NOW(), NOW())
+                ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), revoked_at = NULL, last_seen_at = NOW()
+            ")->execute([
+                hash('sha256', session_id()),
+                $userId,
+                $_SERVER['REMOTE_ADDR'] ?? '',
+                substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500),
+            ]);
+        } catch (\Throwable $e) { /* oturum izleme başarısız olsa da giriş sürer */ }
+    }
+
+    /**
+     * Oturumdaki kullanıcıyı DB ile (en fazla dakikada bir) yeniden doğrular:
+     * pasif/silinmiş kullanıcı, değişen oturum sürümü (şifre/rol/iptal) veya iptal edilmiş oturum → çıkış.
+     * Rol değişmişse oturumdaki rol/portal/base_role tazelenir. DB hatasında oturum korunur.
+     */
+    private static function revalidateSession(): bool
+    {
+        $a = $_SESSION['auth'];
+        if (self::isImpersonating() || (int) ($a['checked_at'] ?? 0) + self::REVALIDATE_EVERY > time()) {
+            return true;
+        }
+
+        try {
+            $db  = Database::getInstance()->getConnection();
+            $ver = self::colExists($db, 'users', 'session_version') ? ', u.session_version' : '';
+            $st  = $db->prepare("
+                SELECT u.id, u.status, u.role_id, u.first_name, u.last_name, u.must_change_password{$ver},
+                       r.name AS role_name, r.label AS role_label, r.dashboard_path" . self::roleBaseSelect($db) . "
+                FROM users u JOIN roles r ON r.id = u.role_id
+                WHERE u.id = ? LIMIT 1
+            ");
+            $st->execute([(int) $a['id']]);
+            $row = $st->fetch();
+
+            if (!$row || ($row['status'] ?? '') !== 'active') {
+                return self::kick('Hesabınız pasif duruma alındığı için oturumunuz sonlandırıldı.');
+            }
+            if (isset($row['session_version']) && isset($a['session_version'])
+                && (int) $row['session_version'] !== (int) $a['session_version']) {
+                return self::kick('Hesabınızda değişiklik yapıldığı için lütfen yeniden giriş yapın.');
+            }
+
+            if (self::tableExists($db, 'auth_sessions')) {
+                $sid = hash('sha256', session_id());
+                $q   = $db->prepare("SELECT revoked_at FROM auth_sessions WHERE sid_hash = ? LIMIT 1");
+                $q->execute([$sid]);
+                $as = $q->fetch();
+                if ($as && !empty($as['revoked_at'])) {
+                    return self::kick('Oturumunuz yönetici tarafından sonlandırıldı.');
+                }
+                if ($as) {
+                    $db->prepare("UPDATE auth_sessions SET last_seen_at = NOW() WHERE sid_hash = ?")->execute([$sid]);
+                } else {
+                    self::touchAuthSession((int) $a['id']);
+                }
+            }
+
+            $fresh = self::buildSessionAuth($db, $row + ['id' => (int) $a['id']]);
+            if ($fresh['role_name'] !== ($a['role_name'] ?? null) || $fresh['base_role'] !== ($a['base_role'] ?? '')) {
+                self::flushPermissionCache((int) $a['id']);
+            }
+            if (!isset($row['session_version'])) {
+                $fresh['session_version'] = $a['session_version'] ?? null;
+            }
+            // Oturum sırasında şifre değiştirilmiş olabilir: zorunlu-değişim bayrağını DB'den al
+            $_SESSION['auth'] = $fresh;
+        } catch (\Throwable $e) {
+            $_SESSION['auth']['checked_at'] = time(); // DB hatasında oturumu düşürme
+        }
+        return isset($_SESSION['auth']['id']);
+    }
+
+    /** Oturumu yerelde sonlandırır; çağırana false döner. */
+    private static function kick(string $reason): bool
+    {
+        $uid = (int) ($_SESSION['auth']['id'] ?? 0);
+        try {
+            $db = Database::getInstance()->getConnection();
+            if (!empty($_COOKIE['bt_remember'])) {
+                $db->prepare("DELETE FROM user_sessions WHERE session_token = ?")->execute([$_COOKIE['bt_remember']]);
+                setcookie('bt_remember', '', ['expires' => time() - 3600, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax']);
+                unset($_COOKIE['bt_remember']);
+            }
+            if (self::tableExists($db, 'auth_sessions')) {
+                $db->prepare("DELETE FROM auth_sessions WHERE sid_hash = ?")->execute([hash('sha256', session_id())]);
+            }
+        } catch (\Throwable $e) { /* devam */ }
+        unset($_SESSION['auth'], $_SESSION['impersonator'], $_SESSION['impersonate_expires_at'], $_SESSION['impersonate_reason'], $_SESSION['active_term_id']);
+        $_SESSION['flash'] = ['type' => 'warning', 'message' => $reason];
+        self::flushPermissionCache($uid ?: null);
+        return false;
+    }
+
+    /**
+     * Kullanıcının tüm oturumlarını geçersiz kılar: session_version++ (canlı oturumlar bir sonraki
+     * doğrulamada düşer), remember-me token'ları silinir, auth_sessions kayıtları iptal edilir.
+     */
+    public static function revokeUserSessions(int $userId): void
+    {
+        try {
+            $db = Database::getInstance()->getConnection();
+            if (self::colExists($db, 'users', 'session_version')) {
+                $db->prepare("UPDATE users SET session_version = session_version + 1 WHERE id = ?")->execute([$userId]);
+            }
+            $db->prepare("DELETE FROM user_sessions WHERE user_id = ?")->execute([$userId]);
+            if (self::tableExists($db, 'auth_sessions')) {
+                $db->prepare("UPDATE auth_sessions SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL")->execute([$userId]);
+            }
+        } catch (\Throwable $e) {
+            error_log('Auth::revokeUserSessions: ' . $e->getMessage());
+        }
+    }
+
+    /** Yalnızca bu tarayıcı oturumunun kaydını (auth_sessions) siler. */
+    private static function forgetCurrentAuthSession(): void
+    {
+        try {
+            $db = Database::getInstance()->getConnection();
+            if (self::tableExists($db, 'auth_sessions')) {
+                $db->prepare("DELETE FROM auth_sessions WHERE sid_hash = ?")->execute([hash('sha256', session_id())]);
+            }
+        } catch (\Throwable $e) { /* devam */ }
     }
 
     private static function isAjax(): bool

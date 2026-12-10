@@ -1,19 +1,21 @@
 <?php /* Admin — Kullanıcı Yönetimi */ ?>
+<?php $sa_tab = 'users'; include APP_ROOT . '/app/panel/views/super_admin/_nav.php'; ?>
+<div style="height:1.25rem"></div>
 
 <div class="d-flex justify-between align-center mb-3" style="flex-wrap:wrap;gap:.75rem">
     <h1 style="font-size:1.375rem;font-weight:700;margin:0">Kullanıcı Yönetimi</h1>
-    <a href="<?= $base ?>/panel/admin/kullanici/yeni" class="btn btn-primary btn-sm">+ Yeni Kullanıcı</a>
+    <a href="<?= $base ?>/panel/super-admin/kullanici/yeni" class="btn btn-primary btn-sm">+ Yeni Kullanıcı</a>
 </div>
 
 <!-- Filtre Barı -->
-<form method="GET" action="<?= $base ?>/panel/admin/kullanicilar" class="card mb-3" style="padding:.875rem 1rem">
+<form method="GET" action="<?= $base ?>/panel/super-admin/kullanicilar" class="card mb-3" style="padding:.875rem 1rem">
     <div class="d-flex" style="gap:.625rem;flex-wrap:wrap;align-items:flex-end">
 
         <!-- Arama -->
         <div style="flex:1;min-width:200px">
-            <label style="font-size:.75rem;font-weight:600;color:var(--text-muted);display:block;margin-bottom:.25rem">Ad / Kullanıcı Adı</label>
+            <label style="font-size:.75rem;font-weight:600;color:var(--text-muted);display:block;margin-bottom:.25rem">Ad / Kullanıcı Adı / E-posta / TC</label>
             <input type="text" name="ara" value="<?= htmlspecialchars($search) ?>"
-                   placeholder="İsim veya kullanıcı adı ara..."
+                   placeholder="İsim, kullanıcı adı, e-posta veya TC ara..."
                    class="form-control">
         </div>
 
@@ -45,7 +47,7 @@
         <div class="d-flex" style="gap:.375rem;align-items:flex-end;flex-wrap:wrap">
             <button type="submit" class="btn btn-primary btn-sm">Filtrele</button>
             <?php if ($search !== '' || $roleId > 0 || $statusFilter !== 'active'): ?>
-            <a href="<?= $base ?>/panel/admin/kullanicilar" class="btn btn-secondary btn-sm">Temizle</a>
+            <a href="<?= $base ?>/panel/super-admin/kullanicilar" class="btn btn-secondary btn-sm">Temizle</a>
             <?php endif; ?>
         </div>
     </div>
@@ -101,7 +103,7 @@
                 <td class="text-xs text-muted nowrap" data-label="Kayıt"><?= date('d.m.Y', strtotime($u['created_at'])) ?></td>
                 <td class="td-actions" data-label="İşlem">
                     <div class="d-flex align-center" style="gap:.3rem;flex-wrap:wrap">
-                    <a href="<?= $base ?>/panel/admin/kullanici/<?= $u['id'] ?>" class="btn btn-secondary btn-xs">Düzenle</a>
+                    <a href="<?= $base ?>/panel/super-admin/kullanici/<?= $u['id'] ?>" class="btn btn-secondary btn-xs">Düzenle</a>
 
                     <?php if ($u['role_name'] !== 'admin'): ?>
                     <!-- YETKİ VER butonu — admin rolü hariç tüm kullanıcılara -->
@@ -124,9 +126,16 @@
                     </form>
                     <?php endif; ?>
 
-                    <?php if ($u['role_name'] !== 'admin'): ?>
-                    <form method="post" action="<?= $base ?>/panel/admin/kullanici/<?= $u['id'] ?>" style="display:inline"
-                          onsubmit="return confirm('Bu kullanıcıyı pasifize etmek istediğinize emin misiniz?')">
+                    <?php if ($u['status'] !== 'active'): ?>
+                    <form method="post" action="<?= $base ?>/panel/super-admin/kullanici/<?= $u['id'] ?>/aktif" style="display:inline">
+                        <?= CSRF::field() ?>
+                        <button type="submit" class="btn btn-xs" style="background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0">Aktifleştir</button>
+                    </form>
+                    <?php endif; ?>
+
+                    <?php if ($u['role_name'] !== 'admin' && $u['status'] === 'active'): ?>
+                    <form method="post" action="<?= $base ?>/panel/super-admin/kullanici/<?= $u['id'] ?>" style="display:inline"
+                          onsubmit="return confirm('Bu kullanıcıyı pasifize etmek istediğinize emin misiniz? Açık oturumları da kapanır.')">
                         <input type="hidden" name="_csrf_token" value="<?= CSRF::token() ?>">
                         <input type="hidden" name="_method"     value="DELETE">
                         <button type="submit" class="btn btn-xs" style="background:#fef2f2;color:#dc2626;border:1px solid #fecaca">Pasifize Et</button>
@@ -198,6 +207,11 @@
 
     <!-- İçerik -->
     <div id="permContent" style="display:none;flex:1;overflow-y:auto;padding:1rem 1.25rem">
+            <div style="display:flex;gap:.625rem;align-items:center;flex-wrap:wrap;margin-bottom:.75rem;font-size:.8125rem">
+                <label for="permExpires" style="font-weight:600">⏱ Yeni verilen ekstra yetkilerin bitiş tarihi (isteğe bağlı):</label>
+                <input type="date" id="permExpires" class="form-control" style="width:auto" min="<?= date('Y-m-d', strtotime('+1 day')) ?>">
+                <span class="text-muted">Boş bırakılırsa süresiz. Önceden verilmiş yetkilerin süresi korunur.</span>
+            </div>
 
         <!-- Lejant -->
         <div style="display:flex;gap:1rem;flex-wrap:wrap;margin-bottom:1rem;padding:.625rem .875rem;
@@ -329,7 +343,7 @@ function openPermModal(userId, userName, userRole) {
     document.getElementById('permModules').innerHTML      = '';
     document.getElementById('permModal').classList.add('open');
 
-    fetch(PERM_BASE + '/panel/admin/kullanici/' + userId + '/yetkiler', {
+    fetch(PERM_BASE + '/panel/super-admin/kullanici/' + userId + '/yetkiler', {
         headers: { 'X-Requested-With': 'XMLHttpRequest' }
     })
     .then(async r => {
@@ -379,8 +393,9 @@ function renderPermissions(data) {
 
             let stateClass = '';
             let badge      = '';
-            if (isDeny)       { stateClass = 'state-deny';  badge = '<span class="perm-badge deny">Engel</span>'; }
-            else if (isGrant) { stateClass = 'state-grant'; badge = '<span class="perm-badge grant">Ekstra</span>'; }
+            const exp = (data.user_expiry && data.user_expiry[pid]) ? ' ⏱ ' + data.user_expiry[pid] : '';
+            if (isDeny)       { stateClass = 'state-deny';  badge = '<span class="perm-badge deny">Engel' + exp + '</span>'; }
+            else if (isGrant) { stateClass = 'state-grant'; badge = '<span class="perm-badge grant">Ekstra' + exp + '</span>'; }
             else if (fromRole){ stateClass = 'state-role';  badge = '<span class="perm-badge rol">Rol</span>'; }
 
             const actionLbl = ACTION_LABELS[perm.action] || perm.action;
@@ -451,14 +466,14 @@ async function savePermissions() {
     });
 
     try {
-        const res = await fetch(PERM_BASE + '/panel/admin/kullanici/' + currentUserId + '/yetkiler', {
+        const res = await fetch(PERM_BASE + '/panel/super-admin/kullanici/' + currentUserId + '/yetkiler', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
                 'X-Requested-With': 'XMLHttpRequest',
                 'X-CSRF-Token': CSRF_TOKEN
             },
-            body: JSON.stringify({ grants, denies })
+            body: JSON.stringify({ grants, denies, expires_at: document.getElementById('permExpires').value || '' })
         });
 
         const data = await res.json();

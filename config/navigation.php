@@ -4,7 +4,7 @@
  * Her rol için sidebar menüsü ve bottom navigation.
  *
  * Öğe başına 'perm' anahtarı: Auth::can($perm) false ise öğe gizlenir.
- * Admin rolü God Mode — filtre uygulanmaz.
+ * Admin rolü (Süper Admin) God Mode — filtre uygulanmaz.
  */
 
 if (!class_exists('Portal', false) && file_exists(__DIR__ . '/../core/Portal.php')) {
@@ -55,33 +55,31 @@ function nav_icon(string $name): string {
 // ── Navigasyon Yapısı ────────────────────────────────────────────
 function get_navigation(string $role, ?string $portalType = null): array
 {
+    if ($role === 'ortak') { $role = 'kurucu'; } // geçiş uyumluluğu (merge_ortak_kurucu öncesi)
     $nav = [
 
         // ── ADMIN ────────────────────────────────────────────────
         // Admin = God Mode; perm anahtarı gerekmez
         'admin' => [
             [
-                'section' => 'Süper Admin',
+                'section' => 'Sistem',
                 'items'   => [
                     ['label' => 'Kontrol Kulesi',       'url' => '/panel/super-admin',           'icon' => 'shield',   'exact' => true],
-                    ['label' => 'Sistem Sağlığı & Log', 'url' => '/panel/super-admin/saglik',    'icon' => 'activity'],
+                    ['label' => 'Loglar & Denetim',     'url' => '/panel/super-admin/loglar',    'icon' => 'log'],
+                    ['label' => 'Sistem Sağlığı',       'url' => '/panel/super-admin/saglik',    'icon' => 'activity'],
+                    ['label' => 'Sistem Ayarları',      'url' => '/panel/super-admin/ayarlar',   'icon' => 'settings'],
                     ['label' => 'Migrasyon Merkezi',    'url' => '/panel/super-admin/migrasyon', 'icon' => 'database'],
                     ['label' => 'Veritabanı Yedek',     'url' => '/panel/super-admin/yedek',     'icon' => 'server'],
                     ['label' => 'Çöp Kutusu',           'url' => '/panel/super-admin/cop',       'icon' => 'trash'],
-                    ['label' => 'Aktif Oturumlar',      'url' => '/panel/super-admin/oturumlar', 'icon' => 'users'],
+                    ['label' => 'Geri Bildirimler',     'url' => '/panel/super-admin/geribildirimler', 'icon' => 'message'],
                 ],
             ],
             [
-                'section' => 'Genel',
+                'section' => 'Kullanıcı & Erişim',
                 'items'   => [
-                    ['label' => 'Dashboard',        'url' => '/panel/admin',                     'icon' => 'dashboard'],
-                    ['label' => 'Kullanıcılar',     'url' => '/panel/admin/kullanicilar',        'icon' => 'users'],
-                    ['label' => 'Roller & Yetkiler','url' => '/panel/admin/roller',              'icon' => 'report'],
-                    ['label' => 'Geri Bildirimler', 'url' => '/panel/admin/geribildirimler',     'icon' => 'message'],
-                    ['label' => 'Dönemler',         'url' => '/panel/admin/donemler',            'icon' => 'calendar'],
-                    ['label' => 'Loglar',           'url' => '/panel/admin/loglar',              'icon' => 'log'],
-                    ['label' => 'Ayarlar',          'url' => '/panel/admin/ayarlar',             'icon' => 'settings'],
-                    ['label' => 'Web Sitesi',       'url' => '/panel/website',                   'icon' => 'globe'],
+                    ['label' => 'Kullanıcılar',         'url' => '/panel/super-admin/kullanicilar', 'icon' => 'users'],
+                    ['label' => 'Roller & Yetkiler',    'url' => '/panel/super-admin/roller',       'icon' => 'shield'],
+                    ['label' => 'Oturumlar & Taklit',   'url' => '/panel/super-admin/oturumlar',    'icon' => 'activity'],
                 ],
             ],
             [
@@ -89,6 +87,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'items'   => [
                     ['label' => 'Öğrenciler',    'url' => '/panel/ogrenciler',          'icon' => 'users'],
                     ['label' => 'Şubeler',       'url' => '/panel/siniflar',            'icon' => 'class'],
+                    ['label' => 'Dönemler',      'url' => '/panel/admin/donemler',      'icon' => 'calendar'],
                     ['label' => 'Dersler',       'url' => '/panel/admin/dersler',       'icon' => 'assignment'],
                     ['label' => 'Ders Programı', 'url' => '/panel/program',             'icon' => 'calendar'],
                     ['label' => 'Birebir / Etüt','url' => '/panel/etut',                'icon' => 'calendar'],
@@ -126,6 +125,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'İletişim',
                 'items'   => [
                     ['label' => 'Duyurular',   'url' => '/panel/duyurular',   'icon' => 'bell'],
+                    ['label' => 'Web Sitesi',  'url' => '/panel/website',     'icon' => 'globe'],
                     ['label' => 'SMS / WhatsApp','url' => '/panel/sms/gonder','icon' => 'message'],
                     ['label' => 'SMS Şablonlar','url' => '/panel/sms/sablonlar','icon' => 'log'],
                     ['label' => 'SMS Loglar',  'url' => '/panel/sms/loglar',  'icon' => 'report'],
@@ -217,14 +217,14 @@ function get_navigation(string $role, ?string $portalType = null): array
             ],
         ],
 
-        // ── ORTAK ─────────────────────────────────────────────────
-        'ortak' => [
+        // ── KURUCU (Ortak / Yatırımcı ile aynı rol) ───────────────
+        'kurucu' => [
             [
                 'section' => 'Analiz',
                 'items'   => [
-                    ['label' => 'Dashboard',    'url' => '/panel/ortak',              'icon' => 'dashboard'],
-                    ['label' => 'Gelir / Gider','url' => '/panel/ortak/gelir-gider',  'icon' => 'finance', 'perm' => 'finance_read'],
-                    ['label' => 'İstatistikler','url' => '/panel/ortak/istatistikler','icon' => 'chart',   'perm' => 'reports_read'],
+                    ['label' => 'Dashboard',    'url' => '/panel/kurucu',              'icon' => 'dashboard'],
+                    ['label' => 'Gelir / Gider','url' => '/panel/kurucu/gelir-gider',  'icon' => 'finance', 'perm' => 'finance_read'],
+                    ['label' => 'İstatistikler','url' => '/panel/kurucu/istatistikler','icon' => 'chart',   'perm' => 'reports_read'],
                     ['label' => 'Raporlar',     'url' => '/panel/raporlar',           'icon' => 'report',  'perm' => 'reports_read'],
                     ['label' => 'Birebir / Etüt','url' => '/panel/etut',              'icon' => 'calendar'],
                 ],
@@ -380,10 +380,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                         ['label' => 'Öğrenciler',        'url' => '/panel/ogrenciler',         'icon' => 'users',    'perm' => 'students_read'],
                         ['label' => 'Şubeler',           'url' => '/panel/siniflar',           'icon' => 'class',    'perm' => 'classes_read'],
                         ['label' => 'Ders Programı',     'url' => '/panel/program',            'icon' => 'calendar', 'perm' => 'schedule_read'],
-                        ['label' => 'Kullanıcılar',      'url' => '/panel/admin/kullanicilar', 'icon' => 'users',    'perm' => 'users_read'],
-                        ['label' => 'Roller & Yetkiler', 'url' => '/panel/admin/roller',       'icon' => 'report',   'perm' => 'roles_read'],
                         ['label' => 'Dönemler',          'url' => '/panel/admin/donemler',     'icon' => 'calendar', 'perm' => 'settings_read'],
-                        ['label' => 'Ayarlar',           'url' => '/panel/admin/ayarlar',      'icon' => 'settings', 'perm' => 'settings_read'],
                         ['label' => 'Web Sitesi',        'url' => '/panel/website',            'icon' => 'globe',    'perm' => 'website_read'],
                     ],
                 ],
@@ -414,12 +411,12 @@ function get_navigation(string $role, ?string $portalType = null): array
                 [
                     'section' => 'Finans',
                     'items'   => [
-                        ['label' => 'Gelir / Gider', 'url' => '/panel/ortak/gelir-gider',   'icon' => 'finance',     'perm' => 'finance_read'],
+                        ['label' => 'Gelir / Gider', 'url' => '/panel/kurucu/gelir-gider',   'icon' => 'finance',     'perm' => 'finance_read'],
                         ['label' => 'Sözleşmeler',   'url' => '/panel/sozlesmeler',         'icon' => 'contract',    'perm' => 'finance_read'],
                         ['label' => 'Taksitler',     'url' => '/panel/taksitler',           'icon' => 'installment', 'perm' => 'finance_read'],
                         ['label' => 'Giderler',      'url' => '/panel/giderler',            'icon' => 'expense',     'perm' => 'expenses_read'],
                         ['label' => 'Maaşlar',       'url' => '/panel/maaslar',             'icon' => 'salary',      'perm' => 'salaries_read'],
-                        ['label' => 'İstatistikler', 'url' => '/panel/ortak/istatistikler', 'icon' => 'chart',       'perm' => 'reports_read'],
+                        ['label' => 'İstatistikler', 'url' => '/panel/kurucu/istatistikler', 'icon' => 'chart',       'perm' => 'reports_read'],
                         ['label' => 'Raporlar',      'url' => '/panel/raporlar',            'icon' => 'report',      'perm' => 'reports_read'],
                     ],
                 ],
@@ -461,10 +458,11 @@ function get_navigation(string $role, ?string $portalType = null): array
 // ── Bottom Navigation (mobil) ────────────────────────────────────
 function get_bottom_nav(string $role, ?string $portalType = null): array
 {
+    if ($role === 'ortak') { $role = 'kurucu'; } // geçiş uyumluluğu (merge_ortak_kurucu öncesi)
     $bnav = [
         'admin'     => [
             ['label' => 'Kule',      'url' => '/panel/super-admin',        'icon' => 'shield',    'exact' => true],
-            ['label' => 'Kullanıcı', 'url' => '/panel/admin/kullanicilar', 'icon' => 'users'],
+            ['label' => 'Kullanıcı', 'url' => '/panel/super-admin/kullanicilar', 'icon' => 'users'],
             ['label' => 'Bursluluk', 'url' => '/panel/bursluluk',          'icon' => 'bursluluk', 'exact' => true],
             ['label' => 'Sağlık',    'url' => '/panel/super-admin/saglik', 'icon' => 'activity'],
             ['label' => 'Profil',    'url' => '/panel/profil',             'icon' => 'profile'],
@@ -483,10 +481,10 @@ function get_bottom_nav(string $role, ?string $portalType = null): array
             ['label' => 'Gider',    'url' => '/panel/giderler',    'icon' => 'expense',     'perm' => 'expenses_read'],
             ['label' => 'Bildirim', 'url' => '/panel/bildirimler', 'icon' => 'bell',        'badge' => true],
         ],
-        'ortak'     => [
-            ['label' => 'Ana',         'url' => '/panel/ortak',               'icon' => 'dashboard', 'exact' => true],
-            ['label' => 'Gelir/Gider', 'url' => '/panel/ortak/gelir-gider',   'icon' => 'finance',   'perm' => 'finance_read'],
-            ['label' => 'İstatistik',  'url' => '/panel/ortak/istatistikler', 'icon' => 'chart',     'perm' => 'reports_read'],
+        'kurucu'    => [
+            ['label' => 'Ana',         'url' => '/panel/kurucu',               'icon' => 'dashboard', 'exact' => true],
+            ['label' => 'Gelir/Gider', 'url' => '/panel/kurucu/gelir-gider',   'icon' => 'finance',   'perm' => 'finance_read'],
+            ['label' => 'İstatistik',  'url' => '/panel/kurucu/istatistikler', 'icon' => 'chart',     'perm' => 'reports_read'],
             ['label' => 'Bursluluk',   'url' => '/panel/bursluluk',           'icon' => 'bursluluk', 'exact' => true],
             ['label' => 'Bildirim',    'url' => '/panel/bildirimler',         'icon' => 'bell',      'badge' => true],
         ],

@@ -17,7 +17,7 @@ Sistemde 8 rol bulunur. Veritabanı sorguları ve Session kontrolleri bu rollere
 1. Admin (Tam yetki, god mode)
 2. Yönetici (Kurum müdürü, CRUD yetkisi var, sistem ayarı değiştiremez)
 3. Muhasebe (Finans işlemleri, silme yetkisi YOK)
-4. Ortaklar (Sadece okuma / Read-Only, analiz ve raporlama)
+4. Kurucu / Ortak / Yatırımcı (tek rol: kurucu — Sadece okuma / Read-Only, analiz ve raporlama)
 5. Rehberlik (Öğrenci CRM, analiz, not girişi)
 6. Öğretmen (Kendi ders programı, yoklama, ödevlendirme)
 7. Öğrenci (Sınavlar, ders programı, ödevler, PWA uyumlu arayüz)

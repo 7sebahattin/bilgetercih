@@ -142,21 +142,21 @@ $totalMonthSessions = array_sum(array_map(fn($t) => (int) ($t['monthly_sessions'
 <!-- Üst Sekme ve Dönem Geçiş Çubuğu -->
 <div class="ortak-toolbar">
     <nav class="ortak-subtabs" aria-label="Kurucu Panel Sekmeleri">
-        <a href="<?= htmlspecialchars($base . '/panel/ortak' . $qSuffix) ?>" class="ortak-tab">Kokpit</a>
-        <a href="<?= htmlspecialchars($base . '/panel/ortak/gelir-gider' . $qSuffix) ?>" class="ortak-tab">Gelir-Gider</a>
-        <a href="<?= htmlspecialchars($base . '/panel/ortak/istatistikler' . $qSuffix) ?>" class="ortak-tab active">İstatistikler</a>
+        <a href="<?= htmlspecialchars($base . '/panel/kurucu' . $qSuffix) ?>" class="ortak-tab">Kokpit</a>
+        <a href="<?= htmlspecialchars($base . '/panel/kurucu/gelir-gider' . $qSuffix) ?>" class="ortak-tab">Gelir-Gider</a>
+        <a href="<?= htmlspecialchars($base . '/panel/kurucu/istatistikler' . $qSuffix) ?>" class="ortak-tab active">İstatistikler</a>
     </nav>
     <div class="ortak-scope-bar">
         <span class="ortak-scope-meta">
             <strong><?= htmlspecialchars($scopeLabel) ?></strong><?= $dateRange ? ' (' . htmlspecialchars($dateRange) . ')' : '' ?>
         </span>
         <div class="ortak-pill-group" role="group" aria-label="Dönem Filtresi">
-            <a href="<?= htmlspecialchars($base . '/panel/ortak/istatistikler?donem=aktif') ?>"
+            <a href="<?= htmlspecialchars($base . '/panel/kurucu/istatistikler?donem=aktif') ?>"
                class="ortak-pill <?= $donem === 'aktif' ? 'active' : '' ?>"
                <?= !$hasActive ? 'title="Aktif dönem tanımlı değil, tüm veriler gösterilir"' : '' ?>>
                 Aktif Dönem
             </a>
-            <a href="<?= htmlspecialchars($base . '/panel/ortak/istatistikler?donem=tumu') ?>"
+            <a href="<?= htmlspecialchars($base . '/panel/kurucu/istatistikler?donem=tumu') ?>"
                class="ortak-pill <?= $donem === 'tumu' ? 'active' : '' ?>">
                 Tüm Dönemler
             </a>

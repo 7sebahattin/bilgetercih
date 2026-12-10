@@ -12,7 +12,7 @@ require_once APP_ROOT . '/core/BurslulukDatabase.php';
 
 class BurslulukController extends PanelController
 {
-    private const STAFF_ROLES   = ['admin', 'yonetici', 'muhasebe', 'rehberlik', 'ogretmen', 'ortak'];
+    private const STAFF_ROLES   = ['admin', 'yonetici', 'muhasebe', 'rehberlik', 'ogretmen', 'kurucu'];
     private const ACTION_ROLES  = ['admin', 'yonetici', 'rehberlik', 'ogretmen'];
     private const ADMIN_ROLES   = ['admin', 'yonetici'];
     private const CONVERT_ROLES = ['admin', 'yonetici', 'muhasebe'];

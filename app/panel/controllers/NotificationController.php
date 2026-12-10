@@ -11,7 +11,7 @@ class NotificationController extends PanelController
 {
     public function index(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak', 'rehberlik',
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu', 'rehberlik',
                            'ogretmen', 'ogrenci', 'veli']);
         $db     = Database::getInstance()->getConnection();
         $userId = Auth::id();
@@ -72,7 +72,7 @@ class NotificationController extends PanelController
 
     public function markRead(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak', 'rehberlik',
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu', 'rehberlik',
                            'ogretmen', 'ogrenci', 'veli']);
         CSRF::verifyOrFail();
 
@@ -100,7 +100,7 @@ class NotificationController extends PanelController
 
     public function markAll(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak', 'rehberlik',
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu', 'rehberlik',
                            'ogretmen', 'ogrenci', 'veli']);
         CSRF::verifyOrFail();
 

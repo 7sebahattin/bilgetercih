@@ -33,7 +33,7 @@ class EtutController extends PanelController
 
     public function index(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen', 'ogrenci', 'veli', 'ortak', 'kurucu']);
+        Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen', 'ogrenci', 'veli', 'kurucu']);
 
         $db = Database::getInstance()->getConnection();
 

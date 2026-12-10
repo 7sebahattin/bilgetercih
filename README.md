@@ -21,10 +21,10 @@ php -S localhost:8080 router.php
 
 | Adres | Açıklama | Yetkili Roller |
 |---|---|---|
-| `/panel/bursluluk` | Özet istatistikler, sınıf dağılımı, son görüşmeler | Admin, Yönetici, Rehberlik, Öğretmen, Ortak |
-| `/panel/bursluluk/ara` | Sınıf / ad soyad ile öğrenci arama | Admin, Yönetici, Rehberlik, Öğretmen, Ortak |
-| `/panel/bursluluk/ogrenci/{id}` | Sınav sonuç belgesi (yazdır), burs/ücret hesaplama, görüşme notu, kayıt | Admin, Yönetici, Rehberlik, Öğretmen (Ortak: salt okunur) |
-| `/panel/bursluluk/raporlar` | 6 sekmeli raporlama + yazdırma | Admin, Yönetici, Rehberlik, Öğretmen, Ortak |
+| `/panel/bursluluk` | Özet istatistikler, sınıf dağılımı, son görüşmeler | Admin, Yönetici, Rehberlik, Öğretmen, Kurucu |
+| `/panel/bursluluk/ara` | Sınıf / ad soyad ile öğrenci arama | Admin, Yönetici, Rehberlik, Öğretmen, Kurucu |
+| `/panel/bursluluk/ogrenci/{id}` | Sınav sonuç belgesi (yazdır), burs/ücret hesaplama, görüşme notu, kayıt | Admin, Yönetici, Rehberlik, Öğretmen (Kurucu: salt okunur) |
+| `/panel/bursluluk/raporlar` | 6 sekmeli raporlama + yazdırma | Admin, Yönetici, Rehberlik, Öğretmen, Kurucu |
 | `/panel/bursluluk/ogrenciler` | Tüm öğrenci listesi + toplu fiyat güncelleme | Admin, Yönetici |
 | `/panel/bursluluk/excel-yukle` | `.xlsx` içe aktarma ve sınıf bazlı şablon indirme | Admin, Yönetici |
 | `/panel/bursluluk/sinif-duzenle` | Toplu sınıf adı güncelleme | Admin, Yönetici |

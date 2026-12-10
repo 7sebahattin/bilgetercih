@@ -59,7 +59,7 @@ foreach ($requiredMethods as $m) {
 if (!str_contains(nav_icon('bursluluk'), '<svg')) {
     $errors[] = 'nav_icon("bursluluk") eksik!';
 }
-foreach (['admin', 'yonetici', 'rehberlik', 'ogretmen', 'ortak'] as $r) {
+foreach (['admin', 'yonetici', 'rehberlik', 'ogretmen', 'kurucu'] as $r) {
     $nav   = get_navigation($r);
     $found = false;
     foreach ($nav as $sec) {
