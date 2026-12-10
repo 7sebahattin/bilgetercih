@@ -1819,6 +1819,7 @@ class StudentController extends PanelController
             INSERT INTO classes (name, academic_year, capacity, is_active, created_at)
             VALUES (?, ?, 30, 1, NOW())
         ")->execute([strtoupper($className), $academicYear]);
+        TermIsolation::stamp($db, 'classes', (int) $db->lastInsertId(), TermController::activeTermId());
 
         return (int)$db->lastInsertId();
     }

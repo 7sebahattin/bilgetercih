@@ -4,7 +4,7 @@
  *
  * Kullanım: php scripts/test_all.php
  *
- * 8 modüler denetim bölümü:
+ * 9 modüler denetim bölümü:
  *   1. Router ↔ Controller Parite Testi
  *   2. Güvenlik & CSRF Denetimi
  *   3. 4+1 Portal & AuditService Birim Testleri
@@ -13,6 +13,7 @@
  *   6. Chrome PWA & Mobil UX Denetimi
  *   7. JS Sözdizimi Kontrolü (Node varsa)
  *   8. Dönem (Sezon) Mantığı Testleri
+ *   9. Dönem İzolasyonu (term_id) Migrasyonu
  */
 
 declare(strict_types=1);
@@ -35,6 +36,7 @@ require_once APP_ROOT . '/core/BurslulukDatabase.php';
 require_once APP_ROOT . '/core/Portal.php';
 require_once APP_ROOT . '/core/AuditService.php';
 require_once APP_ROOT . '/core/FinanceHelper.php';
+require_once APP_ROOT . '/core/TermIsolation.php';
 require_once APP_ROOT . '/core/Auth.php';
 require_once APP_ROOT . '/core/Router.php';
 require_once APP_ROOT . '/core/PanelController.php';
@@ -66,6 +68,85 @@ final class MockOverduePDO extends \PDO
         }
 
         return 1;
+    }
+}
+
+/**
+ * TermIsolation::apply() testi için bellek-içi sahte şema (information_schema + DDL + UPDATE kaydı).
+ */
+final class FakeSchemaStatement extends \PDOStatement
+{
+    public FakeSchemaPDO $pdo;
+    public string $sql = '';
+    /** @var array<int,mixed> */
+    public array $params = [];
+
+    public function execute(?array $params = null): bool
+    {
+        $this->params = $params ?? [];
+        $this->pdo->log[] = $this->sql;
+        return true;
+    }
+
+    public function fetchColumn(int $column = 0): mixed
+    {
+        $sql = $this->sql;
+        if (str_contains($sql, 'information_schema.TABLES')) {
+            return in_array($this->params[0], $this->pdo->tables, true) ? 1 : 0;
+        }
+        if (str_contains($sql, 'information_schema.COLUMNS')) {
+            return isset($this->pdo->columns[$this->params[0]]) ? 1 : 0;
+        }
+        if (str_contains($sql, 'information_schema.STATISTICS')) {
+            return isset($this->pdo->indexes[$this->params[0] . '.' . $this->params[1]]) ? 1 : 0;
+        }
+        return 0;
+    }
+
+    public function rowCount(): int
+    {
+        return str_starts_with(ltrim($this->sql), 'UPDATE') ? 2 : 0;
+    }
+}
+
+final class FakeSchemaPDO extends \PDO
+{
+    /** @var string[] */
+    public array $tables = ['terms', 'classes', 'class_schedules', 'exams', 'expenses', 'assignments', 'attendance_sessions', 'bursluluk_applications'];
+    /** @var array<string,bool> */
+    public array $columns = [];
+    /** @var array<string,bool> */
+    public array $indexes = [];
+    /** @var string[] */
+    public array $log = [];
+    /** @var string[] */
+    public array $ddl = [];
+
+    public function __construct() {}
+
+    public function prepare(string $query, array $options = []): \PDOStatement|false
+    {
+        $st = new FakeSchemaStatement();
+        $st->pdo = $this;
+        $st->sql = $query;
+        return $st;
+    }
+
+    public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): \PDOStatement|false
+    {
+        return $this->prepare($query);
+    }
+
+    public function exec(string $statement): int|false
+    {
+        $this->ddl[] = $statement;
+        if (preg_match('/ALTER TABLE `(\w+)` ADD COLUMN `term_id`/', $statement, $m)) {
+            $this->columns[$m[1]] = true;
+        }
+        if (preg_match('/ALTER TABLE `(\w+)` ADD INDEX `(\w+)`/', $statement, $m)) {
+            $this->indexes[$m[1] . '.' . $m[2]] = true;
+        }
+        return 0;
     }
 }
 
@@ -814,6 +895,142 @@ $runSection(8, 'Dönem (Sezon) Mantığı Testleri', function (): array {
     }
 
     return ['errors' => $errors, 'note' => 'TermContext davranışı (null/oturum/silinmiş/arşiv/tarih) + veri bozan kalıp regresyonları doğrulandı'];
+});
+
+// =========================================================================
+// 9. Dönem İzolasyonu (term_id) Migrasyon Testleri — DB gerektirmez
+// =========================================================================
+$runSection(9, 'Dönem İzolasyonu (term_id) Migrasyonu', function (): array {
+    $errors = [];
+
+    $expected = ['classes', 'class_schedules', 'exams', 'expenses', 'assignments', 'attendance_sessions', 'bursluluk_applications'];
+    if (array_keys(TermIsolation::TABLES) !== $expected) {
+        $errors[] = 'TermIsolation::TABLES rapordaki 7 tabloyu bu sırayla içermeli (classes önce: class_schedules ona bağlıdır).';
+    }
+
+    // Backfill SQL güvenliği: her ifade yalnızca term_id IS NULL satırlara dokunur, tablo adı kaçışlıdır
+    foreach ($expected as $table) {
+        $stmts = TermIsolation::backfillStatements($table);
+        if (!$stmts) {
+            $errors[] = "{$table}: backfill ifadesi üretilmedi.";
+        }
+        foreach ($stmts as $sql) {
+            if (!str_contains($sql, 't.term_id IS NULL')) {
+                $errors[] = "{$table}: backfill dolu term_id değerlerini ezebilir (term_id IS NULL şartı yok).";
+            }
+            if (!str_contains($sql, "UPDATE `{$table}` t SET t.term_id =")) {
+                $errors[] = "{$table}: beklenmeyen UPDATE biçimi.";
+            }
+            if (substr_count($sql, '(') !== substr_count($sql, ')')) {
+                $errors[] = "{$table}: backfill SQL parantezleri dengesiz.";
+            }
+        }
+    }
+    $yearSql = implode(' ', TermIsolation::backfillStatements('classes'));
+    if (!str_contains($yearSql, "LIKE CONCAT('%', t.academic_year, '%')")) {
+        $errors[] = "classes backfill akademik yılı terms.name ile LIKE eşleştirmeli (tek '%' — sprintf kaçışı bozulmuş olabilir).";
+    }
+    $dateSql = implode(' ', TermIsolation::backfillStatements('exams'));
+    if (!str_contains($dateSql, 't.date_start BETWEEN tm.start_date AND tm.end_date')) {
+        $errors[] = 'exams backfill tarih aralığı eşleşmesi içermeli.';
+    }
+    if (!str_contains(implode(' ', TermIsolation::backfillStatements('bursluluk_applications')), 'DATE(t.created_at) BETWEEN')) {
+        $errors[] = 'bursluluk_applications backfill created_at tarihine göre çalışmalı.';
+    }
+    if (count(TermIsolation::backfillStatements('class_schedules')) !== 2
+        || !str_contains(TermIsolation::backfillStatements('class_schedules')[0], 'FROM classes c WHERE c.id = t.class_id')) {
+        $errors[] = 'class_schedules önce şubesinin term_id\'sini miras almalı, sonra academic_year ile eşleşmeli.';
+    }
+
+    // apply(): kolon + index ekler, backfill çalıştırır, ikinci çalıştırmada DDL üretmez (idempotent)
+    $pdo = new FakeSchemaPDO();
+    $r1  = TermIsolation::apply($pdo);
+    $addCols = count(array_filter($pdo->ddl, static fn($q) => str_contains($q, 'ADD COLUMN `term_id` INT NULL')));
+    $addIdx  = count(array_filter($pdo->ddl, static fn($q) => str_contains($q, 'ADD INDEX `idx_')));
+    if ($addCols !== 7 || $addIdx !== 7) {
+        $errors[] = "apply(): 7 kolon + 7 index beklenirdi, {$addCols}/{$addIdx} eklendi.";
+    }
+    if ($r1['errors']) {
+        $errors[] = 'apply() hata döndürdü: ' . implode(' | ', $r1['errors']);
+    }
+    $updates = count(array_filter($pdo->log, static fn($q) => str_starts_with(ltrim($q), 'UPDATE')));
+    $expectedUpdates = 0;
+    foreach ($expected as $t) {
+        $expectedUpdates += count(TermIsolation::backfillStatements($t));
+    }
+    if ($updates !== $expectedUpdates) {
+        $errors[] = "apply(): {$expectedUpdates} backfill UPDATE beklenirdi, {$updates} çalıştı.";
+    }
+    // Sıra: classes backfill'i class_schedules'ten önce çalışmalı (schedules şubeden miras alır)
+    $posClasses = $posSchedules = null;
+    foreach ($pdo->log as $i => $q) {
+        $q = ltrim($q);
+        if ($posClasses === null && str_starts_with($q, 'UPDATE `classes`')) $posClasses = $i;
+        if ($posSchedules === null && str_starts_with($q, 'UPDATE `class_schedules`')) $posSchedules = $i;
+    }
+    if ($posClasses === null || $posSchedules === null || $posClasses > $posSchedules) {
+        $errors[] = 'apply(): classes backfill, class_schedules backfill\'inden önce çalışmalı.';
+    }
+
+    $ddlBefore = count($pdo->ddl);
+    $r2 = TermIsolation::apply($pdo);
+    if (count($pdo->ddl) !== $ddlBefore) {
+        $errors[] = 'apply() ikinci çalıştırmada yeni DDL üretmemeli (idempotent değil).';
+    }
+    if (!TermIsolation::isApplied(TermIsolation::inspect($pdo))) {
+        $errors[] = 'apply() sonrası inspect() "uygulandı" görünmeli.';
+    }
+
+    // Tablo yoksa atlanır; terms yoksa anlamlı hata
+    $pdo2 = new FakeSchemaPDO();
+    $pdo2->tables = ['terms', 'classes'];
+    TermIsolation::resetCache();
+    TermIsolation::apply($pdo2);
+    if (count(array_filter($pdo2->ddl, static fn($q) => str_contains($q, 'ADD COLUMN'))) !== 1) {
+        $errors[] = 'Var olmayan tablolar atlanmalı (yalnızca classes için kolon eklenmeli).';
+    }
+    $pdo3 = new FakeSchemaPDO();
+    $pdo3->tables = ['classes'];
+    try {
+        TermIsolation::apply($pdo3);
+        $errors[] = "terms tablosu yokken apply() istisna fırlatmalı.";
+    } catch (\RuntimeException $e) {
+    }
+
+    // stamp(): kolon yoksa hiçbir şey yapmaz
+    TermIsolation::resetCache();
+    $pdo4 = new FakeSchemaPDO();
+    TermIsolation::stamp($pdo4, 'exams', 5, 2);
+    if (array_filter($pdo4->log, static fn($q) => str_starts_with(ltrim($q), 'UPDATE'))) {
+        $errors[] = 'stamp(): kolon yokken UPDATE çalıştırmamalı (migrasyon öncesi uyumluluk).';
+    }
+    TermIsolation::resetCache();
+
+    // Yazma noktaları ve migrasyon kartı bağlı mı?
+    $wire = [
+        'app/panel/controllers/ClassController.php'      => ["TermIsolation::stamp(\$db, 'classes'", "TermIsolation::stamp(\$db, 'class_schedules'"],
+        'app/panel/controllers/ScheduleController.php'   => ["TermIsolation::stamp(\$db, 'class_schedules'"],
+        'app/panel/controllers/AssignmentController.php' => ["TermIsolation::stamp(\$db, 'assignments'"],
+        'app/panel/controllers/SinavController.php'      => ["TermIsolation::stamp(\$db, 'exams'"],
+        'app/panel/controllers/AttendanceController.php' => ["TermIsolation::stamp(\$db, 'attendance_sessions'"],
+        'app/panel/controllers/ExpenseController.php'    => ["TermIsolation::stamp(\$db, 'expenses'"],
+        'app/panel/controllers/StudentController.php'    => ["TermIsolation::stamp(\$db, 'classes'"],
+        'app/models/BurslulukPublicModel.php'            => ["TermIsolation::stamp(\$this->db, 'bursluluk_applications'"],
+        'app/panel/controllers/SuperAdminController.php' => ["'term_isolation'", 'applyTermIsolationMigration'],
+    ];
+    foreach ($wire as $rel => $needles) {
+        $src = (string) file_get_contents(APP_ROOT . '/' . $rel);
+        foreach ($needles as $needle) {
+            if (!str_contains($src, $needle)) {
+                $errors[] = "{$rel}: '{$needle}' bağlantısı eksik.";
+            }
+        }
+    }
+    if (!str_contains((string) file_get_contents(APP_ROOT . '/panel/index.php'), 'core/TermIsolation.php')) {
+        $errors[] = 'panel/index.php TermIsolation.php dosyasını yüklemeli.';
+    }
+
+    return ['errors' => $errors, 'note' => '7 tablo backfill SQL + sahte şemada apply() idempotentliği + yazma noktaları doğrulandı'];
 });
 
 // =========================================================================

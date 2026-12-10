@@ -16,6 +16,8 @@ class OgretmenController extends PanelController
             $academicYear = $ayStmt ? ($ayStmt->fetchColumn() ?: null) : null;
         }
 
+        [$csFrag, $csBinds] = TermIsolation::classScope($db, 'class_schedules', 'cs', $realTermId, $academicYear);
+
         // Bugünkü dersler
         $dayOfWeek = (int) date('N'); // 1=Pzt
         $todaySchedule = $db->prepare("
@@ -26,10 +28,10 @@ class OgretmenController extends PanelController
             WHERE cs.teacher_id   = :tid
               AND cs.day_of_week   = :dow
               AND cs.is_active     = 1
-              AND (:ay1 IS NULL OR cs.academic_year = :ay2)
+              {$csFrag}
             ORDER BY cs.time_start
         ");
-        $todaySchedule->execute([':tid' => $teacherId, ':dow' => $dayOfWeek, ':ay1' => $academicYear, ':ay2' => $academicYear]);
+        $todaySchedule->execute([':tid' => $teacherId, ':dow' => $dayOfWeek] + $csBinds);
 
         // Bekleyen yoklama (son 7 gün, henüz alınmamış)
         $pendingAttendance = $db->prepare("
@@ -44,7 +46,7 @@ class OgretmenController extends PanelController
             ) dates ON dates.dow = cs.day_of_week
             WHERE cs.teacher_id = :tid
               AND cs.is_active   = 1
-              AND (:ay1 IS NULL OR cs.academic_year = :ay2)
+              {$csFrag}
               AND NOT EXISTS (
                   SELECT 1 FROM attendance_sessions ast
                   WHERE ast.schedule_id = cs.id AND ast.session_date = dates.d
@@ -52,7 +54,7 @@ class OgretmenController extends PanelController
             ORDER BY dates.d DESC, cs.time_start
             LIMIT 10
         ");
-        $pendingAttendance->execute([':tid' => $teacherId, ':ay1' => $academicYear, ':ay2' => $academicYear]);
+        $pendingAttendance->execute([':tid' => $teacherId] + $csBinds);
 
         // Yaklaşan ödevler (öğretmenin kendi ödevi)
         $myAssignments = $db->prepare("
@@ -73,14 +75,11 @@ class OgretmenController extends PanelController
         $weeklyStmt = $db->prepare("
             SELECT COUNT(*)
             FROM class_schedules cs
-            WHERE cs.teacher_id = ?
+            WHERE cs.teacher_id = :tid
               AND cs.is_active = 1
-              AND (
-                  cs.academic_year = (SELECT setting_value FROM system_settings WHERE setting_key='academic_year' LIMIT 1)
-                  OR (SELECT setting_value FROM system_settings WHERE setting_key='academic_year' LIMIT 1) IS NULL
-              )
+              {$csFrag}
         ");
-        $weeklyStmt->execute([$teacherId]);
+        $weeklyStmt->execute([':tid' => $teacherId] + $csBinds);
         $weeklyLessonCount = (int) $weeklyStmt->fetchColumn();
 
         // Bu ay alınan yoklama oturumu sayısı (puantaj özeti)

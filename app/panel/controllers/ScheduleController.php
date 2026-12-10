@@ -271,6 +271,8 @@ class ScheduleController extends PanelController
             $startNorm, $endNorm, $classroom, $academicYear,
         ]);
         $scheduleId = (int) $db->lastInsertId();
+        TermIsolation::stamp($db, 'class_schedules', $scheduleId,
+            TermIsolation::classTermId($db, (int) $classId) ?? TermController::activeTermId());
 
         if (class_exists('AuditService')) {
             AuditService::log(

@@ -16,14 +16,11 @@ class ClassController extends PanelController
         Auth::requirePermission('classes_read');
         $db = Database::getInstance()->getConnection();
 
-        // Kenar çubuğunda SEÇİLİ dönemin academic_year'ına göre filtrele (gelecek/arşiv dönem şubeleri de görülebilir)
-        $ayFilter = '';
-        $ayBind   = [];
-        $ay = TermController::academicYear();
-        if ($ay !== null) {
-            $ayFilter = 'WHERE c.academic_year = :ay';
-            $ayBind   = [':ay' => $ay];
-        }
+        // Kenar çubuğunda SEÇİLİ dönemin şubeleri (term_id; migrasyon öncesi/backfill edilmemiş kayıtlarda academic_year)
+        [$ayFrag, $ayBind] = TermIsolation::classScope(
+            $db, 'classes', 'c', TermController::activeTermId(), TermController::academicYear()
+        );
+        $ayFilter = 'WHERE 1=1' . $ayFrag;
 
         $stmt = $db->prepare("
             SELECT c.*,
@@ -73,6 +70,7 @@ class ClassController extends PanelController
             INSERT INTO classes (name, academic_year, capacity, is_active, created_at)
             VALUES (:name, :ay, :cap, 1, NOW())
         ")->execute([':name' => $name, ':ay' => $academicYear, ':cap' => max(0, $capacity)]);
+        TermIsolation::stamp($db, 'classes', (int) $db->lastInsertId(), TermController::activeTermId());
 
         $this->flash('success', "Şube \"$name\" oluşturuldu.");
         $this->redirect('/panel/siniflar');
@@ -591,6 +589,8 @@ class ClassController extends PanelController
             ':ay'   => $ay,
         ]);
         $scheduleId = (int) $db->lastInsertId();
+        TermIsolation::stamp($db, 'class_schedules', $scheduleId,
+            TermIsolation::classTermId($db, $classId) ?? TermController::activeTermId());
 
         if (class_exists('AuditService')) {
             AuditService::log(

@@ -8,6 +8,7 @@
  */
 
 require_once __DIR__ . '/../../core/Model.php';
+require_once __DIR__ . '/../../core/TermIsolation.php';
 
 class BurslulukPublicModel extends Model
 {
@@ -207,6 +208,7 @@ class BurslulukPublicModel extends Model
         }
 
         $id = (int) $this->db->lastInsertId();
+        TermIsolation::stamp($this->db, 'bursluluk_applications', $id, TermIsolation::termForDate($this->db));
         $row = $this->findById($id);
         return $row ?: array_merge($data, ['id' => $id, 'application_no' => $appNo, 'created_at' => date('Y-m-d H:i:s')]);
     }

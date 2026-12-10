@@ -264,6 +264,7 @@ class ExpenseController extends PanelController
             VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
         ")->execute([$categoryId, $amount, $expenseDate, $description, $vendor, $method, Auth::id()]);
         $expenseId = (int) $db->lastInsertId();
+        TermIsolation::stamp($db, 'expenses', $expenseId, TermIsolation::termForDate($db, $expenseDate));
 
         if (class_exists('AuditService')) {
             AuditService::log(

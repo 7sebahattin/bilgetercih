@@ -321,7 +321,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'term_isolation'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -339,6 +339,7 @@ class SuperAdminController extends PanelController
                 'attendance_sms_setting' => $this->applyAttendanceSmsSettingMigration($db),
                 'etut_system'            => $this->applyEtutSystemMigration($db),
                 'bursluluk_applications' => $this->applyBurslulukApplicationsMigration($db),
+                'term_isolation'         => $this->applyTermIsolationMigration($db),
             };
 
             $this->audit('MIGRATION_RUN', 'super_admin', $cardKey, null, null, [
@@ -1004,6 +1005,11 @@ class SuperAdminController extends PanelController
             ? 'bursluluk_applications tablosu ve sınav başvuru ayarları hazır.'
             : 'Eksik: ' . implode(', ', $bursAppsMissing);
 
+        // 8. term_isolation (Dönem İzolasyonu — Aşama 2)
+        $termIso        = TermIsolation::inspect($db);
+        $termIsoApplied = TermIsolation::isApplied($termIso);
+        $termIsoDetail  = TermIsolation::describe($termIso);
+
         return [
             [
                 'key'         => 'portal_roles',
@@ -1053,6 +1059,13 @@ class SuperAdminController extends PanelController
                 'description' => 'bilgetercih.com/bursluluk halka açık başvuru ekranı ve panel eşleştirme modülü için bursluluk_applications tablosunu ve sınav ayarlarını oluşturur.',
                 'applied'     => $bursAppsApplied,
                 'detail'      => $bursAppsDetail,
+            ],
+            [
+                'key'         => 'term_isolation',
+                'title'       => 'Dönem İzolasyonu (term_id Standardizasyonu)',
+                'description' => 'classes, class_schedules, exams, expenses, assignments, attendance_sessions ve bursluluk_applications tablolarına nullable term_id + index ekler; mevcut kayıtları tarih aralığı / akademik yıl eşleşmesiyle döneme bağlar. Tekrar çalıştırılabilir, dolu term_id değerlerini ezmez.',
+                'applied'     => $termIsoApplied,
+                'detail'      => $termIsoDetail,
             ],
         ];
     }
@@ -1194,6 +1207,15 @@ class SuperAdminController extends PanelController
         return !empty($altered)
             ? 'Güncellenen tablolar: ' . implode('; ', $altered)
             : 'Tüm hedef tablolarda soft-delete sütunları zaten mevcut.';
+    }
+
+    private function applyTermIsolationMigration(PDO $db): string
+    {
+        $result = TermIsolation::apply($db);
+        if (!empty($result['errors'])) {
+            throw new \RuntimeException($result['summary'] . ' HATALAR: ' . implode(' | ', $result['errors']));
+        }
+        return $result['summary'];
     }
 
     private function applyAttendanceSmsSettingMigration(PDO $db): string

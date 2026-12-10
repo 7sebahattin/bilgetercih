@@ -22,13 +22,10 @@ class YoneticiController extends PanelController
             $totalStudents = (int) $db->query("SELECT COUNT(*) FROM users WHERE role_id=7 AND status='active'")->fetchColumn();
         }
 
-        if ($ay !== null) {
-            $stmt = $db->prepare("SELECT COUNT(*) FROM classes WHERE is_active=1 AND academic_year = ?");
-            $stmt->execute([$ay]);
-            $totalClasses = (int) $stmt->fetchColumn();
-        } else {
-            $totalClasses = (int) $db->query("SELECT COUNT(*) FROM classes WHERE is_active=1")->fetchColumn();
-        }
+        [$clsFrag, $clsBinds] = TermIsolation::classScope($db, 'classes', 'c', $termId, $ay);
+        $stmt = $db->prepare("SELECT COUNT(*) FROM classes c WHERE c.is_active = 1" . $clsFrag);
+        $stmt->execute($clsBinds);
+        $totalClasses = (int) $stmt->fetchColumn();
         $totalTeachers = (int) $db->query("SELECT COUNT(*) FROM users WHERE role_id=6 AND status='active'")->fetchColumn();
         $upcomingExams = (int) $db->query("SELECT COUNT(*) FROM exams WHERE date_start >= CURDATE() AND is_published=1")->fetchColumn();
 
@@ -52,12 +49,12 @@ class YoneticiController extends PanelController
             FROM classes c
             LEFT JOIN class_enrollments ce ON ce.class_id = c.id AND ce.left_at IS NULL
             WHERE c.is_active = 1
-              AND (:ay1 IS NULL OR c.academic_year = :ay2)
+              {$clsFrag}
             GROUP BY c.id
             ORDER BY c.name
             LIMIT 8
         ");
-        $stmt->execute([':ay1' => $ay, ':ay2' => $ay]);
+        $stmt->execute($clsBinds);
         $classCapacity = $stmt->fetchAll();
 
         $this->view('yonetici/dashboard', [

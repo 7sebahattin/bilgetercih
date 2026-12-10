@@ -140,6 +140,7 @@ class SinavController extends PanelController
             ")->execute([$title, $examType, $dateStart, $dateEnd,
                          $regOpenAt, $regCloseAt, $maxPart, Auth::id()]);
             $examId = (int) $db->lastInsertId();
+            TermIsolation::stamp($db, 'exams', $examId, TermIsolation::termForDate($db, $dateStart));
 
             // Alanlar
             $fieldNames  = $_POST['field_name']  ?? [];
