@@ -8,16 +8,18 @@ $isAdmin   = !empty($is_burs_admin);
 $bTermName     = (string) ($burs_term_name ?? '');
 $bTermFiltered = !empty($burs_term_filtered);
 $bTermMissing  = !empty($burs_term_missing);
+// Aktif dönem seçiliyken rozet gösterilmez (sol alttaki dönem seçici zaten gösterir); yalnızca başka dönem seçiliyse uyarılır.
+$bTermIsActive = !empty($burs_term_is_active);
 $bUnassigned   = (int) ($burs_unassigned ?? 0);
 $bTerms        = is_array($burs_terms ?? null) ? $burs_terms : [];
 $bSuggest      = (int) ($burs_suggest_term_id ?? 0);
 ?>
-<?php if ($bTermName !== '' && $bTermFiltered): ?>
+<?php if ($bTermName !== '' && $bTermFiltered && !$bTermIsActive): ?>
 <div class="no-print" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:-4px 0 14px;font-size:13px;color:#334155">
     <span style="background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;border-radius:999px;padding:3px 12px;font-weight:700">
         &#128197; Dönem: <?= htmlspecialchars($bTermName) ?>
     </span>
-    <span style="color:#64748b">Bursluluk kayıtları yalnızca seçili döneme aittir. Dönemi sol menüdeki dönem seçicisinden değiştirebilirsiniz.</span>
+    <span style="color:#64748b">Şu an aktif dönemde değilsiniz; bursluluk kayıtları yalnızca seçili döneme aittir. Aktif döneme dönmek için sol alttaki dönem seçicisini kullanın.</span>
 </div>
 <?php endif; ?>
 

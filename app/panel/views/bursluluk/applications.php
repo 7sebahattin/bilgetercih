@@ -12,7 +12,7 @@ $apps           = $applications ?? [];
 $stats          = $stats ?? ['total' => 0, 'aktif' => 0, 'today' => 0, 'sinava_girdi' => 0];
 $filters        = $filters ?? ['sinif' => '', 'status' => '', 'seans' => '', 'q' => ''];
 $seansList      = $seansList ?? [];
-$sinifList      = $sinifList ?? ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM'];
+$sinifList      = $sinifList ?? ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM', '12.SINIF'];
 $publicUrl      = (isset($_SERVER['HTTP_HOST']) ? ((isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://') . $_SERVER['HTTP_HOST'] : 'https://bilgetercih.com') . $base . '/bursluluk';
 
 $deadlineRaw = (string) ($settings['deadline'] ?? '');
@@ -341,6 +341,9 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                                         <div style="font-weight:800;color:#0f172a"><?= htmlspecialchars((string) $a['ad_soyad']) ?></div>
                                         <div style="font-size:12px;color:#475569;margin-top:2px">
                                             <span style="background:#e2e8f0;color:#1e293b;padding:2px 7px;border-radius:6px;font-weight:700;font-size:11px"><?= htmlspecialchars((string) $a['sinif']) ?></span>
+                                            <?php if (!empty($a['is_internal'])): ?>
+                                                <span style="background:#ede9fe;color:#5b21b6;padding:2px 7px;border-radius:6px;font-weight:800;font-size:11px">&#127891; Kurum<?= !empty($a['sube']) ? ' · ' . htmlspecialchars((string) $a['sube']) : '' ?></span>
+                                            <?php endif; ?>
                                             &bull; <?= htmlspecialchars((string) $a['okul_adi']) ?>
                                         </div>
                                         <div style="font-size:11.5px;color:#64748b;margin-top:2px">
@@ -371,6 +374,9 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                                                 <?= CSRF::field() ?>
                                                 <select name="seans" onchange="this.form.submit()"
                                                         style="padding:5px 8px;border-radius:8px;border:1px solid #cbd5e1;font-size:12px;font-weight:700;color:#8B1538;max-width:220px">
+                                                    <?php if ($curSeans === ''): ?>
+                                                        <option value="" selected disabled>Seans atanmadı</option>
+                                                    <?php endif; ?>
                                                     <?php foreach ($rowSessions as $sOpt): ?>
                                                         <option value="<?= htmlspecialchars($sOpt) ?>" <?= ($curSeans === $sOpt) ? 'selected' : '' ?>>
                                                             <?= htmlspecialchars($sOpt) ?>

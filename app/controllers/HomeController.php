@@ -42,6 +42,7 @@ class HomeController extends Controller {
 
     public function bursluluk() {
         require_once __DIR__ . '/../../core/QrCodeSvg.php';
+        require_once __DIR__ . '/../../core/BurslulukInternal.php';
 
         $model      = $this->model('BurslulukPublicModel');
         $tableReady = $model->isTableReady();
@@ -151,6 +152,8 @@ class HomeController extends Controller {
                     $existing = $model->findByAppNo($targetNo);
                     if (!$existing || $existing['status'] === 'iptal') {
                         $errors[] = 'Aktif başvuru kaydı bulunamadı.';
+                    } elseif (!empty($existing['is_internal'])) {
+                        $errors[] = BurslulukInternal::FIXED_NOTICE;
                     } elseif ($existing['status'] === 'sinava_girdi') {
                         $errors[] = 'Sınava girilmiş başvurunun seansı değiştirilemez.';
                     } else {
@@ -162,6 +165,39 @@ class HomeController extends Controller {
                         header('Location: ' . $base . '/bursluluk?kart=' . urlencode($targetNo));
                         exit;
                     }
+                }
+            } elseif ($action === 'apply' && ($internalApp = $this->findInternalApplicant($model, (string) ($_POST['tc_no'] ?? ''))) !== null) {
+                // Kurum öğrencisi (Bilge Tercih'e kayıtlı): online formdan seans SEÇEMEZ; seansı kurum atar.
+                // Otomatik "Başvuru Sorgula" ekranına alınır; seans atanmışsa giriş kartı, yoksa bilgilendirme gösterilir.
+                $activeTab   = 'sorgula';
+                $lookupQuery = (string) $internalApp['tc_no'];
+                $nowTs       = time();
+                $failedTs    = array_values(array_filter(
+                    $_SESSION['bursluluk_lookup_fail'] ?? [],
+                    static fn($ts) => ($nowTs - (int) $ts) < 600
+                ));
+                $_SESSION['bursluluk_lookup_fail'] = $failedTs;
+                $phoneOk = BurslulukPublicModel::phoneMatches($internalApp, (string) ($_POST['veli_telefon'] ?? ''))
+                    || BurslulukPublicModel::phoneMatches($internalApp, (string) ($_POST['ogrenci_telefon'] ?? ''));
+
+                if (count($failedTs) >= 8) {
+                    $errors[] = 'Çok fazla hatalı doğrulama denemesi yapıldı. Lütfen 10 dakika sonra tekrar deneyin veya 0553 827 51 07 numarasından bize ulaşın.';
+                } elseif (!$phoneOk) {
+                    $_SESSION['bursluluk_lookup_fail'][] = $nowTs;
+                    $errors[] = 'Bu TC Kimlik Numarası ile zaten bir başvuru kayıtlı. Güvenliğiniz için başvurunuzu bu ekrandan, kayıtlı veli veya öğrenci telefonuyla doğrulayarak görüntüleyebilirsiniz.';
+                } else {
+                    $appNo = strtoupper((string) $internalApp['application_no']);
+                    if (!in_array($appNo, $_SESSION['bursluluk_verified_apps'], true)) {
+                        $_SESSION['bursluluk_verified_apps'][] = $appNo;
+                    }
+                    if (trim((string) ($internalApp['seans'] ?? '')) !== '') {
+                        $_SESSION['bursluluk_last_app'] = $appNo;
+                        $_SESSION['bursluluk_last_dup'] = true;
+                        $base = defined('BASE_URL') ? BASE_URL : '';
+                        header('Location: ' . $base . '/bursluluk?kart=' . urlencode($appNo));
+                        exit;
+                    }
+                    $lookupResults = [$internalApp]; // seans henüz atanmamış → bilgilendirme kartı
                 }
             } elseif ($action === 'apply') {
                 if (trim((string) ($_POST['website_url'] ?? '')) !== '') {
@@ -309,4 +345,15 @@ class HomeController extends Controller {
         $this->view('footer');
     }
 
+
+    /** Girilen TC, kurum öğrencisi olarak kayıtlı aktif bir başvuruya aitse o satırı döndürür; değilse null. */
+    private function findInternalApplicant($model, string $rawTc): ?array
+    {
+        $tc = (string) preg_replace('/\D+/', '', $rawTc);
+        if (!BurslulukPublicModel::isValidTcNo($tc)) {
+            return null;
+        }
+        $row = $model->findActiveByTcNo($tc);
+        return ($row && !empty($row['is_internal'])) ? $row : null;
+    }
 } // Bütün fonksiyonlar bu kapanış parantezinin İÇİNDE yer almalıdır.

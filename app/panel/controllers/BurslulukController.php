@@ -84,6 +84,7 @@ class BurslulukController extends PanelController
         return [
             'burs_term_name'       => $term ? (string) ($term['name'] ?? '') : '',
             'burs_term_filtered'   => $active,
+            'burs_term_is_active'  => $termId !== null && $termId === TermController::realActiveTermId(),
             'burs_term_missing'    => $termId !== null && !BurslulukTerm::has($pdo),
             'burs_unassigned'      => $unassigned,
             'burs_terms'           => ($unassigned > 0 && $this->isBursAdmin()) ? TermController::allTerms() : [],
@@ -126,6 +127,7 @@ class BurslulukController extends PanelController
         return [
             'burs_term_name'     => $term ? (string) ($term['name'] ?? '') : '',
             'burs_term_filtered' => $termId !== null && TermIsolation::has($mainDb, 'bursluluk_applications'),
+            'burs_term_is_active' => $termId !== null && $termId === TermController::realActiveTermId(),
             'burs_term_missing'  => $termId !== null && !TermIsolation::has($mainDb, 'bursluluk_applications'),
             'burs_unassigned'    => 0,
             'burs_terms'         => [],
@@ -2647,7 +2649,7 @@ class BurslulukController extends PanelController
             'stats'          => $stats,
             'filters'        => $filters,
             'seansList'      => $seansList,
-            'sinifList'      => ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM'],
+            'sinifList'      => ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM', '12.SINIF'],
         ]);
     }
 
@@ -2935,7 +2937,7 @@ class BurslulukController extends PanelController
         $totalCapacity   = 0;
         $totalAssigned   = 0;
         $totalUnassigned = 0;
-        $sinifList       = ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM'];
+        $sinifList       = ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM', '12.SINIF'];
 
         foreach ($sinifList as $snf) {
             $classSummary[$snf] = ['total' => 0, 'assigned' => 0, 'unassigned' => 0];
@@ -3123,7 +3125,7 @@ class BurslulukController extends PanelController
         $rawSiniflar = $_POST['sinifler'] ?? [];
         $rawRoomIds  = $_POST['room_ids'] ?? [];
 
-        $allowedSiniflar = ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM'];
+        $allowedSiniflar = ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM', '12.SINIF'];
         $sinifler = array_values(array_intersect(
             $allowedSiniflar,
             is_array($rawSiniflar) ? array_map('strval', $rawSiniflar) : [$rawSiniflar]
@@ -3379,6 +3381,578 @@ class BurslulukController extends PanelController
         ]);
     }
 
+    // ================================================================
+    // KURUM İÇİ ÖĞRENCİ EKLE/DÜZENLE (/panel/bursluluk/kurum-ogrencileri)
+    // Bilge Tercih'e kayıtlı öğrenciler bursluluğa girmek zorundadır; seansı kurum belirler.
+    // Veri: bursluluk_applications (is_internal=1, sube) — bkz. core/BurslulukInternal.php
+    // ================================================================
+
+    private const INTERNAL_URL = '/panel/bursluluk/kurum-ogrencileri';
+
+    /** Kurum öğrencisi ekranlarının dönem + ortak süzgeci (her zaman is_internal=1, iptaller hariç). */
+    private function internalFilterSql(PDO $mainDb, array $src): array
+    {
+        $where  = ['is_internal = 1', "status <> 'iptal'"];
+        $params = [];
+
+        [$tw, $twp] = $this->appTermWhere($mainDb);
+        if ($tw !== '') {
+            $where[] = ltrim(substr($tw, 5));
+            $params  = array_merge($params, $twp);
+        }
+
+        $q     = trim((string) ($src['q'] ?? ''));
+        $sinif = trim((string) ($src['sinif'] ?? ''));
+        $sube  = trim((string) ($src['sube'] ?? ''));
+        $durum = trim((string) ($src['durum'] ?? ''));
+        $seans = trim((string) ($src['seans'] ?? ''));
+
+        if ($q !== '') {
+            $like     = '%' . $q . '%';
+            $where[]  = '(ad_soyad LIKE ? OR tc_no LIKE ? OR veli_ad_soyad LIKE ? OR veli_telefon LIKE ? OR ogrenci_telefon LIKE ? OR application_no LIKE ?)';
+            array_push($params, $like, $like, $like, $like, $like, $like);
+        }
+        if ($sinif !== '' && isset(BurslulukInternal::SINIFLAR[$sinif])) {
+            $where[]  = 'sinif = ?';
+            $params[] = $sinif;
+        }
+        if ($sube !== '') {
+            $where[]  = 'sube = ?';
+            $params[] = BurslulukInternal::normalizeSube($sube);
+        }
+        if ($durum === 'atanmis') {
+            $where[] = "seans <> ''";
+        } elseif ($durum === 'atanmamis') {
+            $where[] = "(seans IS NULL OR seans = '')";
+        }
+        if ($seans !== '') {
+            $where[]  = 'seans = ?';
+            $params[] = $seans;
+        }
+
+        return [implode(' AND ', $where), $params, ['q' => $q, 'sinif' => $sinif, 'sube' => $sube, 'durum' => $durum, 'seans' => $seans]];
+    }
+
+    private function internalReady(PDO $mainDb): bool
+    {
+        return $this->bursApplicationsTableExists($mainDb) && BurslulukInternal::has($mainDb);
+    }
+
+    public function internalStudents(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
+
+        $mainDb     = Database::getInstance()->getConnection();
+        $tableReady = $this->bursApplicationsTableExists($mainDb);
+        $ready      = $tableReady && BurslulukInternal::has($mainDb);
+        $roomsReady = $tableReady && $this->bursRoomsReady($mainDb);
+        $settings   = $this->loadPublicBurslulukSettings($mainDb);
+        $sessions   = $this->parseSessionLines((string) ($settings['sessions'] ?? ''));
+
+        $rows = $stats = $subeList = $sessionTotals = [];
+        $filters = ['q' => '', 'sinif' => '', 'sube' => '', 'durum' => '', 'seans' => ''];
+        $stats = ['total' => 0, 'atanmis' => 0, 'atanmamis' => 0];
+        $limited = false;
+
+        if ($ready) {
+            [$where, $qp, $filters] = $this->internalFilterSql($mainDb, $_GET);
+            $st = $mainDb->prepare("
+                SELECT * FROM bursluluk_applications
+                WHERE {$where}
+                ORDER BY sinif ASC, sube ASC, ad_soyad ASC
+                LIMIT 1001
+            ");
+            $st->execute($qp);
+            $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+            if (count($rows) > 1000) {
+                $rows    = array_slice($rows, 0, 1000);
+                $limited = true;
+            }
+
+            [$baseWhere, $bp] = $this->internalFilterSql($mainDb, []);
+            $sst = $mainDb->prepare("
+                SELECT COUNT(*) AS total,
+                       SUM(CASE WHEN seans <> '' THEN 1 ELSE 0 END) AS atanmis
+                FROM bursluluk_applications WHERE {$baseWhere}
+            ");
+            $sst->execute($bp);
+            $sr = $sst->fetch(PDO::FETCH_ASSOC) ?: [];
+            $stats = [
+                'total'     => (int) ($sr['total'] ?? 0),
+                'atanmis'   => (int) ($sr['atanmis'] ?? 0),
+                'atanmamis' => (int) ($sr['total'] ?? 0) - (int) ($sr['atanmis'] ?? 0),
+            ];
+
+            $sbq = $mainDb->prepare("
+                SELECT DISTINCT sube FROM bursluluk_applications
+                WHERE {$baseWhere} AND sube IS NOT NULL AND sube <> ''
+                ORDER BY sube ASC
+            ");
+            $sbq->execute($bp);
+            $subeList = $sbq->fetchAll(PDO::FETCH_COLUMN);
+
+            // Seans doluluğu: tüm aktif başvurular (online + kurum) birlikte — boş seansları görmek için
+            [$twA, $twpA] = $this->appTermWhere($mainDb);
+            $tq = $mainDb->prepare("
+                SELECT seans, COUNT(*) AS cnt, SUM(CASE WHEN is_internal = 1 THEN 1 ELSE 0 END) AS kurum
+                FROM bursluluk_applications
+                WHERE status <> 'iptal' AND seans <> ''{$twA}
+                GROUP BY seans
+            ");
+            $tq->execute($twpA);
+            foreach ($tq->fetchAll(PDO::FETCH_ASSOC) as $tr) {
+                $sessionTotals[(string) $tr['seans']] = ['total' => (int) $tr['cnt'], 'kurum' => (int) $tr['kurum']];
+            }
+        }
+
+        $importErrors = [];
+        if (!empty($_SESSION['burs_internal_import_errors']) && is_array($_SESSION['burs_internal_import_errors'])) {
+            $importErrors = $_SESSION['burs_internal_import_errors'];
+            unset($_SESSION['burs_internal_import_errors']);
+        }
+
+        $this->view('bursluluk/kurum_ogrencileri', $this->appTermViewData($mainDb) + [
+            'page_title'      => 'Bursluluk — Kurum İçi Öğrenci Ekle/Düzenle',
+            'extra_css'       => $this->extraCss(),
+            'burs_tab'        => 'internal',
+            'is_burs_admin'   => $this->isBursAdmin(),
+            'tableReady'      => $tableReady,
+            'ready'           => $ready,
+            'roomsReady'      => $roomsReady,
+            'sessions'        => $sessions,
+            'sessionTotals'   => $sessionTotals,
+            'rows'            => $rows,
+            'limited'         => $limited,
+            'stats'           => $stats,
+            'filters'         => $filters,
+            'subeList'        => $subeList,
+            'sinifOptions'    => BurslulukInternal::SINIFLAR,
+            'importErrors'    => $importErrors,
+            'canDelete'       => $this->hasBursPermission('bursluluk_delete', self::ADMIN_ROLES),
+            'canImport'       => $this->hasBursPermission('bursluluk_import', self::ADMIN_ROLES),
+        ]);
+    }
+
+    /** Yeni kurum öğrencisi kaydı oluşturur (seans boş). Başvuru numarası çakışırsa yeniden dener. */
+    private function insertInternalStudent(PDO $mainDb, array $rec): int
+    {
+        $sql = "
+            INSERT INTO bursluluk_applications
+                (application_no, ad_soyad, tc_no, sinif, sube, okul_adi, ogrenci_telefon,
+                 veli_ad_soyad, veli_telefon, seans, notlar, kvkk_onay, status, is_internal)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', NULL, 1, 'onaylandi', 1)
+        ";
+        $stmt = $mainDb->prepare($sql);
+        for ($attempt = 0; $attempt < 10; $attempt++) {
+            try {
+                $stmt->execute([
+                    BurslulukPublicModel::generateApplicationNo(),
+                    $rec['ad_soyad'], $rec['tc_no'], $rec['sinif'], $rec['sube'] !== '' ? $rec['sube'] : null,
+                    $rec['okul_adi'], $rec['ogrenci_telefon'], $rec['veli_ad_soyad'], $rec['veli_telefon'],
+                ]);
+                $id = (int) $mainDb->lastInsertId();
+                TermIsolation::stamp($mainDb, 'bursluluk_applications', $id, $this->workingTermId() ?? TermIsolation::termForDate($mainDb));
+                return $id;
+            } catch (PDOException $e) {
+                if ($e->getCode() !== '23000' || $attempt === 9) {
+                    throw $e;
+                }
+            }
+        }
+        throw new RuntimeException('Başvuru numarası üretilemedi.');
+    }
+
+    /** Aynı TC ile aktif (iptal olmayan) başvuru; yoksa null. */
+    private function findActiveByTc(PDO $mainDb, string $tc, int $exceptId = 0): ?array
+    {
+        $st = $mainDb->prepare("SELECT * FROM bursluluk_applications WHERE tc_no = ? AND status <> 'iptal' AND id <> ? ORDER BY id DESC LIMIT 1");
+        $st->execute([$tc, $exceptId]);
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
+    public function internalStore(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
+        CSRF::verifyOrFail();
+
+        $mainDb = Database::getInstance()->getConnection();
+        if (!$this->internalReady($mainDb)) {
+            $this->flash('error', 'Önce Süper Admin > Migrasyon Merkezi\'nden «Bursluluk Kurum İçi Öğrenci Atama» kartını çalıştırın.');
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        [$rec, $err] = BurslulukInternal::validateRecord($_POST);
+        if ($err !== null || $rec === null) {
+            $this->flash('error', (string) $err);
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        $existing = $this->findActiveByTc($mainDb, $rec['tc_no']);
+        if ($existing && !empty($existing['is_internal'])) {
+            $this->flash('error', $rec['tc_no'] . ' TC numarası zaten kurum öğrencisi olarak kayıtlı (' . $existing['ad_soyad'] . '). Listeden düzenleyebilirsiniz.');
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        if ($existing) {
+            // Online başvurusu var: kayıt ve seansı korunur, kurum öğrencisi olarak işaretlenir
+            $mainDb->prepare("UPDATE bursluluk_applications SET is_internal = 1, sube = ? WHERE id = ?")
+                ->execute([$rec['sube'] !== '' ? $rec['sube'] : null, (int) $existing['id']]);
+            $id  = (int) $existing['id'];
+            $msg = $existing['ad_soyad'] . ' için online başvuru zaten vardı; kurum öğrencisi olarak işaretlendi (mevcut seansı korundu).';
+        } else {
+            $id  = $this->insertInternalStudent($mainDb, $rec);
+            $msg = $rec['ad_soyad'] . ' kurum öğrencisi olarak eklendi. Seansı daha sonra atayabilirsiniz.';
+        }
+
+        if (class_exists('AuditService')) {
+            AuditService::log('BURSLULUK_INTERNAL_ADD', 'bursluluk', 'bursluluk_applications', $id, null, [
+                'ad_soyad' => $rec['ad_soyad'], 'sinif' => $rec['sinif'], 'sube' => $rec['sube'],
+            ]);
+        }
+        $this->flash('success', $msg);
+        $this->redirect(self::INTERNAL_URL);
+    }
+
+    public function internalUpdate(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
+        CSRF::verifyOrFail();
+
+        $id     = (int) ($params['id'] ?? 0);
+        $mainDb = Database::getInstance()->getConnection();
+        if (!$this->internalReady($mainDb)) {
+            $this->flash('error', 'Kurum içi öğrenci migrasyonu henüz uygulanmamış.');
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        $st = $mainDb->prepare("SELECT * FROM bursluluk_applications WHERE id = ? AND is_internal = 1 LIMIT 1");
+        $st->execute([$id]);
+        $old = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$old) {
+            $this->flash('error', 'Kurum öğrencisi kaydı bulunamadı.');
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        [$rec, $err] = BurslulukInternal::validateRecord($_POST);
+        if ($err !== null || $rec === null) {
+            $this->flash('error', (string) $err);
+            $this->redirect(self::INTERNAL_URL);
+        }
+        if ($this->findActiveByTc($mainDb, $rec['tc_no'], $id)) {
+            $this->flash('error', $rec['tc_no'] . ' TC numarası başka bir başvuruda kayıtlı.');
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        $mainDb->prepare("
+            UPDATE bursluluk_applications
+            SET ad_soyad = ?, tc_no = ?, sinif = ?, sube = ?, okul_adi = ?, ogrenci_telefon = ?, veli_ad_soyad = ?, veli_telefon = ?
+            WHERE id = ? AND is_internal = 1
+        ")->execute([
+            $rec['ad_soyad'], $rec['tc_no'], $rec['sinif'], $rec['sube'] !== '' ? $rec['sube'] : null,
+            $rec['okul_adi'], $rec['ogrenci_telefon'], $rec['veli_ad_soyad'], $rec['veli_telefon'], $id,
+        ]);
+
+        if (class_exists('AuditService')) {
+            AuditService::log('BURSLULUK_INTERNAL_UPDATE', 'bursluluk', 'bursluluk_applications', $id,
+                ['ad_soyad' => $old['ad_soyad'], 'sinif' => $old['sinif'], 'sube' => $old['sube'] ?? null],
+                ['ad_soyad' => $rec['ad_soyad'], 'sinif' => $rec['sinif'], 'sube' => $rec['sube']]);
+        }
+        $this->flash('success', $rec['ad_soyad'] . ' bilgileri güncellendi.');
+        $this->redirect(self::INTERNAL_URL);
+    }
+
+    public function internalDelete(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_delete', self::ADMIN_ROLES);
+        CSRF::verifyOrFail();
+
+        $id     = (int) ($params['id'] ?? 0);
+        $mainDb = Database::getInstance()->getConnection();
+        if (!$this->internalReady($mainDb)) {
+            $this->flash('error', 'Kurum içi öğrenci migrasyonu henüz uygulanmamış.');
+            $this->redirect(self::INTERNAL_URL);
+        }
+        $st = $mainDb->prepare("SELECT * FROM bursluluk_applications WHERE id = ? AND is_internal = 1 LIMIT 1");
+        $st->execute([$id]);
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            $this->flash('error', 'Kurum öğrencisi kaydı bulunamadı.');
+            $this->redirect(self::INTERNAL_URL);
+        }
+        if (($row['status'] ?? '') === 'sinava_girdi') {
+            $this->flash('error', 'Sınava girmiş öğrenci kaydı silinemez.');
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        $mainDb->prepare("DELETE FROM bursluluk_applications WHERE id = ? AND is_internal = 1")->execute([$id]);
+        if (class_exists('AuditService')) {
+            AuditService::log('BURSLULUK_INTERNAL_DELETE', 'bursluluk', 'bursluluk_applications', $id,
+                ['application_no' => $row['application_no'], 'ad_soyad' => $row['ad_soyad']], null);
+        }
+        $this->flash('success', $row['ad_soyad'] . ' kurum öğrenci listesinden silindi.');
+        $this->redirect(self::INTERNAL_URL);
+    }
+
+    public function internalTemplate(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_import', self::ADMIN_ROLES);
+        header('Content-Type: text/csv; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="kurum_ogrenci_sablon.csv"');
+        echo BurslulukInternal::templateCsv();
+        exit;
+    }
+
+    public function internalImport(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_import', self::ADMIN_ROLES);
+        CSRF::verifyOrFail();
+
+        $mainDb = Database::getInstance()->getConnection();
+        if (!$this->internalReady($mainDb)) {
+            $this->flash('error', 'Önce Süper Admin > Migrasyon Merkezi\'nden «Bursluluk Kurum İçi Öğrenci Atama» kartını çalıştırın.');
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        $file = $_FILES['excel'] ?? null;
+        if (!$file || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            $this->flash('error', 'Dosya yükleme hatası! Kod: ' . (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE));
+            $this->redirect(self::INTERNAL_URL);
+        }
+        if ((int) ($file['size'] ?? 0) > 5 * 1024 * 1024) {
+            $this->flash('error', 'Dosya en fazla 5 MB olabilir.');
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        $ext = strtolower(pathinfo((string) ($file['name'] ?? ''), PATHINFO_EXTENSION));
+        try {
+            if ($ext === 'xlsx') {
+                $rows = BurslulukInternal::readXlsxFirstSheet((string) $file['tmp_name']);
+            } elseif ($ext === 'csv' || $ext === 'txt') {
+                $rows = BurslulukInternal::parseCsv((string) file_get_contents((string) $file['tmp_name']));
+            } else {
+                throw new RuntimeException('Yalnızca .xlsx veya .csv dosyası yükleyin.');
+            }
+        } catch (Throwable $e) {
+            $this->flash('error', 'Dosya okunamadı: ' . $e->getMessage());
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        $parsed = BurslulukInternal::parseRows($rows);
+        if (empty($parsed['records'])) {
+            $_SESSION['burs_internal_import_errors'] = array_slice($parsed['errors'], 0, 30);
+            $this->flash('error', 'Dosyada eklenebilecek geçerli öğrenci satırı bulunamadı.');
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        $added = $updated = $converted = 0;
+        try {
+            $mainDb->beginTransaction();
+            foreach ($parsed['records'] as $rec) {
+                $existing = $this->findActiveByTc($mainDb, $rec['tc_no']);
+                if (!$existing) {
+                    $this->insertInternalStudent($mainDb, $rec);
+                    $added++;
+                } elseif (empty($existing['is_internal'])) {
+                    $mainDb->prepare("UPDATE bursluluk_applications SET is_internal = 1, sube = COALESCE(NULLIF(?, ''), sube) WHERE id = ?")
+                        ->execute([$rec['sube'], (int) $existing['id']]);
+                    $converted++;
+                } else {
+                    $mainDb->prepare("
+                        UPDATE bursluluk_applications
+                        SET ad_soyad = ?, sinif = ?, sube = COALESCE(NULLIF(?, ''), sube),
+                            ogrenci_telefon = COALESCE(NULLIF(?, ''), ogrenci_telefon),
+                            veli_ad_soyad = COALESCE(NULLIF(?, ''), veli_ad_soyad),
+                            veli_telefon = COALESCE(NULLIF(?, ''), veli_telefon)
+                        WHERE id = ?
+                    ")->execute([
+                        $rec['ad_soyad'], $rec['sinif'], $rec['sube'], $rec['ogrenci_telefon'],
+                        $rec['veli_ad_soyad'], $rec['veli_telefon'], (int) $existing['id'],
+                    ]);
+                    $updated++;
+                }
+            }
+            $mainDb->commit();
+        } catch (Throwable $e) {
+            if ($mainDb->inTransaction()) {
+                $mainDb->rollBack();
+            }
+            error_log('Bursluluk internal import error: ' . $e->getMessage());
+            $this->flash('error', 'İçe aktarma sırasında hata oluştu, hiçbir kayıt eklenmedi: ' . $e->getMessage());
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        if (class_exists('AuditService')) {
+            AuditService::log('BURSLULUK_INTERNAL_IMPORT', 'bursluluk', 'bursluluk_applications', null, null, [
+                'added' => $added, 'updated' => $updated, 'converted' => $converted, 'errors' => count($parsed['errors']),
+            ]);
+        }
+        $_SESSION['burs_internal_import_errors'] = array_slice($parsed['errors'], 0, 30);
+        $this->flash('success', "Excel aktarımı tamamlandı: {$added} yeni, {$updated} güncellenen"
+            . ($converted > 0 ? ", {$converted} online başvurusu kurum öğrencisi olarak işaretlenen" : '')
+            . (count($parsed['errors']) > 0 ? ', ' . count($parsed['errors']) . ' satır atlandı (aşağıda).' : '.'));
+        $this->redirect(self::INTERNAL_URL);
+    }
+
+    public function internalAssign(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
+        CSRF::verifyOrFail();
+
+        $mainDb = Database::getInstance()->getConnection();
+        if (!$this->internalReady($mainDb)) {
+            $this->flash('error', 'Kurum içi öğrenci migrasyonu henüz uygulanmamış.');
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        $settings  = $this->loadPublicBurslulukSettings($mainDb);
+        $sessions  = $this->parseSessionLines((string) ($settings['sessions'] ?? ''));
+        $scope     = (string) ($_POST['scope'] ?? 'selected');
+        $mode      = (string) ($_POST['mode'] ?? 'single');
+        $onlyEmpty = !empty($_POST['only_empty']);
+        $roomsOk   = $this->bursRoomsReady($mainDb);
+
+        if (!in_array($mode, ['single', 'random', 'clear'], true)) {
+            $this->flash('error', 'Geçersiz atama yöntemi.');
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        // 1) Hedef öğrenciler
+        $where  = ["is_internal = 1", "status NOT IN ('iptal', 'sinava_girdi')"];
+        $qp     = [];
+        [$tw, $twp] = $this->appTermWhere($mainDb);
+        if ($tw !== '') {
+            $where[] = ltrim(substr($tw, 5));
+            $qp      = array_merge($qp, $twp);
+        }
+        if ($scope === 'filter') {
+            $fs = trim((string) ($_POST['f_sinif'] ?? ''));
+            $fb = trim((string) ($_POST['f_sube'] ?? ''));
+            if ($fs !== '') {
+                if (!isset(BurslulukInternal::SINIFLAR[$fs])) {
+                    $this->flash('error', 'Geçersiz sınıf seçimi.');
+                    $this->redirect(self::INTERNAL_URL);
+                }
+                $where[] = 'sinif = ?';
+                $qp[]    = $fs;
+            }
+            if ($fb !== '') {
+                $where[] = 'sube = ?';
+                $qp[]    = BurslulukInternal::normalizeSube($fb);
+            }
+        } else {
+            $ids = array_values(array_unique(array_filter(
+                array_map('intval', is_array($_POST['ids'] ?? null) ? $_POST['ids'] : []),
+                static fn($v) => $v > 0
+            )));
+            if (empty($ids)) {
+                $this->flash('error', 'Önce tabloda en az bir öğrenci seçin (veya şube/sınıfa göre atama yapın).');
+                $this->redirect(self::INTERNAL_URL);
+            }
+            $where[] = 'id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')';
+            $qp      = array_merge($qp, $ids);
+        }
+        if ($onlyEmpty && $mode !== 'clear') {
+            $where[] = "(seans IS NULL OR seans = '')";
+        }
+
+        $tq = $mainDb->prepare("SELECT id, seans FROM bursluluk_applications WHERE " . implode(' AND ', $where));
+        $tq->execute($qp);
+        $targets = $tq->fetchAll(PDO::FETCH_ASSOC);
+        if (empty($targets)) {
+            $this->flash('info', 'Kriterlere uyan (seansı atanabilir) kurum öğrencisi bulunamadı.');
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        // 2) Atama planı: id => seans
+        $plan = [];
+        if ($mode === 'clear') {
+            foreach ($targets as $t) {
+                $plan[(int) $t['id']] = '';
+            }
+        } elseif ($mode === 'single') {
+            $seans = trim((string) ($_POST['seans'] ?? ''));
+            if ($seans === '' || !in_array($seans, $sessions, true)) {
+                $this->flash('error', 'Lütfen listeden geçerli bir gün/seans seçin.');
+                $this->redirect(self::INTERNAL_URL);
+            }
+            foreach ($targets as $t) {
+                $plan[(int) $t['id']] = $seans;
+            }
+        } else {
+            $chosen = array_values(array_intersect(
+                $sessions,
+                is_array($_POST['seanslar'] ?? null) ? array_map('strval', $_POST['seanslar']) : []
+            ));
+            if (empty($chosen)) {
+                $this->flash('error', 'Rastgele dağıtım için en az bir seans işaretleyin.');
+                $this->redirect(self::INTERNAL_URL);
+            }
+            // Mevcut doluluk (online + kurum); yeniden dağıtılacak öğrencilerin eski seansı sayımdan düşülür
+            $counts = array_fill_keys($chosen, 0);
+            [$twA, $twpA] = $this->appTermWhere($mainDb);
+            $cq = $mainDb->prepare("SELECT seans, COUNT(*) AS cnt FROM bursluluk_applications WHERE status <> 'iptal' AND seans <> ''{$twA} GROUP BY seans");
+            $cq->execute($twpA);
+            foreach ($cq->fetchAll(PDO::FETCH_ASSOC) as $cr) {
+                if (isset($counts[(string) $cr['seans']])) {
+                    $counts[(string) $cr['seans']] = (int) $cr['cnt'];
+                }
+            }
+            foreach ($targets as $t) {
+                $cur = (string) ($t['seans'] ?? '');
+                if ($cur !== '' && isset($counts[$cur]) && $counts[$cur] > 0) {
+                    $counts[$cur]--;
+                }
+            }
+            $plan = BurslulukInternal::distribute(array_map(static fn($t) => (int) $t['id'], $targets), $counts);
+        }
+
+        // 3) Uygula (seans değişirse salon/sıra sıfırlanır)
+        $summary = [];
+        try {
+            $mainDb->beginTransaction();
+            $bySeans = [];
+            foreach ($plan as $sid => $sn) {
+                $bySeans[$sn][] = $sid;
+            }
+            foreach ($bySeans as $sn => $idList) {
+                foreach (array_chunk($idList, 400) as $chunk) {
+                    $ph  = implode(',', array_fill(0, count($chunk), '?'));
+                    $set = $roomsOk ? 'seans = ?, room_id = NULL, seat_no = NULL' : 'seans = ?';
+                    $mainDb->prepare("UPDATE bursluluk_applications SET {$set} WHERE id IN ({$ph}) AND is_internal = 1 AND seans <> ?")
+                        ->execute(array_merge([(string) $sn], $chunk, [(string) $sn]));
+                }
+                $summary[(string) $sn] = count($idList);
+            }
+            $mainDb->commit();
+        } catch (Throwable $e) {
+            if ($mainDb->inTransaction()) {
+                $mainDb->rollBack();
+            }
+            error_log('Bursluluk internal assign error: ' . $e->getMessage());
+            $this->flash('error', 'Seans ataması sırasında hata oluştu; değişiklik yapılmadı.');
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        if (class_exists('AuditService')) {
+            AuditService::log('BURSLULUK_INTERNAL_ASSIGN', 'bursluluk', 'bursluluk_applications', null, null, [
+                'mode' => $mode, 'scope' => $scope, 'count' => count($plan), 'dagilim' => $summary,
+            ]);
+        }
+
+        if ($mode === 'clear') {
+            $this->flash('success', count($plan) . ' kurum öğrencisinin seans ataması kaldırıldı.');
+        } else {
+            $parts = [];
+            foreach ($summary as $sn => $c) {
+                $parts[] = $sn . ': ' . $c;
+            }
+            $this->flash('success', count($plan) . ' kurum öğrencisine seans atandı → ' . implode(' | ', $parts));
+        }
+        $this->redirect(self::INTERNAL_URL);
+    }
+
+    // ================================================================
     // PRIVATE HELPERS (XLSX Reader)
     // ================================================================
     private function normalizeHeader(string $str): string

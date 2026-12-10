@@ -40,6 +40,7 @@ require_once APP_ROOT . '/core/FinanceHelper.php';
 require_once APP_ROOT . '/core/TermIsolation.php';
 require_once APP_ROOT . '/core/BurslulukTerm.php';
 require_once APP_ROOT . '/app/models/BurslulukPublicModel.php';
+require_once APP_ROOT . '/core/BurslulukInternal.php';
 require_once APP_ROOT . '/core/TermRollover.php';
 require_once APP_ROOT . '/core/Auth.php';
 require_once APP_ROOT . '/core/Router.php';
@@ -1380,6 +1381,239 @@ $runSection(12, 'Bursluluk Başvuru Doğrulama & Yazdırma', function (): array 
     }
 
     return ['errors' => $errors, 'note' => 'telefon doğrulama + otomatik onay + 2 satır seans + sekme kaldırma + yazdırma şablonları doğrulandı'];
+});
+
+$runSection(13, 'Bursluluk Kurum İçi Öğrenci Atama', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/core/BurslulukInternal.php';
+
+    // --- Sınıf normalizasyonu ---
+    foreach ([
+        '8' => '8.SINIF', '8. Sınıf' => '8.SINIF', '9.SINIF' => '9.SINIF', '10' => '10.SINIF', '12' => '12.SINIF', '12SAY1' => '12.SINIF',
+        '11 Sayısal' => '11SAY', '11SAY' => '11SAY', '11. Sınıf SAY' => '11SAY', '11TM' => '11TM', '11 Eşit Ağırlık' => '11TM', '11 EA' => '11TM',
+    ] as $in => $exp) {
+        $got = BurslulukInternal::normalizeSinif((string) $in);
+        if ($got !== $exp) {
+            $errors[] = "normalizeSinif('{$in}') = " . var_export($got, true) . " (beklenen {$exp})";
+        }
+    }
+    foreach (['11', '7', '13', '', 'abc'] as $bad) {
+        if (BurslulukInternal::normalizeSinif($bad) !== null) {
+            $errors[] = "normalizeSinif('{$bad}') null dönmeli (11. sınıfta alan belirtilmeli).";
+        }
+    }
+
+    // --- Başlık eşleme ---
+    foreach ([
+        'Ad Soyad' => 'ad_soyad', 'ÖĞRENCİ ADI SOYADI' => 'ad_soyad', 'TC Kimlik No' => 'tc_no', 'T.C.' => 'tc_no', 'Sınıf' => 'sinif', 'Şube' => 'sube',
+        'Okul' => 'okul_adi', 'Öğrenci Telefon' => 'ogrenci_telefon', 'Veli Ad Soyad' => 'veli_ad_soyad', 'Veli Telefonu' => 'veli_telefon', 'Veli Cep' => 'veli_telefon',
+    ] as $h => $f) {
+        if (BurslulukInternal::fieldForHeader($h) !== $f) {
+            $errors[] = "fieldForHeader('{$h}') = " . var_export(BurslulukInternal::fieldForHeader($h), true) . " (beklenen {$f})";
+        }
+    }
+
+    // --- Şablon CSV'si geri okunabilmeli (BOM + ; ayırıcı) ve geçerli satırları üretmeli ---
+    $parsed = BurslulukInternal::parseRows(BurslulukInternal::parseCsv(BurslulukInternal::templateCsv()));
+    if (count($parsed['records']) !== 2 || !empty($parsed['errors'])) {
+        $errors[] = 'Şablon CSV 2 geçerli kayıt üretmeli: ' . json_encode($parsed['errors'], JSON_UNESCAPED_UNICODE);
+    } else {
+        $r0 = $parsed['records'][0];
+        if ($r0['sinif'] !== '12.SINIF' || $r0['sube'] !== '12SAY1' || $r0['ogrenci_telefon'] !== '0532 111 22 33') {
+            $errors[] = 'Şablon ilk kayıt alanları yanlış normalize edildi: ' . json_encode($r0, JSON_UNESCAPED_UNICODE);
+        }
+        if ($parsed['records'][1]['okul_adi'] !== BurslulukInternal::DEFAULT_SCHOOL) {
+            $errors[] = 'Okul boşsa varsayılan okul adı yazılmalı.';
+        }
+    }
+
+    // --- Hatalı satırlar atlanır, tekrar eden TC bildirilir, boş satır sayılmaz ---
+    $rows = [
+        ['Başlık satırından önceki not'],
+        ['Ad Soyad', 'TC', 'Sınıf', 'Şube', 'Veli Tel'],
+        ['Ali Veli', '10000000146', '9', '9A', '0532 000 00 01'],
+        ['Kısa', '10000000146', '9', '', ''],              // ad < 3 ... "Kısa" 4 harf; TC tekrar
+        ['Ayşe Kaya', '12345', '9', '', '05320000002'],    // geçersiz TC
+        ['Can Er', '11111111110', '11', '', '05320000003'], // 11. sınıf alan yok
+        ['Deniz Su', '12345678950', '10', '', ''],          // telefon yok
+        ['', '', '', '', ''],
+        ['Efe Dağ', '12345678950', '10', '10B', '5320000004'], // telefon 10 haneli (Excel baştaki 0'ı atar)
+    ];
+    $p = BurslulukInternal::parseRows($rows);
+    if (count($p['records']) !== 2) {
+        $errors[] = 'parseRows 2 geçerli kayıt üretmeli, üretilen: ' . count($p['records']) . ' / ' . json_encode($p['errors'], JSON_UNESCAPED_UNICODE);
+    }
+    if (count($p['errors']) !== 4 || $p['skipped'] !== 1) {
+        $errors[] = 'parseRows 4 hata ve 1 boş satır bildirmeli, bildirilen: ' . count($p['errors']) . ' hata / ' . $p['skipped'] . ' boş. ' . json_encode($p['errors'], JSON_UNESCAPED_UNICODE);
+    }
+    if (($p['records'][1]['veli_telefon'] ?? '') !== '0532 000 00 04') {
+        $errors[] = 'Baştaki 0 atılmış 10 haneli telefon (5320000004) 05XX biçimine tamamlanmalı.';
+    }
+    $none = BurslulukInternal::parseRows([['Foo', 'Bar'], ['1', '2']]);
+    if (!empty($none['records']) || empty($none['errors'])) {
+        $errors[] = 'Başlıksız dosya hata vermeli.';
+    }
+
+    // --- Windows-1254 kodlu CSV (Türkçe Excel) ---
+    $cp = mb_convert_encoding("Ad Soyad;TC Kimlik No;Sınıf;Veli Telefon\nŞule Öztürk;10000000146;8;0532 111 22 33\n", 'Windows-1254', 'UTF-8');
+    $pc = BurslulukInternal::parseRows(BurslulukInternal::parseCsv($cp));
+    if (($pc['records'][0]['ad_soyad'] ?? '') !== 'Şule Öztürk') {
+        $errors[] = 'Windows-1254 CSV UTF-8\'e doğru çevrilmeli: ' . json_encode($pc, JSON_UNESCAPED_UNICODE);
+    }
+
+    // --- Gerçek bir .xlsx (sharedStrings + sayısal hücre) okunabilmeli ---
+    if (class_exists('ZipArchive')) {
+        $tmp = tempnam(sys_get_temp_dir(), 'bix');
+        $zip = new ZipArchive();
+        $zip->open($tmp, ZipArchive::OVERWRITE);
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>');
+        $zip->addFromString('xl/workbook.xml', '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sayfa1" sheetId="1" r:id="rId1"/></sheets></workbook>');
+        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="x" Target="worksheets/sheet1.xml"/></Relationships>');
+        $zip->addFromString('xl/sharedStrings.xml', '<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>Ad Soyad</t></si><si><t>TC Kimlik No</t></si><si><t>Sınıf</t></si><si><t>Veli Telefon</t></si><si><t>Mert Aslan</t></si></sst>');
+        $zip->addFromString('xl/worksheets/sheet1.xml', '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+            . '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c><c r="D1" t="s"><v>3</v></c></row>'
+            . '<row r="2"><c r="A2" t="s"><v>4</v></c><c r="B2"><v>10000000146</v></c><c r="C2"><v>10</v></c><c r="D2"><v>5321112233</v></c></row>'
+            . '</sheetData></worksheet>');
+        $zip->close();
+        try {
+            $x = BurslulukInternal::parseRows(BurslulukInternal::readXlsxFirstSheet($tmp));
+            if (count($x['records']) !== 1 || $x['records'][0]['ad_soyad'] !== 'Mert Aslan' || $x['records'][0]['sinif'] !== '10.SINIF' || $x['records'][0]['veli_telefon'] !== '0532 111 22 33') {
+                $errors[] = '.xlsx okuma/aktarım beklenen kaydı üretmedi: ' . json_encode($x, JSON_UNESCAPED_UNICODE);
+            }
+        } catch (Throwable $e) {
+            $errors[] = '.xlsx okuma hatası: ' . $e->getMessage();
+        }
+        @unlink($tmp);
+    }
+
+    // --- Rastgele & dengeli dağıtım ---
+    $seansA = 'Cumartesi 10:00'; $seansB = 'Cumartesi 14:00'; $seansC = 'Pazar 10:00';
+    for ($t = 0; $t < 30; $t++) {
+        $ids  = range(1, 23);
+        $plan = BurslulukInternal::distribute($ids, [$seansA => 0, $seansB => 10, $seansC => 4]);
+        if (count($plan) !== 23 || array_keys($plan) !== array_keys($plan) || array_diff($ids, array_keys($plan)) !== []) {
+            $errors[] = 'distribute her öğrenciyi tam bir kez atamalı.';
+            break;
+        }
+        $final = [$seansA => 0, $seansB => 10, $seansC => 4];
+        foreach ($plan as $sn) {
+            if (!isset($final[$sn])) {
+                $errors[] = "distribute seçili olmayan seansa atadı: {$sn}";
+                break 2;
+            }
+            $final[$sn]++;
+        }
+        // 23 kişi: en boş seanslar önce dolar → son durum 12/12/13 (en fazla 1 fark)
+        if (max($final) - min($final) > 1) {
+            $errors[] = 'distribute dengeli olmalı (en dolu-en boş farkı ≤ 1): ' . json_encode($final);
+            break;
+        }
+    }
+    if (BurslulukInternal::distribute([], [$seansA => 0]) !== [] || BurslulukInternal::distribute([1, 2], []) !== []) {
+        $errors[] = 'distribute boş girdide boş dönmeli.';
+    }
+    $orders = [];
+    for ($t = 0; $t < 40; $t++) {
+        $orders[json_encode(BurslulukInternal::distribute(range(1, 8), [$seansA => 0, $seansB => 0]))] = true;
+    }
+    if (count($orders) < 2) {
+        $errors[] = 'distribute rastgele olmalı (40 denemede hep aynı dağılım).';
+    }
+
+    // --- has(): kolon denetimi ---
+    $mk = static function (array $cols): \PDO {
+        return new class($cols) extends \PDO {
+            public function __construct(private array $cols) {}
+            public function query(string $q, ?int $m = null, mixed ...$a): \PDOStatement|false
+            {
+                $st = new class extends \PDOStatement {
+                    public array $cols = [];
+                    public function fetchAll(int $mode = \PDO::FETCH_DEFAULT, mixed ...$args): array { return $this->cols; }
+                };
+                $st->cols = $this->cols;
+                return $st;
+            }
+        };
+    };
+    BurslulukInternal::resetCache();
+    if (BurslulukInternal::has($mk(['id', 'seans']))) {
+        $errors[] = 'has(): kolonlar yokken false dönmeli.';
+    }
+    BurslulukInternal::resetCache();
+    if (!BurslulukInternal::has($mk(['id', 'is_internal', 'sube']))) {
+        $errors[] = 'has(): kolonlar varken true dönmeli.';
+    }
+    BurslulukInternal::resetCache();
+
+    // --- Halka açık mesajlar ---
+    if (!str_contains(BurslulukInternal::PENDING_NOTICE, 'Bilge Tercih öğrencisi olduğunuz için kaydınız zaten var')
+        || !str_contains(BurslulukInternal::PENDING_NOTICE, 'giriş kartınızı alabilirsiniz')) {
+        $errors[] = 'PENDING_NOTICE metni istenen bilgilendirmeyi içermeli.';
+    }
+
+    // --- Rotalar, menü, migrasyon, güvenlik (statik denetim) ---
+    $routes = (string) file_get_contents(APP_ROOT . '/config/routes.php');
+    foreach (['kurum-ogrencileri\'', 'kurum-ogrencileri/ekle', 'kurum-ogrencileri/excel-yukle', 'kurum-ogrencileri/sablon', 'kurum-ogrencileri/seans-ata', 'kurum-ogrencileri/{id}/guncelle', 'kurum-ogrencileri/{id}/sil'] as $needle) {
+        if (!str_contains($routes, $needle)) {
+            $errors[] = "routes.php: {$needle} rotası eksik.";
+        }
+    }
+    foreach (['admin', 'yonetici'] as $role) {
+        $urls = [];
+        foreach (get_navigation($role) as $sec) {
+            foreach ($sec['items'] ?? [] as $it) {
+                $urls[] = $it['url'] ?? '';
+                foreach ($it['children'] ?? [] as $ch) {
+                    $urls[] = $ch['url'] ?? '';
+                }
+            }
+        }
+        if (!in_array('/panel/bursluluk/kurum-ogrencileri', $urls, true)) {
+            $errors[] = "get_navigation('{$role}') sidebar'ında Kurum İçi Öğrenci sayfası yok.";
+        }
+    }
+
+    $ctl = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/BurslulukController.php');
+    foreach (['internalStore', 'internalUpdate', 'internalDelete', 'internalImport', 'internalAssign'] as $fn) {
+        if (!preg_match('/function ' . $fn . '\(.*?\n    \}\n/s', $ctl, $m) || !str_contains($m[0], 'CSRF::verifyOrFail()') || !str_contains($m[0], 'requireBursPermission(')) {
+            $errors[] = "BurslulukController::{$fn}: CSRF ve yetki denetimi zorunlu.";
+        }
+    }
+    if (!str_contains($ctl, "'sinifList'      => ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM', '12.SINIF']")) {
+        $errors[] = 'Online Başvurular sınıf listesine 12. sınıf eklenmeli (kurum öğrencileri).';
+    }
+
+    $sa = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/SuperAdminController.php');
+    foreach (["'bursluluk_internal'", 'applyBurslulukInternalMigration', 'is_internal', 'idx_ba_internal'] as $needle) {
+        if (!str_contains($sa, $needle)) {
+            $errors[] = "SuperAdminController: {$needle} eksik (migrasyon kartı).";
+        }
+    }
+    if (!str_contains((string) file_get_contents(APP_ROOT . '/panel/index.php'), 'core/BurslulukInternal.php')) {
+        $errors[] = 'panel/index.php BurslulukInternal.php dosyasını yüklemeli.';
+    }
+
+    $home = (string) file_get_contents(APP_ROOT . '/app/controllers/HomeController.php');
+    foreach (['findInternalApplicant', 'BurslulukInternal::FIXED_NOTICE', 'core/BurslulukInternal.php'] as $needle) {
+        if (!str_contains($home, $needle)) {
+            $errors[] = "HomeController: kurum öğrencisi akışı ({$needle}) eksik.";
+        }
+    }
+    $pubView = (string) file_get_contents(APP_ROOT . '/app/views/bursluluk.php');
+    if (!str_contains($pubView, 'BurslulukInternal::PENDING_NOTICE') || !str_contains($pubView, '!$isInternal && $canApply')) {
+        $errors[] = 'app/views/bursluluk.php: kurum öğrencisi için bilgilendirme kartı ve seans değiştirme engeli eksik.';
+    }
+
+    // --- Üst dönem rozeti yalnızca aktif olmayan dönemde ---
+    $sub = (string) file_get_contents(APP_ROOT . '/app/panel/views/bursluluk/_subnav.php');
+    if (!str_contains($sub, '&& !$bTermIsActive')) {
+        $errors[] = '_subnav.php: dönem rozeti aktif dönem seçiliyken gizlenmeli.';
+    }
+    if (substr_count($ctl, "'burs_term_is_active'") < 2) {
+        $errors[] = 'BurslulukController: termViewData ve appTermViewData burs_term_is_active vermeli.';
+    }
+
+    return ['errors' => $errors, 'note' => 'sınıf/başlık eşleme + CSV/XLSX aktarım + dengeli rastgele dağıtım + rota/menü/migrasyon/CSRF + halka açık akış doğrulandı'];
 });
 
 // =========================================================================

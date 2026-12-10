@@ -321,7 +321,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -342,6 +342,7 @@ class SuperAdminController extends PanelController
                 'bursluluk_rooms'        => $this->applyBurslulukRoomsMigration($db),
                 'term_isolation'         => $this->applyTermIsolationMigration($db),
                 'bursluluk_students_term' => $this->applyBurslulukStudentsTermMigration($db),
+                'bursluluk_internal'     => $this->applyBurslulukInternalMigration($db),
             };
 
             $this->audit('MIGRATION_RUN', 'super_admin', $cardKey, null, null, [
@@ -1044,6 +1045,19 @@ class SuperAdminController extends PanelController
             $bursStuDetail = 'Bursluluk veritabanına bağlanılamadı: ' . $e->getMessage();
         }
 
+        // 11. bursluluk_internal (Kurum içi öğrenci: bursluluk_applications.is_internal + sube)
+        $hasBursApps2  = $this->tableExists($db, 'bursluluk_applications');
+        $hasInternal   = $hasBursApps2 && $this->columnExists($db, 'bursluluk_applications', 'is_internal');
+        $hasSube       = $hasBursApps2 && $this->columnExists($db, 'bursluluk_applications', 'sube');
+        $bursIntApplied = $hasInternal && $hasSube;
+        $bursIntMissing = [];
+        if (!$hasBursApps2) $bursIntMissing[] = 'bursluluk_applications tablosu (önce Kart 7)';
+        if ($hasBursApps2 && !$hasInternal) $bursIntMissing[] = 'is_internal sütunu';
+        if ($hasBursApps2 && !$hasSube)     $bursIntMissing[] = 'sube sütunu';
+        $bursIntDetail = $bursIntApplied
+            ? 'bursluluk_applications.is_internal ve sube sütunları hazır.'
+            : 'Eksik: ' . implode(', ', $bursIntMissing);
+
         return [
             [
                 'key'         => 'portal_roles',
@@ -1114,6 +1128,13 @@ class SuperAdminController extends PanelController
                 'description' => 'Bursluluk veritabanındaki students tablosuna nullable term_id + index ekler ve öğrencileri ilk görüşme tarihini kapsayan döneme bağlar. Görüşmesi olmayan kayıtlar dönemsiz kalır; Bursluluk Özet sayfasından bir döneme atanır. Tekrar çalıştırılabilir, dolu term_id değerlerini ezmez.',
                 'applied'     => $bursStuApplied,
                 'detail'      => $bursStuDetail,
+            ],
+            [
+                'key'         => 'bursluluk_internal',
+                'title'       => 'Bursluluk Kurum İçi Öğrenci Atama (is_internal + şube)',
+                'description' => 'bursluluk_applications tablosuna is_internal (kurum öğrencisi) ve sube sütunlarını ekler. «Kurum İçi Öğrenci Ekle/Düzenle» sayfası ve kurum öğrencisinin halka açık ekranda seans seçememesi bu migrasyona bağlıdır. Tekrar çalıştırılabilir; mevcut başvurulara dokunmaz.',
+                'applied'     => $bursIntApplied,
+                'detail'      => $bursIntDetail,
             ],
         ];
     }
@@ -1274,6 +1295,35 @@ class SuperAdminController extends PanelController
             throw new \RuntimeException($result['summary'] . ' HATALAR: ' . implode(' | ', $result['errors']));
         }
         return $result['summary'];
+    }
+
+    private function applyBurslulukInternalMigration(PDO $db): string
+    {
+        if (!$this->tableExists($db, 'bursluluk_applications')) {
+            throw new \RuntimeException('bursluluk_applications tablosu yok. Önce «Online Bursluluk Başvuru Sistemi» kartını çalıştırın.');
+        }
+        $actions = [];
+        if (!$this->columnExists($db, 'bursluluk_applications', 'is_internal')) {
+            $db->exec("ALTER TABLE bursluluk_applications ADD COLUMN is_internal TINYINT(1) NOT NULL DEFAULT 0 AFTER status");
+            $actions[] = 'is_internal sütunu eklendi';
+        }
+        if (!$this->columnExists($db, 'bursluluk_applications', 'sube')) {
+            $db->exec("ALTER TABLE bursluluk_applications ADD COLUMN sube VARCHAR(80) NULL AFTER sinif");
+            $actions[] = 'sube sütunu eklendi';
+        }
+        $idx = $db->prepare("
+            SELECT COUNT(*) FROM information_schema.STATISTICS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'bursluluk_applications' AND INDEX_NAME = 'idx_ba_internal'
+        ");
+        $idx->execute();
+        if ((int) $idx->fetchColumn() === 0) {
+            $db->exec("ALTER TABLE bursluluk_applications ADD INDEX idx_ba_internal (is_internal, sube)");
+            $actions[] = 'idx_ba_internal indeksi eklendi';
+        }
+        if (class_exists('BurslulukInternal')) {
+            BurslulukInternal::resetCache();
+        }
+        return !empty($actions) ? implode(', ', $actions) . '.' : 'Kurum içi öğrenci sütunları zaten mevcut.';
     }
 
     private function applyAttendanceSmsSettingMigration(PDO $db): string
