@@ -28,7 +28,7 @@
                 </tbody>
             </table>
         </div>
-        <div class="card-footer"><a href="<?= $base ?>/panel/ogrenci/yeni" class="btn btn-primary btn-sm">+ Yeni Öğrenci Ekle</a></div>
+        <div class="card-footer"><a href="<?= $base ?>/panel/ogrenciler?yeni=1" class="btn btn-primary btn-sm">+ Yeni Öğrenci Ekle</a></div>
     </div>
 
     <!-- Sınıf Doluluk -->

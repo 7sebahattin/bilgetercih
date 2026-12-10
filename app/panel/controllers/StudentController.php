@@ -100,7 +100,8 @@ class StudentController extends PanelController
         $total = (int) $countStmt->fetchColumn();
 
         $sql = "SELECT u.id, u.first_name, u.last_name, u.tc_no, u.phone, u.status,
-                       sp.student_number, sp.school_grade, sp.school_name, sp.photo_path,
+                       sp.student_number, sp.school_grade, sp.school_name, sp.sube,
+                       sp.birth_date, sp.photo_path, sp.anne_tlf, sp.baba_tlf,
                        c.name AS class_name
                 FROM users u
                 LEFT JOIN student_profiles sp ON sp.user_id = u.id
@@ -120,51 +121,64 @@ class StudentController extends PanelController
         $stmt->execute();
         $students = $stmt->fetchAll();
 
+        // Sayfadaki öğrencilerin veli bilgilerini tek sorguda çek
+        $guardiansByStudent = [];
+        if (!empty($students)) {
+            $studentIds   = array_map(static fn($r) => (int) $r['id'], $students);
+            $placeholders = implode(',', array_fill(0, count($studentIds), '?'));
+            $gStmt = $db->prepare("
+                SELECT sgl.student_id, u.first_name, u.last_name, u.phone,
+                       sgl.relationship, sgl.is_primary
+                FROM student_guardian_links sgl
+                JOIN users u ON u.id = sgl.guardian_id
+                WHERE sgl.student_id IN ($placeholders)
+                ORDER BY sgl.is_primary DESC, sgl.id ASC
+            ");
+            $gStmt->execute($studentIds);
+            foreach ($gStmt->fetchAll() as $gRow) {
+                $guardiansByStudent[(int) $gRow['student_id']][] = $gRow;
+            }
+        }
+
         $classes    = $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll();
         $totalPages = (int) ceil($total / $pag['limit']);
 
+        $modalErrors  = $_SESSION['form_errors'] ?? [];
+        $modalOld     = $_SESSION['form_old']    ?? [];
+        $openNewModal = !empty($_GET['yeni']) || !empty($modalErrors);
+        unset($_SESSION['form_errors'], $_SESSION['form_old']);
+
         $this->view('students/index', [
-            'page_title'    => 'Öğrenciler',
-            'students'      => $students,
-            'classes'       => $classes,
-            'terms'         => $terms,
-            'total'         => $total,
-            'totalPages'    => $totalPages,
-            'page'          => $pag['page'],
-            'search'        => $search,
-            'classId'       => $classId,
-            'status'        => $status,
-            'filterTermId'  => $filterTermId,
-            'canCreate'     => Auth::can('students_create'),
-            'canUpdate'     => Auth::can('students_update'),
+            'page_title'         => 'Öğrenciler',
+            'students'           => $students,
+            'guardiansByStudent' => $guardiansByStudent,
+            'classes'            => $classes,
+            'terms'              => $terms,
+            'activeTermId'       => TermController::activeTermId(),
+            'total'              => $total,
+            'totalPages'         => $totalPages,
+            'page'               => $pag['page'],
+            'search'             => $search,
+            'classId'            => $classId,
+            'status'             => $status,
+            'filterTermId'       => $filterTermId,
+            'canCreate'          => Auth::can('students_create'),
+            'canUpdate'          => Auth::can('students_update'),
+            'modalErrors'        => $modalErrors,
+            'modalOld'           => $modalOld,
+            'openNewModal'       => $openNewModal,
         ]);
     }
 
     // ----------------------------------------------------------------
-    // OLUŞTURMA FORMU
+    // OLUŞTURMA FORMU (pencere moduna yönlendirir)
     // ----------------------------------------------------------------
 
     public function create(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('students_create');
-        $db      = Database::getInstance()->getConnection();
-        $classes = $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll();
-        $terms   = TermController::allTerms();
-        $this->view('students/form', [
-            'page_title' => 'Yeni Öğrenci Ekle',
-            'student'    => null,
-            'profile'    => null,
-            'classes'    => $classes,
-            'terms'      => $terms,
-            'termId'     => TermController::activeTermId(),
-            'enrolled'   => [],
-            'guardians'  => [],
-            'branches'   => [],
-            'errors'     => $_SESSION['form_errors'] ?? [],
-            'old'        => $_SESSION['form_old'] ?? [],
-        ]);
-        unset($_SESSION['form_errors'], $_SESSION['form_old']);
+        $this->redirect('/panel/ogrenciler?yeni=1');
     }
 
     // ----------------------------------------------------------------
@@ -226,10 +240,16 @@ class StudentController extends PanelController
             }
         }
 
+        $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
+               || str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json');
+
         if ($errors) {
+            if ($isAjax) {
+                $this->json(['success' => false, 'errors' => $errors], 422);
+            }
             $_SESSION['form_errors'] = $errors;
             $_SESSION['form_old']    = $_POST;
-            $this->redirect('/panel/ogrenci/yeni');
+            $this->redirect('/panel/ogrenciler?yeni=1');
         }
 
         $db->beginTransaction();
@@ -319,14 +339,27 @@ class StudentController extends PanelController
             $this->handleGuardians($db, $userId, false);
 
             $db->commit();
-            $this->flash('success', "Öğrenci $firstName $lastName başarıyla eklendi. (No: $studentNo)");
+            $successMsg = "Öğrenci $firstName $lastName başarıyla eklendi. (No: $studentNo)";
+            $this->flash('success', $successMsg);
+            if ($isAjax) {
+                $baseUrl = defined('APP_BASE') ? APP_BASE : '';
+                $this->json([
+                    'success'  => true,
+                    'id'       => $userId,
+                    'message'  => $successMsg,
+                    'redirect' => $baseUrl . '/panel/ogrenci/' . $userId,
+                ]);
+            }
             $this->redirect('/panel/ogrenci/' . $userId);
 
         } catch (\Exception $e) {
             $db->rollBack();
+            if ($isAjax) {
+                $this->json(['success' => false, 'errors' => ['general' => 'Kayıt sırasında hata oluştu: ' . $e->getMessage()]], 500);
+            }
             $_SESSION['form_errors'] = ['general' => 'Kayıt sırasında hata oluştu: ' . $e->getMessage()];
             $_SESSION['form_old']    = $_POST;
-            $this->redirect('/panel/ogrenci/yeni');
+            $this->redirect('/panel/ogrenciler?yeni=1');
         }
     }
 

@@ -229,31 +229,97 @@ $base = defined('APP_BASE') ? APP_BASE : '';
             </div>
             <?php endif; ?>
 
-            <div class="sb-user">
-                <div class="sb-avatar" style="background:<?= $avatarColor ?>;overflow:hidden;padding:0">
-                    <?php if ($userPhotoPath): ?>
-                        <img src="<?= $base . '/' . htmlspecialchars($userPhotoPath) ?>" alt="" style="width:100%;height:100%;object-fit:cover">
-                    <?php else: ?>
-                        <?= htmlspecialchars($initials) ?>
-                    <?php endif; ?>
+            <!-- Bildirimler & Hata Bildir (isim alanının hemen üstünde) -->
+            <div class="sb-quick-actions">
+                <a href="<?= $base ?>/panel/bildirimler" class="sb-qa-btn" title="Bildirimler">
+                    <span class="sb-qa-icon-wrap">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                            <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                        </svg>
+                        <?php if ($unreadNotif > 0): ?>
+                            <span class="sb-qa-badge notif-count"><?= min($unreadNotif, 99) ?></span>
+                        <?php endif; ?>
+                    </span>
+                    <span class="sb-qa-label">Bildirimler</span>
+                </a>
+                <button type="button" class="sb-qa-btn" title="Hata / Öneri Bildir"
+                        onclick="document.getElementById('feedbackModal').classList.add('open')">
+                    <span class="sb-qa-icon-wrap">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                            <line x1="12" y1="8" x2="12" y2="12"/>
+                            <line x1="12" y1="16" x2="12.01" y2="16"/>
+                        </svg>
+                    </span>
+                    <span class="sb-qa-label">Hata Bildir</span>
+                </button>
+            </div>
+
+            <!-- Kullanıcı (tıklanınca açılan balon menü) -->
+            <div class="sb-user-wrap" id="sbUserWrap">
+                <div class="sb-user-popover" id="sbUserPopover" role="menu" aria-hidden="true">
+                    <div class="sb-popover-head">
+                        <div class="sb-popover-name"><?= htmlspecialchars($fullName) ?></div>
+                        <div class="sb-popover-role"><?= htmlspecialchars($roleLabel) ?></div>
+                    </div>
+                    <a class="sb-popover-item" href="<?= $base ?>/panel/profil" role="menuitem">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.75"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                        <span>Profilim</span>
+                    </a>
+                    <a class="sb-popover-item" href="<?= $base ?>/panel/bildirimler" role="menuitem">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.75"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                        <span>Bildirimler</span>
+                        <?php if ($unreadNotif > 0): ?>
+                            <span class="badge badge-red no-dot ml-auto notif-count"><?= min($unreadNotif, 99) ?></span>
+                        <?php endif; ?>
+                    </a>
+                    <button type="button" class="sb-popover-item" role="menuitem"
+                            onclick="document.getElementById('sbUserPopover').classList.remove('open');document.getElementById('feedbackModal').classList.add('open')">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.75"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                        <span>Hata / Öneri Bildir</span>
+                    </button>
+                    <button type="button" class="sb-popover-item" data-pwa-install role="menuitem">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.75"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        <span>Uygulamayı İndir</span>
+                    </button>
+                    <div class="sb-popover-divider"></div>
+                    <a class="sb-popover-item danger" href="<?= $base ?>/panel/cikis" role="menuitem">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.75"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                        <span>Çıkış Yap</span>
+                    </a>
                 </div>
-                <div class="sb-user-info">
-                    <div class="sb-user-name"><?= htmlspecialchars($fullName) ?></div>
-                    <div class="sb-user-role">
-                        <?= htmlspecialchars($roleLabel) ?>
-                        <?php if (defined('APP_VERSION')): ?>
-                            <span style="opacity:.6;font-size:.7rem;margin-left:4px"><?= htmlspecialchars(APP_VERSION) ?></span>
+
+                <button type="button" class="sb-user sb-user-trigger" id="sbUserTrigger"
+                        aria-expanded="false" aria-haspopup="menu" title="<?= htmlspecialchars($fullName) ?>">
+                    <div class="sb-avatar" style="background:<?= $avatarColor ?>;overflow:hidden;padding:0">
+                        <?php if ($userPhotoPath): ?>
+                            <img src="<?= $base . '/' . htmlspecialchars($userPhotoPath) ?>" alt="" style="width:100%;height:100%;object-fit:cover">
+                        <?php else: ?>
+                            <?= htmlspecialchars($initials) ?>
                         <?php endif; ?>
                     </div>
-                </div>
-                <a href="<?= $base ?>/panel/cikis" class="sb-logout" title="Çıkış Yap">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                         stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-                        <polyline points="16 17 21 12 16 7"/>
-                        <line x1="21" y1="12" x2="9" y2="12"/>
+                    <div class="sb-user-info">
+                        <div class="sb-user-name"><?= htmlspecialchars($fullName) ?></div>
+                        <div class="sb-user-role">
+                            <?= htmlspecialchars($roleLabel) ?>
+                            <?php if (defined('APP_VERSION')): ?>
+                                <span style="opacity:.6;font-size:.7rem;margin-left:4px"><?= htmlspecialchars(APP_VERSION) ?></span>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                    <svg class="sb-user-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="18 15 12 9 6 15"/>
                     </svg>
-                </a>
+                </button>
             </div>
         </div>
 
@@ -305,75 +371,6 @@ $base = defined('APP_BASE') ? APP_BASE : '';
 
             <!-- Sayfa Başlığı -->
             <span class="topbar-title"><?= htmlspecialchars($pageTitle) ?></span>
-
-            <!-- Sağ taraf aksiyonlar -->
-            <div class="topbar-actions">
-                <!-- Geri Bildirim -->
-                <button class="tb-btn" title="Hata / Öneri Bildir" onclick="document.getElementById('feedbackModal').classList.add('open')">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                         stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-                        <line x1="12" y1="8" x2="12" y2="12"/>
-                        <line x1="12" y1="16" x2="12.01" y2="16"/>
-                    </svg>
-                </button>
-
-                <!-- Bildirimler -->
-                <a href="<?= $base ?>/panel/bildirimler" class="tb-btn" title="Bildirimler">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                         stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
-                        <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
-                    </svg>
-                    <?php if ($unreadNotif > 0): ?>
-                        <span class="tb-badge notif-count"><?= min($unreadNotif, 99) ?></span>
-                    <?php endif; ?>
-                </a>
-
-                <!-- Kullanıcı Dropdown -->
-                <div class="dropdown">
-                    <div class="tb-user" data-dropdown="userMenu">
-                        <div class="tb-avatar" style="background:<?= $avatarColor ?>;overflow:hidden;padding:0">
-                            <?php if ($userPhotoPath): ?>
-                                <img src="<?= $base . '/' . htmlspecialchars($userPhotoPath) ?>" alt="" style="width:100%;height:100%;object-fit:cover">
-                            <?php else: ?>
-                                <?= htmlspecialchars($initials) ?>
-                            <?php endif; ?>
-                        </div>
-                        <span class="tb-user-name"><?= htmlspecialchars($user['first_name'] ?? '') ?></span>
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                             stroke-width="2" style="color:var(--text-muted);margin-left:.125rem">
-                            <polyline points="6 9 12 15 18 9"/>
-                        </svg>
-                    </div>
-                    <div class="dropdown-menu" id="userMenu">
-                        <a class="dropdown-item" href="<?= $base ?>/panel/profil">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                 stroke-width="1.75"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                            Profilim
-                        </a>
-                        <a class="dropdown-item" href="<?= $base ?>/panel/bildirimler">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                 stroke-width="1.75"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-                            Bildirimler
-                            <?php if ($unreadNotif > 0): ?>
-                                <span class="badge badge-red no-dot ml-auto"><?= $unreadNotif ?></span>
-                            <?php endif; ?>
-                        </a>
-                        <button type="button" class="dropdown-item" data-pwa-install style="width:100%;background:none;border:none;text-align:left;cursor:pointer">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                 stroke-width="1.75"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                            Uygulamayı İndir
-                        </button>
-                        <div class="dropdown-divider"></div>
-                        <a class="dropdown-item danger" href="<?= $base ?>/panel/cikis">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                 stroke-width="1.75"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-                            Çıkış Yap
-                        </a>
-                    </div>
-                </div>
-            </div>
         </header>
 
         <!-- İÇERİK ALANI -->

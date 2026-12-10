@@ -58,8 +58,34 @@ window.addEventListener('resize', () => {
   }
 });
 
-/* ── DROPDOWN MENU ─────────────────────────────────────────────── */
+/* ── DROPDOWN MENU & SIDEBAR USER BALON ────────────────────────── */
+const sbUserTrigger = document.getElementById('sbUserTrigger');
+const sbUserPopover = document.getElementById('sbUserPopover');
+
+function closeSbUserPopover() {
+  if (!sbUserPopover) return;
+  sbUserPopover.classList.remove('open');
+  sbUserPopover.setAttribute('aria-hidden', 'true');
+  sbUserTrigger?.setAttribute('aria-expanded', 'false');
+}
+
+sbUserTrigger?.addEventListener('click', e => {
+  e.stopPropagation();
+  if (!sbUserPopover) return;
+  const willOpen = !sbUserPopover.classList.contains('open');
+  // Açık dönem dropdown varsa kapat
+  document.getElementById('termDropdown')?.classList.remove('open');
+  sbUserPopover.classList.toggle('open', willOpen);
+  sbUserPopover.setAttribute('aria-hidden', willOpen ? 'false' : 'true');
+  sbUserTrigger.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+});
+
 document.addEventListener('click', e => {
+  // Sidebar kullanıcı balonu dışına tıklayınca kapat
+  if (sbUserPopover?.classList.contains('open') && !e.target.closest('#sbUserWrap')) {
+    closeSbUserPopover();
+  }
+
   // Dropdown toggle
   const trigger = e.target.closest('[data-dropdown]');
   if (trigger) {
@@ -108,7 +134,9 @@ const btModal = {
     return modal;
   },
   closeAll() {
-    document.querySelectorAll('.modal-backdrop.open').forEach(m => m.classList.remove('open'));
+    document.querySelectorAll('.modal-backdrop.open').forEach(m => {
+      if (m.dataset.staticBackdrop !== '1') m.classList.remove('open');
+    });
     syncModalBodyOverflow();
   },
 };
@@ -140,16 +168,17 @@ document.addEventListener('click', e => {
     return;
   }
 
-  // Backdrop'a tıklayınca kapat
+  // Backdrop'a tıklayınca kapat (statik pencere modalları hariç)
   const backdrop = e.target.closest('.modal-backdrop');
-  if (backdrop && e.target === backdrop) {
+  if (backdrop && e.target === backdrop && backdrop.dataset.staticBackdrop !== '1') {
     btModal.close(backdrop);
   }
 });
 
-// Escape ile modal kapat
+// Escape ile modal & balon kapat (statik pencere modalları hariç)
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
+    closeSbUserPopover();
     btModal.closeAll();
   }
 });
@@ -224,6 +253,20 @@ function updateNotifBadge(count) {
       if (!link.querySelector('.notif-count')) {
         const b = document.createElement('span');
         b.className = 'tb-badge notif-count';
+        link.appendChild(b);
+      }
+    });
+    document.querySelectorAll('a.sb-qa-btn[href$="/panel/bildirimler"] .sb-qa-icon-wrap').forEach(wrap => {
+      if (!wrap.querySelector('.notif-count')) {
+        const b = document.createElement('span');
+        b.className = 'sb-qa-badge notif-count';
+        wrap.appendChild(b);
+      }
+    });
+    document.querySelectorAll('a.sb-popover-item[href$="/panel/bildirimler"]').forEach(link => {
+      if (!link.querySelector('.notif-count')) {
+        const b = document.createElement('span');
+        b.className = 'badge badge-red no-dot ml-auto notif-count';
         link.appendChild(b);
       }
     });
