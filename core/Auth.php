@@ -205,6 +205,10 @@ class Auth
         $_SESSION['impersonate_expires_at'] = time() + 1800;
         $_SESSION['impersonate_reason']     = $cleanReason;
 
+        // Dönem seçimi kullanıcıya özeldir: yönetici seçimi saklanır, hedef kullanıcı kendi dönem bağlamıyla açılır
+        $_SESSION['impersonator_term_id'] = $_SESSION['active_term_id'] ?? null;
+        unset($_SESSION['active_term_id']);
+
         $_SESSION['auth'] = [
             'id'                   => (int) $target['id'],
             'role_id'              => (int) $target['role_id'],
@@ -247,6 +251,13 @@ class Auth
             $_SESSION['impersonate_expires_at'],
             $_SESSION['impersonate_reason']
         );
+
+        // Yöneticinin kendi dönem seçimini geri yükle
+        unset($_SESSION['active_term_id']);
+        if (!empty($_SESSION['impersonator_term_id'])) {
+            $_SESSION['active_term_id'] = (int) $_SESSION['impersonator_term_id'];
+        }
+        unset($_SESSION['impersonator_term_id']);
 
         self::flushPermissionCache();
 

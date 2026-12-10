@@ -538,7 +538,7 @@
                 'ara'   => $search,
                 'sinif' => $classId ?: null,
                 'durum' => $status !== 'active' ? $status : null,
-            ]));
+            ]) + ['donem' => (int) ($filterTermId ?? 0)]); // 0 = "Tüm Dönemler" da korunmalı
             for ($p = max(1, $page-2); $p <= min($totalPages, $page+2); $p++):
             ?>
             <a href="<?= $base ?>/panel/ogrenciler?sayfa=<?= $p ?>&<?= $qBase ?>"

@@ -7,6 +7,17 @@ class OgretmenController extends PanelController
         $db        = Database::getInstance()->getConnection();
         $teacherId = Auth::id();
 
+        // Öğretmen "bugün" ile ilgilenir: gerçek aktif dönemin akademik yılı (arşiv seçimi etkilemez);
+        // dönem yoksa/yıl türetilemezse system_settings.academic_year'a düşer.
+        $realTermId = TermController::realActiveTermId();
+        $academicYear = $realTermId ? TermController::academicYear($realTermId) : null;
+        if ($academicYear === null) {
+            $ayStmt = $db->query("SELECT setting_value FROM system_settings WHERE setting_key='academic_year' LIMIT 1");
+            $academicYear = $ayStmt ? ($ayStmt->fetchColumn() ?: null) : null;
+        }
+
+        [$csFrag, $csBinds] = TermIsolation::classScope($db, 'class_schedules', 'cs', $realTermId, $academicYear);
+
         // Bugünkü dersler
         $dayOfWeek = (int) date('N'); // 1=Pzt
         $todaySchedule = $db->prepare("
@@ -14,13 +25,13 @@ class OgretmenController extends PanelController
             FROM class_schedules cs
             JOIN classes c  ON c.id  = cs.class_id
             JOIN courses co ON co.id = cs.course_id
-            WHERE cs.teacher_id   = ?
-              AND cs.day_of_week   = ?
+            WHERE cs.teacher_id   = :tid
+              AND cs.day_of_week   = :dow
               AND cs.is_active     = 1
-              AND cs.academic_year = (SELECT setting_value FROM system_settings WHERE setting_key='academic_year')
+              {$csFrag}
             ORDER BY cs.time_start
         ");
-        $todaySchedule->execute([$teacherId, $dayOfWeek]);
+        $todaySchedule->execute([':tid' => $teacherId, ':dow' => $dayOfWeek] + $csBinds);
 
         // Bekleyen yoklama (son 7 gün, henüz alınmamış)
         $pendingAttendance = $db->prepare("
@@ -33,8 +44,9 @@ class OgretmenController extends PanelController
                 SELECT CURDATE() - INTERVAL n DAY AS d, WEEKDAY(CURDATE() - INTERVAL n DAY) + 1 AS dow
                 FROM (SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6) t
             ) dates ON dates.dow = cs.day_of_week
-            WHERE cs.teacher_id = ?
+            WHERE cs.teacher_id = :tid
               AND cs.is_active   = 1
+              {$csFrag}
               AND NOT EXISTS (
                   SELECT 1 FROM attendance_sessions ast
                   WHERE ast.schedule_id = cs.id AND ast.session_date = dates.d
@@ -42,7 +54,7 @@ class OgretmenController extends PanelController
             ORDER BY dates.d DESC, cs.time_start
             LIMIT 10
         ");
-        $pendingAttendance->execute([$teacherId]);
+        $pendingAttendance->execute([':tid' => $teacherId] + $csBinds);
 
         // Yaklaşan ödevler (öğretmenin kendi ödevi)
         $myAssignments = $db->prepare("
@@ -63,14 +75,11 @@ class OgretmenController extends PanelController
         $weeklyStmt = $db->prepare("
             SELECT COUNT(*)
             FROM class_schedules cs
-            WHERE cs.teacher_id = ?
+            WHERE cs.teacher_id = :tid
               AND cs.is_active = 1
-              AND (
-                  cs.academic_year = (SELECT setting_value FROM system_settings WHERE setting_key='academic_year' LIMIT 1)
-                  OR (SELECT setting_value FROM system_settings WHERE setting_key='academic_year' LIMIT 1) IS NULL
-              )
+              {$csFrag}
         ");
-        $weeklyStmt->execute([$teacherId]);
+        $weeklyStmt->execute([':tid' => $teacherId] + $csBinds);
         $weeklyLessonCount = (int) $weeklyStmt->fetchColumn();
 
         // Bu ay alınan yoklama oturumu sayısı (puantaj özeti)

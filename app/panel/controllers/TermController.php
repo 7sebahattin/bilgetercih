@@ -45,6 +45,7 @@ class TermController extends PanelController
         $db = Database::getInstance()->getConnection();
         $db->prepare("INSERT INTO terms (name, start_date, end_date) VALUES (?, ?, ?)")
            ->execute([$name, $startDate, $endDate]);
+        self::resetCache();
 
         $this->flash('success', "Dönem $name oluşturuldu.");
         $this->redirect('/panel/admin/donemler');
@@ -70,6 +71,7 @@ class TermController extends PanelController
         $db = Database::getInstance()->getConnection();
         $db->prepare("UPDATE terms SET name=?, start_date=?, end_date=? WHERE id=?")
            ->execute([$name, $startDate, $endDate, $id]);
+        self::resetCache();
 
         $this->flash('success', "Dönem güncellendi.");
         $this->redirect('/panel/admin/donemler');
@@ -93,8 +95,26 @@ class TermController extends PanelController
         } elseif ($t['is_active']) {
             $this->flash('error', 'Aktif dönem silinemez. Önce başka bir dönemi aktif yapın.');
         } else {
-            $db->prepare("DELETE FROM terms WHERE id=?")->execute([$id]);
-            $this->flash('success', 'Dönem silindi.');
+            // Bağlı kayıt koruması: şube kaydı veya sözleşmesi olan dönem silinemez
+            $linked = [];
+            foreach (['class_enrollments' => 'öğrenci/şube kaydı', 'contracts' => 'sözleşme'] as $tbl => $label) {
+                $cnt = $db->prepare("SELECT COUNT(*) FROM `$tbl` WHERE term_id = ?");
+                $cnt->execute([$id]);
+                $n = (int) $cnt->fetchColumn();
+                if ($n > 0) {
+                    $linked[] = "$n $label";
+                }
+            }
+            if ($linked) {
+                $this->flash('error', 'Bu döneme bağlı kayıtlar var (' . implode(', ', $linked) . '); dönem silinemez.');
+            } else {
+                $db->prepare("DELETE FROM terms WHERE id=?")->execute([$id]);
+                if ((int) ($_SESSION['active_term_id'] ?? 0) === $id) {
+                    unset($_SESSION['active_term_id']);
+                }
+                self::resetCache();
+                $this->flash('success', 'Dönem silindi.');
+            }
         }
         $this->redirect('/panel/admin/donemler');
     }
@@ -108,9 +128,46 @@ class TermController extends PanelController
         $id = (int) $p['id'];
         $db = Database::getInstance()->getConnection();
 
-        $db->exec("UPDATE terms SET is_active = 0");
-        $db->prepare("UPDATE terms SET is_active = 1 WHERE id = ?")->execute([$id]);
+        $chk = $db->prepare("SELECT id, name FROM terms WHERE id = ? LIMIT 1");
+        $chk->execute([$id]);
+        $term = $chk->fetch();
+        if (!$term) {
+            $this->flash('error', 'Dönem bulunamadı; aktif dönem değiştirilmedi.');
+            $this->redirect('/panel/admin/donemler');
+            return;
+        }
 
+        $db->beginTransaction();
+        try {
+            $db->exec("UPDATE terms SET is_active = 0");
+            $db->prepare("UPDATE terms SET is_active = 1 WHERE id = ?")->execute([$id]);
+
+            // Öğretmen/yoklama ekranlarının okuduğu akademik yıl ayarını eşitle
+            $year = self::academicYearFromName((string) $term['name']);
+            if ($year !== null) {
+                $upd = $db->prepare("UPDATE system_settings SET setting_value = ? WHERE setting_key = 'academic_year'");
+                $upd->execute([$year]);
+                if ($upd->rowCount() === 0) {
+                    $has = $db->prepare("SELECT 1 FROM system_settings WHERE setting_key = 'academic_year' LIMIT 1");
+                    $has->execute();
+                    if (!$has->fetchColumn()) {
+                        $db->prepare("INSERT INTO system_settings (setting_key, setting_value) VALUES ('academic_year', ?)")
+                           ->execute([$year]);
+                    }
+                }
+            }
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            error_log('TermController::activate: ' . $e->getMessage());
+            $this->flash('error', 'Aktif dönem değiştirilemedi.');
+            $this->redirect('/panel/admin/donemler');
+            return;
+        }
+
+        self::resetCache();
         $_SESSION['active_term_id'] = $id;
 
         $this->flash('success', 'Aktif dönem değiştirildi.');
@@ -164,15 +221,20 @@ class TermController extends PanelController
             return;
         }
 
-        $termId = (int) ($_POST['term_id'] ?? 0);
-        if ($termId > 0) {
+        $termId  = (int) ($_POST['term_id'] ?? 0);
+        $success = false;
+        if ($termId > 0 && self::termById($termId) !== null) {
             $_SESSION['active_term_id'] = $termId;
+            $success = true;
         }
 
         if (strtolower($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'xmlhttprequest') {
             header('Content-Type: application/json');
-            echo json_encode(['success' => true]);
+            echo json_encode(['success' => $success]);
             exit;
+        }
+        if (!$success) {
+            $this->flash('error', 'Geçersiz dönem seçimi.');
         }
 
         $this->back();
@@ -180,45 +242,131 @@ class TermController extends PanelController
 
     // ── Statik Yardımcılar ──────────────────────────────────────────
 
-    /** Aktif dönem ID'sini döndür */
-    public static function activeTermId(): int
+    /** İstek içi dönem önbelleği (id => satır). null = henüz yüklenmedi. */
+    private static ?array $termCache = null;
+
+    /** Önbelleği sıfırla (dönem ekleme/silme/aktifleştirme sonrası). */
+    public static function resetCache(): void
     {
-        $db   = Database::getInstance()->getConnection();
-        $user = Auth::user();
-        $role = $user['role_name'] ?? '';
+        self::$termCache = null;
+    }
 
-        if ($role === 'ogrenci') {
-            $stmt = $db->prepare("
-                SELECT ce.term_id FROM class_enrollments ce
-                WHERE ce.student_id = ? AND ce.term_id IS NOT NULL
-                ORDER BY ce.enrolled_at DESC LIMIT 1
-            ");
+    /** @return array<int,array> id => dönem satırı (start_date DESC sıralı) */
+    private static function loadTerms(): array
+    {
+        if (self::$termCache === null) {
+            $db   = Database::getInstance()->getConnection();
+            $rows = $db->query("SELECT id, name, start_date, end_date, is_active FROM terms ORDER BY start_date DESC")->fetchAll();
+            self::$termCache = [];
+            foreach ($rows as $r) {
+                self::$termCache[(int) $r['id']] = $r;
+            }
+        }
+        return self::$termCache;
+    }
+
+    /** Verilen ID'li dönem satırı; yoksa null. */
+    public static function termById(int $id): ?array
+    {
+        return $id > 0 ? (self::loadTerms()[$id] ?? null) : null;
+    }
+
+    /** Gerçek aktif dönem (is_active=1) ID'si; yoksa null. Oturum seçimini dikkate ALMAZ. */
+    public static function realActiveTermId(): ?int
+    {
+        foreach (self::loadTerms() as $t) {
+            if (!empty($t['is_active'])) {
+                return (int) $t['id'];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Çalışılan dönem ID'si — TEK DOĞRU KAYNAK.
+     * Öncelik: öğrenci/veli kendi kaydı → oturumda seçilen (ve hâlâ var olan) dönem → is_active=1 dönem.
+     * Dönem yoksa 0 değil NULL döner (SQL'de "(:t IS NULL OR term_id = :t2)" kalıbı bozulmaz).
+     */
+    public static function activeTermId(): ?int
+    {
+        $role = Auth::user()['role_name'] ?? '';
+
+        if ($role === 'ogrenci' || $role === 'veli') {
+            $db = Database::getInstance()->getConnection();
+            if ($role === 'ogrenci') {
+                $stmt = $db->prepare("
+                    SELECT ce.term_id FROM class_enrollments ce
+                    WHERE ce.student_id = ? AND ce.term_id IS NOT NULL
+                    ORDER BY ce.enrolled_at DESC LIMIT 1
+                ");
+            } else {
+                $stmt = $db->prepare("
+                    SELECT ce.term_id FROM student_guardian_links sgl
+                    JOIN class_enrollments ce ON ce.student_id = sgl.student_id
+                    WHERE sgl.guardian_id = ? AND ce.term_id IS NOT NULL
+                    ORDER BY ce.enrolled_at DESC LIMIT 1
+                ");
+            }
             $stmt->execute([Auth::id()]);
-            $termId = $stmt->fetchColumn();
-            if ($termId) return (int) $termId;
+            $termId = (int) $stmt->fetchColumn();
+            if ($termId > 0) return $termId;
         }
 
-        if ($role === 'veli') {
-            $stmt = $db->prepare("
-                SELECT ce.term_id FROM student_guardian_links sgl
-                JOIN class_enrollments ce ON ce.student_id = sgl.student_id
-                WHERE sgl.guardian_id = ? AND ce.term_id IS NOT NULL
-                ORDER BY ce.enrolled_at DESC LIMIT 1
-            ");
-            $stmt->execute([Auth::id()]);
-            $termId = $stmt->fetchColumn();
-            if ($termId) return (int) $termId;
+        $sessionId = (int) ($_SESSION['active_term_id'] ?? 0);
+        if ($sessionId > 0) {
+            if (self::termById($sessionId) !== null) {
+                return $sessionId;
+            }
+            unset($_SESSION['active_term_id']); // silinmiş dönem
         }
 
-        if (!empty($_SESSION['active_term_id'])) {
-            return (int) $_SESSION['active_term_id'];
+        $id = self::realActiveTermId();
+        if ($id !== null) {
+            $_SESSION['active_term_id'] = $id;
         }
-        $id = $db->query("SELECT id FROM terms WHERE is_active = 1 LIMIT 1")->fetchColumn();
-        if ($id) {
-            $_SESSION['active_term_id'] = (int) $id;
-            return (int) $id;
+        return $id;
+    }
+
+    /** Seçili dönem gerçek aktif dönemden farklı mı? (arşiv / gelecek dönem uyarısı için) */
+    public static function viewStatus(): ?string
+    {
+        $cur = self::activeTermId();
+        $act = self::realActiveTermId();
+        if ($cur === null || $act === null || $cur === $act) {
+            return null;
         }
-        return 0;
+        $t     = self::termById($cur);
+        $a     = self::termById($act);
+        $tDate = $t['start_date'] ?? '';
+        $aDate = $a['start_date'] ?? '';
+        return $tDate !== '' && $aDate !== '' && $tDate > $aDate ? 'future' : 'archive';
+    }
+
+    /**
+     * Çalışılan (veya verilen) dönemin [başlangıç, bitiş] tarih aralığı (Y-m-d).
+     * Tarih-bazlı tablolar (gider, maaş, kasa) için dönem filtresi; dönem yoksa null.
+     * @return array{0:string,1:string}|null
+     */
+    public static function dateRange(?int $termId = null): ?array
+    {
+        $t = self::termById($termId ?? (int) self::activeTermId());
+        if (!$t || empty($t['start_date']) || empty($t['end_date'])) {
+            return null;
+        }
+        return [(string) $t['start_date'], (string) $t['end_date']];
+    }
+
+    /** "2025-2026 Bahar" → "2025-2026"; eşleşme yoksa null. */
+    public static function academicYearFromName(string $name): ?string
+    {
+        return preg_match('/(\d{4}-\d{4})/', $name, $m) ? $m[1] : null;
+    }
+
+    /** Verilen (yoksa çalışılan) dönemin academic_year metni; türetilemezse null. */
+    public static function academicYear(?int $termId = null): ?string
+    {
+        $t = self::termById($termId ?? (int) self::activeTermId());
+        return $t ? self::academicYearFromName((string) $t['name']) : null;
     }
 
     /**
@@ -227,38 +375,32 @@ class TermController extends PanelController
      */
     public static function findTermByDate(string $date = ''): int
     {
-        $db  = Database::getInstance()->getConnection();
         $chk = $date ?: date('Y-m-d');
-        $stmt = $db->prepare("
-            SELECT id FROM terms
-            WHERE start_date <= ? AND end_date >= ?
-            ORDER BY is_active DESC, start_date DESC
-            LIMIT 1
-        ");
-        $stmt->execute([$chk, $chk]);
-        $id = $stmt->fetchColumn();
-        if ($id) return (int) $id;
+        $best = null;
+        foreach (self::loadTerms() as $t) { // start_date DESC
+            if ($t['start_date'] <= $chk && $t['end_date'] >= $chk) {
+                if ($best === null || (!empty($t['is_active']) && empty($best['is_active']))) {
+                    $best = $t;
+                }
+            }
+        }
+        if ($best) return (int) $best['id'];
 
-        // Tarih kapsamı dışındaysa aktif dönemi döndür
-        return self::activeTermId();
+        // Tarih kapsamı dışındaysa çalışılan dönemi döndür
+        return (int) self::activeTermId();
     }
 
-    /** Aktif dönem bilgisini döndür */
+    /** Çalışılan dönem bilgisini döndür */
     public static function activeTerm(): ?array
     {
         $id = self::activeTermId();
-        if (!$id) return null;
-        $db = Database::getInstance()->getConnection();
-        $stmt = $db->prepare("SELECT * FROM terms WHERE id = ?");
-        $stmt->execute([$id]);
-        return $stmt->fetch() ?: null;
+        return $id ? self::termById($id) : null;
     }
 
     /** Tüm dönemleri listele */
     public static function allTerms(): array
     {
-        $db = Database::getInstance()->getConnection();
-        return $db->query("SELECT id, name, is_active FROM terms ORDER BY start_date DESC")->fetchAll();
+        return array_values(self::loadTerms());
     }
 
     // ── Özel Yardımcılar ───────────────────────────────────────────

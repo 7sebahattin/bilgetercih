@@ -17,7 +17,15 @@ class SalaryController extends PanelController
         Auth::requirePermission('salaries_read');
         $db = Database::getInstance()->getConnection();
 
-        $month  = $this->query('ay', date('Y-m'));
+        // Varsayılan ay: bugün seçili dönemin içindeyse bugünün ayı; değilse dönemin en yakın ayı
+        $defaultMonth = date('Y-m');
+        if ($range = TermController::dateRange()) {
+            $startM = substr($range[0], 0, 7);
+            $endM   = substr($range[1], 0, 7);
+            if ($defaultMonth > $endM)   $defaultMonth = $endM;
+            if ($defaultMonth < $startM) $defaultMonth = $startM;
+        }
+        $month  = $this->query('ay', $defaultMonth);
         $search = trim($this->query('ara', ''));
 
         $where = ["ss.month = :month"];

@@ -182,9 +182,10 @@ $base = defined('APP_BASE') ? APP_BASE : '';
         <!-- Sidebar Footer — Dönem Seçici + Kullanıcı -->
         <div class="sb-footer">
             <?php
-            $allTerms   = TermController::allTerms();
-            $activeTerm = TermController::activeTerm();
-            if (!empty($allTerms) && !in_array($portal, ['ogrenci', 'veli'], true) && !in_array($role, ['ogrenci', 'veli'], true)):
+            $showTermSelector = !in_array($portal, ['ogrenci', 'veli'], true) && !in_array($role, ['ogrenci', 'veli'], true);
+            $allTerms   = $showTermSelector ? TermController::allTerms() : [];
+            $activeTerm = $showTermSelector ? TermController::activeTerm() : null;
+            if (!empty($allTerms)):
             ?>
             <div class="sb-term-selector" id="termSelector">
                 <button class="sb-term-btn" onclick="document.getElementById('termDropdown').classList.toggle('open')"
@@ -203,11 +204,9 @@ $base = defined('APP_BASE') ? APP_BASE : '';
                 </button>
                 <div class="sb-term-dropdown" id="termDropdown">
                     <?php
-                    $sessionTermId = $_SESSION['active_term_id'] ?? null;
+                    $workingTermId = (int) ($activeTerm['id'] ?? 0);
                     foreach ($allTerms as $term):
-                        $isCurrent = $sessionTermId
-                            ? ((int)$sessionTermId === (int)$term['id'])
-                            : (bool)$term['is_active'];
+                        $isCurrent = $workingTermId === (int) $term['id'];
                     ?>
                     <form method="POST" action="<?= $base ?>/panel/donem-degistir" style="margin:0"
                           class="term-switch-form"
@@ -218,8 +217,10 @@ $base = defined('APP_BASE') ? APP_BASE : '';
                         <button type="submit"
                                 class="sb-term-option <?= $isCurrent ? 'active' : '' ?>">
                             <?= htmlspecialchars($term['name']) ?>
-                            <?php if ($isCurrent): ?>
+                            <?php if (!empty($term['is_active'])): ?>
                             <span style="font-size:.65rem;background:rgba(16,185,129,.2);color:#10b981;padding:1px 6px;border-radius:999px;margin-left:auto">Aktif</span>
+                            <?php elseif ($isCurrent): ?>
+                            <span style="font-size:.65rem;background:rgba(245,158,11,.2);color:#f59e0b;padding:1px 6px;border-radius:999px;margin-left:auto">Görüntüleniyor</span>
                             <?php endif; ?>
                         </button>
                     </form>
@@ -377,6 +378,31 @@ $base = defined('APP_BASE') ? APP_BASE : '';
 
         <!-- İÇERİK ALANI -->
         <main class="panel-content">
+
+            <!-- Arşiv / Gelecek Dönem Uyarı Bandı -->
+            <?php
+            $termView = (!in_array($portal, ['ogrenci', 'veli'], true) && !in_array($role, ['ogrenci', 'veli'], true))
+                ? TermController::viewStatus() : null;
+            if ($termView):
+                $viewTerm = TermController::activeTerm();
+                $liveTerm = TermController::termById((int) TermController::realActiveTermId());
+            ?>
+            <div class="alert alert-warning mb-4" id="termBanner" style="display:flex;align-items:center;gap:.75rem;flex-wrap:wrap">
+                <span>
+                    <?php if ($termView === 'future'): ?>
+                        Şu an <strong><?= htmlspecialchars($viewTerm['name'] ?? '') ?></strong> <strong>gelecek dönemini</strong> görüntülüyorsunuz.
+                    <?php else: ?>
+                        Şu an <strong><?= htmlspecialchars($viewTerm['name'] ?? '') ?></strong> <strong>arşiv dönemini</strong> görüntülüyorsunuz.
+                    <?php endif; ?>
+                    Yapacağınız yeni kayıtlar bu döneme işlenir.
+                </span>
+                <form method="POST" action="<?= $base ?>/panel/donem-degistir" style="margin:0;margin-left:auto">
+                    <?= CSRF::field() ?>
+                    <input type="hidden" name="term_id" value="<?= (int) ($liveTerm['id'] ?? 0) ?>">
+                    <button type="submit" class="btn btn-sm btn-secondary">Aktif Döneme Dön (<?= htmlspecialchars($liveTerm['name'] ?? '') ?>)</button>
+                </form>
+            </div>
+            <?php endif; ?>
 
             <!-- Flash Mesaj -->
             <?php if ($flash): ?>

@@ -135,6 +135,8 @@ class ContractController extends PanelController
             'page_title' => 'Yeni Sözleşme',
             'student'    => $student,
             'classes'    => $classes,
+            // Önceki dönemlerden devreden borç (silinmez; yeni sözleşmede uyarı olarak gösterilir)
+            'carryOver'  => FinanceHelper::carryOverDebt($db, $studentId, TermController::activeTermId()),
             'errors'     => $_SESSION['form_errors'] ?? [],
             'old'        => $_SESSION['form_old'] ?? [],
         ]);
@@ -168,6 +170,10 @@ class ContractController extends PanelController
             $errors['general'] = 'İndirim tutarı toplam tutardan büyük olamaz.';
         }
         if (!$startDate)   $errors['start_date']   = 'Başlangıç tarihi zorunludur.';
+        $contractTermId = TermController::activeTermId();
+        if (!$contractTermId) {
+            $errors['general'] = 'Tanımlı bir dönem bulunamadı. Önce Dönem Yönetimi\'nden bir dönem oluşturup aktif yapın.';
+        }
 
         if ($errors) {
             $_SESSION['form_errors'] = $errors;
@@ -187,7 +193,7 @@ class ContractController extends PanelController
             ")->execute([
                 ':sid'   => $studentId,
                 ':cid'   => $classId,
-                ':tid'   => TermController::activeTermId(),
+                ':tid'   => $contractTermId,
                 ':total' => $totalAmount,
                 ':disc'  => $discountAmount,
                 ':net'   => $netAmount,
@@ -214,7 +220,7 @@ class ContractController extends PanelController
                     [
                         'student_id'        => $studentId,
                         'class_id'          => $classId,
-                        'term_id'           => TermController::activeTermId(),
+                        'term_id'           => $contractTermId,
                         'total_amount'      => $totalAmount,
                         'discount_amount'   => $discountAmount,
                         'net_amount'        => $netAmount,

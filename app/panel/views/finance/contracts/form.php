@@ -12,6 +12,22 @@ $err = fn($k) => isset($errors[$k]) ? '<div class="form-error">'.htmlspecialchar
 </div>
 <?php endif; ?>
 
+<?php if (!empty($carryOver) && $carryOver['total'] > 0): ?>
+<div class="alert alert-warning mb-3" style="align-items:flex-start">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;margin-top:2px"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+    <div>
+        <strong>Önceki Dönemden Devreden Borç: <?= number_format($carryOver['total'], 2, ',', '.') ?> ₺</strong>
+        (<?= (int) $carryOver['count'] ?> taksit)
+        <div class="text-sm" style="margin-top:.25rem">
+            <?php foreach ($carryOver['terms'] as $ct): ?>
+                <?= htmlspecialchars($ct['term_name']) ?>: <?= number_format($ct['total'], 2, ',', '.') ?> ₺ (<?= (int) $ct['count'] ?> taksit)<br>
+            <?php endforeach; ?>
+            Bu tutar yeni sözleşmeye eklenmez; eski sözleşmenin taksitleri ayrıca tahsil edilmeye devam eder.
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
 <!-- Öğrenci Bilgisi -->
 <div class="card mb-4" style="background:linear-gradient(135deg,#1e40af,#0891b2);border:none;color:#fff">
     <div class="card-body d-flex align-center" style="gap:1rem">

@@ -153,6 +153,7 @@ class AssignmentController extends PanelController
             VALUES (?, ?, ?, ?, ?, ?, ?)
         ")->execute([$classId, $courseId, Auth::id(), $title, $desc, $dueDate, $maxScore]);
         $newId = (int) $db->lastInsertId();
+        TermIsolation::stamp($db, 'assignments', $newId, TermIsolation::termForDate($db, $dueDate));
 
         if (class_exists('AuditService')) {
             AuditService::log('ASSIGNMENT_CREATE', 'assignments', 'assignment', $newId, null, [

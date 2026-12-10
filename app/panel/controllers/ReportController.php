@@ -97,6 +97,9 @@ class ReportController extends PanelController
     // ── ALACAKLAR ────────────────────────────────────────────────────
     private function tabAlacaklar(\PDO $db): array
     {
+        // Seçili dönemin sözleşmelerine ait taksitler; ?tum=1 → tüm dönemler (devreden eski borçlar dahil)
+        $allTerms = (($_GET['tum'] ?? '') === '1');
+        $termId   = $allTerms ? null : TermController::activeTermId();
         $stmt = $db->prepare("
             SELECT
                 u.id AS student_id,
@@ -116,10 +119,11 @@ class ReportController extends PanelController
             WHERE i.status IN('overdue','partial')
               AND i.due_date < CURDATE()
               AND i.remaining_amount > 0
+              AND (:t1 IS NULL OR i.contract_id IN (SELECT id FROM contracts WHERE term_id = :t2))
             GROUP BY i.student_id
             ORDER BY kalan_borc DESC
         ");
-        $stmt->execute();
+        $stmt->execute([':t1' => $termId, ':t2' => $termId]);
         $alacaklar = $stmt->fetchAll();
 
         $alacak_totals = [
@@ -128,7 +132,10 @@ class ReportController extends PanelController
             'toplam_taksit'  => array_sum(array_column($alacaklar, 'geciken_taksit')),
         ];
 
-        return compact('alacaklar', 'alacak_totals');
+        $alacak_term_scoped = $termId !== null;
+        $alacak_term_name   = (string) (TermController::activeTerm()['name'] ?? '');
+
+        return compact('alacaklar', 'alacak_totals', 'alacak_term_scoped', 'alacak_term_name');
     }
 
     // ── ÖĞRENCİLER ───────────────────────────────────────────────────

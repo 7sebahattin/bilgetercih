@@ -201,6 +201,16 @@ function fmt(float $n, int $dec = 2): string {
 <!-- ══════════════════════════════════════════════════════════ -->
 <?php if ($tab === 'alacaklar'): ?>
 
+<div class="text-sm text-muted" style="margin-bottom:.75rem">
+    <?php if (!empty($alacak_term_scoped)): ?>
+        <strong><?= htmlspecialchars($alacak_term_name) ?></strong> dönemi sözleşmeleri ·
+        <a href="<?= $base ?>/panel/raporlar?tab=alacaklar&tum=1">Önceki dönemlerden devreden borçlar dahil tümünü göster</a>
+    <?php else: ?>
+        Tüm dönemler (devreden borçlar dahil) ·
+        <a href="<?= $base ?>/panel/raporlar?tab=alacaklar">Yalnızca seçili dönemi göster</a>
+    <?php endif; ?>
+</div>
+
 <div class="stats-grid stats-grid-3" style="margin-bottom:1rem">
     <div class="stat-card red">
         <div class="stat-card-label">Toplam Gecikmiş Borç</div>

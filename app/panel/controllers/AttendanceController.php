@@ -205,6 +205,7 @@ class AttendanceController extends PanelController
                     $notes,
                 ]);
                 $sessionId = (int) $db->lastInsertId();
+                TermIsolation::stamp($db, 'attendance_sessions', $sessionId, TermIsolation::termForDate($db, $date));
             }
 
             // Öğrenci yoklama kayıtları
@@ -649,6 +650,11 @@ class AttendanceController extends PanelController
         $isAdmin     = Auth::hasRole(['admin']);
         $selectedDow = (int) date('N', strtotime($date) ?: time());
 
+        // Yoklama günlük operasyondur: yalnızca gerçek aktif dönemin akademik yılındaki programlar listelenir
+        // (eski yılın programı "bekleyen yoklama" olarak görünmez). Yıl türetilemezse filtre uygulanmaz.
+        $realTermId   = TermController::realActiveTermId();
+        $academicYear = $realTermId ? TermController::academicYear($realTermId) : null;
+
         $baseQuery = "
             SELECT cs.id AS schedule_id, cs.time_start, cs.time_end, cs.day_of_week,
                    cl.id AS class_id, cl.name AS class_name,
@@ -665,6 +671,8 @@ class AttendanceController extends PanelController
             WHERE cs.is_active = 1
               AND cs.day_of_week = :dow
         ";
+        [$csFrag, $csBinds] = TermIsolation::classScope($db, 'class_schedules', 'cs', $realTermId, $academicYear);
+        $baseQuery .= $csFrag;
 
         if (!$isAdmin) {
             $baseQuery .= " AND cs.teacher_id = :tid";
@@ -675,6 +683,9 @@ class AttendanceController extends PanelController
         $stmt = $db->prepare($baseQuery);
         $stmt->bindValue(':date', $date);
         $stmt->bindValue(':dow', $selectedDow, \PDO::PARAM_INT);
+        foreach ($csBinds as $k => $v) {
+            $stmt->bindValue($k, $v);
+        }
         if (!$isAdmin) {
             $stmt->bindValue(':tid', $teacherId, \PDO::PARAM_INT);
         }
@@ -702,6 +713,7 @@ class AttendanceController extends PanelController
             ) dates ON WEEKDAY(dates.d) + 1 = cs.day_of_week
             WHERE cs.is_active = 1
               " . (!$isAdmin ? "AND cs.teacher_id = :tid" : "") . "
+              " . $csFrag . "
               AND NOT EXISTS (
                   SELECT 1 FROM attendance_sessions ast
                   WHERE ast.schedule_id = cs.id AND ast.session_date = dates.d
@@ -711,6 +723,9 @@ class AttendanceController extends PanelController
         ");
         if (!$isAdmin) {
             $pendingStmt->bindValue(':tid', $teacherId, \PDO::PARAM_INT);
+        }
+        foreach ($csBinds as $k => $v) {
+            $pendingStmt->bindValue($k, $v);
         }
         $pendingStmt->execute();
         $pending = $pendingStmt->fetchAll();

@@ -16,15 +16,11 @@ class ClassController extends PanelController
         Auth::requirePermission('classes_read');
         $db = Database::getInstance()->getConnection();
 
-        // Aktif dönemin academic_year'ına göre filtrele
-        $termRow = $db->query("SELECT name FROM terms WHERE is_active = 1 LIMIT 1")->fetch();
-        $termName = $termRow['name'] ?? '';
-        $ayFilter = '';
-        $ayBind   = [];
-        if (preg_match('/(\d{4}-\d{4})/', $termName, $m)) {
-            $ayFilter = 'WHERE c.academic_year = :ay';
-            $ayBind   = [':ay' => $m[1]];
-        }
+        // Kenar çubuğunda SEÇİLİ dönemin şubeleri (term_id; migrasyon öncesi/backfill edilmemiş kayıtlarda academic_year)
+        [$ayFrag, $ayBind] = TermIsolation::classScope(
+            $db, 'classes', 'c', TermController::activeTermId(), TermController::academicYear()
+        );
+        $ayFilter = 'WHERE 1=1' . $ayFrag;
 
         $stmt = $db->prepare("
             SELECT c.*,
@@ -63,13 +59,9 @@ class ClassController extends PanelController
 
         $db = Database::getInstance()->getConnection();
 
-        // Aktif dönemden academic_year türet, yoksa mevcut yılı kullan
-        $termRow = $db->query("SELECT name FROM terms WHERE is_active = 1 LIMIT 1")->fetch();
-        $termName = $termRow['name'] ?? '';
-        // "2025-2026 Bahar" → "2025-2026" (ilk 9 karakter veya YYYY formatı)
-        if (preg_match('/(\d{4}-\d{4})/', $termName, $m)) {
-            $academicYear = $m[1];
-        } else {
+        // Seçili dönemden academic_year türet (gelecek döneme şube açılabilir), yoksa mevcut yılı kullan
+        $academicYear = TermController::academicYear();
+        if ($academicYear === null) {
             $y = (int) date('Y');
             $academicYear = $y . '-' . ($y + 1);
         }
@@ -78,6 +70,7 @@ class ClassController extends PanelController
             INSERT INTO classes (name, academic_year, capacity, is_active, created_at)
             VALUES (:name, :ay, :cap, 1, NOW())
         ")->execute([':name' => $name, ':ay' => $academicYear, ':cap' => max(0, $capacity)]);
+        TermIsolation::stamp($db, 'classes', (int) $db->lastInsertId(), TermController::activeTermId());
 
         $this->flash('success', "Şube \"$name\" oluşturuldu.");
         $this->redirect('/panel/siniflar');
@@ -257,13 +250,15 @@ class ClassController extends PanelController
                 }
             }
 
-            // Başka aktif şube kaydı varsa otomatik kapat (left_at = CURDATE())
+            // Aynı dönemdeki (veya dönemsiz eski) başka aktif şube kaydını otomatik kapat.
+            // Diğer dönemlerin kayıtlarına dokunulmaz (erken kayıt mevcut dönemi bozmaz).
             $closeOldStmt = $db->prepare("
                 UPDATE class_enrollments
                 SET left_at = CURDATE()
                 WHERE student_id = ?
                   AND left_at IS NULL
                   AND (class_id IS NULL OR class_id <> ?)
+                  AND (term_id <=> ? OR term_id IS NULL)
             ");
             $insertStmt = $db->prepare("
                 INSERT INTO class_enrollments (class_id, term_id, student_id, enrolled_at)
@@ -278,7 +273,7 @@ class ClassController extends PanelController
 
             $transferredCount = 0;
             foreach ($toEnroll as $sid) {
-                $closeOldStmt->execute([$sid, $classId]);
+                $closeOldStmt->execute([$sid, $classId, $termId ?: null]);
                 if ($closeOldStmt->rowCount() > 0) {
                     $transferredCount++;
                 }
@@ -594,6 +589,8 @@ class ClassController extends PanelController
             ':ay'   => $ay,
         ]);
         $scheduleId = (int) $db->lastInsertId();
+        TermIsolation::stamp($db, 'class_schedules', $scheduleId,
+            TermIsolation::classTermId($db, $classId) ?? TermController::activeTermId());
 
         if (class_exists('AuditService')) {
             AuditService::log(

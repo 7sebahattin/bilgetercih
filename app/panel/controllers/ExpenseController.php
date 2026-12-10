@@ -54,6 +54,14 @@ class ExpenseController extends PanelController
             $where[] = 'DATE_FORMAT(e.expense_date, "%Y-%m") = :month';
             $binds[':month'] = $month;
         }
+        // Seçili dönemin tarih aralığı (?tum=1 → tüm dönemler)
+        $allTerms  = ($this->query('tum', '') === '1');
+        $termRange = $allTerms ? null : TermController::dateRange();
+        if ($termRange) {
+            $where[] = 'e.expense_date BETWEEN :t_from AND :t_to';
+            $binds[':t_from'] = $termRange[0];
+            $binds[':t_to']   = $termRange[1];
+        }
         if ($search !== '') {
             $where[] = "(e.description LIKE :s OR e.vendor LIKE :s)";
             $binds[':s'] = '%' . $search . '%';
@@ -88,7 +96,10 @@ class ExpenseController extends PanelController
         $categories = $db->query("SELECT id, name FROM expense_categories ORDER BY name")->fetchAll();
 
         // Aylık toplam (tüm filtreler olmadan sadece ay bazında)
-        $monthlyWhere = $hasDeletedAt ? 'WHERE deleted_at IS NULL' : '';
+        $mw = [];
+        if ($hasDeletedAt) $mw[] = 'deleted_at IS NULL';
+        if ($termRange)    $mw[] = "expense_date BETWEEN " . $db->quote($termRange[0]) . " AND " . $db->quote($termRange[1]);
+        $monthlyWhere = $mw ? 'WHERE ' . implode(' AND ', $mw) : '';
         $monthlyStmt = $db->query("
             SELECT DATE_FORMAT(expense_date, '%Y-%m') AS ay,
                    SUM(amount) AS toplam
@@ -111,6 +122,8 @@ class ExpenseController extends PanelController
             'search'      => $search,
             'categoryId'  => $categoryId,
             'month'       => $month,
+            'termRange'   => $termRange,
+            'termName'    => (TermController::activeTerm()['name'] ?? ''),
             'canCreate'   => Auth::can('expenses_create'),
             'canUpdate'   => Auth::can('expenses_update'),
             'canDelete'   => Auth::can('expenses_delete'),
@@ -251,6 +264,7 @@ class ExpenseController extends PanelController
             VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
         ")->execute([$categoryId, $amount, $expenseDate, $description, $vendor, $method, Auth::id()]);
         $expenseId = (int) $db->lastInsertId();
+        TermIsolation::stamp($db, 'expenses', $expenseId, TermIsolation::termForDate($db, $expenseDate));
 
         if (class_exists('AuditService')) {
             AuditService::log(

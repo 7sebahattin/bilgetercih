@@ -9,12 +9,20 @@ class MuhasebeController extends PanelController
         $db = Database::getInstance()->getConnection();
         FinanceHelper::syncOverdueInstallments($db);
 
+        // Seçili dönem: taksit/borç/ödeme verileri o dönemin sözleşmelerine göre süzülür.
+        // (Aylık kasa/gider kutuları takvim ayı bazlıdır — nakit akışı.)
+        $termId   = TermController::activeTermId();
+        $instTerm = $termId ? " AND i.contract_id IN (SELECT id FROM contracts WHERE term_id = " . (int) $termId . ")" : '';
+        $instTermBare = $termId ? " AND contract_id IN (SELECT id FROM contracts WHERE term_id = " . (int) $termId . ")" : '';
+
         // Bu ay tahsilat
         $monthlyIncome = (float) $db->query("
             SELECT COALESCE(SUM(p.amount_paid), 0)
             FROM payments p
+            JOIN installments i ON i.id = p.installment_id
             WHERE YEAR(p.payment_date)  = YEAR(CURDATE())
               AND MONTH(p.payment_date) = MONTH(CURDATE())
+              $instTerm
         ")->fetchColumn();
 
         // Bekleyen taksit toplamı (kısmi ödenenlerin kalan tutarları dahil)
@@ -22,14 +30,16 @@ class MuhasebeController extends PanelController
             SELECT COALESCE(SUM(GREATEST(0, amount - COALESCE(paid_amount, 0))), 0)
             FROM installments
             WHERE status IN ('pending', 'partial')
+              $instTermBare
         ")->fetchColumn();
 
         // Geciken taksit sayısı ve kalan toplamı
-        $overdueCount = (int) $db->query("SELECT COUNT(*) FROM installments WHERE status='overdue'")->fetchColumn();
+        $overdueCount = (int) $db->query("SELECT COUNT(*) FROM installments WHERE status='overdue' $instTermBare")->fetchColumn();
         $overdueTotal = (float) $db->query("
             SELECT COALESCE(SUM(GREATEST(0, amount - COALESCE(paid_amount, 0))), 0)
             FROM installments
             WHERE status='overdue'
+              $instTermBare
         ")->fetchColumn();
 
         // Bu ay işletme giderleri
@@ -62,6 +72,7 @@ class MuhasebeController extends PanelController
             FROM payments p
             JOIN installments i ON i.id = p.installment_id
             JOIN users u ON u.id = i.student_id
+            WHERE 1=1 $instTerm
             ORDER BY p.created_at DESC LIMIT 10
         ")->fetchAll();
         foreach ($recentPayments as &$rp) {
@@ -78,6 +89,7 @@ class MuhasebeController extends PanelController
             FROM installments i
             JOIN users u ON u.id = i.student_id
             WHERE i.status = 'overdue'
+              $instTerm
             GROUP BY i.student_id
             ORDER BY geciken_tutar DESC LIMIT 8
         ")->fetchAll();
