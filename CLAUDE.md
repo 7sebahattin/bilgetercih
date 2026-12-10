@@ -6,7 +6,7 @@ PHP 8+ & MySQL (PDO), çerçevesiz (Vanilla PHP + Vanilla CSS/JS), Chrome indiri
 
 - **Canlı Adres:** `https://bilgetercih.com` (Panel: `/panel`, Süper Admin: `/panel/super-admin`, Bursluluk: `/panel/bursluluk`)
 - **Depo:** `https://github.com/7sebahattin/bilgetercih` (`main`)
-- **Sürüm / SW Cache:** `v8` (`config/version.php` `APP_VERSION` ↔ `sw.js` `CACHE_NAME = 'bilgetercih-v8'`)
+- **Sürüm / SW Cache:** `v9` (`config/version.php` `APP_VERSION` ↔ `sw.js` `CACHE_NAME = 'bilgetercih-v9'`)
 
 ## Mimari & Dosya Haritası
 
@@ -40,4 +40,4 @@ PHP 8+ & MySQL (PDO), çerçevesiz (Vanilla PHP + Vanilla CSS/JS), Chrome indiri
 - **Bursluluk CSS izolasyonu:** Bursluluk stilleri `assets/panel/css/bursluluk.css` içinde `.burs-wrap` kapsamındadır; `panel.css`'i etkilemez.
 
 ## Planlanan Sıradaki Özel İşler
-- **Dönem Mantığı İyileştirmesi:** `terms`/`term_id` tutarsızlıklarının giderilmesi, tüm modüllerin seçili dönemle senkronize edilmesi ve yıl sonu devir / kayıt yenileme sihirbazı.
+- **Dönem Mantığı — kalan işler:** (Aşama 1–3 v9'da tamamlandı.) Şubesiz/yetim öğrencilere dönem kaydı (PublicRegistration, şubesiz import, Bursluluk kesin kayıt), `OrtakController` sessiz fallback'leri, öğrenci/veli portalları ile ödev/rehberlik/iletişim modüllerinin dönem filtresi, `ScheduleController`/`OgrenciController`/`BurslulukController` içindeki `academic_year` okumalarının `term_id`'ye taşınması, devir sihirbazında kontenjan denetimi.

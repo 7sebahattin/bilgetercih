@@ -10,6 +10,9 @@ $isAdmin   = !empty($is_burs_admin);
     <a href="<?= $base ?>/panel/bursluluk/basvurular" class="burs-subnav-link <?= $activeTab === 'applications' ? 'active' : '' ?>">
         &#128221; Online Başvurular
     </a>
+    <a href="<?= $base ?>/panel/bursluluk/salonlar" class="burs-subnav-link <?= $activeTab === 'rooms' ? 'active' : '' ?>">
+        &#127979; Sınav Salonları
+    </a>
     <a href="<?= $base ?>/panel/bursluluk/ara" class="burs-subnav-link <?= $activeTab === 'search' ? 'active' : '' ?>">
         &#128269; Öğrenci Bul
     </a>

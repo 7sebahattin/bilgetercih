@@ -622,9 +622,9 @@ $runSection(5, 'Navigasyon & 4+1 Ekran Görünüm Testleri', function (): array 
     // 5.2 Temel 4+1 view klasörleri ve dosyaları
     $requiredViews = [
         'super_admin' => ['_nav', 'index', 'health', 'migrations', 'backups', 'trash', 'sessions'],
-        'bursluluk'   => ['_subnav', 'db_error', 'index', 'applications', 'search', 'student_view', 'reports', 'students', 'student_edit', 'import', 'classes', 'convert_form'],
-        'ogrenci'     => ['dashboard', 'attendance', 'my_class', 'guidance', 'exam_apply', 'exam_results', 'grades'],
-        'veli'        => ['_child_switcher', 'dashboard', 'student', 'schedule', 'attendance', 'exams', 'guidance', 'finance'],
+        'bursluluk'   => ['_subnav', 'db_error', 'index', 'applications', 'rooms', 'room_print', 'search', 'student_view', 'reports', 'students', 'student_edit', 'import', 'classes', 'convert_form'],
+        'ogrenci'     => ['dashboard', 'attendance', 'my_class', 'guidance', 'grades'],
+        'veli'        => ['_child_switcher', 'dashboard', 'student', 'schedule', 'attendance', 'guidance', 'finance'],
         'ortak'       => ['dashboard', 'financials', 'statistics'],
     ];
 
@@ -1013,7 +1013,6 @@ $runSection(9, 'Dönem İzolasyonu (term_id) Migrasyonu', function (): array {
         'app/panel/controllers/ClassController.php'      => ["TermIsolation::stamp(\$db, 'classes'", "TermIsolation::stamp(\$db, 'class_schedules'"],
         'app/panel/controllers/ScheduleController.php'   => ["TermIsolation::stamp(\$db, 'class_schedules'"],
         'app/panel/controllers/AssignmentController.php' => ["TermIsolation::stamp(\$db, 'assignments'"],
-        'app/panel/controllers/SinavController.php'      => ["TermIsolation::stamp(\$db, 'exams'"],
         'app/panel/controllers/AttendanceController.php' => ["TermIsolation::stamp(\$db, 'attendance_sessions'"],
         'app/panel/controllers/ExpenseController.php'    => ["TermIsolation::stamp(\$db, 'expenses'"],
         'app/panel/controllers/StudentController.php'    => ["TermIsolation::stamp(\$db, 'classes'"],

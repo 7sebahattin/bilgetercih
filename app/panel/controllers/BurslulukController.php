@@ -2193,15 +2193,32 @@ class BurslulukController extends PanelController
         }
     }
 
+    private function bursRoomsReady(PDO $mainDb): bool
+    {
+        try {
+            $t = $mainDb->query("SHOW TABLES LIKE 'bursluluk_rooms'");
+            if (!$t || $t->fetchColumn() === false) {
+                return false;
+            }
+            $cols = $mainDb->query("SHOW COLUMNS FROM bursluluk_applications")->fetchAll(PDO::FETCH_COLUMN);
+            return in_array('room_id', $cols, true) && in_array('seat_no', $cols, true);
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
     private function loadPublicBurslulukSettings(PDO $mainDb): array
     {
         $cfg = [
-            'open'     => '1',
-            'title'    => 'Bilge Tercih Ücretsiz Bursluluk Sınavı',
-            'date'     => 'Sınav 2 gün boyunca 4 seansta yapılacaktır. Size en uygun gün ve seansı seçebilirsiniz.',
-            'deadline' => '',
-            'sessions' => "1. Gün — Cumartesi 10:00 (1. Seans)\n1. Gün — Cumartesi 14:00 (2. Seans)\n2. Gün — Pazar 10:00 (3. Seans)\n2. Gün — Pazar 14:00 (4. Seans)",
-            'note'     => 'Sınav ücretsizdir. Sınav saatinden en az 20 dakika önce kimlik belgeniz ve sınav giriş kartınızla kurumumuzda hazır bulunmanız rica olunur.',
+            'open'            => '1',
+            'title'           => 'Bilge Tercih Ücretsiz Bursluluk Sınavı',
+            'date'            => 'Sınav 2 gün boyunca 4 seansta yapılacaktır. Size en uygun gün ve seansı seçebilirsiniz.',
+            'exam_day1'       => '',
+            'exam_day2'       => '',
+            'deadline'        => '',
+            'rooms_published' => '0',
+            'sessions'        => "1. Gün — Cumartesi 10:00 (1. Seans)\n1. Gün — Cumartesi 14:00 (2. Seans)\n2. Gün — Pazar 10:00 (3. Seans)\n2. Gün — Pazar 14:00 (4. Seans)",
+            'note'            => 'Sınav ücretsizdir. Sınav saatinden en az 20 dakika önce kimlik belgeniz ve sınav giriş kartınızla kurumumuzda hazır bulunmanız rica olunur.',
         ];
         try {
             $rows = $mainDb->query("
@@ -2211,7 +2228,10 @@ class BurslulukController extends PanelController
                     'bursluluk_applications_open',
                     'bursluluk_exam_title',
                     'bursluluk_exam_date',
+                    'bursluluk_exam_day1',
+                    'bursluluk_exam_day2',
                     'bursluluk_application_deadline',
+                    'bursluluk_rooms_published',
                     'bursluluk_exam_sessions',
                     'bursluluk_exam_note'
                 )
@@ -2226,8 +2246,17 @@ class BurslulukController extends PanelController
             if (array_key_exists('bursluluk_exam_date', $rows)) {
                 $cfg['date'] = (string) $rows['bursluluk_exam_date'];
             }
+            if (array_key_exists('bursluluk_exam_day1', $rows)) {
+                $cfg['exam_day1'] = (string) $rows['bursluluk_exam_day1'];
+            }
+            if (array_key_exists('bursluluk_exam_day2', $rows)) {
+                $cfg['exam_day2'] = (string) $rows['bursluluk_exam_day2'];
+            }
             if (array_key_exists('bursluluk_application_deadline', $rows)) {
                 $cfg['deadline'] = (string) $rows['bursluluk_application_deadline'];
+            }
+            if (array_key_exists('bursluluk_rooms_published', $rows)) {
+                $cfg['rooms_published'] = (string) $rows['bursluluk_rooms_published'];
             }
             if (array_key_exists('bursluluk_exam_sessions', $rows)) {
                 $cfg['sessions'] = (string) $rows['bursluluk_exam_sessions'];
@@ -2238,6 +2267,41 @@ class BurslulukController extends PanelController
         } catch (Throwable $ignore) {
         }
         return $cfg;
+    }
+
+    private function upsertSystemSettings(PDO $mainDb, array $items): void
+    {
+        $cols = $mainDb->query("SHOW COLUMNS FROM system_settings")->fetchAll(PDO::FETCH_COLUMN);
+        $chk  = $mainDb->prepare("SELECT COUNT(*) FROM system_settings WHERE setting_key = ?");
+        $upd  = $mainDb->prepare("UPDATE system_settings SET setting_value = ? WHERE setting_key = ?");
+
+        foreach ($items as $key => [$val, $label, $type]) {
+            $chk->execute([$key]);
+            if ((int) $chk->fetchColumn() > 0) {
+                $upd->execute([$val, $key]);
+            } else {
+                $data = [
+                    'setting_key'   => $key,
+                    'setting_value' => $val,
+                    'setting_group' => 'bursluluk',
+                    'label'         => $label,
+                    'input_type'    => $type,
+                    'is_secret'     => 0,
+                ];
+                $insCols = [];
+                $insVals = [];
+                foreach ($data as $c => $v) {
+                    if (in_array($c, $cols, true)) {
+                        $insCols[] = "`{$c}`";
+                        $insVals[] = $v;
+                    }
+                }
+                if (!empty($insCols)) {
+                    $ph = implode(', ', array_fill(0, count($insCols), '?'));
+                    $mainDb->prepare('INSERT INTO system_settings (' . implode(', ', $insCols) . ") VALUES ({$ph})")->execute($insVals);
+                }
+            }
+        }
     }
 
     private function parseSessionLines(string $raw): array
@@ -2298,6 +2362,7 @@ class BurslulukController extends PanelController
 
         $mainDb         = Database::getInstance()->getConnection();
         $tableReady     = $this->bursApplicationsTableExists($mainDb);
+        $roomsReady     = $tableReady && $this->bursRoomsReady($mainDb);
         $settings       = $this->loadPublicBurslulukSettings($mainDb);
         $activeSessions = $this->parseSessionLines((string) ($settings['sessions'] ?? ''));
 
@@ -2316,11 +2381,26 @@ class BurslulukController extends PanelController
             $f       = $this->buildApplicationsFilterSql($_GET);
             $filters = $f['filters'];
 
-            $stmt = $mainDb->prepare("
-                SELECT * FROM bursluluk_applications
-                WHERE {$f['where']}
-                ORDER BY created_at DESC, id DESC
-            ");
+            if ($roomsReady) {
+                $whereA = str_replace(
+                    ['sinif = ?', 'status = ?', 'seans = ?', 'ad_soyad LIKE ?', 'veli_ad_soyad LIKE ?', 'veli_telefon LIKE ?', 'ogrenci_telefon LIKE ?', 'application_no LIKE ?', 'okul_adi LIKE ?', 'tc_no LIKE ?'],
+                    ['a.sinif = ?', 'a.status = ?', 'a.seans = ?', 'a.ad_soyad LIKE ?', 'a.veli_ad_soyad LIKE ?', 'a.veli_telefon LIKE ?', 'a.ogrenci_telefon LIKE ?', 'a.application_no LIKE ?', 'a.okul_adi LIKE ?', 'a.tc_no LIKE ?'],
+                    $f['where']
+                );
+                $stmt = $mainDb->prepare("
+                    SELECT a.*, r.floor AS room_floor, r.name AS room_name
+                    FROM bursluluk_applications a
+                    LEFT JOIN bursluluk_rooms r ON r.id = a.room_id
+                    WHERE {$whereA}
+                    ORDER BY a.created_at DESC, a.id DESC
+                ");
+            } else {
+                $stmt = $mainDb->prepare("
+                    SELECT * FROM bursluluk_applications
+                    WHERE {$f['where']}
+                    ORDER BY created_at DESC, id DESC
+                ");
+            }
             $stmt->execute($f['params']);
             $applications = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -2376,6 +2456,7 @@ class BurslulukController extends PanelController
             'is_burs_admin'  => $this->isBursAdmin(),
             'can_modify'     => $this->canModifyInterview(),
             'tableReady'     => $tableReady,
+            'roomsReady'     => $roomsReady,
             'settings'       => $settings,
             'activeSessions' => $activeSessions,
             'sessionCounts'  => $sessionCounts,
@@ -2398,14 +2479,34 @@ class BurslulukController extends PanelController
             $this->redirect('/panel/bursluluk/basvurular');
         }
 
-        $f    = $this->buildApplicationsFilterSql($_GET);
-        $stmt = $mainDb->prepare("
-            SELECT application_no, ad_soyad, tc_no, sinif, okul_adi, ogrenci_telefon,
-                   veli_ad_soyad, veli_telefon, seans, status, notlar, created_at, updated_at
-            FROM bursluluk_applications
-            WHERE {$f['where']}
-            ORDER BY seans ASC, sinif ASC, ad_soyad ASC
-        ");
+        $f          = $this->buildApplicationsFilterSql($_GET);
+        $roomsReady = $this->bursRoomsReady($mainDb);
+
+        if ($roomsReady) {
+            $whereA = str_replace(
+                ['sinif = ?', 'status = ?', 'seans = ?', 'ad_soyad LIKE ?', 'veli_ad_soyad LIKE ?', 'veli_telefon LIKE ?', 'ogrenci_telefon LIKE ?', 'application_no LIKE ?', 'okul_adi LIKE ?', 'tc_no LIKE ?'],
+                ['a.sinif = ?', 'a.status = ?', 'a.seans = ?', 'a.ad_soyad LIKE ?', 'a.veli_ad_soyad LIKE ?', 'a.veli_telefon LIKE ?', 'a.ogrenci_telefon LIKE ?', 'a.application_no LIKE ?', 'a.okul_adi LIKE ?', 'a.tc_no LIKE ?'],
+                $f['where']
+            );
+            $stmt = $mainDb->prepare("
+                SELECT a.application_no, a.ad_soyad, a.tc_no, a.sinif, a.okul_adi, a.ogrenci_telefon,
+                       a.veli_ad_soyad, a.veli_telefon, a.seans, r.floor AS room_floor, r.name AS room_name, a.seat_no,
+                       a.status, a.notlar, a.created_at, a.updated_at
+                FROM bursluluk_applications a
+                LEFT JOIN bursluluk_rooms r ON r.id = a.room_id
+                WHERE {$whereA}
+                ORDER BY a.seans ASC, r.sort_order ASC, r.name ASC, a.seat_no ASC, a.sinif ASC, a.ad_soyad ASC
+            ");
+        } else {
+            $stmt = $mainDb->prepare("
+                SELECT application_no, ad_soyad, tc_no, sinif, okul_adi, ogrenci_telefon,
+                       veli_ad_soyad, veli_telefon, seans, NULL AS room_floor, NULL AS room_name, NULL AS seat_no,
+                       status, notlar, created_at, updated_at
+                FROM bursluluk_applications
+                WHERE {$f['where']}
+                ORDER BY seans ASC, sinif ASC, ad_soyad ASC
+            ");
+        }
         $stmt->execute($f['params']);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -2418,7 +2519,7 @@ class BurslulukController extends PanelController
         fputcsv($out, [
             'Başvuru No', 'Öğrenci Ad Soyad', 'TC Kimlik No', 'Sınıf', 'Okuduğu Okul',
             'Öğrenci Telefon', 'Veli Ad Soyad', 'Veli Telefon', 'Sınav Günü & Seansı',
-            'Durum', 'Notlar', 'Başvuru Tarihi', 'Son Güncelleme',
+            'Kat', 'Salon', 'Sıra No', 'Durum', 'Notlar', 'Başvuru Tarihi', 'Son Güncelleme',
         ], ';');
 
         foreach ($rows as $r) {
@@ -2432,6 +2533,9 @@ class BurslulukController extends PanelController
                 $r['veli_ad_soyad'],
                 $r['veli_telefon'],
                 $r['seans'],
+                $r['room_floor'],
+                $r['room_name'],
+                $r['seat_no'],
                 $r['status'],
                 $r['notlar'],
                 $r['created_at'],
@@ -2447,14 +2551,23 @@ class BurslulukController extends PanelController
         $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
         CSRF::verifyOrFail();
 
-        $mainDb   = Database::getInstance()->getConnection();
-        $open     = !empty($_POST['bursluluk_applications_open']) ? '1' : '0';
-        $title    = trim((string) ($_POST['bursluluk_exam_title'] ?? ''));
-        $date     = trim((string) ($_POST['bursluluk_exam_date'] ?? ''));
-        $deadline = trim((string) ($_POST['bursluluk_application_deadline'] ?? ''));
-        $seans    = trim((string) ($_POST['bursluluk_exam_sessions'] ?? ''));
-        $note     = trim((string) ($_POST['bursluluk_exam_note'] ?? ''));
+        $mainDb         = Database::getInstance()->getConnection();
+        $open           = !empty($_POST['bursluluk_applications_open']) ? '1' : '0';
+        $roomsPublished = !empty($_POST['bursluluk_rooms_published']) ? '1' : '0';
+        $title          = trim((string) ($_POST['bursluluk_exam_title'] ?? ''));
+        $date           = trim((string) ($_POST['bursluluk_exam_date'] ?? ''));
+        $day1           = trim((string) ($_POST['bursluluk_exam_day1'] ?? ''));
+        $day2           = trim((string) ($_POST['bursluluk_exam_day2'] ?? ''));
+        $deadline       = trim((string) ($_POST['bursluluk_application_deadline'] ?? ''));
+        $seans          = trim((string) ($_POST['bursluluk_exam_sessions'] ?? ''));
+        $note           = trim((string) ($_POST['bursluluk_exam_note'] ?? ''));
 
+        if ($day1 !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $day1)) {
+            $day1 = '';
+        }
+        if ($day2 !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $day2)) {
+            $day2 = '';
+        }
         if ($deadline !== '') {
             $deadline = str_replace('T', ' ', $deadline);
             if (strlen($deadline) === 16) {
@@ -2464,55 +2577,30 @@ class BurslulukController extends PanelController
 
         $items = [
             'bursluluk_applications_open'    => [$open, 'Bursluluk Başvuruları Açık', 'checkbox'],
+            'bursluluk_rooms_published'      => [$roomsPublished, 'Sınav Salonları Duyurusu Yayında', 'checkbox'],
             'bursluluk_exam_title'           => [$title !== '' ? $title : 'Bilge Tercih Ücretsiz Bursluluk Sınavı', 'Bursluluk Sınavı Başlığı', 'text'],
             'bursluluk_exam_date'            => [$date, 'Bursluluk Sınavı Tarih / Bilgilendirme', 'text'],
+            'bursluluk_exam_day1'            => [$day1, 'Bursluluk Sınavı 1. Gün Tarihi', 'text'],
+            'bursluluk_exam_day2'            => [$day2, 'Bursluluk Sınavı 2. Gün Tarihi', 'text'],
             'bursluluk_application_deadline' => [$deadline, 'Son Başvuru ve Seans Değiştirme Tarihi', 'text'],
             'bursluluk_exam_sessions'        => [$seans, 'Sınav Günleri ve Seansları', 'textarea'],
             'bursluluk_exam_note'            => [$note, 'Sınav Giriş Belgesi Notu', 'textarea'],
         ];
 
         try {
-            $cols   = $mainDb->query("SHOW COLUMNS FROM system_settings")->fetchAll(PDO::FETCH_COLUMN);
-            $chk    = $mainDb->prepare("SELECT COUNT(*) FROM system_settings WHERE setting_key = ?");
-            $upd    = $mainDb->prepare("UPDATE system_settings SET setting_value = ? WHERE setting_key = ?");
-
-            foreach ($items as $key => [$val, $label, $type]) {
-                $chk->execute([$key]);
-                if ((int) $chk->fetchColumn() > 0) {
-                    $upd->execute([$val, $key]);
-                } else {
-                    $data = [
-                        'setting_key'   => $key,
-                        'setting_value' => $val,
-                        'setting_group' => 'bursluluk',
-                        'label'         => $label,
-                        'input_type'    => $type,
-                        'is_secret'     => 0,
-                    ];
-                    $insCols = [];
-                    $insVals = [];
-                    foreach ($data as $c => $v) {
-                        if (in_array($c, $cols, true)) {
-                            $insCols[] = "`{$c}`";
-                            $insVals[] = $v;
-                        }
-                    }
-                    if (!empty($insCols)) {
-                        $ph = implode(', ', array_fill(0, count($insCols), '?'));
-                        $mainDb->prepare('INSERT INTO system_settings (' . implode(', ', $insCols) . ") VALUES ({$ph})")->execute($insVals);
-                    }
-                }
-            }
+            $this->upsertSystemSettings($mainDb, $items);
 
             if (class_exists('AuditService')) {
                 AuditService::log('BURSLULUK_SETTINGS_UPDATE', 'bursluluk', 'system_settings', null, null, [
-                    'open'     => $open,
-                    'title'    => $title,
-                    'deadline' => $deadline,
+                    'open'            => $open,
+                    'rooms_published' => $roomsPublished,
+                    'exam_day1'       => $day1,
+                    'exam_day2'       => $day2,
+                    'deadline'        => $deadline,
                 ]);
             }
 
-            $this->flash('success', 'Online bursluluk başvuru ve seans ayarları güncellendi.');
+            $this->flash('success', 'Online bursluluk tarih, seans ve duyuru ayarları güncellendi.');
         } catch (Throwable $e) {
             error_log('saveApplicationSettings error: ' . $e->getMessage());
             $this->flash('error', 'Ayarlar kaydedilirken hata oluştu: ' . $e->getMessage());
@@ -2578,8 +2666,13 @@ class BurslulukController extends PanelController
             $this->redirect('/panel/bursluluk/basvurular');
         }
 
-        $mainDb->prepare("UPDATE bursluluk_applications SET seans = ?, updated_at = NOW() WHERE id = ?")
-            ->execute([mb_substr($newSeans, 0, 120, 'UTF-8'), $id]);
+        if ($this->bursRoomsReady($mainDb)) {
+            $mainDb->prepare("UPDATE bursluluk_applications SET seans = ?, room_id = NULL, seat_no = NULL, updated_at = NOW() WHERE id = ?")
+                ->execute([mb_substr($newSeans, 0, 120, 'UTF-8'), $id]);
+        } else {
+            $mainDb->prepare("UPDATE bursluluk_applications SET seans = ?, updated_at = NOW() WHERE id = ?")
+                ->execute([mb_substr($newSeans, 0, 120, 'UTF-8'), $id]);
+        }
 
         if (class_exists('AuditService')) {
             AuditService::log('BURSLULUK_APP_SESSION', 'bursluluk', 'bursluluk_applications', $id, ['seans' => $app['seans']], ['seans' => $newSeans]);
@@ -2616,6 +2709,485 @@ class BurslulukController extends PanelController
 
         $this->flash('success', $app['ad_soyad'] . ' (' . $app['application_no'] . ') başvurusu silindi.');
         $this->redirect('/panel/bursluluk/basvurular');
+    }
+
+    // ================================================================
+    // 11. SINAV SALONLARI & OTOMATİK RASTGELE DAĞITIM (/panel/bursluluk/salonlar)
+    // ================================================================
+
+    public function rooms(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_read', self::STAFF_ROLES);
+
+        $mainDb         = Database::getInstance()->getConnection();
+        $tableReady     = $this->bursApplicationsTableExists($mainDb);
+        $roomsReady     = $tableReady && $this->bursRoomsReady($mainDb);
+        $settings       = $this->loadPublicBurslulukSettings($mainDb);
+        $activeSessions = $this->parseSessionLines((string) ($settings['sessions'] ?? ''));
+
+        $seansList = $activeSessions;
+        if ($tableReady) {
+            $dbSeans = $mainDb->query("
+                SELECT DISTINCT seans FROM bursluluk_applications
+                WHERE status <> 'iptal' AND seans IS NOT NULL AND seans <> ''
+                ORDER BY seans
+            ")->fetchAll(PDO::FETCH_COLUMN);
+            foreach ($dbSeans as $s) {
+                if (!in_array((string) $s, $seansList, true)) {
+                    $seansList[] = (string) $s;
+                }
+            }
+        }
+
+        $selectedSeans = trim((string) ($_GET['seans'] ?? ''));
+        if ($selectedSeans === '' && !empty($seansList)) {
+            $selectedSeans = $seansList[0];
+        }
+
+        $rooms           = [];
+        $roomStudents    = [];
+        $classSummary    = [];
+        $totalCapacity   = 0;
+        $totalAssigned   = 0;
+        $totalUnassigned = 0;
+        $sinifList       = ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM'];
+
+        foreach ($sinifList as $snf) {
+            $classSummary[$snf] = ['total' => 0, 'assigned' => 0, 'unassigned' => 0];
+        }
+
+        if ($roomsReady) {
+            $rooms = $mainDb->query("
+                SELECT * FROM bursluluk_rooms
+                ORDER BY is_active DESC, sort_order ASC, floor ASC, name ASC
+            ")->fetchAll(PDO::FETCH_ASSOC);
+
+            foreach ($rooms as $r) {
+                if ((int) $r['is_active'] === 1) {
+                    $totalCapacity += (int) $r['capacity'];
+                }
+            }
+
+            if ($selectedSeans !== '') {
+                $cStmt = $mainDb->prepare("
+                    SELECT sinif,
+                           COUNT(*) AS total_cnt,
+                           SUM(CASE WHEN room_id IS NOT NULL THEN 1 ELSE 0 END) AS assigned_cnt
+                    FROM bursluluk_applications
+                    WHERE seans = ? AND status <> 'iptal'
+                    GROUP BY sinif
+                ");
+                $cStmt->execute([$selectedSeans]);
+                foreach ($cStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                    $snf  = (string) $row['sinif'];
+                    $tot  = (int) $row['total_cnt'];
+                    $asgn = (int) $row['assigned_cnt'];
+                    $un   = $tot - $asgn;
+                    $classSummary[$snf] = ['total' => $tot, 'assigned' => $asgn, 'unassigned' => $un];
+                    $totalAssigned   += $asgn;
+                    $totalUnassigned += $un;
+                }
+
+                $aStmt = $mainDb->prepare("
+                    SELECT id, application_no, ad_soyad, tc_no, sinif, okul_adi, veli_telefon, room_id, seat_no
+                    FROM bursluluk_applications
+                    WHERE seans = ? AND status <> 'iptal' AND room_id IS NOT NULL
+                    ORDER BY room_id ASC, seat_no ASC, ad_soyad ASC
+                ");
+                $aStmt->execute([$selectedSeans]);
+                foreach ($aStmt->fetchAll(PDO::FETCH_ASSOC) as $stRow) {
+                    $rid = (int) $stRow['room_id'];
+                    $roomStudents[$rid][] = $stRow;
+                }
+            }
+        }
+
+        $this->view('bursluluk/rooms', [
+            'page_title'      => 'Bursluluk — Sınav Salonları & Dağıtım',
+            'extra_css'       => $this->extraCss(),
+            'burs_tab'        => 'rooms',
+            'is_burs_admin'   => $this->isBursAdmin(),
+            'tableReady'      => $tableReady,
+            'roomsReady'      => $roomsReady,
+            'settings'        => $settings,
+            'seansList'       => $seansList,
+            'selectedSeans'   => $selectedSeans,
+            'rooms'           => $rooms,
+            'roomStudents'    => $roomStudents,
+            'classSummary'    => $classSummary,
+            'sinifList'       => $sinifList,
+            'totalCapacity'   => $totalCapacity,
+            'totalAssigned'   => $totalAssigned,
+            'totalUnassigned' => $totalUnassigned,
+        ]);
+    }
+
+    public function storeRoom(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
+        CSRF::verifyOrFail();
+
+        $mainDb   = Database::getInstance()->getConnection();
+        $floor    = trim((string) ($_POST['floor'] ?? ''));
+        $name     = trim((string) ($_POST['name'] ?? ''));
+        $capacity = max(1, min(500, (int) ($_POST['capacity'] ?? 20)));
+        $notes    = trim((string) ($_POST['notes'] ?? ''));
+        $seans    = trim((string) ($_POST['return_seans'] ?? ''));
+
+        if ($floor === '' || $name === '') {
+            $this->flash('error', 'Kat ve Salon adı zorunludur.');
+            $this->redirect('/panel/bursluluk/salonlar' . ($seans !== '' ? '?seans=' . urlencode($seans) : ''));
+        }
+
+        $maxOrder = (int) $mainDb->query("SELECT COALESCE(MAX(sort_order), 0) FROM bursluluk_rooms")->fetchColumn();
+        $mainDb->prepare("
+            INSERT INTO bursluluk_rooms (floor, name, capacity, sort_order, notes, is_active)
+            VALUES (?, ?, ?, ?, ?, 1)
+        ")->execute([
+            mb_substr($floor, 0, 60, 'UTF-8'),
+            mb_substr($name, 0, 100, 'UTF-8'),
+            $capacity,
+            $maxOrder + 1,
+            $notes !== '' ? mb_substr($notes, 0, 255, 'UTF-8') : null,
+        ]);
+
+        if (class_exists('AuditService')) {
+            AuditService::log('BURSLULUK_ROOM_CREATE', 'bursluluk', 'bursluluk_rooms', (int) $mainDb->lastInsertId(), null, [
+                'floor' => $floor, 'name' => $name, 'capacity' => $capacity,
+            ]);
+        }
+
+        $this->flash('success', "{$floor} — {$name} ({$capacity} sıra) salonu eklendi.");
+        $this->redirect('/panel/bursluluk/salonlar' . ($seans !== '' ? '?seans=' . urlencode($seans) : ''));
+    }
+
+    public function updateRoom(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
+        CSRF::verifyOrFail();
+
+        $id       = (int) ($params['id'] ?? 0);
+        $mainDb   = Database::getInstance()->getConnection();
+        $floor    = trim((string) ($_POST['floor'] ?? ''));
+        $name     = trim((string) ($_POST['name'] ?? ''));
+        $capacity = max(1, min(500, (int) ($_POST['capacity'] ?? 20)));
+        $notes    = trim((string) ($_POST['notes'] ?? ''));
+        $isActive = !empty($_POST['is_active']) ? 1 : 0;
+        $seans    = trim((string) ($_POST['return_seans'] ?? ''));
+
+        if ($id <= 0 || $floor === '' || $name === '') {
+            $this->flash('error', 'Geçersiz salon bilgisi.');
+            $this->redirect('/panel/bursluluk/salonlar' . ($seans !== '' ? '?seans=' . urlencode($seans) : ''));
+        }
+
+        $mainDb->prepare("
+            UPDATE bursluluk_rooms
+            SET floor = ?, name = ?, capacity = ?, notes = ?, is_active = ?
+            WHERE id = ?
+        ")->execute([
+            mb_substr($floor, 0, 60, 'UTF-8'),
+            mb_substr($name, 0, 100, 'UTF-8'),
+            $capacity,
+            $notes !== '' ? mb_substr($notes, 0, 255, 'UTF-8') : null,
+            $isActive,
+            $id,
+        ]);
+
+        if (class_exists('AuditService')) {
+            AuditService::log('BURSLULUK_ROOM_UPDATE', 'bursluluk', 'bursluluk_rooms', $id, null, [
+                'floor' => $floor, 'name' => $name, 'capacity' => $capacity, 'is_active' => $isActive,
+            ]);
+        }
+
+        $this->flash('success', "{$floor} — {$name} güncellendi.");
+        $this->redirect('/panel/bursluluk/salonlar' . ($seans !== '' ? '?seans=' . urlencode($seans) : ''));
+    }
+
+    public function deleteRoom(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_delete', self::ADMIN_ROLES);
+        CSRF::verifyOrFail();
+
+        $id     = (int) ($params['id'] ?? 0);
+        $seans  = trim((string) ($_POST['return_seans'] ?? ''));
+        $mainDb = Database::getInstance()->getConnection();
+
+        if ($id <= 0) {
+            $this->redirect('/panel/bursluluk/salonlar');
+        }
+
+        $mainDb->prepare("UPDATE bursluluk_applications SET room_id = NULL, seat_no = NULL WHERE room_id = ?")->execute([$id]);
+        $mainDb->prepare("DELETE FROM bursluluk_rooms WHERE id = ?")->execute([$id]);
+
+        if (class_exists('AuditService')) {
+            AuditService::log('BURSLULUK_ROOM_DELETE', 'bursluluk', 'bursluluk_rooms', $id, null, null);
+        }
+
+        $this->flash('success', 'Salon silindi ve o salondaki atamalar sıfırlandı.');
+        $this->redirect('/panel/bursluluk/salonlar' . ($seans !== '' ? '?seans=' . urlencode($seans) : ''));
+    }
+
+    public function autoAssignRooms(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
+        CSRF::verifyOrFail();
+
+        $mainDb = Database::getInstance()->getConnection();
+        $seans  = trim((string) ($_POST['seans'] ?? ''));
+        $mode   = trim((string) ($_POST['mode'] ?? 'only_unassigned'));
+        $rawSiniflar = $_POST['sinifler'] ?? [];
+        $rawRoomIds  = $_POST['room_ids'] ?? [];
+
+        $allowedSiniflar = ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM'];
+        $sinifler = array_values(array_intersect(
+            $allowedSiniflar,
+            is_array($rawSiniflar) ? array_map('strval', $rawSiniflar) : [$rawSiniflar]
+        ));
+        $roomIds = array_values(array_filter(
+            array_map('intval', is_array($rawRoomIds) ? $rawRoomIds : []),
+            fn($v) => $v > 0
+        ));
+
+        $retUrl = '/panel/bursluluk/salonlar' . ($seans !== '' ? '?seans=' . urlencode($seans) : '');
+
+        if (!$this->bursRoomsReady($mainDb)) {
+            $this->flash('error', 'Sınav salonu tablosu hazır değil. Önce Migrasyon Merkezi → Kart 8 çalıştırılmalıdır.');
+            $this->redirect($retUrl);
+        }
+        if ($seans === '') {
+            $this->flash('error', 'Lütfen dağıtım yapılacak sınav seansını seçin.');
+            $this->redirect($retUrl);
+        }
+        if (empty($sinifler)) {
+            $this->flash('error', 'Lütfen en az bir sınıf düzeyi seçin.');
+            $this->redirect($retUrl);
+        }
+        if (empty($roomIds)) {
+            $this->flash('error', 'Lütfen dağıtım yapılacak en az bir sınav salonu seçin.');
+            $this->redirect($retUrl);
+        }
+
+        try {
+            $mainDb->beginTransaction();
+
+            // 1. Seçili sınıfların eski atamalarını sıfırlama modu seçildiyse temizle
+            $sinifPh = implode(',', array_fill(0, count($sinifler), '?'));
+            if ($mode === 'reset_scope') {
+                $clrSql = "UPDATE bursluluk_applications SET room_id = NULL, seat_no = NULL WHERE seans = ? AND sinif IN ({$sinifPh}) AND status <> 'iptal'";
+                $mainDb->prepare($clrSql)->execute(array_merge([$seans], $sinifler));
+            }
+
+            // 2. Dağıtılacak (atanmamış) öğrencileri çek
+            $appSql = "
+                SELECT id, ad_soyad, sinif
+                FROM bursluluk_applications
+                WHERE seans = ? AND sinif IN ({$sinifPh}) AND status <> 'iptal' AND room_id IS NULL
+            ";
+            $appStmt = $mainDb->prepare($appSql);
+            $appStmt->execute(array_merge([$seans], $sinifler));
+            $candidates = $appStmt->fetchAll(PDO::FETCH_ASSOC);
+
+            if (empty($candidates)) {
+                $mainDb->rollBack();
+                $this->flash('info', 'Seçili seans ve sınıflarda dağıtılmayı bekleyen (salonsuz) aktif başvuru bulunmuyor.');
+                $this->redirect($retUrl);
+            }
+
+            // 3. Kriptografik güvenli Fisher-Yates rastgele karıştırma
+            $cnt = count($candidates);
+            for ($i = $cnt - 1; $i > 0; $i--) {
+                $j = random_int(0, $i);
+                [$candidates[$i], $candidates[$j]] = [$candidates[$j], $candidates[$i]];
+            }
+
+            // 4. Seçili aktif salonları çek
+            $roomPh = implode(',', array_fill(0, count($roomIds), '?'));
+            $rStmt  = $mainDb->prepare("
+                SELECT id, floor, name, capacity
+                FROM bursluluk_rooms
+                WHERE id IN ({$roomPh}) AND is_active = 1
+                ORDER BY sort_order ASC, floor ASC, name ASC
+            ");
+            $rStmt->execute($roomIds);
+            $targetRooms = $rStmt->fetchAll(PDO::FETCH_ASSOC);
+
+            if (empty($targetRooms)) {
+                $mainDb->rollBack();
+                $this->flash('error', 'Seçilen salonlardan hiçbiri aktif değil.');
+                $this->redirect($retUrl);
+            }
+
+            // 5. Her hedef salondaki boş koltuk havuzunu oluştur
+            $occStmt = $mainDb->prepare("
+                SELECT seat_no FROM bursluluk_applications
+                WHERE seans = ? AND room_id = ? AND status <> 'iptal' AND seat_no IS NOT NULL
+            ");
+            $freeSlots = [];
+            foreach ($targetRooms as $rm) {
+                $rid = (int) $rm['id'];
+                $cap = (int) $rm['capacity'];
+                $occStmt->execute([$seans, $rid]);
+                $taken = array_flip(array_map('intval', $occStmt->fetchAll(PDO::FETCH_COLUMN)));
+                for ($seat = 1; $seat <= $cap; $seat++) {
+                    if (!isset($taken[$seat])) {
+                        $freeSlots[] = ['room_id' => $rid, 'seat_no' => $seat];
+                    }
+                }
+            }
+
+            // 6. Karıştırılmış öğrencileri boş koltuklara yerleştir
+            $updStmt   = $mainDb->prepare("UPDATE bursluluk_applications SET room_id = ?, seat_no = ? WHERE id = ?");
+            $assigned  = 0;
+            $overflow  = 0;
+            $usedRooms = [];
+
+            foreach ($candidates as $idx => $cand) {
+                if (!isset($freeSlots[$idx])) {
+                    $overflow++;
+                    continue;
+                }
+                $slot = $freeSlots[$idx];
+                $updStmt->execute([$slot['room_id'], $slot['seat_no'], (int) $cand['id']]);
+                $usedRooms[$slot['room_id']] = true;
+                $assigned++;
+            }
+
+            $mainDb->commit();
+
+            if (class_exists('AuditService')) {
+                AuditService::log('BURSLULUK_ROOM_AUTOASSIGN', 'bursluluk', 'bursluluk_applications', null, null, [
+                    'seans'      => $seans,
+                    'sinifler'   => $sinifler,
+                    'mode'       => $mode,
+                    'assigned'   => $assigned,
+                    'overflow'   => $overflow,
+                    'room_count' => count($usedRooms),
+                ]);
+            }
+
+            $sinifText = implode(', ', $sinifler);
+            if ($overflow > 0) {
+                $this->flash('warning', "{$assigned} öğrenci ({$sinifText}) " . count($usedRooms) . " salona rastgele dağıtıldı; ancak {$overflow} öğrenci için boş sıra kalmadı! Lütfen yeni salon ekleyin veya sıra kapasitesini artırın.");
+            } else {
+                $this->flash('success', "{$assigned} öğrenci ({$sinifText}) " . count($usedRooms) . " salona rastgele dağıtıldı.");
+            }
+        } catch (Throwable $e) {
+            if ($mainDb->inTransaction()) {
+                $mainDb->rollBack();
+            }
+            error_log('autoAssignRooms error: ' . $e->getMessage());
+            $this->flash('error', 'Otomatik dağıtım sırasında hata oluştu: ' . $e->getMessage());
+        }
+
+        $this->redirect($retUrl);
+    }
+
+    public function clearRoomAssignments(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
+        CSRF::verifyOrFail();
+
+        $mainDb = Database::getInstance()->getConnection();
+        $seans  = trim((string) ($_POST['seans'] ?? ''));
+        $roomId = (int) ($_POST['room_id'] ?? 0);
+        $retUrl = '/panel/bursluluk/salonlar' . ($seans !== '' ? '?seans=' . urlencode($seans) : '');
+
+        if (!$this->bursRoomsReady($mainDb) || $seans === '') {
+            $this->redirect($retUrl);
+        }
+
+        if ($roomId > 0) {
+            $st = $mainDb->prepare("UPDATE bursluluk_applications SET room_id = NULL, seat_no = NULL WHERE seans = ? AND room_id = ?");
+            $st->execute([$seans, $roomId]);
+            $cnt = $st->rowCount();
+            $this->flash('info', "Seçili salondaki {$cnt} öğrencinin ataması temizlendi.");
+        } else {
+            $st = $mainDb->prepare("UPDATE bursluluk_applications SET room_id = NULL, seat_no = NULL WHERE seans = ?");
+            $st->execute([$seans]);
+            $cnt = $st->rowCount();
+            $this->flash('info', "Bu seanstaki tüm ({$cnt}) salon atamaları sıfırlandı.");
+        }
+
+        if (class_exists('AuditService')) {
+            AuditService::log('BURSLULUK_ROOM_CLEAR', 'bursluluk', 'bursluluk_applications', $roomId ?: null, null, [
+                'seans' => $seans, 'cleared' => $cnt,
+            ]);
+        }
+
+        $this->redirect($retUrl);
+    }
+
+    public function toggleRoomsPublish(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
+        CSRF::verifyOrFail();
+
+        $mainDb = Database::getInstance()->getConnection();
+        $pub    = ((string) ($_POST['publish'] ?? '0') === '1') ? '1' : '0';
+        $seans  = trim((string) ($_POST['return_seans'] ?? ''));
+
+        $this->upsertSystemSettings($mainDb, [
+            'bursluluk_rooms_published' => [$pub, 'Sınav Salonları Duyurusu Yayında', 'checkbox'],
+        ]);
+
+        if (class_exists('AuditService')) {
+            AuditService::log('BURSLULUK_ROOMS_PUBLISH', 'bursluluk', 'system_settings', null, null, ['published' => $pub]);
+        }
+
+        if ($pub === '1') {
+            $this->flash('success', 'Sınav salonları YAYINA ALINDI! Öğrenciler artık bilgetercih.com/bursluluk üzerinden Kat, Salon ve Sıra numaralarını görebilir.');
+        } else {
+            $this->flash('info', 'Sınav salonu duyurusu gizlendi (taslak mod).');
+        }
+
+        $this->redirect('/panel/bursluluk/salonlar' . ($seans !== '' ? '?seans=' . urlencode($seans) : ''));
+    }
+
+    public function printRoomList(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_read', self::STAFF_ROLES);
+
+        $id     = (int) ($params['id'] ?? 0);
+        $seans  = trim((string) ($_GET['seans'] ?? ''));
+        $mainDb = Database::getInstance()->getConnection();
+
+        if (!$this->bursRoomsReady($mainDb) || $id <= 0) {
+            $this->flash('error', 'Salon bulunamadı.');
+            $this->redirect('/panel/bursluluk/salonlar');
+        }
+
+        $rStmt = $mainDb->prepare("SELECT * FROM bursluluk_rooms WHERE id = ? LIMIT 1");
+        $rStmt->execute([$id]);
+        $room = $rStmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$room) {
+            $this->flash('error', 'Salon bulunamadı.');
+            $this->redirect('/panel/bursluluk/salonlar');
+        }
+
+        $settings = $this->loadPublicBurslulukSettings($mainDb);
+        $sql      = "SELECT * FROM bursluluk_applications WHERE room_id = ? AND status <> 'iptal'";
+        $qParams  = [$id];
+        if ($seans !== '') {
+            $sql .= " AND seans = ?";
+            $qParams[] = $seans;
+        }
+        $sql .= " ORDER BY seat_no ASC, ad_soyad ASC";
+
+        $aStmt = $mainDb->prepare($sql);
+        $aStmt->execute($qParams);
+        $students = $aStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $this->view('bursluluk/room_print', [
+            'page_title'    => 'Salon Kapı Listesi — ' . $room['floor'] . ' / ' . $room['name'],
+            'extra_css'     => $this->extraCss(),
+            'burs_tab'      => 'rooms',
+            'is_burs_admin' => $this->isBursAdmin(),
+            'room'          => $room,
+            'seans'         => $seans,
+            'settings'      => $settings,
+            'students'      => $students,
+        ]);
     }
 
     // PRIVATE HELPERS (XLSX Reader)

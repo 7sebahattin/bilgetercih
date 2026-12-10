@@ -11,14 +11,17 @@ $successMsg    = $data['successMsg'] ?? null;
 $old           = $data['old'] ?? [];
 $cardApp       = $data['cardApp'] ?? null;
 $isDuplicate   = !empty($data['isDuplicate']);
+$fromQrScan    = !empty($data['fromQrScan']);
 $lookupResults = $data['lookupResults'] ?? null;
 $lookupQuery   = (string) ($data['lookupQuery'] ?? '');
 
 $examTitle        = (string) ($settings['title'] ?? 'Bilge Tercih Ücretsiz Bursluluk Sınavı');
 $examDate         = (string) ($settings['date'] ?? '');
+$examDatesLabel   = (string) ($settings['exam_dates_label'] ?? '');
 $deadlineTs       = $settings['deadline_ts'] ?? null;
 $isDeadlinePassed = !empty($settings['is_deadline_passed']);
 $canApply         = !empty($settings['can_apply']);
+$roomsPublished   = !empty($settings['rooms_published']);
 $sessions         = is_array($settings['sessions'] ?? null) ? $settings['sessions'] : [];
 $examNote         = (string) ($settings['note'] ?? '');
 
@@ -431,6 +434,45 @@ $statusBadge = static function (string $status): array {
         font-size: 1.08rem;
         letter-spacing: 0.8px;
     }
+    .btb-ticket-qr-wrap {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 20px;
+        flex-wrap: wrap;
+    }
+    .btb-ticket-info-col {
+        flex: 1;
+        min-width: 260px;
+    }
+    .btb-qr-box {
+        width: 138px;
+        flex-shrink: 0;
+        background: #ffffff;
+        border: 1.5px solid #cbd5e1;
+        border-radius: 14px;
+        padding: 10px;
+        text-align: center;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+    }
+    .btb-qr-box svg {
+        display: block;
+        width: 116px;
+        height: 116px;
+        margin: 0 auto 6px;
+    }
+    .btb-qr-code-txt {
+        font-size: 0.72rem;
+        font-weight: 900;
+        color: #1A2B4C;
+        letter-spacing: 0.5px;
+    }
+    .btb-qr-caption {
+        font-size: 0.67rem;
+        color: #64748b;
+        line-height: 1.25;
+        margin-top: 2px;
+    }
     .btb-ticket-body {
         padding: 22px 24px;
     }
@@ -515,6 +557,9 @@ $statusBadge = static function (string $status): array {
         .btb-card-body {
             padding: 18px;
         }
+        .btb-qr-box {
+            margin: 0 auto;
+        }
     }
 
     @media print {
@@ -561,15 +606,25 @@ $statusBadge = static function (string $status): array {
             <?= htmlspecialchars($examDate) ?>
         </p>
         <div class="btb-pills">
+            <?php if ($examDatesLabel !== ''): ?>
+                <span class="btb-pill btb-pill-warn">📅 Sınav Tarihleri: <?= htmlspecialchars($examDatesLabel) ?></span>
+            <?php endif; ?>
             <span class="btb-pill">🏆 %100'e Varan Eğitim Bursu</span>
-            <span class="btb-pill">🗓️ 2 Gün &bull; <?= count($sessions) ?> Seans Seçeneği</span>
-            <span class="btb-pill">🔄 Başvuru Süresince Seans Değişikliği</span>
+            <span class="btb-pill">🗓️ <?= count($sessions) ?> Seans Seçeneği</span>
             <?php if ($deadlineTs): ?>
                 <span class="btb-pill btb-pill-warn">
                     ⏳ Son Başvuru: <?= date('d.m.Y H:i', (int) $deadlineTs) ?>
                 </span>
             <?php endif; ?>
         </div>
+        <?php if ($roomsPublished): ?>
+            <div style="margin-top:18px">
+                <button type="button" onclick="btbSwitchTab('sorgula'); document.getElementById('f_lookup') && document.getElementById('f_lookup').focus();"
+                        class="btb-btn" style="background:#F4C430;color:#1A2B4C;box-shadow:0 6px 20px rgba(244,196,48,.45)">
+                    📢 Sınav Salonları Açıklandı! Sınav Yerinizi &amp; Sıra Numaranızı Sorgulayın →
+                </button>
+            </div>
+        <?php endif; ?>
     </div>
 </section>
 
@@ -591,10 +646,21 @@ $statusBadge = static function (string $status): array {
     <?php else: ?>
 
         <?php
-        $renderTicket = static function (array $app) use ($b, $examTitle, $examNote, $sinifLabel, $statusBadge, $sessions, $canApply, $csrfToken, $deadlineTs): void {
+        $renderTicket = static function (array $app) use ($b, $examTitle, $examNote, $sinifLabel, $statusBadge, $sessions, $canApply, $roomsPublished, $csrfToken, $deadlineTs): void {
             [$stLabel, $stColor, $stBg] = $statusBadge((string) ($app['status'] ?? 'yeni'));
             $appNo    = (string) ($app['application_no'] ?? '');
             $curSeans = (string) ($app['seans'] ?? '');
+            $scheme   = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://';
+            $host     = $_SERVER['HTTP_HOST'] ?? 'bilgetercih.com';
+            $qrTarget = $scheme . $host . $b . '/bursluluk?kod=' . rawurlencode($appNo);
+            $qrSvg    = '';
+            if (class_exists('QrCodeSvg') && $appNo !== '') {
+                try {
+                    $qrSvg = QrCodeSvg::render($qrTarget, 116, '#0f172a', '#ffffff');
+                } catch (Throwable $ignore) {
+                    $qrSvg = '';
+                }
+            }
             $waText   = rawurlencode(
                 "Merhaba, Bilge Tercih Bursluluk Sınavı başvurum hakkında bilgi almak istiyorum.\n"
                 . "Başvuru No: " . $appNo . "\n"
@@ -630,6 +696,8 @@ $statusBadge = static function (string $status): array {
                             <?= htmlspecialchars($stLabel) ?>
                         </span>
                     </div>
+                    <div class="btb-ticket-qr-wrap">
+                        <div class="btb-ticket-info-col">
                     <table class="btb-ticket-table">
                         <tr>
                             <td>Öğrenci Adı Soyadı</td>
@@ -655,6 +723,31 @@ $statusBadge = static function (string $status): array {
                             <td>Seçilen Sınav Günü &amp; Seansı</td>
                             <td style="color:#8B1538;font-size:1.02rem"><?= htmlspecialchars($curSeans) ?></td>
                         </tr>
+                        <?php if ($roomsPublished && !empty($app['room_name'])): ?>
+                        <tr>
+                            <td>Sınav Salonu &amp; Sıra No</td>
+                            <td>
+                                <div style="display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center">
+                                    <span style="background:#1A2B4C;color:#F4C430;padding:4px 11px;border-radius:8px;font-weight:900">
+                                        📍 <?= htmlspecialchars((string) ($app['room_floor'] ?? '')) ?>
+                                    </span>
+                                    <span style="background:#8B1538;color:#fff;padding:4px 11px;border-radius:8px;font-weight:900">
+                                        🏫 <?= htmlspecialchars((string) $app['room_name']) ?>
+                                    </span>
+                                    <span style="background:#F4C430;color:#1A2B4C;padding:4px 11px;border-radius:8px;font-weight:900">
+                                        💺 Sıra No: #<?= (int) ($app['seat_no'] ?? 0) ?>
+                                    </span>
+                                </div>
+                            </td>
+                        </tr>
+                        <?php else: ?>
+                        <tr>
+                            <td>Sınav Salonu &amp; Sıra No</td>
+                            <td style="color:#64748b;font-weight:600;font-size:0.9rem">
+                                Başvurular tamamlandıktan sonra bu ekran üzerinden duyurulacaktır.
+                            </td>
+                        </tr>
+                        <?php endif; ?>
                         <tr>
                             <td>Veli Adı Soyadı</td>
                             <td><?= htmlspecialchars((string) ($app['veli_ad_soyad'] ?? '')) ?></td>
@@ -668,6 +761,15 @@ $statusBadge = static function (string $status): array {
                             <td>Bilge Tercih Eğitim Kurumu — Aşağı Pazarcı Mah. 1003. Sk. No:11 Manavgat / Antalya</td>
                         </tr>
                     </table>
+                        </div>
+                        <?php if ($qrSvg !== ''): ?>
+                        <div class="btb-qr-box">
+                            <?= $qrSvg ?>
+                            <div class="btb-qr-code-txt"><?= htmlspecialchars($appNo) ?></div>
+                            <div class="btb-qr-caption">Karekodu okutarak belge &amp; salon bilgisini doğrulayın</div>
+                        </div>
+                        <?php endif; ?>
+                    </div>
                     <?php if ($examNote !== ''): ?>
                         <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:11px 14px;font-size:0.86rem;color:#92400e">
                             <strong>📌 Hatırlatma:</strong> <?= htmlspecialchars($examNote) ?>
@@ -752,8 +854,10 @@ $statusBadge = static function (string $status): array {
 
         <?php if ($cardApp): ?>
             <?php if (!$successMsg): ?>
-            <div class="btb-alert <?= $isDuplicate ? 'btb-alert-info' : 'btb-alert-success' ?> btb-no-print" style="max-width:820px;margin:0 auto 18px">
-                <?php if ($isDuplicate): ?>
+            <div class="btb-alert <?= ($isDuplicate || $fromQrScan) ? 'btb-alert-info' : 'btb-alert-success' ?> btb-no-print" style="max-width:820px;margin:0 auto 18px">
+                <?php if ($fromQrScan): ?>
+                    <strong>📱 Karekod Doğrulaması Başarılı:</strong> Belge numarasına ait güncel Sınav Giriş Belgesi ve salon bilgisi aşağıda görüntülenmektedir.
+                <?php elseif ($isDuplicate): ?>
                     <strong>ℹ️ Kayıtlı Başvurunuz Bulundu:</strong> Bu TC Kimlik Numarası ile daha önce oluşturulmuş aktif başvurunuz aşağıda görüntülenmektedir. Dilerseniz tekrar bilgi girmeden sınav gün ve seansınızı aşağıdan değiştirebilirsiniz.
                 <?php else: ?>
                     <strong>🎉 Başvurunuz Başarıyla Alındı!</strong> Aşağıdaki <strong>Sınav Giriş Belgesini</strong> yazdırabilir veya ekran görüntüsü olarak saklayabilirsiniz.
@@ -1002,7 +1106,7 @@ $statusBadge = static function (string $status): array {
                         <div class="btb-fg">
                             <label for="f_lookup">TC Kimlik No, Başvuru No (BTB-...) veya Veli / Öğrenci Telefonu</label>
                             <input type="text" id="f_lookup" name="lookup_query" required
-                                   placeholder="Örn: 12345678901, BTB-2026-0001 veya 0553 123 45 67"
+                                   placeholder="Örn: 12345678901, BTB-26-7K4M9P veya 0553 123 45 67"
                                    value="<?= htmlspecialchars($lookupQuery) ?>">
                         </div>
                         <button type="submit" class="btb-btn btb-btn-navy" style="width:100%">
