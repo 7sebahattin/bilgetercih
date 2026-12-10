@@ -340,15 +340,12 @@ $runSection(2, 'Güvenlik & CSRF Denetimi', function (): array {
 
     // 2.4 AdminController.php yönetici yetki yükseltme (privilege escalation) korumaları
     $adminSrc = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/AdminController.php');
-    if (!str_contains($adminSrc, "in_array(\$targetUser['role_name'], ['admin', 'yonetici'], true)")
-        && !str_contains($adminSrc, "in_array(\$user['role_name'], ['admin', 'yonetici'], true)")) {
-        $errors[] = 'AdminController.php içinde yonetici→admin/yonetici yetki düzenleme engeli eksik!';
+    // v14: tüm yetkiyi yalnızca Süper Admin verir (yonetici devri kaldırıldı) → uçlar role:admin ile sınırlı
+    if (substr_count($adminSrc, "Auth::requireRole('admin'); // Tüm yetkileri yalnızca Süper Admin verir") < 2) {
+        $errors[] = 'AdminController.php: userPermissionsJson/saveUserPermissions yalnızca Süper Admin (requireRole admin) olmalı!';
     }
-    if (!str_contains($adminSrc, '!Auth::can($slug)')) {
-        $errors[] = 'AdminController.php içinde sahip olunmayan yetkiyi başkasına verme engeli (!Auth::can) eksik!';
-    }
-    if (!str_contains($adminSrc, 'Kendi yetkilerinizi düzenleyemezsiniz')) {
-        $errors[] = 'AdminController.php içinde kendi yetkilerini düzenleme engeli eksik!';
+    if (!str_contains($adminSrc, 'Süper Admin zaten tüm yetkilere sahiptir')) {
+        $errors[] = 'AdminController.php: Süper Admin hedefine yetki atama engeli eksik!';
     }
 
     // 2.5 Tüm POST/PUT/DELETE controller metodlarında statik CSRF::verifyOrFail taraması
@@ -421,7 +418,6 @@ $runSection(3, '4+1 Portal & AuditService Birim Testleri', function (): array {
         ['admin',       null,            Portal::SUPER_ADMIN],
         ['yonetici',    null,            Portal::IDARECI],
         ['muhasebe',    null,            Portal::IDARECI],
-        ['ortak',       null,            Portal::IDARECI],
         ['rehberlik',   null,            Portal::IDARECI],
         ['kurucu',      null,            Portal::IDARECI],
         ['sube_muduru', null,            Portal::IDARECI],
@@ -440,11 +436,10 @@ $runSection(3, '4+1 Portal & AuditService Birim Testleri', function (): array {
 
     // 3.3 Portal::defaultDashboard()
     $dashboardCases = [
-        ['admin',       null,             '/panel/admin'],
+        ['admin',       null,             '/panel/super-admin'],
         ['yonetici',    null,             '/panel/yonetici'],
         ['muhasebe',    null,             '/panel/muhasebe'],
-        ['ortak',       null,             '/panel/ortak'],
-        ['kurucu',      null,             '/panel/ortak'],
+        ['kurucu',      null,             '/panel/kurucu'],
         ['rehberlik',   null,             '/panel/rehberlik'],
         ['ogretmen',    null,             '/panel/ogretmen'],
         ['ogrenci',     null,             '/panel/ogrenci-panel'],
@@ -579,8 +574,8 @@ $runSection(5, 'Navigasyon & 4+1 Ekran Görünüm Testleri', function (): array 
     $errors = [];
 
     $testRoles = [
-        'admin', 'yonetici', 'muhasebe', 'ortak', 'rehberlik', 'ogretmen', 'ogrenci', 'veli',
-        'kurucu', 'sube_muduru',
+        'admin', 'yonetici', 'muhasebe', 'kurucu', 'rehberlik', 'ogretmen', 'ogrenci', 'veli',
+        'sube_muduru',
     ];
 
     $origSession = $_SESSION ?? null;
@@ -588,7 +583,7 @@ $runSection(5, 'Navigasyon & 4+1 Ekran Görünüm Testleri', function (): array 
     // 5.1 Oturumsuz (minimum yetki) ve tam yetkili (admin session simülasyonu, DB'siz) modda kontrol
     foreach ([false, true] as $fullPermMode) {
         if ($fullPermMode) {
-            $_SESSION = ['auth' => ['id' => 1, 'role_name' => 'admin']];
+            $_SESSION = ['auth' => ['id' => 1, 'role_name' => 'admin', 'checked_at' => time()]];
         } else {
             $_SESSION = [];
         }
@@ -648,11 +643,11 @@ $runSection(5, 'Navigasyon & 4+1 Ekran Görünüm Testleri', function (): array 
 
     // 5.2 Temel 4+1 view klasörleri ve dosyaları
     $requiredViews = [
-        'super_admin' => ['_nav', 'index', 'health', 'migrations', 'migrations_applied', 'backups', 'trash', 'sessions'],
+        'super_admin' => ['_nav', 'index', 'health', 'logs', 'migrations', 'migrations_applied', 'backups', 'trash', 'sessions'],
         'bursluluk'   => ['_subnav', 'db_error', 'index', 'applications', 'rooms', 'room_print', 'search', 'student_view', 'reports', 'students', 'student_edit', 'import', 'classes', 'convert_form'],
         'ogrenci'     => ['dashboard', 'attendance', 'my_class', 'guidance', 'grades'],
         'veli'        => ['_child_switcher', 'dashboard', 'student', 'schedule', 'attendance', 'guidance', 'finance'],
-        'ortak'       => ['dashboard', 'financials', 'statistics'],
+        'kurucu'      => ['dashboard', 'financials', 'statistics'],
     ];
 
     $viewCount = 0;
@@ -1631,6 +1626,159 @@ $runSection(13, 'Bursluluk Kurum İçi Öğrenci Atama', function (): array {
     }
 
     return ['errors' => $errors, 'note' => 'sınıf/başlık eşleme + XLSX aktarım/şablon + dengeli rastgele dağıtım + rota/menü/migrasyon/CSRF + halka açık akış doğrulandı'];
+});
+
+// =========================================================================
+// 14. Roller, Yetkiler & Kullanıcılar (v14): Kurucu birleşimi, özel rol ailesi, oturum güvenliği
+// =========================================================================
+$runSection(14, 'Roller, Yetkiler & Kullanıcılar (v14)', function (): array {
+    $errors = [];
+    $read = static fn(string $rel): string => (string) file_get_contents(APP_ROOT . '/' . $rel);
+
+    if (!class_exists('Auth', false)) {
+        require_once APP_ROOT . '/core/Auth.php';
+    }
+    if (!class_exists('RoleMiddleware', false)) {
+        require_once APP_ROOT . '/middleware/RoleMiddleware.php';
+        require_once APP_ROOT . '/middleware/AuthMiddleware.php';
+    }
+    $origSession = $_SESSION ?? null;
+    $fresh = static fn(array $a): array => ['auth' => $a + ['checked_at' => time(), 'id' => 5]];
+
+    // 14.1 Rol ailesi: özel rol base_role üzerinden rol kapısından geçer; admin'e asla
+    $_SESSION = $fresh(['role_name' => 'sube_muduru', 'base_role' => 'yonetici']);
+    if (!Auth::hasRole(['admin', 'yonetici']) || Auth::hasRole('admin') || Auth::hasRole('muhasebe')) {
+        $errors[] = 'Auth::hasRole(): özel rol base_role ailesi (yonetici) eşleşmeli, başka role/admin\'e eşleşmemeli.';
+    }
+    if (!Auth::isCustomRole()) {
+        $errors[] = 'Auth::isCustomRole(): sistem dışı rol özel sayılmalı.';
+    }
+    $_SESSION = $fresh(['role_name' => 'hileli', 'base_role' => 'admin']);
+    if (Auth::hasRole('admin')) {
+        $errors[] = 'Auth::hasRole(): base_role=admin ailesi ASLA admin sayılmamalı (yetki yükseltme).';
+    }
+
+    // 14.2 Süper Admin her şeyde yetkili (kişisel öğrenci/veli işlemleri hariç)
+    $_SESSION = $fresh(['role_name' => 'admin', 'base_role' => '']);
+    if (!Auth::roleGate(['kurucu']) || !Auth::roleGate(['yonetici', 'muhasebe']) || Auth::roleGate(['ogrenci'])) {
+        $errors[] = 'Auth::roleGate(): admin tüm personel kapılarından geçmeli, yalnızca ogrenci/veli kapısından geçmemeli.';
+    }
+    $_SESSION = $fresh(['role_name' => 'kurucu', 'base_role' => '']);
+    if (Auth::isCustomRole() || !Auth::roleGate(['kurucu']) || Auth::roleGate(['admin'])) {
+        $errors[] = 'Auth::roleGate(): kurucu sistem rolüdür; yalnızca kendi kapısından geçmeli.';
+    }
+    foreach (['ortak'] as $gone) {
+        if (in_array($gone, Auth::SYSTEM_ROLES, true)) {
+            $errors[] = "Auth::SYSTEM_ROLES içinde '{$gone}' kalmamalı (Ortak → Kurucu birleşti).";
+        }
+    }
+
+    // 14.3 Özel rol modül kapısı (yalnızca özel roller için; sistem rolleri etkilenmez)
+    $ref = new ReflectionMethod('RoleMiddleware', 'modulePermission');
+    $ref->setAccessible(true);
+    $cases = ['/panel/bursluluk/ara' => 'bursluluk_read', '/panel/sms/gonder' => 'messages_create', '/panel/sms/loglar' => 'settings_read',
+              '/panel/kurucu/gelir-gider' => 'finance_read', '/panel/maaslar' => 'salaries_read', '/panel/taksitler' => 'finance_read',
+              '/panel/ogrenciler' => null];
+    foreach ($cases as $path => $expected) {
+        $got = $ref->invoke(null, $path);
+        if ($got !== $expected) {
+            $errors[] = "RoleMiddleware::modulePermission('{$path}') => " . var_export($got, true) . ', beklenen ' . var_export($expected, true);
+        }
+    }
+
+    if ($origSession === null) { unset($_SESSION); } else { $_SESSION = $origSession; }
+
+    // 14.4 Rotalar: Ortak kalktı, Kurucu route'ları, yetki atama yalnızca admin, eski adresler 301
+    $routes = $read('config/routes.php');
+    if (preg_match("/role:[^']*\bortak\b/", $routes)) {
+        $errors[] = "routes.php: 'ortak' rolü route listelerinde kalmamalı.";
+    }
+    foreach (["'/panel/kurucu'", "'/panel/kurucu/gelir-gider'", "'/panel/kurucu/istatistikler'", "'KurucuController@legacyRedirect'",
+              "'/panel/super-admin/kullanicilar'", "'/panel/super-admin/roller'", "'/panel/super-admin/loglar'", "'/panel/super-admin/ayarlar'",
+              "'/panel/super-admin/rol/{id}/sil'", "'LegacyController@adminRedirect'"] as $needle) {
+        if (!str_contains($routes, $needle)) {
+            $errors[] = "routes.php: {$needle} eksik.";
+        }
+    }
+    foreach (['/panel/super-admin/kullanici/{id}/yetkiler', '/panel/super-admin/rol/{id}/yetkiler'] as $permRoute) {
+        if (!preg_match('#' . preg_quote($permRoute, '#') . "'[^\n]*\['auth', 'role:admin'\]#", $routes)) {
+            $errors[] = "routes.php: {$permRoute} yalnızca Süper Admin'e (role:admin) açık olmalı.";
+        }
+    }
+    foreach (['KurucuController', 'LegacyController', 'AdminController', 'SuperAdminController'] as $c) {
+        if (!is_file(APP_ROOT . "/app/panel/controllers/{$c}.php")) {
+            $errors[] = "{$c}.php eksik.";
+        }
+    }
+    if (is_file(APP_ROOT . '/app/panel/controllers/OrtakController.php') || is_dir(APP_ROOT . '/app/panel/views/ortak')) {
+        $errors[] = 'OrtakController / views/ortak kalmamalı (KurucuController / views/kurucu).';
+    }
+
+    // 14.5 Kod tabanında 'ortak' rol adı kalmamalı
+    foreach (['app/panel/controllers', 'config', 'core', 'middleware'] as $dir) {
+        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(APP_ROOT . '/' . $dir, FilesystemIterator::SKIP_DOTS));
+        foreach ($it as $f) {
+            if ($f->getExtension() !== 'php') continue;
+            $src = (string) file_get_contents($f->getPathname());
+            $rel = str_replace(APP_ROOT . '/', '', $f->getPathname());
+            // Yalnızca birleştirme migrasyonu ve eski adres yönlendirmesi 'ortak' adını anabilir
+            if (in_array($rel, ['app/panel/controllers/SuperAdminController.php', 'app/panel/controllers/KurucuController.php', 'app/panel/controllers/AdminController.php', 'config/routes.php', 'config/navigation.php', 'core/Portal.php', 'core/Auth.php'], true)) continue;
+            if (preg_match("/'ortak'/", $src)) {
+                $errors[] = "{$rel}: 'ortak' rol adı kalmamalı (kurucu kullanın).";
+            }
+        }
+    }
+
+    // 14.6 Migrasyonlar: birleştirme + oturum güvenliği; portal migrasyonu özel rolleri ezmez
+    $sa = $read('app/panel/controllers/SuperAdminController.php');
+    foreach (["'auth_hardening'", "'merge_ortak_kurucu'", 'function applyAuthHardeningMigration', 'function applyMergeOrtakKurucuMigration',
+              'INSERT IGNORE INTO role_permissions', "name IN ('admin','ogretmen','ogrenci','veli','yonetici','muhasebe','kurucu','rehberlik','ortak')"] as $needle) {
+        if (!str_contains($sa, $needle)) {
+            $errors[] = "SuperAdminController: {$needle} eksik.";
+        }
+    }
+
+    // 14.7 Kullanıcı yönetimi güvenliği
+    $adm = $read('app/panel/controllers/AdminController.php');
+    foreach (['validateUserInput', 'otherActiveAdmins', 'Auth::revokeUserSessions', 'son aktif Süper Admin', "in_array(\$f['status'], ['active', 'passive', 'suspended'], true)",
+              'expires_at', 'function updateRole', 'function deleteRole'] as $needle) {
+        if (!str_contains($adm, $needle)) {
+            $errors[] = "AdminController: {$needle} eksik.";
+        }
+    }
+    if (preg_match('/requireRole\(\[.admin., .yonetici.\]\)/', $adm)) {
+        $errors[] = 'AdminController: yetki/rol atama uçlarında yonetici bulunmamalı (yalnızca Süper Admin).';
+    }
+    $auth = $read('core/Auth.php');
+    foreach (['revalidateSession', 'revokeUserSessions', 'session_version', 'auth_sessions', 'roleGate'] as $needle) {
+        if (!str_contains($auth, $needle)) {
+            $errors[] = "Auth.php: {$needle} eksik.";
+        }
+    }
+    if (!str_contains($read('middleware/AuthMiddleware.php'), '/panel/sifre-degistir')) {
+        $errors[] = 'AuthMiddleware: zorunlu şifre değişimi denetimi eksik.';
+    }
+    if (preg_match('/role_id\s+IN\s*\(3,\s*4,\s*5,\s*6\)/', $read('app/panel/controllers/SalaryController.php'))) {
+        $errors[] = 'SalaryController: sabit role_id listesi kalmamalı.';
+    }
+
+    // 14.8 Genel ↔ Süper Admin birleşimi: tek menü bölümü, eski sayfalar kalktı
+    foreach (['admin/dashboard', 'admin/logs', 'admin/passive_users'] as $gone) {
+        if (is_file(APP_ROOT . "/app/panel/views/{$gone}.php")) {
+            $errors[] = "app/panel/views/{$gone}.php kalkmalı (Kontrol Kulesi / Loglar & Denetim / Kullanıcılar'da birleşti).";
+        }
+    }
+    $nav = get_navigation('admin');
+    $secs = array_column($nav, 'section');
+    if (in_array('Genel', $secs, true) || !in_array('Sistem', $secs, true) || !in_array('Kullanıcı & Erişim', $secs, true)) {
+        $errors[] = "admin navigasyonu: 'Genel' bölümü kalkmalı; 'Sistem' ve 'Kullanıcı & Erişim' bölümleri olmalı (" . implode(', ', $secs) . ').';
+    }
+    $kn = get_navigation('kurucu');
+    if (empty($kn) || strpos(json_encode($kn, JSON_UNESCAPED_SLASHES), '/panel/kurucu') === false) {
+        $errors[] = 'kurucu navigasyonu /panel/kurucu bağlantılarını içermeli.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Kurucu birleşimi + özel rol ailesi + admin bypass + oturum güvenliği + migrasyonlar + menü birleşimi doğrulandı'];
 });
 
 // =========================================================================

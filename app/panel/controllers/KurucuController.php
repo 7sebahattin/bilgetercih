@@ -1,30 +1,30 @@
 <?php
 /**
- * OrtakController — Kurucu / Ortak Yönetici KPI Kokpiti
+ * KurucuController — Kurucu / Ortak KPI Kokpiti (Ortak ve Kurucu tek roldür: `kurucu`)
  *
  * Routes:
- *   GET /panel/ortak                → index()       KPI Kokpiti
- *   GET /panel/ortak/gelir-gider    → financials()  Gelir / Gider / Maaş & Alacak Yaşlandırma
- *   GET /panel/ortak/istatistikler  → statistics()  Şube Doluluk, Öğretmen Yükü, Devam, Sınav & Bursluluk
+ *   GET /panel/kurucu                → index()       KPI Kokpiti
+ *   GET /panel/kurucu/gelir-gider    → financials()  Gelir / Gider / Maaş & Alacak Yaşlandırma
+ *   GET /panel/kurucu/istatistikler  → statistics()  Şube Doluluk, Öğretmen Yükü, Devam, Sınav & Bursluluk
  *
  * Tüm SQL sorguları bu controller içinde izole edilmiştir (view'larda sıfır DB sorgusu).
  */
 
-$__ortakAppRoot = defined('APP_ROOT') ? APP_ROOT : dirname(__DIR__, 3);
-if (!class_exists('FinanceHelper', false) && file_exists($__ortakAppRoot . '/core/FinanceHelper.php')) {
-    require_once $__ortakAppRoot . '/core/FinanceHelper.php';
+$__kurucuAppRoot = defined('APP_ROOT') ? APP_ROOT : dirname(__DIR__, 3);
+if (!class_exists('FinanceHelper', false) && file_exists($__kurucuAppRoot . '/core/FinanceHelper.php')) {
+    require_once $__kurucuAppRoot . '/core/FinanceHelper.php';
 }
-if (!class_exists('TermController', false) && file_exists($__ortakAppRoot . '/app/panel/controllers/TermController.php')) {
-    require_once $__ortakAppRoot . '/app/panel/controllers/TermController.php';
+if (!class_exists('TermController', false) && file_exists($__kurucuAppRoot . '/app/panel/controllers/TermController.php')) {
+    require_once $__kurucuAppRoot . '/app/panel/controllers/TermController.php';
 }
-if (!class_exists('BurslulukDatabase', false) && file_exists($__ortakAppRoot . '/core/BurslulukDatabase.php')) {
-    require_once $__ortakAppRoot . '/core/BurslulukDatabase.php';
+if (!class_exists('BurslulukDatabase', false) && file_exists($__kurucuAppRoot . '/core/BurslulukDatabase.php')) {
+    require_once $__kurucuAppRoot . '/core/BurslulukDatabase.php';
 }
-unset($__ortakAppRoot);
+unset($__kurucuAppRoot);
 
-class OrtakController extends PanelController
+class KurucuController extends PanelController
 {
-    private const ALLOWED_ROLES = ['admin', 'ortak', 'kurucu', 'yonetici', 'muhasebe'];
+    private const ALLOWED_ROLES = ['admin', 'kurucu', 'yonetici', 'muhasebe'];
 
     private const MONTH_LABELS_TR = [
         '01' => 'Oca',
@@ -44,8 +44,16 @@ class OrtakController extends PanelController
     /** @var array<string, bool> */
     private static array $colCache = [];
 
+    /** Eski /panel/ortak* adreslerini (yer imi / PWA) yeni /panel/kurucu* adreslerine yönlendirir. */
+    public function legacyRedirect(array $params = []): void
+    {
+        $url = trim((string) ($_GET['url'] ?? ''), '/');
+        $new = preg_replace('#^ortak#', 'kurucu', $url);
+        $this->redirect('/panel/' . ($new !== '' ? $new : 'kurucu'), 301);
+    }
+
     // ================================================================
-    // 1. KOKPİT (/panel/ortak)
+    // 1. KOKPİT (/panel/kurucu)
     // ================================================================
     public function index(array $params = []): void
     {
@@ -60,8 +68,8 @@ class OrtakController extends PanelController
         $bursluluk = $this->fetchBurslulukFunnel(false);
         $monthly   = $this->fetchMonthlyCashflow($db, $scope, 6);
 
-        $this->view('ortak/dashboard', [
-            'page_title' => 'Kurucu / Ortak Kokpiti',
+        $this->view('kurucu/dashboard', [
+            'page_title' => 'Kurucu Kokpiti',
             'activeTab'  => 'dashboard',
             'scope'      => $scope,
             'kpi'        => $kpi,
@@ -73,7 +81,7 @@ class OrtakController extends PanelController
     }
 
     // ================================================================
-    // 2. GELİR / GİDER DETAYI (/panel/ortak/gelir-gider)
+    // 2. GELİR / GİDER DETAYI (/panel/kurucu/gelir-gider)
     // ================================================================
     public function financials(array $params = []): void
     {
@@ -90,7 +98,7 @@ class OrtakController extends PanelController
         $recentExpenses    = $this->fetchRecentExpenses($db, $scope, 20);
         $recentSalaries    = $this->fetchRecentSalaries($db, $scope, 20);
 
-        $this->view('ortak/financials', [
+        $this->view('kurucu/financials', [
             'page_title'        => 'Gelir / Gider Detayı',
             'activeTab'         => 'financials',
             'scope'             => $scope,
@@ -105,7 +113,7 @@ class OrtakController extends PanelController
     }
 
     // ================================================================
-    // 3. İSTATİSTİKLER (/panel/ortak/istatistikler)
+    // 3. İSTATİSTİKLER (/panel/kurucu/istatistikler)
     // ================================================================
     public function statistics(array $params = []): void
     {
@@ -122,7 +130,7 @@ class OrtakController extends PanelController
         $examStats         = $this->fetchExamStats($db, $scope);
         $bursluluk         = $this->fetchBurslulukFunnel(true);
 
-        $this->view('ortak/statistics', [
+        $this->view('kurucu/statistics', [
             'page_title'        => 'İstatistikler ve Akademik Analiz',
             'activeTab'         => 'statistics',
             'scope'             => $scope,

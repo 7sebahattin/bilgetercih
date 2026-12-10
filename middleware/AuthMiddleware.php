@@ -28,5 +28,22 @@ class AuthMiddleware
             header('Location: ' . $base . '/panel/giris');
             exit;
         }
+
+        // Zorunlu şifre değişimi: tamamlanana kadar yalnızca şifre/çıkış uçları açık
+        if (!empty(Auth::user()['must_change_password'])) {
+            $url  = trim((string) ($_GET['url'] ?? ''), '/');
+            $path = '/panel' . ($url !== '' ? '/' . $url : '');
+            if (!in_array($path, ['/panel/sifre-degistir', '/panel/cikis', '/panel/impersonate/cikis', '/panel/yetkisiz'], true)) {
+                $isAjax = strtolower($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'xmlhttprequest';
+                if ($isAjax) {
+                    http_response_code(403);
+                    header('Content-Type: application/json; charset=utf-8');
+                    echo json_encode(['error' => 'Önce şifrenizi değiştirmelisiniz.'], JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+                header('Location: ' . (defined('APP_BASE') ? APP_BASE : '') . '/panel/sifre-degistir');
+                exit;
+            }
+        }
     }
 }

@@ -67,6 +67,47 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
         </div>
     </div>
 
+    <!-- Canlı (tarayıcı) oturumları -->
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Canlı Oturumlar (son 2 saat)</h2>
+                <span class="text-xs text-muted">Şu an panelde aktif olan tarayıcı oturumları. İptal edilen kullanıcı bir sonraki istekte çıkış yapar.<?= isset($liveSessions) ? '' : ' (auth_hardening migrasyonu uygulanınca listelenir)' ?></span>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Kullanıcı</th><th>Rol</th><th>IP &amp; Cihaz</th><th>Giriş</th><th>Son Etkinlik</th><th class="text-right">İşlem</th></tr></thead>
+                <tbody>
+                <?php if (empty($liveSessions)): ?>
+                    <tr><td colspan="6"><div class="empty-state"><p>Canlı oturum kaydı yok.</p></div></td></tr>
+                <?php else: foreach ($liveSessions as $ls):
+                    $ua = (string) ($ls['user_agent'] ?? '');
+                ?>
+                    <tr>
+                        <td><div class="fw-600 text-sm"><?= $e(trim(($ls['first_name'] ?? '') . ' ' . ($ls['last_name'] ?? ''))) ?>
+                            <?php if ((int) $ls['user_id'] === (int) $currentAdminId): ?><span class="badge badge-green no-dot">Siz</span><?php endif; ?></div>
+                            <div class="text-xs text-muted"><code><?= $e($ls['username'] ?? '') ?></code></div></td>
+                        <td><span style="display:inline-block;padding:.15rem .55rem;border-radius:999px;font-size:.72rem;font-weight:600;background:<?= $e($ls['color_hex'] ?? '#64748b') ?>22;color:<?= $e($ls['color_hex'] ?? '#64748b') ?>"><?= $e($ls['role_label'] ?? $ls['role_name'] ?? '—') ?></span></td>
+                        <td><div class="text-xs fw-600"><?= $e($ls['ip_address'] ?? '—') ?></div><div class="text-xs text-muted" title="<?= $e($ua) ?>"><?= $e(mb_strlen($ua) > 48 ? mb_substr($ua, 0, 48) . '…' : ($ua ?: '—')) ?></div></td>
+                        <td class="text-xs text-muted nowrap"><?= date('d.m.Y H:i', strtotime($ls['created_at'])) ?></td>
+                        <td class="text-xs text-muted nowrap"><?= date('d.m.Y H:i', strtotime($ls['last_seen_at'])) ?></td>
+                        <td class="text-right nowrap">
+                            <?php if ((int) $ls['user_id'] !== (int) $currentAdminId): ?>
+                            <form method="POST" action="<?= $e($base) ?>/panel/super-admin/oturum/iptal" class="sa-inline-form" onsubmit="return confirm('Bu canlı oturum sonlandırılsın mı?')">
+                                <?= CSRF::field() ?>
+                                <input type="hidden" name="auth_session_id" value="<?= (int) $ls['id'] ?>">
+                                <button type="submit" class="btn btn-danger btn-sm sa-btn-xs">Sonlandır</button>
+                            </form>
+                            <?php else: ?><span class="text-xs text-muted">—</span><?php endif; ?>
+                        </td>
+                    </tr>
+                <?php endforeach; endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
     <!-- Aktif Remember-Me Oturumları -->
     <div class="card">
         <div class="card-header" style="flex-wrap:wrap;gap:.75rem">

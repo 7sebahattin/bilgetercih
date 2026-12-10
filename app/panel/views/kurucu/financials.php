@@ -132,21 +132,21 @@ $fmtTl = static fn(float $v, int $dec = 0): string => '₺' . number_format($v, 
 <!-- Üst Sekme ve Dönem Geçiş Çubuğu -->
 <div class="ortak-toolbar">
     <nav class="ortak-subtabs" aria-label="Kurucu Panel Sekmeleri">
-        <a href="<?= htmlspecialchars($base . '/panel/ortak' . $qSuffix) ?>" class="ortak-tab">Kokpit</a>
-        <a href="<?= htmlspecialchars($base . '/panel/ortak/gelir-gider' . $qSuffix) ?>" class="ortak-tab active">Gelir-Gider</a>
-        <a href="<?= htmlspecialchars($base . '/panel/ortak/istatistikler' . $qSuffix) ?>" class="ortak-tab">İstatistikler</a>
+        <a href="<?= htmlspecialchars($base . '/panel/kurucu' . $qSuffix) ?>" class="ortak-tab">Kokpit</a>
+        <a href="<?= htmlspecialchars($base . '/panel/kurucu/gelir-gider' . $qSuffix) ?>" class="ortak-tab active">Gelir-Gider</a>
+        <a href="<?= htmlspecialchars($base . '/panel/kurucu/istatistikler' . $qSuffix) ?>" class="ortak-tab">İstatistikler</a>
     </nav>
     <div class="ortak-scope-bar">
         <span class="ortak-scope-meta">
             <strong><?= htmlspecialchars($scopeLabel) ?></strong><?= $dateRange ? ' (' . htmlspecialchars($dateRange) . ')' : '' ?>
         </span>
         <div class="ortak-pill-group" role="group" aria-label="Dönem Filtresi">
-            <a href="<?= htmlspecialchars($base . '/panel/ortak/gelir-gider?donem=aktif') ?>"
+            <a href="<?= htmlspecialchars($base . '/panel/kurucu/gelir-gider?donem=aktif') ?>"
                class="ortak-pill <?= $donem === 'aktif' ? 'active' : '' ?>"
                <?= !$hasActive ? 'title="Aktif dönem tanımlı değil, tüm veriler gösterilir"' : '' ?>>
                 Aktif Dönem
             </a>
-            <a href="<?= htmlspecialchars($base . '/panel/ortak/gelir-gider?donem=tumu') ?>"
+            <a href="<?= htmlspecialchars($base . '/panel/kurucu/gelir-gider?donem=tumu') ?>"
                class="ortak-pill <?= $donem === 'tumu' ? 'active' : '' ?>">
                 Tüm Dönemler
             </a>

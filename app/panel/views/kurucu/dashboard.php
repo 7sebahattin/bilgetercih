@@ -199,21 +199,21 @@ $fmtShort = static function (float $v): string {
 <!-- Üst Sekme ve Dönem Geçiş Çubuğu -->
 <div class="ortak-toolbar">
     <nav class="ortak-subtabs" aria-label="Kurucu Panel Sekmeleri">
-        <a href="<?= htmlspecialchars($base . '/panel/ortak' . $qSuffix) ?>" class="ortak-tab active">Kokpit</a>
-        <a href="<?= htmlspecialchars($base . '/panel/ortak/gelir-gider' . $qSuffix) ?>" class="ortak-tab">Gelir-Gider</a>
-        <a href="<?= htmlspecialchars($base . '/panel/ortak/istatistikler' . $qSuffix) ?>" class="ortak-tab">İstatistikler</a>
+        <a href="<?= htmlspecialchars($base . '/panel/kurucu' . $qSuffix) ?>" class="ortak-tab active">Kokpit</a>
+        <a href="<?= htmlspecialchars($base . '/panel/kurucu/gelir-gider' . $qSuffix) ?>" class="ortak-tab">Gelir-Gider</a>
+        <a href="<?= htmlspecialchars($base . '/panel/kurucu/istatistikler' . $qSuffix) ?>" class="ortak-tab">İstatistikler</a>
     </nav>
     <div class="ortak-scope-bar">
         <span class="ortak-scope-meta">
             <strong><?= htmlspecialchars($scopeLabel) ?></strong><?= $dateRange ? ' (' . htmlspecialchars($dateRange) . ')' : '' ?>
         </span>
         <div class="ortak-pill-group" role="group" aria-label="Dönem Filtresi">
-            <a href="<?= htmlspecialchars($base . '/panel/ortak?donem=aktif') ?>"
+            <a href="<?= htmlspecialchars($base . '/panel/kurucu?donem=aktif') ?>"
                class="ortak-pill <?= $donem === 'aktif' ? 'active' : '' ?>"
                <?= !$hasActive ? 'title="Aktif dönem tanımlı değil, tüm veriler gösterilir"' : '' ?>>
                 Aktif Dönem
             </a>
-            <a href="<?= htmlspecialchars($base . '/panel/ortak?donem=tumu') ?>"
+            <a href="<?= htmlspecialchars($base . '/panel/kurucu?donem=tumu') ?>"
                class="ortak-pill <?= $donem === 'tumu' ? 'active' : '' ?>">
                 Tüm Dönemler
             </a>
@@ -282,7 +282,7 @@ $fmtShort = static function (float $v): string {
 <div class="card mb-4">
     <div class="card-header">
         <h2 class="card-title">Son 6 Ay Gelir vs (Gider + Maaş)</h2>
-        <a href="<?= htmlspecialchars($base . '/panel/ortak/gelir-gider' . $qSuffix) ?>" class="btn btn-secondary btn-sm">12 Aylık Detay</a>
+        <a href="<?= htmlspecialchars($base . '/panel/kurucu/gelir-gider' . $qSuffix) ?>" class="btn btn-secondary btn-sm">12 Aylık Detay</a>
     </div>
     <div class="card-body">
         <?php if (empty($monthly)): ?>
@@ -517,7 +517,7 @@ $fmtShort = static function (float $v): string {
 <div class="card mb-4">
     <div class="card-header">
         <h3 class="card-title">Şube Doluluk Özeti</h3>
-        <a href="<?= htmlspecialchars($base . '/panel/ortak/istatistikler' . $qSuffix) ?>" class="btn btn-secondary btn-sm">Tüm İstatistikler</a>
+        <a href="<?= htmlspecialchars($base . '/panel/kurucu/istatistikler' . $qSuffix) ?>" class="btn btn-secondary btn-sm">Tüm İstatistikler</a>
     </div>
     <?php if (empty($occClasses)): ?>
         <div class="card-body text-sm text-muted">Aktif şube bulunamadı.</div>

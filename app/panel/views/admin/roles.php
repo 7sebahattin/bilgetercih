@@ -1,9 +1,9 @@
 <?php
 /**
  * Roller & Yetkiler — Tam Modül × Yetki Matrisi & Rol Oluşturma/Klonlama
- * GET  /panel/admin/roller
- * POST /panel/admin/rol/olustur
- * POST /panel/admin/rol/{id}/yetkiler
+ * GET  /panel/super-admin/roller
+ * POST /panel/super-admin/rol/olustur
+ * POST /panel/super-admin/rol/{id}/yetkiler
  */
 $base       = defined('APP_BASE') ? APP_BASE : '';
 $activeRole = isset($_GET['rol']) ? (int)$_GET['rol'] : ($roles[0]['id'] ?? 0);
@@ -87,6 +87,9 @@ $activePerms = $rolePermMap[$activeRole] ?? [];
 
 $csrfToken = \CSRF::token();
 ?>
+<?php $sa_tab = 'roles'; include APP_ROOT . '/app/panel/views/super_admin/_nav.php'; ?>
+<div style="height:1.25rem"></div>
+
 
 <style>
 /* ── Sayfa başlığı ── */
@@ -189,6 +192,13 @@ $csrfToken = \CSRF::token();
   </button>
 </div>
 
+<div class="role-info-bar" style="border-left-color:#dc2626">
+  <div class="role-info-bar-left">
+    <span class="portal-badge" style="background:#fef2f2;color:#b91c1c;border-color:#fecaca">Süper Admin</span>
+    <span>Tüm modüllerde sınırsız yetkilidir (kilitli, düzenlenemez). Diğer tüm rollere ve kullanıcılara yetkiyi <strong>yalnızca Süper Admin</strong> verir.</span>
+  </div>
+</div>
+
 <!-- Rol kartları -->
 <div class="role-tabs">
 <?php foreach ($roles as $r):
@@ -242,11 +252,42 @@ $csrfToken = \CSRF::token();
   </button>
 </div>
 
+<!-- Rol bilgileri (ad/renk) + silme -->
+<?php $isSystemRole = in_array($currentRole['name'] ?? '', Auth::SYSTEM_ROLES, true); ?>
+<div class="card mb-3">
+  <div class="card-body" style="display:flex;gap:.75rem;flex-wrap:wrap;align-items:flex-end">
+    <form method="POST" action="<?= $base ?>/panel/super-admin/rol/<?= (int) $activeRole ?>/guncelle"
+          style="display:flex;gap:.625rem;flex-wrap:wrap;align-items:flex-end;flex:1">
+      <?= CSRF::field() ?>
+      <div style="min-width:220px;flex:1">
+        <label class="form-label" style="font-size:.75rem">Görünen Ad</label>
+        <input type="text" name="label" class="form-control" maxlength="100" required
+               value="<?= htmlspecialchars($currentRole['label'] ?? '') ?>">
+      </div>
+      <div>
+        <label class="form-label" style="font-size:.75rem">Renk</label>
+        <input type="color" name="color_hex" class="form-control" style="height:38px;padding:2px"
+               value="<?= htmlspecialchars($currentRole['color_hex'] ?? '#2563eb') ?>">
+      </div>
+      <button type="submit" class="btn btn-secondary btn-sm">Bilgileri Kaydet</button>
+    </form>
+    <?php if (!$isSystemRole): ?>
+    <form method="POST" action="<?= $base ?>/panel/super-admin/rol/<?= (int) $activeRole ?>/sil"
+          onsubmit="return confirm('Bu özel rol kalıcı olarak silinsin mi? (Kullanıcısı olan roller silinemez)')">
+      <?= CSRF::field() ?>
+      <button type="submit" class="btn btn-sm" style="background:#fef2f2;color:#dc2626;border:1px solid #fecaca">Rolü Sil</button>
+    </form>
+    <?php else: ?>
+    <span class="text-xs text-muted">Sistem rolü silinemez · kodu: <code><?= htmlspecialchars($currentRole['name']) ?></code></span>
+    <?php endif; ?>
+  </div>
+</div>
+
 <!-- Yetki matrisi formu -->
 <div class="card">
   <div class="card-body" style="padding:0;overflow-x:auto">
   <form method="POST"
-        action="<?= $base ?>/panel/admin/rol/<?= $activeRole ?>/yetkiler"
+        action="<?= $base ?>/panel/super-admin/rol/<?= $activeRole ?>/yetkiler"
         id="rolePermForm">
     <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
 
@@ -420,7 +461,7 @@ $csrfToken = \CSRF::token();
         </svg>
       </button>
     </div>
-    <form method="POST" action="<?= $base ?>/panel/admin/rol/olustur" id="createRoleForm">
+    <form method="POST" action="<?= $base ?>/panel/super-admin/rol/olustur" id="createRoleForm">
       <?= CSRF::field() ?>
       <div class="modal-body" style="display:flex;flex-direction:column;gap:.9rem">
         <div class="form-row cols-2">

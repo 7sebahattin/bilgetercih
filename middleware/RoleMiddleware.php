@@ -21,7 +21,18 @@ class RoleMiddleware
         // Önce giriş kontrolü
         AuthMiddleware::handle();
 
-        if (!Auth::hasRole($allowedRoles)) {
+        $allowed = Auth::roleGate($allowedRoles);
+
+        // Özel (Süper Admin'in oluşturduğu) roller base_role ailesi sayesinde rol kapısından geçer;
+        // modül bazlı granüler yetki (role_permissions + kullanıcıya özel istisnalar) burada zorunlu tutulur.
+        if ($allowed && Auth::isCustomRole() && !in_array(Auth::role(), $allowedRoles, true)) {
+            $needed = self::modulePermission(self::currentPath());
+            if ($needed !== null && !Auth::can($needed)) {
+                $allowed = false;
+            }
+        }
+
+        if (!$allowed) {
             $isAjax = strtolower($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'xmlhttprequest';
 
             if ($isAjax) {
@@ -37,5 +48,48 @@ class RoleMiddleware
             header('Location: ' . $base . '/panel/yetkisiz');
             exit;
         }
+    }
+
+    /** İstek yolu (/panel/... biçiminde, sorgu dizesiz). */
+    private static function currentPath(): string
+    {
+        $url = trim((string) ($_GET['url'] ?? ''), '/');
+        return '/panel' . ($url !== '' ? '/' . $url : '');
+    }
+
+    /**
+     * Özel roller için yol ön eki → gereken yetki eşlemesi (ilk eşleşen kazanır).
+     * Yerleşik roller bu tablodan etkilenmez.
+     */
+    private static function modulePermission(string $path): ?string
+    {
+        static $map = [
+            '/panel/bursluluk'      => 'bursluluk_read',
+            '/panel/sms/gonder'     => 'messages_create',
+            '/panel/sms'            => 'settings_read',
+            '/panel/admin/donem'    => 'settings_read',
+            '/panel/website'        => 'website_read',
+            '/panel/rehberlik'      => 'guidance_read',
+            '/panel/devamsizlik'    => 'attendance_read',
+            '/panel/muhasebe'       => 'finance_read',
+            '/panel/sozlesme'       => 'finance_read',
+            '/panel/taksit'         => 'finance_read',
+            '/panel/odeme'          => 'finance_read',
+            '/panel/makbuz'         => 'finance_read',
+            '/panel/giderler'       => 'expenses_read',
+            '/panel/gider'          => 'expenses_read',
+            '/panel/maas'           => 'salaries_read',
+            '/panel/raporlar'       => 'reports_read',
+            '/panel/kurucu'         => 'finance_read',
+        ];
+        foreach ($map as $prefix => $perm) {
+            if ($path === $prefix || str_starts_with($path, $prefix . '/')
+                || ($prefix === '/panel/maas' && str_starts_with($path, '/panel/maaslar'))
+                || ($prefix === '/panel/taksit' && str_starts_with($path, '/panel/taksitler'))
+                || ($prefix === '/panel/sozlesme' && str_starts_with($path, '/panel/sozlesmeler'))) {
+                return $perm;
+            }
+        }
+        return null;
     }
 }

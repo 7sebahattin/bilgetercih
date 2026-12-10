@@ -10,7 +10,7 @@ class PushController extends PanelController
 {
     public function subscribe(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak', 'rehberlik',
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu', 'rehberlik',
                            'ogretmen', 'ogrenci', 'veli']);
         CSRF::verifyOrFail();
         header('Content-Type: application/json');
@@ -46,7 +46,7 @@ class PushController extends PanelController
 
     public function unsubscribe(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak', 'rehberlik',
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu', 'rehberlik',
                            'ogretmen', 'ogrenci', 'veli']);
         CSRF::verifyOrFail();
         header('Content-Type: application/json');

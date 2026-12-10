@@ -11,7 +11,7 @@ class ProfileController extends PanelController
 {
     public function index(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak', 'rehberlik',
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu', 'rehberlik',
                            'ogretmen', 'ogrenci', 'veli']);
         $db   = Database::getInstance()->getConnection();
         $user = Auth::user();
@@ -35,7 +35,7 @@ class ProfileController extends PanelController
 
     public function update(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak', 'rehberlik',
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu', 'rehberlik',
                            'ogretmen', 'ogrenci', 'veli']);
         CSRF::verifyOrFail();
 
@@ -78,7 +78,7 @@ class ProfileController extends PanelController
 
     public function changePassword(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak', 'rehberlik',
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu', 'rehberlik',
                            'ogretmen', 'ogrenci', 'veli']);
         CSRF::verifyOrFail();
 
@@ -127,7 +127,7 @@ class ProfileController extends PanelController
 
     public function updatePhoto(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak', 'rehberlik',
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu', 'rehberlik',
                            'ogretmen', 'ogrenci', 'veli']);
         CSRF::verifyOrFail();
         header('Content-Type: application/json');
@@ -214,7 +214,7 @@ class ProfileController extends PanelController
 
     public function deletePhoto(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak', 'rehberlik',
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu', 'rehberlik',
                            'ogretmen', 'ogrenci', 'veli']);
         CSRF::verifyOrFail();
         header('Content-Type: application/json');
@@ -253,7 +253,7 @@ class ProfileController extends PanelController
 
     public function forcedChange(array $params = []): void
     {
-        Auth::requireRole(['admin','yonetici','muhasebe','ortak','rehberlik','ogretmen','ogrenci','veli']);
+        Auth::requireRole(['admin','yonetici','muhasebe','kurucu','rehberlik','ogretmen','ogrenci','veli']);
 
         // Zorunluluk yoksa dashboard'a yönlendir
         if (empty(Auth::user()['must_change_password'])) {
@@ -267,7 +267,7 @@ class ProfileController extends PanelController
 
     public function forcedChangeSubmit(array $params = []): void
     {
-        Auth::requireRole(['admin','yonetici','muhasebe','ortak','rehberlik','ogretmen','ogrenci','veli']);
+        Auth::requireRole(['admin','yonetici','muhasebe','kurucu','rehberlik','ogretmen','ogrenci','veli']);
         CSRF::verifyOrFail();
 
         if (empty(Auth::user()['must_change_password'])) {

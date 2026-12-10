@@ -10,12 +10,17 @@ $maintActive  = !empty($maintenance['enabled']);
 
 $saTabs = [
     ['key' => 'index',      'label' => 'Kontrol Kulesi',   'url' => '/panel/super-admin'],
+    ['key' => 'users',      'label' => 'Kullanıcılar',     'url' => '/panel/super-admin/kullanicilar'],
+    ['key' => 'roles',      'label' => 'Roller & Yetkiler','url' => '/panel/super-admin/roller'],
+    ['key' => 'sessions',   'label' => 'Oturumlar & Taklit','url' => '/panel/super-admin/oturumlar'],
+    ['key' => 'logs',       'label' => 'Loglar & Denetim', 'url' => '/panel/super-admin/loglar'],
     ['key' => 'health',     'label' => 'Sağlık & Bakım',   'url' => '/panel/super-admin/saglik'],
+    ['key' => 'settings',   'label' => 'Ayarlar',          'url' => '/panel/super-admin/ayarlar'],
     ['key' => 'migrations', 'label' => 'Migrasyon Merkezi','url' => '/panel/super-admin/migrasyon', 'badge' => $pendingCount, 'badge_cls' => 'amber'],
     ['key' => 'migrations_applied', 'label' => 'Uygulanan Migrasyonlar','url' => '/panel/super-admin/migrasyon/uygulanan'],
     ['key' => 'backups',    'label' => 'DB Yedekleme',     'url' => '/panel/super-admin/yedek'],
     ['key' => 'trash',      'label' => 'Çöp Kutusu',       'url' => '/panel/super-admin/cop',       'badge' => $trashBadge,   'badge_cls' => 'gray'],
-    ['key' => 'sessions',   'label' => 'Oturumlar & Taklit','url' => '/panel/super-admin/oturumlar'],
+    ['key' => 'feedback',   'label' => 'Geri Bildirimler', 'url' => '/panel/super-admin/geribildirimler'],
 ];
 ?>
 <style>

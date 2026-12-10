@@ -109,8 +109,10 @@ class SuperAdminController extends PanelController
         }
 
         $portalCards = $this->buildPortalSummary($db);
+        $overview    = $this->buildOverview($db);
 
         $this->view('super_admin/index', [
+            'overview'          => $overview,
             'page_title'        => 'Süper Admin Kontrol Kulesi',
             'sa_tab'            => 'index',
             'mainDb'            => $mainDb,
@@ -130,6 +132,49 @@ class SuperAdminController extends PanelController
             'recentLogs'        => $recentLogs,
             'portalCards'       => $portalCards,
         ]);
+    }
+
+    /**
+     * Kontrol Kulesi iş KPI'ları (eski Admin Dashboard'dan birleştirildi): kullanıcı/öğrenci/taksit + rol dağılımı.
+     * Her sorgu bağımsız korunur; bir tablo eksikse ilgili kart 0 gösterir.
+     */
+    private function buildOverview(PDO $db): array
+    {
+        $termId = TermController::activeTermId();
+        $out = ['students' => 0, 'pending' => 0, 'overdue' => 0, 'roles' => [], 'users' => 0];
+
+        try {
+            $st = $db->prepare("
+                SELECT COUNT(DISTINCT u.id) FROM users u
+                JOIN roles r ON r.id = u.role_id AND r.name = 'ogrenci'
+                JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
+                WHERE u.status = 'active' AND (:tid1 IS NULL OR ce.term_id = :tid2)
+            ");
+            $st->execute([':tid1' => $termId, ':tid2' => $termId]);
+            $out['students'] = (int) $st->fetchColumn();
+        } catch (\Throwable $e) { /* tablo/kolon yok */ }
+
+        foreach (['pending' => "i.status IN ('pending','overdue')", 'overdue' => "i.status = 'overdue'"] as $k => $cond) {
+            try {
+                $st = $db->prepare("
+                    SELECT COUNT(*) FROM installments i JOIN contracts ct ON ct.id = i.contract_id
+                    WHERE {$cond} AND (:tid1 IS NULL OR ct.term_id = :tid2)
+                ");
+                $st->execute([':tid1' => $termId, ':tid2' => $termId]);
+                $out[$k] = (int) $st->fetchColumn();
+            } catch (\Throwable $e) { /* tablo/kolon yok */ }
+        }
+
+        try {
+            $out['roles'] = $db->query("
+                SELECT r.label, r.color_hex, COUNT(u.id) AS cnt
+                FROM roles r LEFT JOIN users u ON u.role_id = r.id AND u.status = 'active'
+                GROUP BY r.id ORDER BY r.sort_order
+            ")->fetchAll();
+            $out['users'] = (int) array_sum(array_column($out['roles'], 'cnt'));
+        } catch (\Throwable $e) { /* roles okunamadı */ }
+
+        return $out;
     }
 
     // ================================================================
@@ -193,6 +238,115 @@ class SuperAdminController extends PanelController
             'pendingMigrations' => $this->countPendingMigrations($db),
             'trashCount'        => $this->countTrashItems($db),
         ]);
+    }
+
+    // ================================================================
+    // 2b. LOGLAR & DENETİM (denetim günlüğü + hata/deploy logu tek ekranda)
+    // ================================================================
+
+    public function logs(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        $db  = Database::getInstance()->getConnection();
+        $tab = (string) ($_GET['sekme'] ?? 'audit');
+        if (!in_array($tab, ['audit', 'error', 'deploy'], true)) {
+            $tab = 'audit';
+        }
+
+        $fUser   = trim((string) ($_GET['kullanici'] ?? ''));
+        $fAction = trim((string) ($_GET['islem'] ?? ''));
+        $fModule = trim((string) ($_GET['modul'] ?? ''));
+        $fFrom   = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['bas'] ?? '')) ? (string) $_GET['bas'] : '';
+        $fTo     = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['bit'] ?? '')) ? (string) $_GET['bit'] : '';
+
+        $logs = [];
+        $total = 0;
+        $actions = [];
+        $modules = [];
+        $perPage = 50;
+        $pageNo  = max(1, (int) ($_GET['sayfa'] ?? 1));
+
+        if ($tab === 'audit') {
+            $where = [];
+            $binds = [];
+            if ($fUser !== '') {
+                $where[] = "(u.first_name LIKE :u OR u.last_name LIKE :u OR u.username LIKE :u OR CONCAT(u.first_name,' ',u.last_name) LIKE :u)";
+                $binds[':u'] = '%' . $fUser . '%';
+            }
+            if ($fAction !== '') { $where[] = 'al.action = :a'; $binds[':a'] = $fAction; }
+            if ($fModule !== '') { $where[] = 'al.module = :m'; $binds[':m'] = $fModule; }
+            if ($fFrom !== '')   { $where[] = 'al.created_at >= :f'; $binds[':f'] = $fFrom . ' 00:00:00'; }
+            if ($fTo !== '')     { $where[] = 'al.created_at <= :t'; $binds[':t'] = $fTo . ' 23:59:59'; }
+            $whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
+
+            try {
+                $c = $db->prepare("SELECT COUNT(*) FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id {$whereSql}");
+                $c->execute($binds);
+                $total = (int) $c->fetchColumn();
+
+                $isCsv = (($_GET['export'] ?? '') === 'csv');
+                $limitSql = $isCsv ? 'LIMIT 20000' : 'LIMIT ' . (int) $perPage . ' OFFSET ' . (int) (($pageNo - 1) * $perPage);
+                $q = $db->prepare("
+                    SELECT al.*, u.first_name, u.last_name, u.username
+                    FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id
+                    {$whereSql}
+                    ORDER BY al.created_at DESC, al.id DESC
+                    {$limitSql}
+                ");
+                $q->execute($binds);
+                $logs = $q->fetchAll();
+
+                if ($isCsv) {
+                    $this->exportAuditCsv($logs);
+                    return;
+                }
+
+                $actions = $db->query("SELECT DISTINCT action FROM audit_logs ORDER BY action")->fetchAll(\PDO::FETCH_COLUMN);
+                $modules = $db->query("SELECT DISTINCT module FROM audit_logs WHERE module IS NOT NULL AND module <> '' ORDER BY module")->fetchAll(\PDO::FETCH_COLUMN);
+            } catch (\Throwable $e) {
+                error_log('SuperAdmin logs: ' . $e->getMessage());
+                $logs = [];
+            }
+        }
+
+        $this->view('super_admin/logs', [
+            'page_title'  => 'Loglar & Denetim',
+            'sa_tab'      => 'logs',
+            'tab'         => $tab,
+            'logs'        => $logs,
+            'total'       => $total,
+            'totalPages'  => max(1, (int) ceil($total / $perPage)),
+            'pageNo'      => $pageNo,
+            'actions'     => $actions,
+            'modules'     => $modules,
+            'filters'     => ['kullanici' => $fUser, 'islem' => $fAction, 'modul' => $fModule, 'bas' => $fFrom, 'bit' => $fTo],
+            'errorLog'    => $tab === 'error'  ? $this->readLogTail(APP_ROOT . '/storage/error.log', 200)  : null,
+            'deployLog'   => $tab === 'deploy' ? $this->readLogTail(APP_ROOT . '/storage/deploy.log', 200) : null,
+            'pendingMigrations' => $this->countPendingMigrations($db),
+            'trashCount'        => $this->countTrashItems($db),
+        ]);
+    }
+
+    /** Denetim günlüğü CSV dışa aktarımı (filtreli; hassas alanlar AuditService tarafından zaten maskelidir). */
+    private function exportAuditCsv(array $rows): void
+    {
+        $this->audit('AUDIT_EXPORT', 'super_admin', 'audit_logs', null, null, ['rows' => count($rows)]);
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="denetim-gunlugu-' . date('Ymd-His') . '.csv"');
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF");
+        fputcsv($out, ['Zaman', 'Kullanıcı', 'İşlem', 'Modül', 'Hedef', 'Hedef ID', 'Eski Değer', 'Yeni Değer', 'IP'], ';');
+        $safe = static fn($v): string => preg_match('/^[=+\-@]/', (string) $v) ? "'" . $v : (string) $v; // CSV formül enjeksiyonu
+        foreach ($rows as $r) {
+            fputcsv($out, [
+                $r['created_at'] ?? '',
+                $safe(trim(($r['first_name'] ?? '') . ' ' . ($r['last_name'] ?? '')) ?: 'Sistem'),
+                $safe($r['action'] ?? ''), $safe($r['module'] ?? ''), $safe($r['target_type'] ?? ''), $r['target_id'] ?? '',
+                $safe($r['old_values'] ?? ''), $safe($r['new_values'] ?? ''), $r['ip_address'] ?? '',
+            ], ';');
+        }
+        fclose($out);
+        exit;
     }
 
     public function clearOpcache(array $params = []): void
@@ -344,7 +498,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -366,6 +520,8 @@ class SuperAdminController extends PanelController
                 'term_isolation'         => $this->applyTermIsolationMigration($db),
                 'bursluluk_students_term' => $this->applyBurslulukStudentsTermMigration($db),
                 'bursluluk_internal'     => $this->applyBurslulukInternalMigration($db),
+                'auth_hardening'         => $this->applyAuthHardeningMigration($db),
+                'merge_ortak_kurucu'     => $this->applyMergeOrtakKurucuMigration($db),
             };
 
             $this->audit('MIGRATION_RUN', 'super_admin', $cardKey, null, null, [
@@ -709,6 +865,26 @@ class SuperAdminController extends PanelController
             $sessions = [];
         }
 
+        // Canlı (tarayıcı) oturumları: son 2 saatte görülen, iptal edilmemiş
+        $liveSessions = [];
+        try {
+            if ($this->tableExists($db, 'auth_sessions')) {
+                $liveSessions = $db->query("
+                    SELECT a.id, a.user_id, a.ip_address, a.user_agent, a.created_at, a.last_seen_at,
+                           u.username, u.first_name, u.last_name,
+                           r.label AS role_label, r.name AS role_name, r.color_hex
+                    FROM auth_sessions a
+                    JOIN users u ON u.id = a.user_id
+                    LEFT JOIN roles r ON r.id = u.role_id
+                    WHERE a.revoked_at IS NULL AND a.last_seen_at > (NOW() - INTERVAL 2 HOUR)
+                    ORDER BY a.last_seen_at DESC
+                    LIMIT 300
+                ")->fetchAll();
+            }
+        } catch (\Throwable $e) {
+            $liveSessions = [];
+        }
+
         $recentUsers = [];
         try {
             $recentUsers = $db->query("
@@ -745,6 +921,8 @@ class SuperAdminController extends PanelController
             'page_title'            => 'Oturum Yönetimi & Kimliğe Bürünme',
             'sa_tab'                => 'sessions',
             'sessions'              => $sessions,
+            'liveSessions'          => $liveSessions,
+            'currentSidHash'        => hash('sha256', session_id()),
             'recentUsers'           => $recentUsers,
             'impersonateCandidates' => $impersonateCandidates,
             'currentAdminId'        => Auth::id(),
@@ -762,7 +940,23 @@ class SuperAdminController extends PanelController
 
         $sessionId = (int) ($_POST['session_id'] ?? 0);
         $tokenHash = trim((string) ($_POST['token_hash'] ?? ''));
+        $liveId    = (int) ($_POST['auth_session_id'] ?? 0);
         $db        = Database::getInstance()->getConnection();
+
+        // Canlı tarayıcı oturumunu iptal et (kullanıcı bir sonraki istekte düşer)
+        if ($liveId > 0 && $this->tableExists($db, 'auth_sessions')) {
+            $st = $db->prepare("SELECT user_id, sid_hash FROM auth_sessions WHERE id = ? LIMIT 1");
+            $st->execute([$liveId]);
+            $row = $st->fetch();
+            if (!$row || hash_equals((string) $row['sid_hash'], hash('sha256', session_id()))) {
+                $this->flash('error', !$row ? 'Oturum kaydı bulunamadı.' : 'Kendi oturumunuzu iptal edemezsiniz (Çıkış yapın).');
+                $this->redirect('/panel/super-admin/oturumlar');
+            }
+            $db->prepare("UPDATE auth_sessions SET revoked_at = NOW() WHERE id = ?")->execute([$liveId]);
+            $this->audit('SESSION_REVOKE', 'super_admin', 'auth_sessions', $liveId, ['target_user_id' => (int) $row['user_id']], null);
+            $this->flash('success', 'Canlı oturum iptal edildi; kullanıcı bir sonraki istekte çıkış yapar.');
+            $this->redirect('/panel/super-admin/oturumlar');
+        }
 
         $hasIdCol = $this->columnExists($db, 'user_sessions', 'id');
 
@@ -816,6 +1010,16 @@ class SuperAdminController extends PanelController
         $stmt = $db->prepare("DELETE FROM user_sessions WHERE user_id <> ?");
         $stmt->execute([$adminId]);
         $revokedCount = $stmt->rowCount();
+
+        // Canlı oturumlar: iptal işareti + session_version artışı (kalan tüm açık oturumlar düşer)
+        if ($this->tableExists($db, 'auth_sessions')) {
+            $rv = $db->prepare("UPDATE auth_sessions SET revoked_at = NOW() WHERE user_id <> ? AND revoked_at IS NULL");
+            $rv->execute([$adminId]);
+            $revokedCount += $rv->rowCount();
+        }
+        if ($this->columnExists($db, 'users', 'session_version')) {
+            $db->prepare("UPDATE users SET session_version = session_version + 1 WHERE id <> ?")->execute([$adminId]);
+        }
 
         $this->audit('SESSION_REVOKE_ALL', 'super_admin', 'user_sessions', null, null, [
             'excluded_admin_id' => $adminId,
@@ -901,7 +1105,6 @@ class SuperAdminController extends PanelController
                 'veli'      => 'veli',
                 'yonetici'  => 'idareci',
                 'muhasebe'  => 'idareci',
-                'ortak'     => 'idareci',
                 'rehberlik' => 'idareci',
                 'kurucu'    => 'idareci',
             ];
@@ -1081,6 +1284,38 @@ class SuperAdminController extends PanelController
             ? 'bursluluk_applications.is_internal ve sube sütunları hazır.'
             : 'Eksik: ' . implode(', ', $bursIntMissing);
 
+        // 12. auth_hardening
+        $authMissing = [];
+        if (!$this->columnExists($db, 'roles', 'base_role'))         $authMissing[] = 'roles.base_role';
+        if (!$this->columnExists($db, 'users', 'session_version'))   $authMissing[] = 'users.session_version';
+        if (!$this->tableExists($db, 'auth_sessions'))               $authMissing[] = 'auth_sessions tablosu';
+        $authHardApplied = empty($authMissing);
+        $authHardDetail  = $authHardApplied
+            ? 'roles.base_role, users.session_version ve auth_sessions hazır.'
+            : 'Eksik: ' . implode(', ', $authMissing);
+
+        // 13. merge_ortak_kurucu
+        $ortakRoleId = null;
+        $kurucuRoleId = null;
+        $ortakUsers = 0;
+        try {
+            foreach ($db->query("SELECT id, name FROM roles WHERE name IN ('ortak','kurucu')")->fetchAll() as $r) {
+                if ($r['name'] === 'ortak')  $ortakRoleId  = (int) $r['id'];
+                if ($r['name'] === 'kurucu') $kurucuRoleId = (int) $r['id'];
+            }
+            if ($ortakRoleId) {
+                $c = $db->prepare("SELECT COUNT(*) FROM users WHERE role_id = ?");
+                $c->execute([$ortakRoleId]);
+                $ortakUsers = (int) $c->fetchColumn();
+            }
+        } catch (\Throwable $e) { /* roles tablosu okunamadı */ }
+        $mergeApplied = ($ortakRoleId === null) && ($kurucuRoleId !== null);
+        $mergeDetail  = $mergeApplied
+            ? "«ortak» rolü yok; tek rol «kurucu» (id {$kurucuRoleId})."
+            : ($ortakRoleId !== null
+                ? "«ortak» rolü hâlâ mevcut ({$ortakUsers} kullanıcı) — kurucuya birleştirilecek."
+                : "«kurucu» rolü tanımlı değil — migrasyon oluşturacak.");
+
         return [
             [
                 'key'         => 'portal_roles',
@@ -1159,6 +1394,20 @@ class SuperAdminController extends PanelController
                 'applied'     => $bursIntApplied,
                 'detail'      => $bursIntDetail,
             ],
+            [
+                'key'         => 'auth_hardening',
+                'title'       => 'Oturum & Rol Güvenliği (base_role, session_version, auth_sessions)',
+                'description' => 'roles.base_role (özel rollerin rol ailesi), users.session_version (şifre/rol/durum değişince açık oturumları düşürür) ve auth_sessions (gerçek aktif oturum listesi + iptal) yapılarını ekler. Mevcut özel rollerin base_role değeri portal tipine göre doldurulur. Tekrar çalıştırılabilir.',
+                'applied'     => $authHardApplied,
+                'detail'      => $authHardDetail,
+            ],
+            [
+                'key'         => 'merge_ortak_kurucu',
+                'title'       => 'Ortak / Yatırımcı → Kurucu Rol Birleştirme',
+                'description' => '«ortak» rolü kaldırılır, tek rol «kurucu» kalır: ortak rolünün yetkileri kurucuya birleştirilir, ortak kullanıcıları kurucu rolüne taşınır, ortak rolü silinir. Tekrar çalıştırılabilir.',
+                'applied'     => $mergeApplied,
+                'detail'      => $mergeDetail,
+            ],
         ];
     }
 
@@ -1185,8 +1434,9 @@ class SuperAdminController extends PanelController
                 WHEN 'veli'     THEN 'veli'
                 ELSE 'idareci'
             END
+            WHERE name IN ('admin','ogretmen','ogrenci','veli','yonetici','muhasebe','kurucu','rehberlik','ortak')
         ");
-        $actions[] = 'mevcut roller güncellendi';
+        $actions[] = 'sistem rolleri güncellendi (özel rollerin portal_type değeri korunur)';
 
         $existsStmt = $db->prepare("SELECT COUNT(*) FROM roles WHERE name = 'kurucu'");
         $existsStmt->execute();
@@ -1196,10 +1446,10 @@ class SuperAdminController extends PanelController
                 'name'           => 'kurucu',
                 'label'          => 'Kurucu',
                 'portal_type'    => 'idareci',
-                'dashboard_path' => '/panel/ortak',
+                'dashboard_path' => '/panel/kurucu',
                 'color_hex'      => '#7c3aed',
                 'sort_order'     => 5,
-                'description'    => 'Kurum kurucusu / yönetim kurulu',
+                'description'    => 'Kurum kurucusu / ortak / yatırımcı',
                 'is_system'      => 1,
             ];
             $insertCols = [];
@@ -1219,6 +1469,118 @@ class SuperAdminController extends PanelController
         }
 
         return implode(', ', $actions) . '.';
+    }
+
+    private function applyAuthHardeningMigration(PDO $db): string
+    {
+        $actions = [];
+
+        if (!$this->columnExists($db, 'roles', 'base_role')) {
+            $db->exec("ALTER TABLE roles ADD COLUMN base_role VARCHAR(50) NULL DEFAULT NULL");
+            $actions[] = 'roles.base_role eklendi';
+        }
+        // Özel rollerin (sistem dışı) rol ailesini portal tipine göre doldur; dolu değerlere dokunma
+        $hasPortal = $this->columnExists($db, 'roles', 'portal_type');
+        $sys = "'admin','yonetici','muhasebe','kurucu','ortak','rehberlik','ogretmen','ogrenci','veli'";
+        $db->exec("
+            UPDATE roles SET base_role = " . ($hasPortal
+                ? "CASE portal_type WHEN 'ogretmen' THEN 'ogretmen' WHEN 'ogrenci' THEN 'ogrenci' WHEN 'veli' THEN 'veli' ELSE 'yonetici' END"
+                : "'yonetici'") . "
+            WHERE name NOT IN ({$sys}) AND (base_role IS NULL OR base_role = '')
+        ");
+        $actions[] = 'özel rollerin base_role değeri dolduruldu';
+
+        if (!$this->columnExists($db, 'users', 'session_version')) {
+            $db->exec("ALTER TABLE users ADD COLUMN session_version INT NOT NULL DEFAULT 0");
+            $actions[] = 'users.session_version eklendi';
+        }
+
+        $db->exec("
+            CREATE TABLE IF NOT EXISTS auth_sessions (
+                id           INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                sid_hash     CHAR(64) NOT NULL,
+                user_id      INT UNSIGNED NOT NULL,
+                ip_address   VARCHAR(64) NULL,
+                user_agent   VARCHAR(500) NULL,
+                created_at   DATETIME NOT NULL,
+                last_seen_at DATETIME NOT NULL,
+                revoked_at   DATETIME NULL,
+                UNIQUE KEY uq_auth_sessions_sid (sid_hash),
+                KEY idx_auth_sessions_user (user_id),
+                KEY idx_auth_sessions_seen (last_seen_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        ");
+        $actions[] = 'auth_sessions tablosu hazır';
+
+        return implode(', ', $actions) . '.';
+    }
+
+    /** «ortak» rolünü «kurucu» ile birleştirir (idempotent). */
+    private function applyMergeOrtakKurucuMigration(PDO $db): string
+    {
+        $actions = [];
+        $roleCols = $this->getTableColumns($db, 'roles');
+
+        $ids = [];
+        foreach ($db->query("SELECT id, name FROM roles WHERE name IN ('ortak','kurucu')")->fetchAll() as $r) {
+            $ids[$r['name']] = (int) $r['id'];
+        }
+
+        $db->beginTransaction();
+        try {
+            if (!isset($ids['kurucu']) && isset($ids['ortak'])) {
+                // Yalnızca ortak var: aynı kayıt kurucu olarak yeniden adlandırılır (kullanıcı/yetkiler korunur)
+                $db->prepare("UPDATE roles SET name = 'kurucu' WHERE id = ?")->execute([$ids['ortak']]);
+                $ids['kurucu'] = $ids['ortak'];
+                unset($ids['ortak']);
+                $actions[] = 'ortak rolü kurucu olarak yeniden adlandırıldı';
+            } elseif (!isset($ids['kurucu'])) {
+                $values = [
+                    'name' => 'kurucu', 'label' => 'Kurucu', 'portal_type' => 'idareci',
+                    'dashboard_path' => '/panel/kurucu', 'color_hex' => '#7c3aed', 'sort_order' => 5,
+                    'description' => 'Kurum kurucusu / ortak / yatırımcı', 'is_system' => 1,
+                ];
+                $cols = $vals = [];
+                foreach ($values as $c => $v) {
+                    if (in_array($c, $roleCols, true)) { $cols[] = "`{$c}`"; $vals[] = $v; }
+                }
+                $db->prepare('INSERT INTO roles (' . implode(', ', $cols) . ') VALUES (' . implode(', ', array_fill(0, count($cols), '?')) . ')')->execute($vals);
+                $ids['kurucu'] = (int) $db->lastInsertId();
+                $actions[] = 'kurucu rolü oluşturuldu';
+            }
+
+            $kid = $ids['kurucu'];
+
+            if (isset($ids['ortak'])) {
+                $oid = $ids['ortak'];
+                $perm = $db->prepare("INSERT IGNORE INTO role_permissions (role_id, permission_id) SELECT ?, permission_id FROM role_permissions WHERE role_id = ?");
+                $perm->execute([$kid, $oid]);
+                $actions[] = $perm->rowCount() . ' yetki kurucuya birleştirildi';
+
+                $mv = $db->prepare("UPDATE users SET role_id = ? WHERE role_id = ?");
+                $mv->execute([$kid, $oid]);
+                $actions[] = $mv->rowCount() . ' kullanıcı kurucu rolüne taşındı';
+
+                if (in_array('base_role', $roleCols, true)) {
+                    $db->prepare("UPDATE roles SET base_role = 'kurucu' WHERE base_role = 'ortak'")->execute();
+                }
+                $db->prepare("DELETE FROM role_permissions WHERE role_id = ?")->execute([$oid]);
+                $db->prepare("DELETE FROM roles WHERE id = ?")->execute([$oid]);
+                $actions[] = 'ortak rolü silindi';
+            }
+
+            $set = ["label = 'Kurucu'", "dashboard_path = '/panel/kurucu'"];
+            if (in_array('portal_type', $roleCols, true)) $set[] = "portal_type = 'idareci'";
+            if (in_array('description', $roleCols, true)) $set[] = "description = 'Kurum kurucusu / ortak / yatırımcı'";
+            $db->prepare("UPDATE roles SET " . implode(', ', $set) . " WHERE id = ?")->execute([$kid]);
+
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $e;
+        }
+
+        return implode(', ', $actions ?: ['zaten birleşik']) . '.';
     }
 
     private function applyFullPermissionsMigration(PDO $db): string

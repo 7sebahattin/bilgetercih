@@ -30,7 +30,7 @@ class ExpenseController extends PanelController
 
     public function index(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak']);
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu']);
         Auth::requirePermission('expenses_read');
         $db           = Database::getInstance()->getConnection();
         $hasDeletedAt = $this->hasColumn($db, 'expenses', 'deleted_at');

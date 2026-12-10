@@ -1,4 +1,10 @@
 <?php /* Admin — Sistem Ayarları */ ?>
+<?php $sa_tab = 'settings'; include APP_ROOT . '/app/panel/views/super_admin/_nav.php'; ?>
+<div style="height:1.25rem"></div>
+<div class="alert alert-info" style="margin-bottom:1rem">
+    Bakım modu, önbellek (OPcache) ve sunucu bilgileri için
+    <a href="<?= $base ?>/panel/super-admin/saglik">Sistem Sağlığı &amp; Bakım</a> sayfasını kullanın.
+</div>
 <?php
 $groupLabels = [
     'general'       => 'Genel',
@@ -21,7 +27,7 @@ $groupLabels = [
 <div class="card"><div class="card-body text-sm text-muted">Düzenlenebilir ayar bulunamadı.</div></div>
 <?php else: ?>
 
-<form method="post" action="<?= $base ?>/panel/admin/ayarlar">
+<form method="post" action="<?= $base ?>/panel/super-admin/ayarlar">
     <input type="hidden" name="_csrf_token" value="<?= CSRF::token() ?>">
 
     <?php $groupKeys = array_keys($grouped); $chunks = array_chunk($groupKeys, 2); ?>

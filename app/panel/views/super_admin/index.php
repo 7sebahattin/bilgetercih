@@ -100,6 +100,31 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
         </div>
     </div>
 
+    <?php $ov = $overview ?? ['students'=>0,'pending'=>0,'overdue'=>0,'roles'=>[],'users'=>0]; ?>
+    <!-- İş KPI'ları (eski Admin Dashboard) -->
+    <div class="stats-grid mb-0">
+        <div class="stat-card blue">
+            <div class="stat-card-label">Aktif Kullanıcı</div>
+            <div class="stat-card-value"><?= number_format((int) $ov['users']) ?></div>
+            <div class="stat-card-sub"><a href="<?= $e($base) ?>/panel/super-admin/kullanicilar">Kullanıcıları yönet →</a></div>
+        </div>
+        <div class="stat-card green">
+            <div class="stat-card-label">Aktif Öğrenci (dönem)</div>
+            <div class="stat-card-value"><?= number_format((int) $ov['students']) ?></div>
+            <div class="stat-card-sub">Şubeye kayıtlı öğrenci</div>
+        </div>
+        <div class="stat-card amber">
+            <div class="stat-card-label">Bekleyen Taksit</div>
+            <div class="stat-card-value"><?= number_format((int) $ov['pending']) ?></div>
+            <div class="stat-card-sub">Ödeme bekleyen kayıt</div>
+        </div>
+        <div class="stat-card red">
+            <div class="stat-card-label">Gecikmiş Taksit</div>
+            <div class="stat-card-value"><?= number_format((int) $ov['overdue']) ?></div>
+            <div class="stat-card-sub stat-trend-down">Acil takip gerekli</div>
+        </div>
+    </div>
+
     <!-- Bakım Modu + Log Özeti -->
     <div class="grid-2">
         <div class="card">
@@ -198,7 +223,7 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
     <div class="card">
         <div class="card-header">
             <h2 class="card-title">4+1 Portal Dağılımı</h2>
-            <a href="<?= $e($base) ?>/panel/admin/roller" class="btn btn-secondary btn-sm">Rol &amp; Yetki Matrisi</a>
+            <a href="<?= $e($base) ?>/panel/super-admin/roller" class="btn btn-secondary btn-sm">Rol &amp; Yetki Matrisi</a>
         </div>
         <div class="card-body">
             <div class="stats-grid mb-0" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
@@ -217,11 +242,31 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
     </div>
     <?php endif; ?>
 
+    <?php if (!empty($ov['roles'])): ?>
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Kullanıcı Rolleri</h2>
+            <a href="<?= $e($base) ?>/panel/super-admin/roller" class="btn btn-secondary btn-sm">Roller &amp; Yetkiler</a>
+        </div>
+        <div class="card-body">
+            <?php foreach ($ov['roles'] as $row): $pct = $ov['users'] > 0 ? round($row['cnt'] / $ov['users'] * 100) : 0; ?>
+            <div style="margin-bottom:.75rem">
+                <div class="d-flex align-center justify-between mb-1">
+                    <span class="text-sm fw-600"><?= $e($row['label']) ?></span>
+                    <span class="badge badge-blue no-dot"><?= (int) $row['cnt'] ?></span>
+                </div>
+                <div class="progress"><div class="progress-bar" style="width:<?= (int) $pct ?>%;background:<?= $e($row['color_hex'] ?: '#2563eb') ?>"></div></div>
+            </div>
+            <?php endforeach; ?>
+        </div>
+    </div>
+    <?php endif; ?>
+
     <!-- Son 10 Audit Log -->
     <div class="card">
         <div class="card-header">
             <h2 class="card-title">Son 10 Denetim Kaydı (audit_logs)</h2>
-            <a href="<?= $e($base) ?>/panel/admin/loglar" class="btn btn-secondary btn-sm">Tüm Loglar</a>
+            <a href="<?= $e($base) ?>/panel/super-admin/loglar" class="btn btn-secondary btn-sm">Tüm Loglar</a>
         </div>
         <div class="table-wrap">
             <table class="table">

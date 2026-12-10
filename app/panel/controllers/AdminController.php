@@ -1,69 +1,6 @@
 <?php
 class AdminController extends PanelController
 {
-    public function index(array $params = []): void
-    {
-        Auth::requireRole('admin');
-        $db     = Database::getInstance()->getConnection();
-        $termId = TermController::activeTermId();
-
-        // Rol bazlı kullanıcı sayıları
-        $users = $db->query("
-            SELECT r.label, r.color_hex, COUNT(u.id) AS cnt
-            FROM roles r
-            LEFT JOIN users u ON u.role_id = r.id AND u.status = 'active'
-            GROUP BY r.id ORDER BY r.sort_order
-        ")->fetchAll();
-
-        // Son 10 audit log
-        $logs = $db->query("
-            SELECT al.*, u.first_name, u.last_name
-            FROM audit_logs al
-            LEFT JOIN users u ON u.id = al.user_id
-            ORDER BY al.created_at DESC LIMIT 10
-        ")->fetchAll();
-
-        // Toplam aktif öğrenci (döneme göre)
-        $studStmt = $db->prepare("
-            SELECT COUNT(DISTINCT u.id) FROM users u
-            JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
-            WHERE u.role_id = 7 AND u.status = 'active'
-              AND (:tid1 IS NULL OR ce.term_id = :tid2)
-        ");
-        $studStmt->execute([':tid1' => $termId, ':tid2' => $termId]);
-        $totalStudents = (int) $studStmt->fetchColumn();
-
-        // Toplam bekleyen taksit (döneme göre)
-        $pendStmt = $db->prepare("
-            SELECT COUNT(*) FROM installments i
-            JOIN contracts ct ON ct.id = i.contract_id
-            WHERE i.status IN ('pending','overdue')
-              AND (:tid1 IS NULL OR ct.term_id = :tid2)
-        ");
-        $pendStmt->execute([':tid1' => $termId, ':tid2' => $termId]);
-        $pendingInstall = (int) $pendStmt->fetchColumn();
-
-        // Geciken taksit (döneme göre)
-        $overStmt = $db->prepare("
-            SELECT COUNT(*) FROM installments i
-            JOIN contracts ct ON ct.id = i.contract_id
-            WHERE i.status = 'overdue'
-              AND (:tid1 IS NULL OR ct.term_id = :tid2)
-        ");
-        $overStmt->execute([':tid1' => $termId, ':tid2' => $termId]);
-        $overdueInstall = (int) $overStmt->fetchColumn();
-
-        $this->view('admin/dashboard', [
-            'page_title'     => 'Sistem Dashboard',
-            'users'          => $users,
-            'logs'           => $logs,
-            'totalStudents'  => $totalStudents,
-            'pendingInstall' => $pendingInstall,
-            'overdueInstall' => $overdueInstall,
-            'totalUsers'     => array_sum(array_column($users, 'cnt')),
-        ]);
-    }
-
     public function users(array $params = []): void
     {
         Auth::requireRole('admin');
@@ -96,7 +33,7 @@ class AdminController extends PanelController
 
         // Ad/soyad/TC arama
         if ($search !== '') {
-            $where[] = "(u.first_name LIKE :s OR u.last_name LIKE :s OR u.username LIKE :s OR CONCAT(u.first_name,' ',u.last_name) LIKE :s)";
+            $where[] = "(u.first_name LIKE :s OR u.last_name LIKE :s OR u.username LIKE :s OR u.email LIKE :s OR u.tc_no LIKE :s OR CONCAT(u.first_name,' ',u.last_name) LIKE :s)";
             $binds[':s'] = '%' . $search . '%';
         }
 
@@ -136,37 +73,6 @@ class AdminController extends PanelController
             'search'         => $search,
             'roleId'         => $roleId,
             'statusFilter'   => $status,
-        ]);
-    }
-
-    public function logs(array $params = []): void
-    {
-        Auth::requireRole('admin');
-        $db   = Database::getInstance()->getConnection();
-        $page = $this->paginate(50);
-
-        $logStmt = $db->prepare("
-            SELECT al.*, u.first_name, u.last_name
-            FROM audit_logs al
-            LEFT JOIN users u ON u.id = al.user_id
-            ORDER BY al.created_at DESC
-            LIMIT :limit OFFSET :offset
-        ");
-        $logStmt->bindValue(':limit',  $page['limit'],  \PDO::PARAM_INT);
-        $logStmt->bindValue(':offset', $page['offset'], \PDO::PARAM_INT);
-        $logStmt->execute();
-        $logs = $logStmt->fetchAll();
-
-        $total = (int) $db->query("SELECT COUNT(*) FROM audit_logs")->fetchColumn();
-        $totalPages = (int) ceil($total / $page['limit']);
-        $page['total_pages'] = $totalPages;
-
-        $this->view('admin/logs', [
-            'page_title' => 'Sistem Logları',
-            'logs'       => $logs,
-            'total'      => $total,
-            'totalPages' => $totalPages,
-            'page'       => $page,
         ]);
     }
 
@@ -319,7 +225,7 @@ class AdminController extends PanelController
         }
 
         $this->flash('success', 'Ayarlar kaydedildi.');
-        $this->redirect('/panel/admin/ayarlar');
+        $this->redirect('/panel/super-admin/ayarlar');
     }
 
     public function createUser(array $p = []): void
@@ -328,62 +234,101 @@ class AdminController extends PanelController
         $this->view('admin/user_form', ['page_title' => 'Yeni Kullanıcı', 'editUser' => null]);
     }
 
+    /** Rol kaydını döndürür (yoksa null). */
+    private function findRole(\PDO $db, int $roleId): ?array
+    {
+        if ($roleId < 1) return null;
+        $st = $db->prepare("SELECT id, name, label FROM roles WHERE id = ? LIMIT 1");
+        $st->execute([$roleId]);
+        return $st->fetch() ?: null;
+    }
+
+    /** $excludeId dışındaki aktif Süper Admin sayısı (son admin korunsun diye). */
+    private function otherActiveAdmins(\PDO $db, int $excludeId): int
+    {
+        $st = $db->prepare("
+            SELECT COUNT(*) FROM users u JOIN roles r ON r.id = u.role_id
+            WHERE r.name = 'admin' AND u.status = 'active' AND u.id <> ?
+        ");
+        $st->execute([$excludeId]);
+        return (int) $st->fetchColumn();
+    }
+
+    /**
+     * Kullanıcı formunu doğrular. Dönen dizi: [alanlar, hatalar].
+     * Rol/durum beyaz listeyle kontrol edilir; TC ve e-posta biçimi/benzersizliği denetlenir.
+     */
+    private function validateUserInput(\PDO $db, ?int $uid): array
+    {
+        $errors = [];
+        $f = [
+            'username'   => trim($_POST['username']   ?? ''),
+            'first_name' => trim($_POST['first_name'] ?? ''),
+            'last_name'  => trim($_POST['last_name']  ?? ''),
+            'email'      => trim($_POST['email']      ?? '') ?: null,
+            'phone'      => trim($_POST['phone']      ?? '') ?: null,
+            'tc_no'      => preg_replace('/\D/', '', (string) ($_POST['tc_no'] ?? '')) ?: null,
+            'role_id'    => (int) ($_POST['role_id']  ?? 0),
+            'status'     => (string) ($_POST['status'] ?? 'active'),
+            'must_change_password' => !empty($_POST['must_change_password']) ? 1 : 0,
+        ];
+
+        if ($f['username'] === '')   $errors[] = 'Kullanıcı adı zorunlu.';
+        if ($f['first_name'] === '' || $f['last_name'] === '') $errors[] = 'Ad ve soyad zorunlu.';
+        if (!in_array($f['status'], ['active', 'passive', 'suspended'], true)) $errors[] = 'Geçersiz durum.';
+        if (!$this->findRole($db, $f['role_id'])) $errors[] = 'Geçerli bir rol seçin.';
+        if ($f['email'] !== null && !filter_var($f['email'], FILTER_VALIDATE_EMAIL)) $errors[] = 'E-posta adresi geçersiz.';
+        if ($f['tc_no'] !== null && strlen($f['tc_no']) !== 11) $errors[] = 'TC kimlik no 11 haneli olmalı.';
+
+        if (empty($errors)) {
+            foreach (['username' => 'Bu kullanıcı adı', 'email' => 'Bu e-posta', 'tc_no' => 'Bu TC kimlik no'] as $col => $lbl) {
+                if ($f[$col] === null) continue;
+                $st = $db->prepare("SELECT COUNT(*) FROM users WHERE {$col} = ? AND id <> ?");
+                $st->execute([$f[$col], (int) $uid]);
+                if ((int) $st->fetchColumn() > 0) $errors[] = "{$lbl} başka bir hesaba ait.";
+            }
+        }
+        return [$f, $errors];
+    }
+
     public function storeUser(array $p = []): void
     {
         Auth::requireRole('admin');
         CSRF::verifyOrFail();
         $db = Database::getInstance()->getConnection();
 
-        $errors = [];
-        $username = trim($_POST['username'] ?? '');
+        [$f, $errors] = $this->validateUserInput($db, null);
         $password = $_POST['password'] ?? '';
-        $email    = trim($_POST['email'] ?? '') ?: null;
-        $roleId   = (int)($_POST['role_id'] ?? 0);
-
-        if (!$username) $errors[] = 'Kullanıcı adı zorunlu.';
-        if (strlen($password) < 4) $errors[] = 'Şifre en az 4 karakter olmalı.';
-        if ($roleId < 1) $errors[] = 'Rol seçilmedi.';
-
-        if (empty($errors)) {
-            $exists = $db->prepare("SELECT COUNT(*) FROM users WHERE username = ?");
-            $exists->execute([$username]);
-            if ($exists->fetchColumn() > 0) $errors[] = 'Bu kullanıcı adı zaten kullanılıyor.';
-        }
+        if (strlen($password) < 6) $errors[] = 'Şifre en az 6 karakter olmalı.';
 
         if (!empty($errors)) {
             $this->flash('error', implode(' ', $errors));
-            $this->redirect('/panel/admin/kullanici/yeni');
+            $this->redirect('/panel/super-admin/kullanici/yeni');
             return;
         }
 
         $db->prepare("
-            INSERT INTO users (username, password_hash, email, first_name, last_name, phone, role_id, status, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())
+            INSERT INTO users (username, password_hash, email, first_name, last_name, phone, tc_no, role_id, status, must_change_password, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
         ")->execute([
-            $username,
-            password_hash($password, PASSWORD_DEFAULT),
-            $email,
-            trim($_POST['first_name'] ?? ''),
-            trim($_POST['last_name']  ?? ''),
-            trim($_POST['phone']      ?? '') ?: null,
-            $roleId,
-            $_POST['status'] ?? 'active',
+            $f['username'], password_hash($password, PASSWORD_DEFAULT), $f['email'], $f['first_name'],
+            $f['last_name'], $f['phone'], $f['tc_no'], $f['role_id'], $f['status'], $f['must_change_password'],
         ]);
         $newUserId = (int) $db->lastInsertId();
 
         if (class_exists('AuditService')) {
             AuditService::log('USER_CREATE', 'users', 'user', $newUserId ?: null, null, [
-                'username'   => $username,
-                'first_name' => trim($_POST['first_name'] ?? ''),
-                'last_name'  => trim($_POST['last_name']  ?? ''),
-                'email'      => $email,
-                'role_id'    => $roleId,
-                'status'     => $_POST['status'] ?? 'active',
+                'username'   => $f['username'],
+                'first_name' => $f['first_name'],
+                'last_name'  => $f['last_name'],
+                'email'      => $f['email'],
+                'role_id'    => $f['role_id'],
+                'status'     => $f['status'],
             ]);
         }
 
         $this->flash('success', 'Kullanıcı oluşturuldu.');
-        $this->redirect('/panel/admin/kullanicilar');
+        $this->redirect('/panel/super-admin/kullanicilar');
     }
 
     public function editUser(array $p = []): void
@@ -393,7 +338,7 @@ class AdminController extends PanelController
         $user = $db->prepare("SELECT * FROM users WHERE id = ?");
         $user->execute([$p['id']]);
         $editUser = $user->fetch();
-        if (!$editUser) { $this->redirect('/panel/admin/kullanicilar'); return; }
+        if (!$editUser) { $this->redirect('/panel/super-admin/kullanicilar'); return; }
         $this->view('admin/user_form', ['page_title' => 'Kullanıcı Düzenle', 'editUser' => $editUser]);
     }
 
@@ -402,49 +347,66 @@ class AdminController extends PanelController
         Auth::requireRole('admin');
         CSRF::verifyOrFail();
         $db  = Database::getInstance()->getConnection();
-        $uid = (int)$p['id'];
-
-        $fields = [
-            'first_name' => trim($_POST['first_name'] ?? ''),
-            'last_name'  => trim($_POST['last_name']  ?? ''),
-            'email'      => trim($_POST['email']      ?? '') ?: null,
-            'phone'      => trim($_POST['phone']      ?? '') ?: null,
-            'role_id'    => (int)($_POST['role_id']   ?? 0),
-            'status'     => $_POST['status'] ?? 'active',
-        ];
-
-        // Username uniqueness check
-        $username = trim($_POST['username'] ?? '');
-        $conflict = $db->prepare("SELECT COUNT(*) FROM users WHERE username=? AND id<>?");
-        $conflict->execute([$username, $uid]);
-        if ($conflict->fetchColumn() > 0) {
-            $this->flash('error', 'Bu kullanıcı adı başka bir hesaba ait.');
-            $this->redirect('/panel/admin/kullanici/'.$uid);
-            return;
-        }
-        $fields['username'] = $username;
-
-        // Optional password change
-        $password = $_POST['password'] ?? '';
-        if ($password !== '') {
-            if (strlen($password) < 4) {
-                $this->flash('error', 'Şifre en az 4 karakter olmalı.');
-                $this->redirect('/panel/admin/kullanici/'.$uid);
-                return;
-            }
-            $fields['password_hash'] = password_hash($password, PASSWORD_DEFAULT);
-        }
+        $uid = (int) $p['id'];
+        $self = ($uid === Auth::id());
 
         $oldStmt = $db->prepare("
-            SELECT id, username, first_name, last_name, email, phone, role_id, status
-            FROM users WHERE id = ? LIMIT 1
+            SELECT u.id, u.username, u.first_name, u.last_name, u.email, u.phone, u.tc_no, u.role_id, u.status,
+                   r.name AS role_name
+            FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? LIMIT 1
         ");
         $oldStmt->execute([$uid]);
-        $oldUser = $oldStmt->fetch() ?: null;
+        $oldUser = $oldStmt->fetch();
+        if (!$oldUser) {
+            $this->flash('error', 'Kullanıcı bulunamadı.');
+            $this->redirect('/panel/super-admin/kullanicilar');
+            return;
+        }
+
+        // Süper Admin kendi rolünü/durumunu değiştirerek kendini kilitleyemez
+        if ($self) {
+            $_POST['role_id'] = (string) $oldUser['role_id'];
+            $_POST['status']  = 'active';
+        }
+
+        [$fields, $errors] = $this->validateUserInput($db, $uid);
+
+        $password = $_POST['password'] ?? '';
+        if ($password !== '' && strlen($password) < 6) {
+            $errors[] = 'Şifre en az 6 karakter olmalı.';
+        }
+
+        // Son aktif Süper Admin korunur
+        if (empty($errors) && $oldUser['role_name'] === 'admin') {
+            $newRole = $this->findRole($db, (int) $fields['role_id']);
+            $stillAdmin = $newRole && $newRole['name'] === 'admin' && $fields['status'] === 'active';
+            if (!$stillAdmin && $this->otherActiveAdmins($db, $uid) === 0) {
+                $errors[] = 'Sistemdeki son aktif Süper Admin değiştirilemez.';
+            }
+        }
+
+        if (!empty($errors)) {
+            $this->flash('error', implode(' ', $errors));
+            $this->redirect('/panel/super-admin/kullanici/' . $uid);
+            return;
+        }
+
+        if ($password !== '') {
+            $fields['password_hash'] = password_hash($password, PASSWORD_DEFAULT);
+        }
 
         $set = implode(', ', array_map(fn($k) => "$k = ?", array_keys($fields)));
         $db->prepare("UPDATE users SET $set WHERE id = ?")
            ->execute([...array_values($fields), $uid]);
+
+        // Rol, durum veya şifre değiştiyse hedefin açık oturumları geçersiz kılınır
+        $securityChange = ((int) $fields['role_id'] !== (int) $oldUser['role_id'])
+            || $fields['status'] !== $oldUser['status']
+            || $password !== '';
+        if ($securityChange && !$self) {
+            Auth::revokeUserSessions($uid);
+        }
+        Auth::flushPermissionCache($uid);
 
         if (class_exists('AuditService')) {
             $newLog = $fields;
@@ -453,11 +415,12 @@ class AdminController extends PanelController
             if ($pwChanged) {
                 $newLog['password_changed'] = true;
             }
+            unset($oldUser['role_name']);
             AuditService::log('USER_UPDATE', 'users', 'user', $uid, $oldUser, $newLog);
         }
 
         $this->flash('success', 'Kullanıcı güncellendi.');
-        $this->redirect('/panel/admin/kullanicilar');
+        $this->redirect('/panel/super-admin/kullanicilar');
     }
 
     public function deleteUser(array $p = []): void
@@ -467,24 +430,39 @@ class AdminController extends PanelController
         $uid = (int)$p['id'];
         if ($uid === Auth::id()) {
             $this->flash('error', 'Kendi hesabınızı pasifize edemezsiniz.');
-            $this->redirect('/panel/admin/kullanicilar');
+            $this->redirect('/panel/super-admin/kullanicilar');
             return;
         }
         $db = Database::getInstance()->getConnection();
-        $oldStmt = $db->prepare("SELECT username, status, role_id FROM users WHERE id = ? LIMIT 1");
+        $oldStmt = $db->prepare("
+            SELECT u.username, u.status, u.role_id, r.name AS role_name
+            FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? LIMIT 1
+        ");
         $oldStmt->execute([$uid]);
         $oldUser = $oldStmt->fetch() ?: null;
+        if (!$oldUser) {
+            $this->flash('error', 'Kullanıcı bulunamadı.');
+            $this->redirect('/panel/super-admin/kullanicilar');
+            return;
+        }
+        if ($oldUser['role_name'] === 'admin' && $this->otherActiveAdmins($db, $uid) === 0) {
+            $this->flash('error', 'Sistemdeki son aktif Süper Admin pasifleştirilemez.');
+            $this->redirect('/panel/super-admin/kullanicilar');
+            return;
+        }
 
         $db->prepare("UPDATE users SET status = 'passive' WHERE id = ?")->execute([$uid]);
+        Auth::revokeUserSessions($uid); // açık oturum + "beni hatırla" token'ları kapanır
 
         if (class_exists('AuditService')) {
+            unset($oldUser['role_name']);
             AuditService::log('USER_DEACTIVATE', 'users', 'user', $uid, $oldUser, ['status' => 'passive']);
         }
-        $this->flash('success', 'Kullanıcı pasifize edildi.');
-        $this->redirect('/panel/admin/kullanicilar');
+        $this->flash('success', 'Kullanıcı pasifize edildi ve açık oturumları kapatıldı.');
+        $this->redirect('/panel/super-admin/kullanicilar');
     }
 
-    /** POST /panel/admin/kullanici/{id}/aktif — Pasif kullanıcıyı tekrar aktif et */
+    /** POST /panel/super-admin/kullanici/{id}/aktif — Pasif kullanıcıyı tekrar aktif et */
     public function activateUser(array $p = []): void
     {
         Auth::requireRole('admin');
@@ -501,37 +479,7 @@ class AdminController extends PanelController
             AuditService::log('USER_ACTIVATE', 'users', 'user', $uid, $oldUser, ['status' => 'active']);
         }
         $this->flash('success', 'Kullanıcı tekrar aktif edildi.');
-        $this->redirect('/panel/admin/pasif-kullanicilar');
-    }
-
-    /** GET /panel/admin/pasif-kullanicilar — Pasif kullanıcıları listele */
-    public function passiveUsers(array $params = []): void
-    {
-        Auth::requireRole('admin');
-        $db   = Database::getInstance()->getConnection();
-        $page = $this->paginate(25);
-
-        $puStmt = $db->prepare("
-            SELECT u.*, r.name AS role_name, r.label AS role_label, r.color_hex
-            FROM users u JOIN roles r ON r.id = u.role_id
-            WHERE u.status = 'passive'
-            ORDER BY u.updated_at DESC
-            LIMIT :limit OFFSET :offset
-        ");
-        $puStmt->bindValue(':limit',  $page['limit'],  \PDO::PARAM_INT);
-        $puStmt->bindValue(':offset', $page['offset'], \PDO::PARAM_INT);
-        $puStmt->execute();
-        $users = $puStmt->fetchAll();
-
-        $total = (int) $db->query("SELECT COUNT(*) FROM users WHERE status = 'passive'")->fetchColumn();
-        $page['total_pages'] = (int) ceil($total / $page['limit']);
-
-        $this->view('admin/passive_users', [
-            'page_title' => 'Pasif Kullanıcılar',
-            'users'      => $users,
-            'total'      => $total,
-            'page'       => $page,
-        ]);
+        $this->redirect('/panel/super-admin/kullanicilar?durum=passive');
     }
 
     // ================================================================
@@ -539,17 +487,13 @@ class AdminController extends PanelController
     // ================================================================
 
     /**
-     * GET /panel/admin/kullanici/{id}/yetkiler
+     * GET /panel/super-admin/kullanici/{id}/yetkiler
      * AJAX: Kullanıcının mevcut yetki durumunu JSON olarak döndür
      */
     public function userPermissionsJson(array $p = []): void
     {
-        Auth::requireRole(['admin', 'yonetici']);
+        Auth::requireRole('admin'); // Tüm yetkileri yalnızca Süper Admin verir
         $uid = (int)$p['id'];
-        if (Auth::role() !== 'admin' && $uid === Auth::id()) {
-            $this->json(['error' => 'Kendi yetkilerinizi düzenleyemezsiniz.'], 403);
-            return;
-        }
 
         $db  = Database::getInstance()->getConnection();
 
@@ -564,8 +508,8 @@ class AdminController extends PanelController
         $user = $uStmt->fetch();
         if (!$user) { $this->json(['error' => 'Kullanıcı bulunamadı.'], 404); return; }
 
-        if (Auth::role() !== 'admin' && in_array($user['role_name'], ['admin', 'yonetici'], true)) {
-            $this->json(['error' => 'Bu roldeki kullanıcının yetkilerini düzenleme yetkiniz yok.'], 403);
+        if ($user['role_name'] === 'admin') {
+            $this->json(['error' => 'Süper Admin zaten tüm yetkilere sahiptir.'], 422);
             return;
         }
 
@@ -594,7 +538,7 @@ class AdminController extends PanelController
 
         // Kullanıcıya özel istisnalar
         $upStmt = $db->prepare("
-            SELECT permission_id, type
+            SELECT permission_id, type, expires_at
             FROM user_permissions
             WHERE user_id = ?
               AND (expires_at IS NULL OR expires_at > NOW())
@@ -602,9 +546,13 @@ class AdminController extends PanelController
         $upStmt->execute([$uid]);
         $userGrants = [];
         $userDenies = [];
+        $expiry     = [];
         foreach ($upStmt->fetchAll() as $row) {
             if ($row['type'] === 'grant') $userGrants[] = (int)$row['permission_id'];
             else                          $userDenies[] = (int)$row['permission_id'];
+            if (!empty($row['expires_at'])) {
+                $expiry[(int)$row['permission_id']] = date('d.m.Y', strtotime($row['expires_at']));
+            }
         }
 
         $this->json([
@@ -618,11 +566,12 @@ class AdminController extends PanelController
             'role_perm_ids'  => $rolePermIds,
             'user_grants'    => $userGrants,
             'user_denies'    => $userDenies,
+            'user_expiry'    => (object) $expiry,
         ]);
     }
 
     /**
-     * POST /panel/admin/kullanici/{id}/yetkiler
+     * POST /panel/super-admin/kullanici/{id}/yetkiler
      * AJAX: Kullanıcıya özel yetki istisnalarını kaydet
      *
      * Body (JSON): { "grants": [5,8,...], "denies": [12,...] }
@@ -630,7 +579,7 @@ class AdminController extends PanelController
      */
     public function saveUserPermissions(array $p = []): void
     {
-        Auth::requireRole(['admin', 'yonetici']);
+        Auth::requireRole('admin'); // Tüm yetkileri yalnızca Süper Admin verir
         CSRF::verifyOrFail();
 
         $uid    = (int)$p['id'];
@@ -645,14 +594,20 @@ class AdminController extends PanelController
             return;
         }
 
+        // Yeni eklenen ekstra yetkiler için isteğe bağlı bitiş tarihi (Y-m-d, bugünden sonra)
+        $newExpiry = null;
+        $rawExp    = trim((string) ($body['expires_at'] ?? ''));
+        if ($rawExp !== '') {
+            $ts = strtotime($rawExp . ' 23:59:59');
+            if ($ts === false || $ts <= time()) {
+                $this->json(['error' => 'Bitiş tarihi bugünden sonra olmalıdır.'], 422);
+                return;
+            }
+            $newExpiry = date('Y-m-d H:i:s', $ts);
+        }
+
         $db      = Database::getInstance()->getConnection();
         $adminId = Auth::id();
-        $isAdmin = (Auth::role() === 'admin');
-
-        if (!$isAdmin && $uid === $adminId) {
-            $this->json(['error' => 'Kendi yetkilerinizi düzenleyemezsiniz.'], 403);
-            return;
-        }
 
         $uStmt = $db->prepare("
             SELECT u.id, r.name AS role_name
@@ -665,62 +620,49 @@ class AdminController extends PanelController
             $this->json(['error' => 'Kullanıcı bulunamadı.'], 404);
             return;
         }
-
-        if (!$isAdmin && in_array($targetUser['role_name'], ['admin', 'yonetici'], true)) {
-            $this->json(['error' => 'Bu roldeki kullanıcının yetkilerini düzenleme yetkiniz yok.'], 403);
+        if ($targetUser['role_name'] === 'admin') {
+            $this->json(['error' => 'Süper Admin zaten tüm yetkilere sahiptir.'], 422);
             return;
         }
 
-        $permRows    = $db->query("SELECT id, CONCAT(module, '_', action) AS slug FROM permissions")->fetchAll();
-        $permSlugMap = [];
-        foreach ($permRows as $pr) {
-            $permSlugMap[(int)$pr['id']] = $pr['slug'];
-        }
+        $permRows    = $db->query("SELECT id FROM permissions")->fetchAll(\PDO::FETCH_COLUMN);
+        $validIds    = array_flip(array_map('intval', $permRows));
+        $grants = array_values(array_filter($grants, fn($id) => isset($validIds[$id])));
+        $denies = array_values(array_filter($denies, fn($id) => isset($validIds[$id])));
 
-        if (!$isAdmin) {
-            foreach ($grants as $permId) {
-                $slug = $permSlugMap[$permId] ?? null;
-                if (!$slug || !Auth::can($slug)) {
-                    $this->json(['error' => 'Sahip olmadığınız bir yetkiyi başkasına veremezsiniz.'], 403);
-                    return;
-                }
-            }
-        }
-
-        $grants = array_values(array_filter($grants, fn($id) => isset($permSlugMap[$id])));
-        $denies = array_values(array_filter($denies, fn($id) => isset($permSlugMap[$id])));
-
-        $oldUpStmt = $db->prepare("SELECT permission_id, type FROM user_permissions WHERE user_id = ? ORDER BY permission_id");
+        // Mevcut kayıtlar: değişmeyen istisnaların süresi (expires_at) korunur
+        $oldUpStmt = $db->prepare("SELECT permission_id, type, expires_at FROM user_permissions WHERE user_id = ? ORDER BY permission_id");
         $oldUpStmt->execute([$uid]);
         $oldGrants = [];
         $oldDenies = [];
+        $oldKeep   = []; // "type:permId" => expires_at
         foreach ($oldUpStmt->fetchAll() as $row) {
             if ($row['type'] === 'grant') $oldGrants[] = (int) $row['permission_id'];
             else                          $oldDenies[] = (int) $row['permission_id'];
+            $oldKeep[$row['type'] . ':' . (int) $row['permission_id']] = $row['expires_at'];
         }
 
         $db->beginTransaction();
         try {
-            // Mevcut istisnaları temizle
-            $db->prepare("DELETE FROM user_permissions WHERE user_id = ?")
-               ->execute([$uid]);
+            $db->prepare("DELETE FROM user_permissions WHERE user_id = ?")->execute([$uid]);
 
-            // Yeni yetkileri yaz
             $stmt = $db->prepare("
-                INSERT INTO user_permissions (user_id, permission_id, type, granted_by)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO user_permissions (user_id, permission_id, type, granted_by, expires_at)
+                VALUES (?, ?, ?, ?, ?)
             ");
-            foreach ($grants as $permId) {
-                $stmt->execute([$uid, $permId, 'grant', $adminId]);
-            }
-            foreach ($denies as $permId) {
-                $stmt->execute([$uid, $permId, 'deny', $adminId]);
+            foreach (['grant' => $grants, 'deny' => $denies] as $type => $ids) {
+                foreach ($ids as $permId) {
+                    $key = $type . ':' . $permId;
+                    $exp = array_key_exists($key, $oldKeep) ? $oldKeep[$key] : $newExpiry;
+                    $stmt->execute([$uid, $permId, $type, $adminId, $exp]);
+                }
             }
 
             $db->commit();
         } catch (\Exception $e) {
             $db->rollBack();
-            $this->json(['error' => 'Kayıt sırasında hata: ' . $e->getMessage()], 500);
+            error_log('saveUserPermissions: ' . $e->getMessage());
+            $this->json(['error' => 'Kayıt sırasında hata oluştu.'], 500);
             return;
         }
 
@@ -734,7 +676,7 @@ class AdminController extends PanelController
                 'user',
                 $uid,
                 ['grants' => $oldGrants, 'denies' => $oldDenies],
-                ['grants' => $grants, 'denies' => $denies]
+                ['grants' => $grants, 'denies' => $denies, 'new_expires_at' => $newExpiry]
             );
         }
 
@@ -752,7 +694,7 @@ class AdminController extends PanelController
     // ================================================================
 
     /**
-     * GET /panel/admin/roller
+     * GET /panel/super-admin/roller
      * Tüm rollerin yetki matrisini göster
      */
     public function roles(array $p = []): void
@@ -883,7 +825,7 @@ class AdminController extends PanelController
     }
 
     /**
-     * POST /panel/admin/rol/olustur
+     * POST /panel/super-admin/rol/olustur
      * Yeni özel rol oluştur (isteğe bağlı şablon rolden yetki klonla)
      */
     public function createRole(array $p = []): void
@@ -900,33 +842,56 @@ class AdminController extends PanelController
 
         if ($label === '') {
             $this->flash('error', 'Rol görünen adı zorunludur.');
-            $this->redirect('/panel/admin/roller');
+            $this->redirect('/panel/super-admin/roller');
             return;
         }
 
         if ($name === '' || !preg_match('/^[a-z0-9_]{2,50}$/', $name)) {
             $this->flash('error', 'Rol kodu yalnızca küçük harf, rakam ve alt çizgi (_) içermelidir (en az 2 karakter).');
-            $this->redirect('/panel/admin/roller');
+            $this->redirect('/panel/super-admin/roller');
             return;
         }
 
         $validPortals = ['idareci', 'ogretmen', 'ogrenci', 'veli'];
         if (!in_array($portalType, $validPortals, true)) {
             $this->flash('error', 'Geçersiz ekran / portal tipi.');
-            $this->redirect('/panel/admin/roller');
+            $this->redirect('/panel/super-admin/roller');
             return;
         }
 
         $exists = $db->prepare("SELECT id FROM roles WHERE name = ? LIMIT 1");
         $exists->execute([$name]);
-        if ($exists->fetch()) {
-            $this->flash('error', 'Bu rol kodu zaten kullanılıyor.');
-            $this->redirect('/panel/admin/roller');
+        if ($exists->fetch() || in_array($name, array_merge(Auth::SYSTEM_ROLES, ['ortak', 'super_admin']), true)) {
+            $this->flash('error', 'Bu rol kodu zaten kullanılıyor veya sistem için ayrılmış.');
+            $this->redirect('/panel/super-admin/roller');
             return;
         }
 
+        // Rol ailesi (base_role): klonlanan rolün ailesi; klon yoksa portal varsayılanı.
+        // Özel roller route kapılarından bu aile üzerinden geçer, ince ayar izinlerle yapılır.
+        $baseRole = match ($portalType) {
+            'ogretmen' => 'ogretmen',
+            'ogrenci'  => 'ogrenci',
+            'veli'     => 'veli',
+            default    => 'yonetici',
+        };
+        if ($cloneFromRoleId > 0) {
+            $src = $db->prepare("SELECT name" . ($this->roleHasBaseRole($db) ? ", base_role" : "") . " FROM roles WHERE id = ? LIMIT 1");
+            $src->execute([$cloneFromRoleId]);
+            $srcRow = $src->fetch();
+            if (!$srcRow || $srcRow['name'] === 'admin') {
+                $this->flash('error', 'Süper Admin rolünden klonlanamaz; geçerli bir şablon rol seçin.');
+                $this->redirect('/panel/super-admin/roller');
+                return;
+            }
+            $srcFamily = in_array($srcRow['name'], Auth::SYSTEM_ROLES, true) ? $srcRow['name'] : (string) ($srcRow['base_role'] ?? '');
+            if ($srcFamily !== '' && $srcFamily !== 'admin') {
+                $baseRole = $srcFamily;
+            }
+        }
+
         $dashboardPath = class_exists('Portal')
-            ? Portal::defaultDashboard($name, $portalType)
+            ? Portal::defaultDashboard($baseRole, $portalType)
             : match ($portalType) {
                 'ogretmen' => '/panel/ogretmen',
                 'ogrenci'  => '/panel/ogrenci-panel',
@@ -954,7 +919,12 @@ class AdminController extends PanelController
 
         $db->beginTransaction();
         try {
-            if ($hasPortalTypeCol) {
+            if ($hasPortalTypeCol && $this->roleHasBaseRole($db)) {
+                $db->prepare("
+                    INSERT INTO roles (name, label, portal_type, base_role, dashboard_path, color_hex, sort_order)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                ")->execute([$name, $label, $portalType, $baseRole, $dashboardPath, $colorHex, $nextSort]);
+            } elseif ($hasPortalTypeCol) {
                 $db->prepare("
                     INSERT INTO roles (name, label, portal_type, dashboard_path, color_hex, sort_order)
                     VALUES (?, ?, ?, ?, ?, ?)
@@ -986,7 +956,7 @@ class AdminController extends PanelController
         } catch (\Throwable $e) {
             $db->rollBack();
             $this->flash('error', 'Rol oluşturulurken hata oluştu: ' . $e->getMessage());
-            $this->redirect('/panel/admin/roller');
+            $this->redirect('/panel/super-admin/roller');
             return;
         }
 
@@ -1003,6 +973,7 @@ class AdminController extends PanelController
                     'name'               => $name,
                     'label'              => $label,
                     'portal_type'        => $portalType,
+                    'base_role'          => $baseRole,
                     'dashboard_path'     => $dashboardPath,
                     'clone_from_role_id' => $cloneFromRoleId > 0 ? $cloneFromRoleId : null,
                 ]
@@ -1011,11 +982,11 @@ class AdminController extends PanelController
 
         $msg = "\"{$label}\" rolü oluşturuldu" . ($clonedCount > 0 ? " ({$clonedCount} yetki klonlandı)." : '.');
         $this->flash('success', $msg);
-        $this->redirect('/panel/admin/roller?rol=' . $newRoleId);
+        $this->redirect('/panel/super-admin/roller?rol=' . $newRoleId);
     }
 
     /**
-     * POST /panel/admin/rol/{id}/yetkiler
+     * POST /panel/super-admin/rol/{id}/yetkiler
      * Bir rolün yetki matrisini güncelle
      */
     public function updateRolePermissions(array $p = []): void
@@ -1038,7 +1009,7 @@ class AdminController extends PanelController
                 return;
             }
             $this->flash('error', $msg);
-            $this->redirect('/panel/admin/roller');
+            $this->redirect('/panel/super-admin/roller');
             return;
         }
 
@@ -1068,7 +1039,7 @@ class AdminController extends PanelController
                 return;
             }
             $this->flash('error', 'Yetkiler kaydedilemedi.');
-            $this->redirect('/panel/admin/roller');
+            $this->redirect('/panel/super-admin/roller');
             return;
         }
 
@@ -1092,7 +1063,103 @@ class AdminController extends PanelController
             return;
         }
         $this->flash('success', $msg);
-        $this->redirect('/panel/admin/roller?rol=' . $roleId);
+        $this->redirect('/panel/super-admin/roller?rol=' . $roleId);
+    }
+
+    private function roleHasBaseRole(\PDO $db): bool
+    {
+        try {
+            return (bool) $db->query("SHOW COLUMNS FROM roles LIKE 'base_role'")->fetch();
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * POST /panel/super-admin/rol/{id}/guncelle
+     * Rolün görünen adını ve rengini günceller (rol kodu sabittir; admin rolü değiştirilemez).
+     */
+    public function updateRole(array $p = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+
+        $db     = Database::getInstance()->getConnection();
+        $roleId = (int) $p['id'];
+        $label  = trim((string) ($_POST['label'] ?? ''));
+        $color  = trim((string) ($_POST['color_hex'] ?? ''));
+
+        $st = $db->prepare("SELECT id, name, label, color_hex FROM roles WHERE id = ? AND name <> 'admin' LIMIT 1");
+        $st->execute([$roleId]);
+        $old = $st->fetch();
+        if (!$old) {
+            $this->flash('error', 'Rol bulunamadı veya Süper Admin rolü değiştirilemez.');
+            $this->redirect('/panel/super-admin/roller');
+            return;
+        }
+        if ($label === '' || mb_strlen($label) > 100) {
+            $this->flash('error', 'Rol görünen adı zorunludur (en fazla 100 karakter).');
+            $this->redirect('/panel/super-admin/roller?rol=' . $roleId);
+            return;
+        }
+        if (!preg_match('/^#[0-9a-fA-F]{6}$/', $color)) {
+            $color = (string) $old['color_hex'];
+        }
+
+        $db->prepare("UPDATE roles SET label = ?, color_hex = ? WHERE id = ?")->execute([$label, $color, $roleId]);
+        AuditService::log('ROLE_UPDATE', 'roles', 'role', $roleId,
+            ['label' => $old['label'], 'color_hex' => $old['color_hex']],
+            ['label' => $label, 'color_hex' => $color]);
+
+        $this->flash('success', 'Rol bilgileri güncellendi.');
+        $this->redirect('/panel/super-admin/roller?rol=' . $roleId);
+    }
+
+    /**
+     * POST /panel/super-admin/rol/{id}/sil
+     * Yalnızca özel roller silinebilir; sistem rolleri ve kullanıcısı olan roller silinemez.
+     */
+    public function deleteRole(array $p = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+
+        $db     = Database::getInstance()->getConnection();
+        $roleId = (int) $p['id'];
+
+        $st = $db->prepare("SELECT id, name, label FROM roles WHERE id = ? LIMIT 1");
+        $st->execute([$roleId]);
+        $role = $st->fetch();
+        if (!$role || in_array($role['name'], Auth::SYSTEM_ROLES, true)) {
+            $this->flash('error', 'Sistem rolleri silinemez.');
+            $this->redirect('/panel/super-admin/roller');
+            return;
+        }
+        $cnt = $db->prepare("SELECT COUNT(*) FROM users WHERE role_id = ?");
+        $cnt->execute([$roleId]);
+        if ((int) $cnt->fetchColumn() > 0) {
+            $this->flash('error', 'Bu role atanmış kullanıcılar var; önce kullanıcıların rolünü değiştirin.');
+            $this->redirect('/panel/super-admin/roller?rol=' . $roleId);
+            return;
+        }
+
+        $db->beginTransaction();
+        try {
+            $db->prepare("DELETE FROM role_permissions WHERE role_id = ?")->execute([$roleId]);
+            $db->prepare("DELETE FROM roles WHERE id = ?")->execute([$roleId]);
+            $db->commit();
+        } catch (\Throwable $e) {
+            $db->rollBack();
+            error_log('deleteRole: ' . $e->getMessage());
+            $this->flash('error', 'Rol silinemedi.');
+            $this->redirect('/panel/super-admin/roller');
+            return;
+        }
+        Auth::flushPermissionCache();
+        AuditService::log('ROLE_DELETE', 'roles', 'role', $roleId, ['name' => $role['name'], 'label' => $role['label']], null);
+
+        $this->flash('success', '"' . $role['label'] . '" rolü silindi.');
+        $this->redirect('/panel/super-admin/roller');
     }
 
     // ── Ders Yönetimi ────────────────────────────────────────────────

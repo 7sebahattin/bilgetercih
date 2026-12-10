@@ -15,7 +15,7 @@ class PrintController extends PanelController
 {
     public function render(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak', 'ogretmen', 'rehberlik']);
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu', 'ogretmen', 'rehberlik']);
 
         $type = trim($_GET['type'] ?? '');
         $db   = Database::getInstance()->getConnection();

@@ -243,7 +243,7 @@ class ContractController extends PanelController
 
     public function show(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak']);
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu']);
         Auth::requirePermission('finance_read');
         $id = (int) ($params['id'] ?? 0);
         $db = Database::getInstance()->getConnection();

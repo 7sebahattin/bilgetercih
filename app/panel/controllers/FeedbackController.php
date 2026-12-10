@@ -30,7 +30,7 @@ class FeedbackController extends PanelController
         $this->json(['success' => true, 'message' => 'Geri bildirim kaydedildi.']);
     }
 
-    /** GET /panel/admin/geribildirimler — Admin geri bildirim listesi */
+    /** GET /panel/super-admin/geribildirimler — Admin geri bildirim listesi */
     public function index(): void
     {
         Auth::requireRole('admin');
@@ -79,7 +79,7 @@ class FeedbackController extends PanelController
         ]);
     }
 
-    /** POST /panel/admin/geribildirim/{id} — Durumu güncelle */
+    /** POST /panel/super-admin/geribildirim/{id} — Durumu güncelle */
     public function update(array $p = []): void
     {
         Auth::requireRole('admin');
@@ -101,7 +101,7 @@ class FeedbackController extends PanelController
         ")->execute([$newStatus, $adminNote ?: null, $newStatus, $id]);
 
         $this->flash('success', 'Geri bildirim güncellendi.');
-        $this->redirect('/panel/admin/geribildirimler');
+        $this->redirect('/panel/super-admin/geribildirimler');
     }
 
 }

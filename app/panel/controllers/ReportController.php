@@ -14,7 +14,7 @@ class ReportController extends PanelController
 
     public function index(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'ortak']);
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu']);
         Auth::requirePermission('reports_read');
         $db  = Database::getInstance()->getConnection();
 

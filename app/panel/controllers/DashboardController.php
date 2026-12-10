@@ -5,10 +5,10 @@
  * GET /panel  →  kullanıcının rolüne göre kendi dashboard'una yönlendirir.
  *
  * Roles tablosundaki dashboard_path değerleri:
- *   admin     → /panel/admin
+ *   admin     → /panel/super-admin
  *   yonetici  → /panel/yonetici
  *   muhasebe  → /panel/muhasebe
- *   ortak     → /panel/ortak
+ *   kurucu    → /panel/kurucu
  *   rehberlik → /panel/rehberlik
  *   ogretmen  → /panel/ogretmen
  *   ogrenci   → /panel/ogrenci-panel
