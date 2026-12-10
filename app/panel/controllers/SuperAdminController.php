@@ -321,7 +321,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -339,6 +339,7 @@ class SuperAdminController extends PanelController
                 'attendance_sms_setting' => $this->applyAttendanceSmsSettingMigration($db),
                 'etut_system'            => $this->applyEtutSystemMigration($db),
                 'bursluluk_applications' => $this->applyBurslulukApplicationsMigration($db),
+                'bursluluk_rooms'        => $this->applyBurslulukRoomsMigration($db),
             };
 
             $this->audit('MIGRATION_RUN', 'super_admin', $cardKey, null, null, [
@@ -1004,6 +1005,28 @@ class SuperAdminController extends PanelController
             ? 'bursluluk_applications tablosu ve sınav başvuru ayarları hazır.'
             : 'Eksik: ' . implode(', ', $bursAppsMissing);
 
+        // 8. bursluluk_rooms (Sınav Salonları, Sıra Dağıtımı, Tarih & Duyuru Ayarları)
+        $hasRoomsTable = $this->tableExists($db, 'bursluluk_rooms');
+        $hasRoomCol    = $hasBursApps && $this->columnExists($db, 'bursluluk_applications', 'room_id');
+        $hasSeatCol    = $hasBursApps && $this->columnExists($db, 'bursluluk_applications', 'seat_no');
+        $hasPubKey     = false;
+        try {
+            $rpStmt = $db->prepare("SELECT COUNT(*) FROM system_settings WHERE setting_key = 'bursluluk_rooms_published'");
+            $rpStmt->execute();
+            $hasPubKey = ((int) $rpStmt->fetchColumn() > 0);
+        } catch (\Throwable $e) {
+            $hasPubKey = false;
+        }
+        $bursRoomsApplied = $hasRoomsTable && $hasRoomCol && $hasSeatCol && $hasPubKey;
+        $bursRoomsMissing = [];
+        if (!$hasRoomsTable) $bursRoomsMissing[] = 'bursluluk_rooms tablosu';
+        if (!$hasRoomCol)    $bursRoomsMissing[] = 'bursluluk_applications.room_id';
+        if (!$hasSeatCol)    $bursRoomsMissing[] = 'bursluluk_applications.seat_no';
+        if (!$hasPubKey)     $bursRoomsMissing[] = 'sınav tarih/salon duyuru ayarları';
+        $bursRoomsDetail = $bursRoomsApplied
+            ? 'bursluluk_rooms tablosu, salon/sıra sütunları ve tarih/duyuru ayarları hazır.'
+            : 'Eksik: ' . implode(', ', $bursRoomsMissing);
+
         return [
             [
                 'key'         => 'portal_roles',
@@ -1053,6 +1076,13 @@ class SuperAdminController extends PanelController
                 'description' => 'bilgetercih.com/bursluluk halka açık başvuru ekranı ve panel eşleştirme modülü için bursluluk_applications tablosunu ve sınav ayarlarını oluşturur.',
                 'applied'     => $bursAppsApplied,
                 'detail'      => $bursAppsDetail,
+            ],
+            [
+                'key'         => 'bursluluk_rooms',
+                'title'       => 'Bursluluk Sınav Salonları, Otomatik Dağıtım & Tarih Ayarları',
+                'description' => 'Kat/salon/sıra kapasitesi tablosunu (bursluluk_rooms), başvurulara room_id/seat_no sütunlarını ve sınav gün tarihleri ile salon duyuru ayarlarını ekler.',
+                'applied'     => $bursRoomsApplied,
+                'detail'      => $bursRoomsDetail,
             ],
         ];
     }
@@ -1406,6 +1436,110 @@ class SuperAdminController extends PanelController
         return !empty($parts)
             ? implode(', ', $parts) . '.'
             : 'bursluluk_applications tablosu ve ayarları zaten güncel.';
+    }
+
+    private function applyBurslulukRoomsMigration(PDO $db): string
+    {
+        $actions = [];
+
+        if (!$this->tableExists($db, 'bursluluk_rooms')) {
+            $db->exec("
+                CREATE TABLE IF NOT EXISTS `bursluluk_rooms` (
+                    `id` INT AUTO_INCREMENT PRIMARY KEY,
+                    `floor` VARCHAR(60) NOT NULL,
+                    `name` VARCHAR(100) NOT NULL,
+                    `capacity` SMALLINT UNSIGNED NOT NULL DEFAULT 20,
+                    `sort_order` INT NOT NULL DEFAULT 0,
+                    `notes` VARCHAR(255) NULL,
+                    `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+                    `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    INDEX `idx_br_active` (`is_active`, `sort_order`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+            $actions[] = 'bursluluk_rooms tablosu oluşturuldu';
+        }
+
+        if ($this->tableExists($db, 'bursluluk_applications')) {
+            if (!$this->columnExists($db, 'bursluluk_applications', 'room_id')) {
+                $db->exec("ALTER TABLE `bursluluk_applications` ADD COLUMN `room_id` INT NULL AFTER `seans`");
+                $actions[] = 'room_id sütunu eklendi';
+            }
+            if (!$this->columnExists($db, 'bursluluk_applications', 'seat_no')) {
+                $db->exec("ALTER TABLE `bursluluk_applications` ADD COLUMN `seat_no` SMALLINT UNSIGNED NULL AFTER `room_id`");
+                $actions[] = 'seat_no sütunu eklendi';
+            }
+            try {
+                $idx = $db->query("SHOW INDEX FROM `bursluluk_applications` WHERE Key_name = 'idx_ba_room'")->fetch();
+                if (!$idx) {
+                    $db->exec("ALTER TABLE `bursluluk_applications` ADD INDEX `idx_ba_room` (`room_id`, `seans`)");
+                }
+            } catch (\Throwable $ignore) {
+            }
+        }
+
+        $defaults = [
+            [
+                'setting_key'   => 'bursluluk_exam_day1',
+                'setting_value' => '',
+                'setting_group' => 'bursluluk',
+                'label'         => 'Bursluluk Sınavı 1. Gün Tarihi',
+                'description'   => '1. sınav günü tarihi (YYYY-MM-DD).',
+                'input_type'    => 'text',
+                'is_secret'     => 0,
+            ],
+            [
+                'setting_key'   => 'bursluluk_exam_day2',
+                'setting_value' => '',
+                'setting_group' => 'bursluluk',
+                'label'         => 'Bursluluk Sınavı 2. Gün Tarihi',
+                'description'   => '2. sınav günü tarihi (YYYY-MM-DD).',
+                'input_type'    => 'text',
+                'is_secret'     => 0,
+            ],
+            [
+                'setting_key'   => 'bursluluk_rooms_published',
+                'setting_value' => '0',
+                'setting_group' => 'bursluluk',
+                'label'         => 'Sınav Salonları Duyurusu Yayında',
+                'description'   => '1 olduğunda öğrenciler /bursluluk sayfasında atandıkları Kat, Salon ve Sıra No bilgilerini görür.',
+                'input_type'    => 'checkbox',
+                'is_secret'     => 0,
+            ],
+        ];
+
+        $cols  = $this->getTableColumns($db, 'system_settings');
+        $added = 0;
+        if (!empty($cols)) {
+            $chkStmt = $db->prepare("SELECT COUNT(*) FROM system_settings WHERE setting_key = ?");
+            foreach ($defaults as $row) {
+                $chkStmt->execute([$row['setting_key']]);
+                if ((int) $chkStmt->fetchColumn() > 0) {
+                    continue;
+                }
+                $insertCols = [];
+                $insertVals = [];
+                foreach ($row as $col => $val) {
+                    if (in_array($col, $cols, true)) {
+                        $insertCols[] = "`{$col}`";
+                        $insertVals[] = $val;
+                    }
+                }
+                if (!empty($insertCols)) {
+                    $placeholders = implode(', ', array_fill(0, count($insertCols), '?'));
+                    $sql = 'INSERT IGNORE INTO system_settings (' . implode(', ', $insertCols) . ") VALUES ({$placeholders})";
+                    $db->prepare($sql)->execute($insertVals);
+                    $added++;
+                }
+            }
+        }
+        if ($added > 0) {
+            $actions[] = "{$added} sınav tarih/salon ayarı eklendi";
+        }
+
+        return !empty($actions)
+            ? implode(', ', $actions) . '.'
+            : 'bursluluk_rooms tablosu ve ayarları zaten güncel.';
     }
 
     private function permissionCatalog(): array
