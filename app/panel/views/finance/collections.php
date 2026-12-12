@@ -80,7 +80,7 @@ $groups = ['by_method' => 'Ödeme yöntemine göre', 'by_account' => 'Hesaba gö
             <tbody>
             <?php foreach ($rows as $r): $iade = $r['kind'] === 'iade'; $void = (int) $r['is_void'] === 1; ?>
             <tr class="<?= $void ? 'kasa-void' : '' ?>">
-                <td data-label="Tarih"><?= $h(date('d.m.Y', strtotime((string) $r['tarih']))) ?></td>
+                <td data-label="Tarih" class="nowrap"><?= $h(op_stamp((string) $r['tarih'], (string) ($r['olusturma'] ?? ''))) ?></td>
                 <td data-label="Makbuz"><?= $h($r['receipt'] ?? '') ?><?= $iade ? ' <span class="badge badge-amber no-dot">İade</span>' : '' ?><?= $void ? ' <span class="badge badge-gray no-dot">İptal</span>' : '' ?></td>
                 <td data-label="Öğrenci">
                     <?php if (!empty($r['student_id'])): ?>

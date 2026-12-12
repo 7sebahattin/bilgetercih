@@ -52,7 +52,7 @@ $inst = $r['institution'];
     <a href="<?= $h($base . $back) ?>#odemeler">Öğrenci kartına dön</a>
 </div>
 <div class="sheet">
-    <?php if ($r['void']): ?><div class="void">İPTAL EDİLDİ</div><?php endif; ?>
+    <?php if ($r['void']): ?><div class="void">İPTAL EDİLDİ<?php if (!empty($r['void_at'])): ?><small style="display:block;font-size:.3em;letter-spacing:0"><?= $h($r['void_at']) ?></small><?php endif; ?></div><?php endif; ?>
     <div class="head">
         <img src="<?= $h($base) ?>/assets/Logo.png" alt="">
         <div class="inst">
@@ -64,7 +64,7 @@ $inst = $r['institution'];
 
     <div class="title">
         <h1><?= $h($r['title']) ?></h1>
-        <span class="no"><?= $h($r['number']) ?> · <?= $h($r['date']) ?><?= $r['time'] !== '' ? ' ' . $h($r['time']) : '' ?></span>
+        <span class="no"><?= $h($r['number']) ?> · <?= $h($r['stamp'] ?? ($r['date'] . ($r['time'] !== '' ? ' ' . $r['time'] : ''))) ?></span>
     </div>
 
     <div class="amount">

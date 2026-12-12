@@ -376,7 +376,7 @@ class FinancePayments
         }
         unset($e);
         usort($entries, static fn(array $a, array $b): int =>
-            [$a['date'], $order[$a['type']] ?? 9, $a['_i']] <=> [$b['date'], $order[$b['type']] ?? 9, $b['_i']]);
+            [$a['date'], $order[$a['type']] ?? 9, $a['created'] ?? '', $a['_i']] <=> [$b['date'], $order[$b['type']] ?? 9, $b['created'] ?? '', $b['_i']]);
         $bal = 0.0;
         $td  = 0.0;
         $tc  = 0.0;
@@ -626,6 +626,7 @@ class FinancePayments
                 'avans'     => $free,
                 'void'      => (int) ($p['is_void'] ?? 0) === 1,
                 'reason'    => (string) ($p['void_reason'] ?? ''),
+                'voided'    => (string) ($p['voided_at'] ?? ''),
                 'note'      => (string) ($p['notes'] ?? ''),
             ];
         }
@@ -644,6 +645,7 @@ class FinancePayments
                 'avans'   => 0.0,
                 'void'    => (int) ($r['is_void'] ?? 0) === 1,
                 'reason'  => (string) ($r['void_reason'] ?: $r['reason']),
+                'voided'  => (string) ($r['voided_at'] ?? ''),
                 'note'    => (string) ($r['reason'] ?? ''),
             ];
         }
@@ -1054,23 +1056,67 @@ class FinancePayments
     // MAKBUZ & EKSTRE VERİSİ
     // ----------------------------------------------------------------
 
-    /** Kurum bilgileri (system_settings) */
+    /**
+     * Kurum bilgileri — Sistem Ayarları › Genel'deki değerler (v32).
+     * Anahtar adı kurulumdan kuruluma değişebildiği için önce bilinen anahtarlara, sonra
+     * etikete («Kurum Adı», «Kurum Telefonu» …) bakılır; hiçbiri yoksa varsayılan kullanılır.
+     */
     public static function institution(\PDO $db): array
     {
-        $s = [];
-        try {
-            foreach ($db->query("SELECT setting_key, setting_value FROM system_settings WHERE setting_key LIKE 'institution_%'")->fetchAll() as $r) {
-                $s[(string) $r['setting_key']] = (string) $r['setting_value'];
+        $byKey = [];
+        $byLabel = [];
+        $rows = [];
+        foreach ([
+            "SELECT setting_key, setting_value, label FROM system_settings WHERE is_secret = 0",
+            "SELECT setting_key, setting_value, '' AS label FROM system_settings WHERE setting_key NOT LIKE '%pass%' AND setting_key NOT LIKE '%secret%' AND setting_key NOT LIKE '%token%'",
+        ] as $sql) {
+            try {
+                $rows = $db->query($sql)->fetchAll();
+                break;
+            } catch (\Throwable $e) {
+                $rows = [];
             }
-        } catch (\Throwable $e) {
         }
+        foreach ($rows as $r) {
+            $v = trim((string) $r['setting_value']);
+            if ($v === '') {
+                continue;
+            }
+            $byKey[strtolower((string) $r['setting_key'])] = $v;
+            $lbl = self::foldLabel((string) ($r['label'] ?? ''));
+            if ($lbl !== '' && !isset($byLabel[$lbl])) {
+                $byLabel[$lbl] = $v;
+            }
+        }
+        $pick = static function (array $keys, array $labels, string $default) use ($byKey, $byLabel): string {
+            foreach ($keys as $k) {
+                if (isset($byKey[$k])) {
+                    return $byKey[$k];
+                }
+            }
+            foreach ($labels as $l) {
+                if (isset($byLabel[$l])) {
+                    return $byLabel[$l];
+                }
+            }
+            return $default;
+        };
         return [
-            'name'    => $s['institution_name'] ?? 'Bilge Tercih Eğitim',
-            'phone'   => $s['institution_phone'] ?? '',
-            'email'   => $s['institution_email'] ?? '',
-            'address' => $s['institution_address'] ?? '',
-            'web'     => $s['institution_website'] ?? 'bilgetercih.com',
+            'name'    => $pick(['institution_name', 'kurum_adi', 'school_name', 'site_name', 'company_name', 'app_name'], ['kurum adi', 'kurum adı', 'kurum ismi'], 'Bilge Tercih Eğitim Kurumu'),
+            'phone'   => $pick(['institution_phone', 'kurum_telefonu', 'kurum_telefon', 'school_phone', 'site_phone'], ['kurum telefonu'], ''),
+            'email'   => $pick(['institution_email', 'contact_email', 'kurum_eposta', 'site_email'], ['iletisim e-postasi', 'iletişim e-postası', 'kurum e-postasi', 'kurum e-postası'], ''),
+            'address' => $pick(['institution_address', 'kurum_adresi', 'site_address'], ['kurum adresi'], ''),
+            'web'     => $pick(['institution_website', 'site_url', 'website'], ['web sitesi', 'kurum web sitesi'], 'bilgetercih.com'),
         ];
+    }
+
+    private static function foldLabel(string $s): string
+    {
+        $s = trim($s);
+        if ($s === '') {
+            return '';
+        }
+        return mb_strtolower(strtr($s, ['I' => 'ı', 'İ' => 'i']), 'UTF-8');
     }
 
     /** Öğrenci, şube, dönem, birincil veli */
@@ -1167,6 +1213,8 @@ class FinancePayments
             'number'      => (string) ($kind === 'odeme' ? ($r['receipt_number'] ?: $r['receipt_no']) : $r['receipt_number']),
             'date'        => date('d.m.Y', strtotime((string) ($kind === 'odeme' ? $r['payment_date'] : $r['refund_date']))),
             'time'        => !empty($r['created_at']) ? date('H:i', strtotime((string) $r['created_at'])) : '',
+            'stamp'       => op_stamp((string) ($kind === 'odeme' ? $r['payment_date'] : $r['refund_date']), (string) ($r['created_at'] ?? '')),
+            'void_at'     => dt_tr((string) ($r['voided_at'] ?? '')),
             'amount'      => $amount,
             'amount_text' => FinanceV2::money($amount),
             'words'       => self::amountToWords($amount),
@@ -1203,20 +1251,20 @@ class FinancePayments
                 'debit' => (float) $r['amount'], 'credit' => 0.0];
         }
         $st = $db->prepare("
-            SELECT p.payment_date, p.amount_paid, COALESCE(p.receipt_number, p.receipt_no) AS no, pm.name AS m
+            SELECT p.payment_date, p.created_at, p.amount_paid, COALESCE(p.receipt_number, p.receipt_no) AS no, pm.name AS m
             FROM payments p LEFT JOIN payment_methods pm ON pm.id = p.payment_method_id
             WHERE p.contract_id = ? AND p.is_void = 0
         ");
         $st->execute([$contractId]);
         foreach ($st->fetchAll() as $r) {
-            $entries[] = ['date' => (string) $r['payment_date'], 'type' => 'odeme',
+            $entries[] = ['date' => (string) $r['payment_date'], 'created' => (string) ($r['created_at'] ?? ''), 'type' => 'odeme',
                 'label' => 'Ödeme ' . $r['no'] . ($r['m'] ? ' · ' . $r['m'] : ''),
                 'debit' => 0.0, 'credit' => (float) $r['amount_paid']];
         }
-        $st = $db->prepare("SELECT refund_date, amount, receipt_number, reason FROM refunds WHERE contract_id = ? AND is_void = 0");
+        $st = $db->prepare("SELECT refund_date, created_at, amount, receipt_number, reason FROM refunds WHERE contract_id = ? AND is_void = 0");
         $st->execute([$contractId]);
         foreach ($st->fetchAll() as $r) {
-            $entries[] = ['date' => (string) $r['refund_date'], 'type' => 'iade',
+            $entries[] = ['date' => (string) $r['refund_date'], 'created' => (string) ($r['created_at'] ?? ''), 'type' => 'iade',
                 'label' => 'Geri ödeme ' . $r['receipt_number'] . ($r['reason'] ? ' · ' . $r['reason'] : ''),
                 'debit' => (float) $r['amount'], 'credit' => 0.0];
         }

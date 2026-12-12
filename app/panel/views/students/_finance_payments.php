@@ -3,7 +3,7 @@
  * Öğrenci kartı → Finans → Ödemeler (Finans v2, Aşama 5b)
  * _finance_v2.php içinden çağrılır. Beklenen: $fin, $pay, $contract, $can, $sid, $base, $h, $money, $isClosed, $isFinal
  *
- * Ödeme al (çoklu satıra dağıtım, fazlası avans) · Geri ödeme · Kaydı kapat · Makbuz (A5 / 80 mm) · WhatsApp'ta resim · Hesap ekstresi
+ * Ödeme al (çoklu satıra dağıtım, fazlası avans) · Geri ödeme · Kaydı kapat · Makbuz yazdır (A5) · WhatsApp'ta resim · Hesap ekstresi
  */
 $ledger     = $pay['ledger'];
 $accounts   = $pay['accounts'];
@@ -100,8 +100,7 @@ $accountOptions = static function (array $accounts) use ($h): string {
         <div class="fin-receipt-ready">
             <span><strong>Makbuz hazır.</strong> Yazdırabilir veya veliye WhatsApp'tan resim olarak gönderebilirsiniz.</span>
             <span class="fin-receipt-ready-btns">
-                <a class="btn btn-secondary btn-sm" href="<?= $h($finBase . $path) ?>?bicim=a5" target="_blank" rel="noopener">A5 yazdır</a>
-                <a class="btn btn-secondary btn-sm" href="<?= $h($finBase . $path) ?>?bicim=80" target="_blank" rel="noopener">80 mm yazdır</a>
+                <a class="btn btn-secondary btn-sm" href="<?= $h($finBase . $path) ?>?bicim=a5" target="_blank" rel="noopener">Makbuz yazdır</a>
                 <button type="button" class="btn btn-success btn-sm" data-fin-share="<?= $h($kind) ?>" data-id="<?= $nid ?>">WhatsApp'ta gönder</button>
             </span>
         </div>
@@ -123,11 +122,11 @@ $accountOptions = static function (array $accounts) use ($h): string {
                 $cls    = trim(($l['void'] ? 'fin-void' : '') . ' ' . ($isPay ? '' : 'fin-refund') . ' ' . ($isNew ? 'fin-new' : ''));
             ?>
                 <tr<?= $cls !== '' ? ' class="' . $h($cls) . '"' : '' ?>>
-                    <td data-label="Tarih" class="nowrap"><?= $h(date('d.m.Y', strtotime($l['date']))) ?></td>
+                    <td data-label="Tarih" class="nowrap"><?= $h(op_stamp($l['date'], $l['created'])) ?></td>
                     <td data-label="Makbuz" class="nowrap">
                         <?= $h($l['number'] ?: '—') ?>
                         <?php if (!$isPay): ?><span class="badge badge-gray no-dot">Geri ödeme</span><?php endif; ?>
-                        <?php if ($l['void']): ?><span class="badge badge-red no-dot" title="<?= $h($l['reason']) ?>">İptal</span><?php endif; ?>
+                        <?php if ($l['void']): ?><span class="badge badge-red no-dot" title="<?= $h(trim(($l['voided'] !== '' ? dt_tr($l['voided']) . ' · ' : '') . $l['reason'])) ?>">İptal<?= $l['voided'] !== '' ? ' · ' . $h(dt_tr($l['voided'])) : '' ?></span><?php endif; ?>
                     </td>
                     <td data-label="Tutar" class="text-right fw-600 nowrap"><?= $isPay ? '' : '−' ?><?= $money($l['amount']) ?></td>
                     <td data-label="Yöntem"><?= $h($l['method'] ?: '—') ?><?= $l['account'] !== '' ? ' · ' . $h($l['account']) : '' ?></td>
@@ -140,8 +139,7 @@ $accountOptions = static function (array $accounts) use ($h): string {
                     </td>
                     <td data-label="Alan" class="text-sm"><?= $h($l['by'] ?: '—') ?></td>
                     <td data-label="" class="fin-ledger-btns">
-                        <a class="btn btn-ghost btn-xs" href="<?= $h($finBase . $rPath) ?>?bicim=a5" target="_blank" rel="noopener" title="A5 makbuz">A5</a>
-                        <a class="btn btn-ghost btn-xs" href="<?= $h($finBase . $rPath) ?>?bicim=80" target="_blank" rel="noopener" title="80 mm fiş">80mm</a>
+                        <a class="btn btn-ghost btn-xs" href="<?= $h($finBase . $rPath) ?>?bicim=a5" target="_blank" rel="noopener" title="Makbuzu yazdır">Makbuz yazdır</a>
                         <?php if (!$l['void']): ?>
                         <button type="button" class="btn btn-ghost btn-xs fin-wa-btn" data-fin-share="<?= $h($l['kind']) ?>" data-id="<?= $l['id'] ?>" title="WhatsApp'ta resim olarak gönder">WhatsApp</button>
                         <?php if ($can['void'] && !$isClosed): ?>
@@ -314,7 +312,9 @@ $accountOptions = static function (array $accounts) use ($h): string {
 </div>
 <?php endif; ?>
 
-<!-- WHATSAPP'TA MAKBUZ RESMİ (elle gönderim; sunucu mesaj göndermez, resim saklanmaz) -->
+<!-- WHATSAPP'TA MAKBUZ RESMİ (elle gönderim; sunucu mesaj göndermez, resim saklanmaz)
+     Mobil: «Paylaş» telefonun paylaş menüsünü açar (resim + mesaj birlikte).
+     Bilgisayar: «Paylaş» resmi panoya kopyalar ve WhatsApp Web'de veli sohbetini mesajla açar; Ctrl+V ile resim eklenir. -->
 <div id="finShareModal" class="modal-backdrop">
     <div class="modal" style="max-width:560px">
         <div class="modal-header">
@@ -326,21 +326,22 @@ $accountOptions = static function (array $accounts) use ($h): string {
             <p class="text-danger" data-share-error hidden style="margin:0"></p>
             <div data-share-ready hidden>
                 <img alt="Makbuz resmi" class="fin-share-img" data-share-img>
-                <ol class="fin-share-steps text-sm">
-                    <li>«Resmi kopyala» ya da «Resmi indir» ile resmi alın.</li>
-                    <li>«WhatsApp'ı aç» ile veliyle sohbeti açın ve resmi yapıştırın (Ctrl+V) veya ekleyin.</li>
+                <ol class="fin-share-steps text-sm" data-share-steps-desktop>
+                    <li>«Paylaş»a basın: makbuz resmi kopyalanır ve WhatsApp Web'de veliyle sohbet, mesaj yazılı olarak açılır.</li>
+                    <li>Sohbette <strong>Ctrl+V</strong> ile resmi yapıştırın ve gönderin. Mesaj metni resmin altına açıklama olarak eklenir.</li>
                 </ol>
-                <label class="form-label" for="finSharePhone">Telefon</label>
+                <ol class="fin-share-steps text-sm" data-share-steps-mobile hidden>
+                    <li>«Paylaş»a basın ve listeden WhatsApp'ı seçin.</li>
+                    <li>Veliyi seçip gönderin; resim ve mesaj birlikte gider.</li>
+                </ol>
+                <label class="form-label" for="finSharePhone">Veli telefonu</label>
                 <input type="tel" id="finSharePhone" class="form-control" placeholder="05XX XXX XX XX" data-share-phone>
             </div>
         </div>
         <div class="modal-footer fin-share-actions">
-            <button type="button" class="btn btn-secondary" data-modal-close>Kapat</button>
-            <button type="button" class="btn btn-secondary" data-share-native hidden>Paylaş…</button>
+            <button type="button" class="btn btn-success" data-share-send hidden>Paylaş</button>
             <button type="button" class="btn btn-secondary" data-share-copy hidden>Resmi kopyala</button>
-            <button type="button" class="btn btn-secondary" data-share-download hidden>Resmi indir</button>
-            <button type="button" class="btn btn-secondary" data-share-web hidden>WhatsApp Web</button>
-            <button type="button" class="btn btn-success" data-share-wa hidden>WhatsApp'ı aç</button>
+            <button type="button" class="btn btn-secondary" data-modal-close>Kapat</button>
         </div>
     </div>
 </div>

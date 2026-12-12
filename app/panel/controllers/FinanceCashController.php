@@ -269,7 +269,7 @@ class FinanceCashController extends PanelController
         if ($ready && $this->query('excel', '') === '1') {
             AuditService::log('FINANCE_DEBTORS_EXPORT', 'finance', 'report', null, null, ['count' => count($rows)]);
             require_once APP_ROOT . '/core/XlsxHelper.php';
-            $out = [['Öğrenci', 'Şube', 'Telefon', 'Anlaşılan', 'Ödenen', 'Kalan', 'Geciken', 'En eski gecikme (gün)', 'Son ödeme']];
+            $out = [['Öğrenci', 'Şube', 'Telefon', 'Ücret', 'Ödenen', 'Kalan', 'Geciken', 'En eski gecikme (gün)', 'Son ödeme']];
             foreach ($rows as $r) {
                 $out[] = [
                     $r['student_name'], $r['class_name'] ?? '', $r['phone'] ?? '',
@@ -322,7 +322,7 @@ class FinanceCashController extends PanelController
             foreach ($res['rows'] as $r) {
                 $iade = $r['kind'] === 'iade';
                 $out[] = [
-                    date('d.m.Y', strtotime((string) $r['tarih'])), $iade ? 'Geri ödeme' : 'Tahsilat', $r['receipt'] ?? '',
+                    op_stamp((string) $r['tarih'], (string) ($r['olusturma'] ?? '')), $iade ? 'Geri ödeme' : 'Tahsilat', $r['receipt'] ?? '',
                     $r['student_name'] ?? '', $r['method_name'] ?? '', $r['account_name'] ?? '',
                     ($iade ? -1 : 1) * (int) round((float) $r['amount']), (int) $r['is_void'] === 1 ? 'İptal' : '', $r['user_name'] ?? '',
                 ];

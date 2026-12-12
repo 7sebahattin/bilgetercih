@@ -833,7 +833,7 @@ class FinanceCash
             $args[]  = (int) $f['account_id'];
         }
         $st = $db->prepare("
-            SELECT 'odeme' AS kind, p.id, p.payment_date AS tarih, p.amount_paid AS amount, {$voidCol} AS is_void,
+            SELECT 'odeme' AS kind, p.id, p.payment_date AS tarih, p.created_at AS olusturma, p.amount_paid AS amount, {$voidCol} AS is_void,
                    COALESCE(p.receipt_number, p.receipt_no) AS receipt, p.payment_method AS legacy_method,
                    {$methodName} AS method_name, {$accName} AS account_name,
                    {$pa['student']} AS student_id,
@@ -858,7 +858,7 @@ class FinanceCash
                 $ra[] = (int) $f['account_id'];
             }
             $st = $db->prepare("
-                SELECT 'iade' AS kind, r.id, r.refund_date AS tarih, r.amount, r.is_void,
+                SELECT 'iade' AS kind, r.id, r.refund_date AS tarih, r.created_at AS olusturma, r.amount, r.is_void,
                        r.receipt_number AS receipt, NULL AS legacy_method,
                        pm.name AS method_name, ca.name AS account_name, r.student_id,
                        CONCAT(s.first_name, ' ', s.last_name) AS student_name,
@@ -873,7 +873,7 @@ class FinanceCash
             ");
             $st->execute($ra);
             $rows = array_merge($rows, $st->fetchAll(\PDO::FETCH_ASSOC));
-            usort($rows, static fn(array $a, array $b): int => [$b['tarih'], $b['id']] <=> [$a['tarih'], $a['id']]);
+            usort($rows, static fn(array $a, array $b): int => [$b['tarih'], $b['olusturma'] ?? '', $b['id']] <=> [$a['tarih'], $a['olusturma'] ?? '', $a['id']]);
         }
 
         foreach ($rows as &$r) {

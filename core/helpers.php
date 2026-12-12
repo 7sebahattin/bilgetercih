@@ -55,3 +55,46 @@ function date_tr(string $format, ?int $timestamp = null): string
 
     return $result;
 }
+
+/**
+ * İşlem zamanı: «12.12.2026 17:28» (v33, kullanıcı kararı).
+ * Boş / sıfır / okunamayan değer için '' döner. Saat dilimi panelin dilimidir
+ * (panel/index.php → Europe/Istanbul; MySQL oturumu da aynı farka çekilir).
+ */
+function dt_tr(?string $value): string
+{
+    $value = trim((string) $value);
+    if ($value === '' || str_starts_with($value, '0000-00-00')) {
+        return '';
+    }
+    $ts = strtotime($value);
+    return $ts === false ? '' : date('d.m.Y H:i', $ts);
+}
+
+/**
+ * Bir işlemin tarih + saati. $date işlemin iş tarihi (DATE kolonu: ödeme/iade/kasa günü),
+ * $createdAt kaydın oluşturulma anı (DATETIME). İş tarihi kayıt günüyle aynıysa ya da
+ * iş tarihi yoksa «12.12.2026 17:28»; işlem geçmiş/ileri bir güne girildiyse
+ * «10.12.2026 (kayıt 12.12.2026 17:28)». Saat bilgisi yoksa yalnız tarih.
+ */
+function op_stamp(?string $date, ?string $createdAt): string
+{
+    $date = trim((string) $date);
+    $at   = dt_tr($createdAt);
+    if ($date === '' || str_starts_with($date, '0000-00-00')) {
+        return $at;
+    }
+    $dts = strtotime($date);
+    if ($dts === false) {
+        return $at;
+    }
+    $day = date('d.m.Y', $dts);
+    if ($at === '') {
+        return $day;
+    }
+    // İş tarihinin kendisi saat taşıyorsa (DATETIME) onu göster
+    if (preg_match('/\d{2}:\d{2}/', $date) && date('H:i', $dts) !== '00:00') {
+        return date('d.m.Y H:i', $dts);
+    }
+    return substr($at, 0, 10) === $day ? $at : $day . ' (kayıt ' . $at . ')';
+}

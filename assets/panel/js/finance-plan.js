@@ -125,7 +125,7 @@
     var total = rows.reduce(function (s, r) { return s + r.amount; }, 0);
     var diff = agreed - total, msg = problems();
     var ok = diff === 0 && !msg;
-    var text = 'Toplam ' + money(total) + ' / Anlaşılan ' + money(agreed);
+    var text = 'Toplam ' + money(total) + ' / Ücret ' + money(agreed);
     if (diff === 0) text += ' ✓';
     else text += diff > 0 ? ' · ' + money(diff) + ' eksik' : ' · ' + money(-diff) + ' fazla';
     if (msg && diff === 0) text += ' · ' + msg;
@@ -190,7 +190,7 @@
   });
   $('finRecalc').addEventListener('click', function () {
     if (!rows.some(function (r) { return !r.pinned; })) { toast('Sabit olmayan satır yok. Bir satırın kilidini açın.', 'error'); return; }
-    if (!recalc()) { toast('Sabit satırların toplamı anlaşılan fiyatı aşıyor.', 'error'); return; }
+    if (!recalc()) { toast('Sabit satırların toplamı ücreti aşıyor.', 'error'); return; }
     render();
   });
   $('finCancel').addEventListener('click', function () {
@@ -208,7 +208,7 @@
       var count = parseInt($('finCount').value, 10) || 0;
       var first = validDate($('finFirst').value) || cfg.today;
       var day   = parseInt($('finDay').value, 10) || 0;
-      if (down > agreed) { toast('Peşinat anlaşılan fiyattan büyük olamaz.', 'error'); return; }
+      if (down > agreed) { toast('Peşinat ücretten büyük olamaz.', 'error'); return; }
       if (count < 0 || count + (down > 0 ? 1 : 0) > maxRows) { toast('Taksit sayısı en çok ' + (maxRows - 1) + ' olabilir.', 'error'); return; }
       if (count === 0 && down !== agreed) { toast('Taksit sayısı girin (peşinat tüm tutarı karşılamıyorsa).', 'error'); return; }
       rows = [];

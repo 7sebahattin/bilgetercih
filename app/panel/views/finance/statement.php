@@ -63,7 +63,7 @@ $bal = (float) $stmt['balance'];
         <?php if ($party['class'] !== ''): ?><div><span>Şube:</span> <?= $h($party['class']) ?></div><?php endif; ?>
         <?php if ($party['term'] !== ''): ?><div><span>Dönem:</span> <?= $h($party['term']) ?></div><?php endif; ?>
         <?php if ($party['guardian']['name'] !== ''): ?><div><span>Veli:</span> <?= $h($party['guardian']['name']) ?></div><?php endif; ?>
-        <div><span>Anlaşılan fiyat:</span> <?= $money($contract['agreed_amount']) ?></div>
+        <div><span>Ücret:</span> <?= $money($contract['agreed_amount']) ?></div>
         <div><span>Düzenleme:</span> <?= date('d.m.Y H:i') ?></div>
     </div>
 
@@ -75,7 +75,7 @@ $bal = (float) $stmt['balance'];
         <?php endif; ?>
         <?php foreach ($stmt['rows'] as $row): ?>
             <tr class="<?= $h($row['type']) ?>">
-                <td class="r" style="text-align:left"><?= $h(date('d.m.Y', strtotime($row['date']))) ?></td>
+                <td class="r" style="text-align:left"><?= $h(($row['type'] ?? '') === 'borc' ? date('d.m.Y', strtotime($row['date'])) : op_stamp($row['date'], $row['created'] ?? '')) ?></td>
                 <td><?= $h($row['label']) ?></td>
                 <td class="r"><?= $row['debit'] > 0 ? $money($row['debit']) : '' ?></td>
                 <td class="r"><?= $row['credit'] > 0 ? $money($row['credit']) : '' ?></td>
