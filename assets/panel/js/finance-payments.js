@@ -2,7 +2,8 @@
  * Öğrenci kartı → Finans → Ödemeler (Finans v2, Aşama 5b)
  * - Ödeme al: otomatik (en eski vadeden) veya elle dağıtım önizlemesi, fazlası avans
  * - İptal / Kaydı kapat pencereleri, çift gönderim koruması
- * - Makbuzu resim olarak hazırlayıp WhatsApp'ta elle gönderme (wa.me / WhatsApp Web).
+ * - Makbuzu resim olarak hazırlayıp WhatsApp'ta elle gönderme. Telefonda «Paylaş» paylaş menüsünü açar
+ *   (resim + mesaj); bilgisayarda resmi panoya kopyalar ve WhatsApp Web'i mesajla açar (Ctrl+V ile eklenir).
  *   Resim tarayıcıda çizilir; sunucuya gönderilmez ve saklanmaz.
  */
 (function () {
@@ -163,7 +164,7 @@
   const shareModal = document.getElementById('finShareModal');
   if (!shareModal) return;
   const q = (sel) => shareModal.querySelector(sel);
-  let current = null; // {kind, id, blob, url, data}
+  let current = null; // {kind, id, blob, data, file}
 
   const logo = new Image();
   logo.src = D.logo;
@@ -313,17 +314,22 @@
     }).catch(() => {});
   };
 
+  // Telefon/tablet: paylaş menüsü (resim + mesaj birlikte). Bilgisayar: pano + WhatsApp Web.
+  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
+    || (navigator.maxTouchPoints > 1 && /Macintosh/i.test(navigator.userAgent || ''));
+  const canCopy = () => !!(navigator.clipboard && navigator.clipboard.write && window.ClipboardItem);
+  const toast = (msg, type) => { if (typeof window.showToast === 'function') window.showToast(msg, type || 'info', 6000); };
+
   const setStep = (step, err) => {
     q('[data-share-loading]').hidden = step !== 'loading';
     q('[data-share-error]').hidden = step !== 'error';
     q('[data-share-ready]').hidden = step !== 'ready';
     if (err) q('[data-share-error]').textContent = err;
-    ['[data-share-copy]', '[data-share-download]', '[data-share-wa]', '[data-share-web]'].forEach((s) => { q(s).hidden = step !== 'ready'; });
-    q('[data-share-native]').hidden = true;
+    q('[data-share-send]').hidden = step !== 'ready';
+    q('[data-share-copy]').hidden = step !== 'ready' || !canCopy();
   };
 
   async function openShare(kind, id) {
-    if (current && current.url) URL.revokeObjectURL(current.url);
     current = null;
     setStep('loading');
     window.btModal.open('finShareModal');
@@ -339,14 +345,14 @@
       const canvas = draw(r);
       const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/png'));
       if (!blob) throw new Error('Resim oluşturulamadı.');
-      const url = URL.createObjectURL(blob);
-      current = { kind, id, blob, url, data: r, file: new File([blob], (r.number || 'makbuz') + '.png', { type: 'image/png' }) };
-      q('[data-share-img]').src = url;
+      current = { kind, id, blob, data: r, file: new File([blob], (r.number || 'makbuz') + '.png', { type: 'image/png' }) };
+      // Önizleme data: adresiyle (sayfa güvenlik kuralı blob: resimlere izin vermiyor)
+      q('[data-share-img]').src = canvas.toDataURL('image/png');
       q('[data-share-phone]').value = r.phone || D.phone || '';
+      const nativeOk = isMobile && navigator.canShare && navigator.canShare({ files: [current.file] });
+      q('[data-share-steps-mobile]').hidden = !nativeOk;
+      q('[data-share-steps-desktop]').hidden = !!nativeOk;
       setStep('ready');
-      const canNative = navigator.canShare && navigator.canShare({ files: [current.file] });
-      q('[data-share-native]').hidden = !canNative;
-      q('[data-share-copy]').hidden = !(navigator.clipboard && window.ClipboardItem);
     } catch (err) {
       setStep('error', err.message || 'Makbuz hazırlanamadı.');
     }
@@ -357,43 +363,70 @@
     if (b) { openShare(b.dataset.finShare, b.dataset.id); }
   });
 
-  q('[data-share-native]').addEventListener('click', async () => {
-    if (!current) return;
-    try {
-      await navigator.share({ files: [current.file], text: message(current.data) });
-      log('paylas');
-    } catch (e) { /* kullanıcı vazgeçti */ }
-  });
-  q('[data-share-copy]').addEventListener('click', async () => {
-    if (!current) return;
+  const copyImage = async () => {
+    if (!canCopy()) return false;
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': current.blob })]);
-      if (window.showToast) window.showToast('Resim kopyalandı. WhatsApp sohbetine yapıştırın.', 'success');
-      log('kopyala');
+      return true;
     } catch (e) {
-      if (window.showToast) window.showToast('Tarayıcı resmi kopyalamaya izin vermedi; «Resmi indir»i kullanın.', 'error');
+      return false;
     }
-  });
-  q('[data-share-download]').addEventListener('click', () => {
-    if (!current) return;
+  };
+  const downloadImage = () => {
+    const url = URL.createObjectURL(current.blob);
     const a = document.createElement('a');
-    a.href = current.url;
+    a.href = url;
     a.download = current.file.name;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    log('indir');
-  });
-  const openWa = (web) => {
-    if (!current) return;
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+  const openWhatsApp = () => {
     const phone = waPhone(q('[data-share-phone]').value);
     const text = encodeURIComponent(message(current.data));
-    const url = web
-      ? 'https://web.whatsapp.com/send?' + (phone ? 'phone=' + phone + '&' : '') + 'text=' + text
-      : 'https://wa.me/' + phone + '?text=' + text;
-    window.open(url, '_blank', 'noopener');
-    log(web ? 'whatsapp_web' : 'whatsapp');
+    const url = isMobile
+      ? 'https://wa.me/' + phone + '?text=' + text
+      : 'https://web.whatsapp.com/send?' + (phone ? 'phone=' + phone + '&' : '') + 'text=' + text;
+    // Aynı WhatsApp Web sekmesi tekrar kullanılır
+    const w = window.open(url, isMobile ? '_blank' : 'btWhatsApp');
+    if (w) { try { w.opener = null; } catch (e) { /* yoksay */ } }
+    return !!w;
   };
-  q('[data-share-wa]').addEventListener('click', () => openWa(false));
-  q('[data-share-web]').addEventListener('click', () => openWa(true));
+
+  q('[data-share-send]').addEventListener('click', async () => {
+    if (!current) return;
+    // Telefon/tablet: paylaş menüsü
+    if (isMobile && navigator.canShare && navigator.canShare({ files: [current.file] })) {
+      try {
+        await navigator.share({ files: [current.file], text: message(current.data) });
+        log('paylas');
+      } catch (e) { /* kullanıcı vazgeçti */ }
+      return;
+    }
+    // Bilgisayar: resmi panoya al, WhatsApp Web'de sohbeti mesajla aç
+    const copied = await copyImage();
+    if (!copied) downloadImage();
+    const opened = openWhatsApp();
+    log(isMobile ? 'whatsapp' : 'whatsapp_web');
+    if (!opened) {
+      toast('Tarayıcı yeni sekmeyi engelledi. Bu site için açılır pencerelere izin verip tekrar deneyin.', 'error');
+    } else if (copied) {
+      toast('Makbuz resmi kopyalandı. WhatsApp sohbetinde Ctrl+V ile yapıştırıp gönderin.', 'success');
+    } else {
+      toast('Makbuz resmi indirildi. İndirilenlerden WhatsApp sohbetine sürükleyip gönderin.', 'info');
+    }
+  });
+
+  q('[data-share-copy]').addEventListener('click', async () => {
+    if (!current) return;
+    if (await copyImage()) {
+      toast('Resim kopyalandı. WhatsApp sohbetine yapıştırın.', 'success');
+      log('kopyala');
+    } else {
+      downloadImage();
+      toast('Tarayıcı resmi kopyalamaya izin vermedi; resim indirildi.', 'error');
+      log('indir');
+    }
+  });
 })();

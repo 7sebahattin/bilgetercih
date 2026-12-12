@@ -1054,23 +1054,67 @@ class FinancePayments
     // MAKBUZ & EKSTRE VERİSİ
     // ----------------------------------------------------------------
 
-    /** Kurum bilgileri (system_settings) */
+    /**
+     * Kurum bilgileri — Sistem Ayarları › Genel'deki değerler (v32).
+     * Anahtar adı kurulumdan kuruluma değişebildiği için önce bilinen anahtarlara, sonra
+     * etikete («Kurum Adı», «Kurum Telefonu» …) bakılır; hiçbiri yoksa varsayılan kullanılır.
+     */
     public static function institution(\PDO $db): array
     {
-        $s = [];
-        try {
-            foreach ($db->query("SELECT setting_key, setting_value FROM system_settings WHERE setting_key LIKE 'institution_%'")->fetchAll() as $r) {
-                $s[(string) $r['setting_key']] = (string) $r['setting_value'];
+        $byKey = [];
+        $byLabel = [];
+        $rows = [];
+        foreach ([
+            "SELECT setting_key, setting_value, label FROM system_settings WHERE is_secret = 0",
+            "SELECT setting_key, setting_value, '' AS label FROM system_settings WHERE setting_key NOT LIKE '%pass%' AND setting_key NOT LIKE '%secret%' AND setting_key NOT LIKE '%token%'",
+        ] as $sql) {
+            try {
+                $rows = $db->query($sql)->fetchAll();
+                break;
+            } catch (\Throwable $e) {
+                $rows = [];
             }
-        } catch (\Throwable $e) {
         }
+        foreach ($rows as $r) {
+            $v = trim((string) $r['setting_value']);
+            if ($v === '') {
+                continue;
+            }
+            $byKey[strtolower((string) $r['setting_key'])] = $v;
+            $lbl = self::foldLabel((string) ($r['label'] ?? ''));
+            if ($lbl !== '' && !isset($byLabel[$lbl])) {
+                $byLabel[$lbl] = $v;
+            }
+        }
+        $pick = static function (array $keys, array $labels, string $default) use ($byKey, $byLabel): string {
+            foreach ($keys as $k) {
+                if (isset($byKey[$k])) {
+                    return $byKey[$k];
+                }
+            }
+            foreach ($labels as $l) {
+                if (isset($byLabel[$l])) {
+                    return $byLabel[$l];
+                }
+            }
+            return $default;
+        };
         return [
-            'name'    => $s['institution_name'] ?? 'Bilge Tercih Eğitim',
-            'phone'   => $s['institution_phone'] ?? '',
-            'email'   => $s['institution_email'] ?? '',
-            'address' => $s['institution_address'] ?? '',
-            'web'     => $s['institution_website'] ?? 'bilgetercih.com',
+            'name'    => $pick(['institution_name', 'kurum_adi', 'school_name', 'site_name', 'company_name', 'app_name'], ['kurum adi', 'kurum adı', 'kurum ismi'], 'Bilge Tercih Eğitim Kurumu'),
+            'phone'   => $pick(['institution_phone', 'kurum_telefonu', 'kurum_telefon', 'school_phone', 'site_phone'], ['kurum telefonu'], ''),
+            'email'   => $pick(['institution_email', 'contact_email', 'kurum_eposta', 'site_email'], ['iletisim e-postasi', 'iletişim e-postası', 'kurum e-postasi', 'kurum e-postası'], ''),
+            'address' => $pick(['institution_address', 'kurum_adresi', 'site_address'], ['kurum adresi'], ''),
+            'web'     => $pick(['institution_website', 'site_url', 'website'], ['web sitesi', 'kurum web sitesi'], 'bilgetercih.com'),
         ];
+    }
+
+    private static function foldLabel(string $s): string
+    {
+        $s = trim($s);
+        if ($s === '') {
+            return '';
+        }
+        return mb_strtolower(strtr($s, ['I' => 'ı', 'İ' => 'i']), 'UTF-8');
     }
 
     /** Öğrenci, şube, dönem, birincil veli */

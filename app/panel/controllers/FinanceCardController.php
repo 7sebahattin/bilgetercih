@@ -33,14 +33,14 @@ class FinanceCardController extends PanelController
         $termId = TermController::activeTermId();
         if (!$termId) {
             $this->flash('error', 'Aktif dönem yok. Önce Dönem Yönetimi\'nden bir dönem seçin.');
-            $this->redirect($back);
+            $this->redirect($back . '#ucret');
         }
 
         $amount = FinanceV2::parseLira($_POST['agreed_amount'] ?? '');
         $reason = trim((string) ($_POST['reason'] ?? ''));
         if ($amount <= 0 || $amount > 100000000) {
-            $this->flash('error', 'Anlaşılan fiyat geçerli bir tutar olmalı.');
-            $this->redirect($back);
+            $this->flash('error', 'Ücret geçerli bir tutar olmalı.');
+            $this->redirect($back . '#ucret');
         }
 
         $contract = FinanceV2::contractFor($db, $studentId, $termId);
@@ -66,39 +66,39 @@ class FinanceCardController extends PanelController
                     $db->rollBack();
                 }
                 error_log('FinanceCard savePrice: ' . $e->getMessage());
-                $this->flash('error', 'Fiyat kaydedilemedi: ' . $e->getMessage());
-                $this->redirect($back);
+                $this->flash('error', 'Ücret kaydedilemedi: ' . $e->getMessage());
+                $this->redirect($back . '#ucret');
             }
             AuditService::log('FINANCE_PRICE_SET', 'finance', 'contract', $cid, null, [
                 'student_id' => $studentId, 'term_id' => $termId, 'agreed_amount' => $amount,
             ]);
-            $this->flash('success', 'Anlaşılan fiyat kaydedildi: ' . FinanceV2::money($amount) . '. Şimdi «Taksitlendir» ile planı oluşturabilirsiniz.');
+            $this->flash('success', 'Ücret kaydedildi: ' . FinanceV2::money($amount) . '. Şimdi «Taksitlendir» ile planı oluşturabilirsiniz.');
             $this->redirect($back);
         }
 
         if (($contract['plan_status'] ?? '') === 'kapali') {
-            $this->flash('error', 'Kayıt kapatılmış; anlaşılan fiyat değiştirilemez.');
-            $this->redirect($back);
+            $this->flash('error', 'Kayıt kapatılmış; ücret değiştirilemez.');
+            $this->redirect($back . '#ucret');
         }
 
         // Değişiklik: özel yetki + gerekçe
         Auth::requirePermission('finance_price_edit');
         $old = (int) round((float) $contract['agreed_amount']);
         if ($amount === $old) {
-            $this->flash('info', 'Fiyat aynı; değişiklik yapılmadı.');
+            $this->flash('info', 'Ücret aynı; değişiklik yapılmadı.');
             $this->redirect($back);
         }
         if (mb_strlen($reason) < 3) {
-            $this->flash('error', 'Fiyat değişikliği için gerekçe yazın.');
-            $this->redirect($back);
+            $this->flash('error', 'Ücret değişikliği için gerekçe yazın.');
+            $this->redirect($back . '#ucret');
         }
         $paid = 0.0;
         foreach (FinanceV2::rowsFor($db, (int) $contract['id']) as $r) {
             $paid += (float) $r['paid_amount'];
         }
         if ($amount < $paid - 0.004) {
-            $this->flash('error', 'Yeni fiyat, alınmış ödemelerin toplamından (' . FinanceV2::money($paid) . ') düşük olamaz.');
-            $this->redirect($back);
+            $this->flash('error', 'Yeni ücret, alınmış ödemelerin toplamından (' . FinanceV2::money($paid) . ') düşük olamaz.');
+            $this->redirect($back . '#ucret');
         }
 
         $db->beginTransaction();
@@ -113,15 +113,15 @@ class FinanceCardController extends PanelController
                 $db->rollBack();
             }
             error_log('FinanceCard price change: ' . $e->getMessage());
-            $this->flash('error', 'Fiyat değiştirilemedi: ' . $e->getMessage());
-            $this->redirect($back);
+            $this->flash('error', 'Ücret değiştirilemedi: ' . $e->getMessage());
+            $this->redirect($back . '#ucret');
         }
         AuditService::log('FINANCE_PRICE_CHANGE', 'finance', 'contract', (int) $contract['id'],
             ['agreed_amount' => $old], ['agreed_amount' => $amount, 'reason' => $reason, 'student_id' => $studentId]);
 
-        $msg = 'Anlaşılan fiyat ' . FinanceV2::money($old) . ' → ' . FinanceV2::money($amount) . ' olarak değişti.';
+        $msg = 'Ücret ' . FinanceV2::money($old) . ' → ' . FinanceV2::money($amount) . ' olarak değişti.';
         if (($contract['plan_status'] ?? '') === 'kesin') {
-            $msg .= ' Taksit toplamı artık farklı; «Taksitleri düzenle» ile planı yeni fiyata eşitleyin.';
+            $msg .= ' Taksit toplamı artık farklı; «Taksitleri düzenle» ile planı yeni ücrete eşitleyin.';
         }
         $this->flash('success', $msg);
         $this->redirect($back);
@@ -145,7 +145,7 @@ class FinanceCardController extends PanelController
         $termId   = TermController::activeTermId();
         $contract = FinanceV2::contractFor($db, $studentId, $termId);
         if (!$contract) {
-            $this->jsonError('Önce anlaşılan fiyatı girin.', 422);
+            $this->jsonError('Önce ücreti girin.', 422);
         }
         if (($contract['plan_status'] ?? '') === 'kapali') {
             $this->jsonError('Kayıt kapatılmış; plan düzenlenemez.', 409);
@@ -269,23 +269,36 @@ class FinanceCardController extends PanelController
         Auth::requireRole(self::ROLES);
         Auth::requirePermission('finance_create');
         CSRF::verifyOrFail();
+        $ajax      = strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest';
         $studentId = (int) ($params['id'] ?? 0);
         $back      = $this->financeUrl($studentId);
         $db        = Database::getInstance()->getConnection();
+        if ($ajax && !FinanceV2::ready($db)) {
+            $this->jsonError('Önce Migrasyon Merkezi\'nde «Finans v2» kartı çalıştırılmalı.', 409);
+        }
         $this->requireReady($db, $back);
-        $this->student($db, $studentId);
+        $this->student($db, $studentId, $ajax);
 
         $contract = FinanceV2::contractFor($db, $studentId, TermController::activeTermId());
         if (!$contract) {
-            $this->flash('error', 'e-Arşiv için önce anlaşılan fiyatı girin.');
+            if ($ajax) {
+                $this->jsonError('e-Arşiv için önce ücreti girin.', 422);
+            }
+            $this->flash('error', 'e-Arşiv için önce ücreti girin.');
             $this->redirect($back);
         }
         $old = (int) $contract['earsiv_enabled'];
         $new = isset($_POST['enabled']) ? ((int) $_POST['enabled'] === 1 ? 1 : 0) : 1 - $old;
-        $db->prepare("UPDATE contracts SET earsiv_enabled = ? WHERE id = ?")->execute([$new, (int) $contract['id']]);
-        AuditService::log('FINANCE_EARSIV_TOGGLE', 'finance', 'contract', (int) $contract['id'],
-            ['earsiv_enabled' => $old], ['earsiv_enabled' => $new, 'student_id' => $studentId]);
-        $this->flash('success', $new ? 'e-Arşiv açıldı: öğrenci e-Arşiv listesine girecek.' : 'e-Arşiv kapatıldı.');
+        if ($new !== $old) {
+            $db->prepare("UPDATE contracts SET earsiv_enabled = ? WHERE id = ?")->execute([$new, (int) $contract['id']]);
+            AuditService::log('FINANCE_EARSIV_TOGGLE', 'finance', 'contract', (int) $contract['id'],
+                ['earsiv_enabled' => $old], ['earsiv_enabled' => $new, 'student_id' => $studentId]);
+        }
+        $msg = $new ? 'e-Arşiv açıldı: öğrenci e-Arşiv listesine girecek.' : 'e-Arşiv kapatıldı.';
+        if ($ajax) {
+            $this->jsonSuccess($msg, ['enabled' => $new]);
+        }
+        $this->flash('success', $msg);
         $this->redirect($back);
     }
 

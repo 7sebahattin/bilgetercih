@@ -2707,7 +2707,7 @@ $runSection(19, 'Finans v2 — Tanımlar & Öğrenci Kartında Taksit Planı (v2
         $errors[] = 'Öğrenci kartı Finans v2 ve Sözleşme sekmelerini göstermeli.';
     }
     $fv = $read('app/panel/views/students/_finance_v2.php');
-    foreach (['Anlaşılan', 'Ödenen', 'Kalan', 'Geciken', 'Taksitlendir', 'Tekrar hesapla', 'Kesinleştir', 'Taksitleri düzenle', 'e-Arşiv'] as $needle) {
+    foreach (['Ücret', 'Ödenen', 'Kalan', 'Geciken', 'Taksitlendir', 'Tekrar hesapla', 'Kesinleştir', 'Taksitleri düzenle', 'e-Arşiv'] as $needle) {
         if (!str_contains($fv, $needle)) {
             $errors[] = "Finans sekmesinde eksik: {$needle}";
         }
@@ -3411,6 +3411,103 @@ $runSection(24, 'Çekirdek Sınıf Yükleme, İade ve Gün Sonu Düzeltmeleri (v
     }
 
     return ['errors' => $errors, 'note' => "{$checked} koşullu sınıf kullanımı, iade→taksit geri açma, gün sonu farkı denetlendi"];
+});
+
+// =========================================================================
+// 25. Öğrenci kartı finans düzeni (v32)
+// =========================================================================
+$runSection(25, 'Öğrenci Kartı Finans Düzeni, Makbuz Paylaşımı & Belirgin Kapat Düğmesi (v32)', function (): array {
+    $errors = [];
+    $fv   = (string) @file_get_contents(APP_ROOT . '/app/panel/views/students/_finance_v2.php');
+    $fp   = (string) @file_get_contents(APP_ROOT . '/app/panel/views/students/_finance_payments.php');
+    $show = (string) @file_get_contents(APP_ROOT . '/app/panel/views/students/show.php');
+    $js   = (string) @file_get_contents(APP_ROOT . '/assets/panel/js/finance-payments.js');
+    $css  = (string) @file_get_contents(APP_ROOT . '/assets/panel/css/panel.css');
+    $cc   = (string) @file_get_contents(APP_ROOT . '/app/panel/controllers/FinanceCardController.php');
+
+    // Ücret kartı pencere açar; ayrı «Anlaşılan fiyat» kartı yok
+    if (!str_contains($fv, 'data-modal-open="finFeeModal"') || !str_contains($fv, 'id="finFeeModal"')) {
+        $errors[] = 'Özet şeritteki Ücret kartı tıklanınca ücret penceresini (finFeeModal) açmalı.';
+    }
+    foreach (['Ücret değiştir', 'Ücret geçmişi', '/finans/fiyat'] as $n) {
+        if (!str_contains($fv, $n)) {
+            $errors[] = "Ücret penceresinde eksik: {$n}";
+        }
+    }
+    if (str_contains($fv, 'fin-price-card') || str_contains($fv, 'Anlaşılan fiyat')) {
+        $errors[] = 'Ayrı «Anlaşılan fiyat · dönem» kartı kaldırılmalı.';
+    }
+    if (!str_contains($fv, '$can[\'price_edit\']')) {
+        $errors[] = 'Ücret değiştirme yine finance_price_edit yetkisine bağlı olmalı.';
+    }
+    // Taksitler + Ödemeler yan yana
+    if (!str_contains($fv, '<div class="fin-cols">') || !preg_match('/@media \(min-width: 1200px\) \{\s*\.fin-cols \{ display: grid;/', $css)) {
+        $errors[] = 'Masaüstünde Taksitler ve Ödemeler .fin-cols ızgarasında yan yana olmalı.';
+    }
+    // e-Arşiv aç-kapa başlıkta, Düzenle'nin altında
+    $pe = strpos($show, 'Düzenle');
+    $ps = strpos($show, 'class="bt-switch"');
+    if ($ps === false || $pe === false || $ps < $pe || !str_contains($show, '/finans/earsiv')) {
+        $errors[] = 'e-Arşiv aç-kapa düğmesi öğrenci başlığında Düzenle düğmesinin altında olmalı.';
+    }
+    if (str_contains($fv, 'fin-earsiv-btn')) {
+        $errors[] = 'Eski «e-Arşiv açık/kapalı» düğmesi kaldırılmalı.';
+    }
+    if (!str_contains($cc, "jsonSuccess(\$msg, ['enabled' => \$new])")) {
+        $errors[] = 'e-Arşiv uç noktası sayfa yenilemeden çalışmak için JSON yanıt vermeli.';
+    }
+    // Makbuz: 80 mm yok, «Makbuz yazdır»
+    if (str_contains($fp, 'bicim=80') || str_contains($fp, '80mm') || str_contains($fp, '80 mm yazdır')) {
+        $errors[] = 'Ödemelerde 80 mm makbuz seçeneği kaldırılmalı.';
+    }
+    if (substr_count($fp, 'Makbuz yazdır') < 2 || str_contains($fp, '>A5<') || str_contains($fp, 'A5 yazdır')) {
+        $errors[] = 'A5 makbuz düğmesinin adı «Makbuz yazdır» olmalı.';
+    }
+    // WhatsApp penceresi: yalnız Paylaş · Resmi kopyala · Kapat
+    foreach (['data-share-send', 'data-share-copy'] as $n) {
+        if (!str_contains($fp, $n)) {
+            $errors[] = "Paylaşım penceresinde eksik düğme: {$n}";
+        }
+    }
+    foreach (['data-share-native', 'data-share-download', 'data-share-web', 'data-share-wa'] as $n) {
+        if (str_contains($fp, $n . ' ') || str_contains($fp, $n . '>')) {
+            $errors[] = "Paylaşım penceresinde kaldırılması gereken düğme var: {$n}";
+        }
+    }
+    if (!str_contains($js, "toDataURL('image/png')") || str_contains($js, 'data-share-img]\').src = url')) {
+        $errors[] = 'Makbuz önizlemesi data: adresiyle gösterilmeli (CSP blob: resimlere izin vermiyor).';
+    }
+    if (!str_contains($js, 'https://web.whatsapp.com/send?') || !str_contains($js, 'navigator.share({ files: [current.file]')
+        || !str_contains($js, 'navigator.clipboard.write')) {
+        $errors[] = 'Paylaş: telefonda paylaş menüsü, bilgisayarda pano + WhatsApp Web akışı olmalı.';
+    }
+    // Kapat (×) düğmesi her pencerede belirgin
+    if (!preg_match('/\.modal-close \{[^}]*background: #dc2626;[^}]*color: #fff;[^}]*width: 36px;/s', $css)
+        || !str_contains($css, '[data-theme="dark"] .modal-close')) {
+        $errors[] = 'Pencerelerin kapat (×) düğmesi kırmızı zeminli, beyaz ve en az 36px olmalı (açık/koyu tema).';
+    }
+    // Kurum adı Sistem Ayarları › Genel'den (anahtar adı farklı olsa da etiketten bulunur)
+    if (extension_loaded('pdo_sqlite')) {
+        $db = new \PDO('sqlite::memory:');
+        $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        $db->setAttribute(\PDO::ATTR_DEFAULT_FETCH_MODE, \PDO::FETCH_ASSOC);
+        $db->exec("CREATE TABLE system_settings (setting_key TEXT, setting_value TEXT, label TEXT, is_secret INT)");
+        $db->exec("INSERT INTO system_settings VALUES ('kurum_ismi_x', 'Bilge Tercih Eğitim Kurumu', 'Kurum Adı', 0), ('kurum_tel_x', '0242 000 00 00', 'Kurum Telefonu', 0)");
+        $inst = FinancePayments::institution($db);
+        if ($inst['name'] !== 'Bilge Tercih Eğitim Kurumu' || $inst['phone'] !== '0242 000 00 00') {
+            $errors[] = 'Makbuzdaki kurum adı/telefonu Sistem Ayarları › Genel etiketinden okunmalı: ' . $inst['name'];
+        }
+        $db->exec("INSERT INTO system_settings VALUES ('institution_name', 'Anahtarlı Ad', '', 0)");
+        if (FinancePayments::institution($db)['name'] !== 'Anahtarlı Ad') {
+            $errors[] = 'institution_name anahtarı varsa önce o kullanılmalı.';
+        }
+    }
+    $fb = (string) @file_get_contents(APP_ROOT . '/core/FinancePayments.php');
+    if (str_contains($fb, "'Bilge Tercih Eğitim'")) {
+        $errors[] = 'Kurum adı varsayılanı «Bilge Tercih Eğitim Kurumu» olmalı.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Ücret penceresi, yan yana kartlar, e-Arşiv aç-kapa, makbuz yazdır, WhatsApp paylaşımı, kurum adı, kırmızı kapat düğmesi'];
 });
 
 // =========================================================================

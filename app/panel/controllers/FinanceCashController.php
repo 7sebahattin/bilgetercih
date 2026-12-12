@@ -269,7 +269,7 @@ class FinanceCashController extends PanelController
         if ($ready && $this->query('excel', '') === '1') {
             AuditService::log('FINANCE_DEBTORS_EXPORT', 'finance', 'report', null, null, ['count' => count($rows)]);
             require_once APP_ROOT . '/core/XlsxHelper.php';
-            $out = [['Öğrenci', 'Şube', 'Telefon', 'Anlaşılan', 'Ödenen', 'Kalan', 'Geciken', 'En eski gecikme (gün)', 'Son ödeme']];
+            $out = [['Öğrenci', 'Şube', 'Telefon', 'Ücret', 'Ödenen', 'Kalan', 'Geciken', 'En eski gecikme (gün)', 'Son ödeme']];
             foreach ($rows as $r) {
                 $out[] = [
                     $r['student_name'], $r['class_name'] ?? '', $r['phone'] ?? '',

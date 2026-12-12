@@ -63,7 +63,7 @@ $bal = (float) $stmt['balance'];
         <?php if ($party['class'] !== ''): ?><div><span>Şube:</span> <?= $h($party['class']) ?></div><?php endif; ?>
         <?php if ($party['term'] !== ''): ?><div><span>Dönem:</span> <?= $h($party['term']) ?></div><?php endif; ?>
         <?php if ($party['guardian']['name'] !== ''): ?><div><span>Veli:</span> <?= $h($party['guardian']['name']) ?></div><?php endif; ?>
-        <div><span>Anlaşılan fiyat:</span> <?= $money($contract['agreed_amount']) ?></div>
+        <div><span>Ücret:</span> <?= $money($contract['agreed_amount']) ?></div>
         <div><span>Düzenleme:</span> <?= date('d.m.Y H:i') ?></div>
     </div>
 
