@@ -202,6 +202,18 @@ class PinLock
         }
     }
 
+    /** Hatalı PIN/şifre denemesini sayar (kilit ekranı ve profil formu ortak sınır). */
+    public static function registerFailure(): int
+    {
+        if (!isset($_SESSION[self::KEY]) || !is_array($_SESSION[self::KEY])) {
+            $_SESSION[self::KEY] = ['uid' => (int) Auth::id(), 'desktop' => false, 'locked' => false,
+                                    'last' => time(), 'fin_ok' => false, 'failed' => 0];
+        }
+        $_SESSION[self::KEY]['failed'] = (int) ($_SESSION[self::KEY]['failed'] ?? 0) + 1;
+        AuditService::log('PIN_FAILED', 'auth', 'user', (int) Auth::id());
+        return $_SESSION[self::KEY]['failed'];
+    }
+
     public static function failedCount(): int
     {
         return (int) (self::state()['failed'] ?? 0);

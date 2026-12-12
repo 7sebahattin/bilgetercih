@@ -37,6 +37,65 @@ $initials  = strtoupper(mb_substr($profile['first_name'] ?? '?', 0, 1) . mb_subs
     </div>
 </div>
 
+<?php
+// Masaüstü PIN (v20/v21): personel için profilde belirleme / değiştirme
+$pinStaff = PinLock::isStaffPortal(Auth::portal()) && !Auth::isImpersonating();
+$pinReady = $pinStaff && PinLock::schemaReady();
+$pinIsSet = $pinReady && !empty($profile['pin_hash']);
+?>
+<?php if ($pinStaff): ?>
+<div class="card mb-4" id="pin">
+    <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap">
+        <h3 class="card-title"><?= $pinIsSet ? 'PIN Değiştir' : 'PIN Belirle' ?></h3>
+        <?php if ($pinReady): ?>
+            <span class="badge <?= $pinIsSet ? 'badge-green' : 'badge-amber' ?>"><?= $pinIsSet ? 'PIN belirlendi' : 'PIN belirlenmedi' ?></span>
+        <?php endif; ?>
+    </div>
+    <div class="card-body">
+        <p class="text-sm text-muted mb-3">
+            Bilgisayarda panel 5 dakika boşta kalınca kilitlenir; kilidi ve finans ekranlarını bu PIN ile açarsınız.
+            Telefon ve tablette PIN sorulmaz.
+            <?php if ($pinIsSet && !empty($profile['pin_set_at'])): ?>
+                Son değişiklik: <?= date('d.m.Y H:i', strtotime($profile['pin_set_at'])) ?>.
+            <?php endif; ?>
+        </p>
+        <?php if (!$pinReady): ?>
+            <div class="alert alert-info" style="margin:0">
+                PIN özelliği henüz açılmadı. Süper Admin → Migrasyon Merkezi'nde
+                «Giriş Bot Koruması &amp; Masaüstü PIN Kilidi» kartı çalıştırılınca burada PIN belirleyebilirsiniz.
+                <?php if (Auth::role() === 'admin'): ?>
+                    <a href="<?= $base ?>/panel/super-admin/migrasyon" style="font-weight:600">Migrasyon Merkezi'ni aç</a>
+                <?php endif; ?>
+            </div>
+        <?php else: ?>
+        <form method="POST" action="<?= $base ?>/panel/profil/pin" autocomplete="off">
+            <?= CSRF::field() ?>
+            <div class="form-row cols-3">
+                <div class="form-group mb-3">
+                    <label class="form-label"><?= $pinIsSet ? 'Mevcut PIN veya şifre' : 'Şifreniz' ?> <span class="req">*</span></label>
+                    <input type="password" name="current_secret" class="form-control" required autocomplete="current-password">
+                </div>
+                <div class="form-group mb-3">
+                    <label class="form-label">Yeni PIN (4-6 rakam) <span class="req">*</span></label>
+                    <input type="password" name="pin" class="form-control" required inputmode="numeric"
+                           pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="new-password">
+                </div>
+                <div class="form-group mb-3">
+                    <label class="form-label">Yeni PIN (Tekrar) <span class="req">*</span></label>
+                    <input type="password" name="pin_confirm" class="form-control" required inputmode="numeric"
+                           pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="new-password">
+                </div>
+            </div>
+            <div class="d-flex justify-end" style="gap:.75rem;align-items:center">
+                <span class="text-xs text-muted">1111 veya 1234 gibi kolay PIN'ler kabul edilmez.</span>
+                <button type="submit" class="btn btn-primary"><?= $pinIsSet ? "PIN'i Değiştir" : "PIN'i Kaydet" ?></button>
+            </div>
+        </form>
+        <?php endif; ?>
+    </div>
+</div>
+<?php endif; ?>
+
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.25rem" class="profile-grid">
 
     <!-- Kişisel Bilgiler -->
@@ -109,46 +168,6 @@ $initials  = strtoupper(mb_substr($profile['first_name'] ?? '?', 0, 1) . mb_subs
     </div>
 
 </div>
-
-<?php if (PinLock::schemaReady() && PinLock::isStaffPortal(Auth::portal()) && !Auth::isImpersonating()): ?>
-<!-- Masaüstü PIN (v20) -->
-<div class="card mt-4">
-    <div class="card-header"><h3 class="card-title">Masaüstü PIN</h3></div>
-    <div class="card-body">
-        <p class="text-sm text-muted mb-3">
-            Bilgisayarda panel 5 dakika boşta kalınca kilitlenir ve finans ekranları bu PIN ile açılır.
-            Telefon ve tablette PIN sorulmaz.
-            <?php if (!empty($profile['pin_set_at'])): ?>
-                Son değişiklik: <?= date('d.m.Y H:i', strtotime($profile['pin_set_at'])) ?>.
-            <?php else: ?>
-                Henüz PIN belirlenmedi.
-            <?php endif; ?>
-        </p>
-        <form method="POST" action="<?= $base ?>/panel/profil/pin" autocomplete="off">
-            <?= CSRF::field() ?>
-            <div class="form-row cols-3">
-                <div class="form-group mb-3">
-                    <label class="form-label">Mevcut Şifre <span class="req">*</span></label>
-                    <input type="password" name="current_password" class="form-control" required autocomplete="current-password">
-                </div>
-                <div class="form-group mb-3">
-                    <label class="form-label">Yeni PIN (4-6 rakam) <span class="req">*</span></label>
-                    <input type="password" name="pin" class="form-control" required inputmode="numeric"
-                           pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="new-password">
-                </div>
-                <div class="form-group mb-3">
-                    <label class="form-label">Yeni PIN (Tekrar) <span class="req">*</span></label>
-                    <input type="password" name="pin_confirm" class="form-control" required inputmode="numeric"
-                           pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="new-password">
-                </div>
-            </div>
-            <div class="d-flex justify-end">
-                <button type="submit" class="btn btn-primary">PIN'i Kaydet</button>
-            </div>
-        </form>
-    </div>
-</div>
-<?php endif; ?>
 
 <!-- Hesap Bilgisi -->
 <div class="card mt-4">

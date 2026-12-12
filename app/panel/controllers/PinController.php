@@ -142,36 +142,51 @@ class PinController extends PanelController
     {
         CSRF::verifyOrFail();
         if (!PinLock::schemaReady() || !PinLock::isStaffPortal(Auth::portal()) || Auth::isImpersonating()) {
-            $this->flash('error', 'PIN yalnızca personel hesapları için kullanılır.');
+            $this->flash('error', 'PIN yalnızca personel hesapları için ve migrasyon kartı çalıştırıldıktan sonra kullanılır.');
             $this->redirect('/panel/profil');
         }
 
-        $current = (string) ($_POST['current_password'] ?? '');
+        $userId  = (int) Auth::id();
+        $current = (string) ($_POST['current_secret'] ?? $_POST['current_password'] ?? '');
         $pin     = (string) ($_POST['pin'] ?? '');
         $confirm = (string) ($_POST['pin_confirm'] ?? '');
 
         $db = Database::getInstance()->getConnection();
-        $st = $db->prepare("SELECT password_hash FROM users WHERE id = ? LIMIT 1");
-        $st->execute([(int) Auth::id()]);
-        $hash = (string) ($st->fetchColumn() ?: '');
-        if ($current === '' || $hash === '' || !password_verify($current, $hash)) {
-            $this->flash('error', 'Mevcut şifre hatalı.');
-            $this->redirect('/panel/profil');
+        $st = $db->prepare("SELECT password_hash, pin_hash FROM users WHERE id = ? LIMIT 1");
+        $st->execute([$userId]);
+        $row = $st->fetch() ?: [];
+
+        // Mevcut PIN varsa PIN veya şifre; yoksa yalnızca şifre kabul edilir
+        $okByPin  = !empty($row['pin_hash']) && PinLock::isValidPinFormat($current) && password_verify($current, (string) $row['pin_hash']);
+        $okByPass = $current !== '' && !empty($row['password_hash']) && password_verify($current, (string) $row['password_hash']);
+        if (!$okByPin && !$okByPass) {
+            // Profil formu PIN tahmini için kullanılamasın: kilit ekranıyla aynı 5 deneme sınırı
+            if (PinLock::registerFailure() >= PinLock::MAX_FAILS) {
+                AuditService::log('PIN_LOCKOUT', 'auth', 'user', $userId);
+                Auth::logout();
+                $this->redirect('/panel/giris?pin=cok');
+            }
+            $left = PinLock::MAX_FAILS - PinLock::failedCount();
+            $this->flash('error', empty($row['pin_hash'])
+                ? "Şifre hatalı. Kalan deneme: {$left}"
+                : "Mevcut PIN veya şifre hatalı. Kalan deneme: {$left}");
+            $this->redirect('/panel/profil#pin');
         }
 
         $error = self::pinError($pin, $confirm);
         if ($error !== null) {
             $this->flash('error', $error);
-            $this->redirect('/panel/profil');
+            $this->redirect('/panel/profil#pin');
         }
 
-        if (!PinLock::save((int) Auth::id(), $pin)) {
+        $hadPin = !empty($row['pin_hash']);
+        if (!PinLock::save($userId, $pin)) {
             $this->flash('error', 'PIN kaydedilemedi. Lütfen tekrar deneyin.');
-            $this->redirect('/panel/profil');
+            $this->redirect('/panel/profil#pin');
         }
-        AuditService::log('PIN_CHANGE', 'auth', 'user', (int) Auth::id());
-        $this->flash('success', 'PIN güncellendi.');
-        $this->redirect('/panel/profil');
+        AuditService::log($hadPin ? 'PIN_CHANGE' : 'PIN_SET', 'auth', 'user', $userId);
+        $this->flash('success', $hadPin ? 'PIN değiştirildi.' : 'PIN belirlendi.');
+        $this->redirect('/panel/profil#pin');
     }
 
     // ----------------------------------------------------------------

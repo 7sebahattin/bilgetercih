@@ -1920,8 +1920,15 @@ $runSection(15, 'Bot Koruması, Masaüstü PIN Kilidi & Mobil Alt Bar (v20)', fu
             $errors[] = "SuperAdminController: security_login_pin migrasyonu eksik ({$needle}).";
         }
     }
-    if (!str_contains($read('app/panel/views/profile/index.php'), '/panel/profil/pin')) {
-        $errors[] = 'Profil sayfasında PIN değiştirme formu eksik.';
+    $prof = $read('app/panel/views/profile/index.php');
+    foreach (['/panel/profil/pin', 'id="pin"', 'PIN Belirle', 'PIN Değiştir', 'name="current_secret"', '$pinReady', 'Migrasyon Merkezi'] as $needle) {
+        if (!str_contains($prof, $needle)) {
+            $errors[] = "Profil PIN bölümü eksik: {$needle} (belirle/değiştir + migrasyon öncesi bilgi notu olmalı).";
+        }
+    }
+    $pinCtl = $read('app/panel/controllers/PinController.php');
+    if (!str_contains($pinCtl, 'PinLock::registerFailure()') || !str_contains($pinCtl, "'current_secret'")) {
+        $errors[] = 'PinController::change: mevcut PIN veya şifre kabul etmeli ve hatalı denemeleri 5 sınırına saymalı.';
     }
     if (!str_contains($read('app/panel/views/auth/pin.php'), '/panel/kilit/unuttum')) {
         $errors[] = "PIN ekranında 'PIN'imi unuttum' formu eksik.";
