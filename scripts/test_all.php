@@ -2041,7 +2041,7 @@ $runSection(16, 'Arayüz: Hızlı Arama, Menü, Öğrenci Sekmeleri, Tema & Yüz
                     }
                     $seen[$u] = true;
                     if (($it['url'] ?? '') === '/panel/bildirimler') {
-                        $errors[] = "Menü ({$role}): Bildirimler kenar çubuğunda zaten kısayol olarak var.";
+                        $errors[] = "Menü ({$role}): Bildirimler profil menüsünde ve profil resmi baloncuğunda zaten var.";
                     }
                 }
             }
@@ -2054,6 +2054,16 @@ $runSection(16, 'Arayüz: Hızlı Arama, Menü, Öğrenci Sekmeleri, Tema & Yüz
         if (!str_contains($layout, $needle)) {
             $errors[] = "Ana şablonda {$needle} eksik.";
         }
+    }
+    // v42: Bildirimler / Hata Bildir yalnız profil menüsünde; sayı profil resmi baloncuğunda
+    if (str_contains($layout, 'sb-quick-actions') || str_contains($layout, 'sb-qa-btn')) {
+        $errors[] = 'Sol menü altındaki Bildirimler / Hata Bildir düğmeleri kaldırılmış olmalı (profil menüsünde var).';
+    }
+    if (!str_contains($layout, 'sb-avatar-badge notif-count')) {
+        $errors[] = 'Profil resminde okunmamış bildirim baloncuğu (sb-avatar-badge notif-count) eksik.';
+    }
+    if (!preg_match('/sb-popover-item"\s+href="<\?= \$base \?>\/panel\/bildirimler"/', $layout) || !str_contains($layout, 'Hata / Öneri Bildir')) {
+        $errors[] = 'Profil menüsünde Bildirimler ve Hata / Öneri Bildir bulunmalı.';
     }
     $js = $read('assets/panel/js/panel.js');
     foreach (['bt_theme', 'prefers-color-scheme', 'tbSearchInput', 'AbortController'] as $needle) {
