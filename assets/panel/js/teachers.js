@@ -99,18 +99,34 @@
     });
   }
 
-  // ── Branş düzenle penceresi ─────────────────────────────────────
-  const modal = document.getElementById('branchModal');
+  // ── Öğretmen düzenle penceresi (v32) ─────────────────────────────
+  const editModal = document.getElementById('teacherEditModal');
   document.addEventListener('click', e => {
-    const btn = e.target.closest('[data-branch-edit]');
-    if (!btn || !modal) return;
+    const btn = e.target.closest('[data-teacher-edit]');
+    if (!btn || !editModal) return;
     e.preventDefault();
-    const form = modal.querySelector('[data-branch-form]');
-    form.action = form.dataset.actionBase + encodeURIComponent(btn.dataset.branchEdit) + '/brans';
-    modal.querySelector('[data-branch-title]').textContent = btn.dataset.branchName || '';
-    let ids = [];
-    try { ids = JSON.parse(btn.dataset.branchIds || '[]').map(String); } catch (err) { ids = []; }
+    let d = {};
+    try { d = JSON.parse(btn.dataset.teacherEdit || '{}'); } catch (err) { d = {}; }
+    const form = editModal.querySelector('[data-teacher-form]');
+    form.action = form.dataset.actionBase + encodeURIComponent(String(d.id || '')) + '/duzenle';
+    form.querySelector('[name="name"]').value = d.name || '';
+    form.querySelector('[name="phone"]').value = d.phone || '';
+    form.querySelector('[name="phone_username"]').checked = !!d.phoneUser;
+    form.querySelector('[name="status"]').value = d.status === 'passive' ? 'passive' : 'active';
+    editModal.querySelector('[data-te-username]').textContent = d.username || '';
+    const ids = (Array.isArray(d.branches) ? d.branches : []).map(String);
     form.querySelectorAll('input[name="branches[]"]').forEach(cb => { cb.checked = ids.indexOf(cb.value) !== -1; });
-    if (window.btModal) window.btModal.open(modal);
+    if (window.btModal) window.btModal.open(editModal);
   });
+
+  // En az bir branş seçili olmalı (liste varsa)
+  if (editModal) {
+    editModal.querySelector('[data-teacher-form]').addEventListener('submit', e => {
+      const boxes = editModal.querySelectorAll('input[name="branches[]"]');
+      if (boxes.length && !Array.from(boxes).some(cb => cb.checked)) {
+        e.preventDefault();
+        alert('En az bir branş seçin.');
+      }
+    });
+  }
 })();

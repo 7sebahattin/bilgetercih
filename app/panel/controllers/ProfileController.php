@@ -99,8 +99,8 @@ class ProfileController extends PanelController
             $this->redirect('/panel/profil');
         }
 
-        if (strlen($new) < 4) {
-            $this->flash('error', 'Yeni şifre en az 4 karakter olmalıdır.');
+        if (($pwErr = Auth::passwordProblem($new)) !== null) {
+            $this->flash('error', $pwErr);
             $this->redirect('/panel/profil');
         }
 
@@ -279,8 +279,8 @@ class ProfileController extends PanelController
         $new    = $_POST['new_password']     ?? '';
         $confirm= $_POST['confirm_password'] ?? '';
 
-        if (strlen($new) < 4) {
-            $this->flash('error', 'Şifre en az 4 karakter olmalıdır.');
+        if (($pwErr = Auth::passwordProblem($new)) !== null) {
+            $this->flash('error', $pwErr);
             $this->redirect('/panel/sifre-degistir');
         }
         if ($new !== $confirm) {

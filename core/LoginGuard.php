@@ -163,6 +163,53 @@ class LoginGuard
         } catch (\Throwable $e) { /* devam */ }
     }
 
+    // ----------------------------------------------------------------
+    // Hesap bazında sayaç (v32: 4 rakamlı geçici şifre koruması)
+    // ----------------------------------------------------------------
+
+    /** Hesap sayacı anahtarı: kullanıcı adının yazılışından bağımsız (telefon «0532…», «+90 532…» aynı hesap). */
+    public static function accountKey(int $userId): string
+    {
+        return hash('sha256', 'account#' . $userId);
+    }
+
+    /**
+     * Hesaba bir hatalı deneme yazar ve son $hours saatteki hatalı deneme sayısını döndürür.
+     * Tablo yoksa (migrasyon öncesi) 0 döner: koruma yalnız IP/kullanıcı adı sınırıyla çalışır.
+     */
+    public static function recordAccountFail(int $userId, int $hours = 24): int
+    {
+        if ($userId < 1 || !self::tableReady()) {
+            return 0;
+        }
+        try {
+            $db = Database::getInstance()->getConnection();
+            $key = self::accountKey($userId);
+            $db->prepare("INSERT INTO login_attempts (ip_address, identifier_hash, attempted_at) VALUES ('hesap', ?, NOW())")
+               ->execute([$key]);
+            $hours = max(1, min(24, $hours)); // eski kayıtlar 1 günde temizlenir
+            $st = $db->prepare("SELECT COUNT(*) FROM login_attempts WHERE identifier_hash = ? AND attempted_at > (NOW() - INTERVAL {$hours} HOUR)");
+            $st->execute([$key]);
+            return (int) $st->fetchColumn();
+        } catch (\Throwable $e) {
+            error_log('LoginGuard::recordAccountFail: ' . $e->getMessage());
+            return 0;
+        }
+    }
+
+    /** Hesap sayacını sıfırlar (başarılı giriş ya da yeni geçici şifre paylaşımı). */
+    public static function clearAccountFails(int $userId): void
+    {
+        if ($userId < 1 || !self::tableReady()) {
+            return;
+        }
+        try {
+            Database::getInstance()->getConnection()
+                ->prepare("DELETE FROM login_attempts WHERE identifier_hash = ?")
+                ->execute([self::accountKey($userId)]);
+        } catch (\Throwable $e) { /* devam */ }
+    }
+
     /** IP için kalan deneme hakkı (mesajda gösterilir). */
     public static function remaining(string $ip): int
     {
