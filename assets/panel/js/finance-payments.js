@@ -202,7 +202,7 @@
       ['Öğrenci', r.student],
       r.class ? ['Şube', r.class] : null,
       r.term ? ['Dönem', r.term] : null,
-      [isRefund ? 'İade tarihi' : 'Ödeme tarihi', r.date + (r.time ? ' ' + r.time : '')],
+      [isRefund ? 'İade tarihi' : 'Ödeme tarihi', r.stamp || (r.date + (r.time ? ' ' + r.time : ''))],
       ['Yöntem', r.method + (r.account ? ' · ' + r.account : '')],
       r.rows ? ['Karşılığı', r.rows] : null,
       r.avans > 0 ? ['Avans', fmt(r.avans)] : null,
@@ -280,7 +280,7 @@
     if (r.void) {
       ctx.fillStyle = '#b91c1c';
       ctx.font = '800 30px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-      ctx.fillText('İPTAL EDİLDİ', pad, y + 40);
+      ctx.fillText('İPTAL EDİLDİ' + (r.void_at ? ' · ' + r.void_at : ''), pad, y + 40);
       y += 60;
     }
 

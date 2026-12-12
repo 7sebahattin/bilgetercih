@@ -97,6 +97,13 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-i
 require_once APP_ROOT . '/config/version.php';
 require_once APP_ROOT . '/core/helpers.php';
 require_once APP_ROOT . '/config/database.php';
+// v33: MySQL oturum saatini PHP saat dilimine eşitle; NOW() ile yazılan işlem saatleri
+// (created_at, closed_at…) ekranda gösterilen «12.12.2026 17:28» ile aynı dilimde olur.
+try {
+    Database::getInstance()->getConnection()->exec("SET time_zone = '" . date('P') . "'");
+} catch (\Throwable $e) {
+    error_log('[bilgetercih] MySQL time_zone ayarlanamadı: ' . $e->getMessage());
+}
 require_once APP_ROOT . '/core/CSRF.php';
 require_once APP_ROOT . '/core/SchemaCache.php';
 require_once APP_ROOT . '/core/RateLimit.php';

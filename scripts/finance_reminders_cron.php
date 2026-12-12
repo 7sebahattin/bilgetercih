@@ -39,6 +39,7 @@ require_once APP_ROOT . '/core/FinanceReminders.php';
 
 try {
     $db = Database::getInstance()->getConnection();
+    try { $db->exec("SET time_zone = '" . date('P') . "'"); } catch (\Throwable $e) { /* saat dilimi ayarlanamadı; devam */ }
     if (!FinanceReminders::ready($db)) {
         echo date('Y-m-d H:i') . " Finans v2 kartı yeniden çalıştırılmalı; gönderim yapılmadı.\n";
         exit(0);

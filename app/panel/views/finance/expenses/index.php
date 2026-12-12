@@ -120,7 +120,7 @@ $accSelect = static function (string $id) use ($cashAccounts): string {
                 </td></tr>
             <?php else: foreach ($expenses as $e): ?>
                 <tr>
-                    <td class="nowrap" data-label="Tarih"><?= date('d.m.Y', strtotime($e['expense_date'])) ?></td>
+                    <td class="nowrap" data-label="Tarih"><?= htmlspecialchars(op_stamp((string) $e['expense_date'], (string) ($e['created_at'] ?? '')), ENT_QUOTES, 'UTF-8') ?></td>
                     <td data-label="Kategori">
                         <?php if ($e['category_name']): ?>
                         <span class="badge badge-purple no-dot"><?= htmlspecialchars($e['category_name']) ?></span>

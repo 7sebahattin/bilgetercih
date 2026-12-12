@@ -974,7 +974,7 @@ class KurucuController extends PanelController
             }
 
             $stmt = $db->prepare("
-                SELECT p.amount_paid, p.payment_date, p.payment_method,
+                SELECT p.amount_paid, p.payment_date, p.created_at, p.payment_method,
                        CONCAT(u.first_name, ' ', u.last_name) AS student_name
                 FROM payments p
                 {$join}

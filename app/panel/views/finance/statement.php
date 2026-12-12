@@ -75,7 +75,7 @@ $bal = (float) $stmt['balance'];
         <?php endif; ?>
         <?php foreach ($stmt['rows'] as $row): ?>
             <tr class="<?= $h($row['type']) ?>">
-                <td class="r" style="text-align:left"><?= $h(date('d.m.Y', strtotime($row['date']))) ?></td>
+                <td class="r" style="text-align:left"><?= $h(($row['type'] ?? '') === 'borc' ? date('d.m.Y', strtotime($row['date'])) : op_stamp($row['date'], $row['created'] ?? '')) ?></td>
                 <td><?= $h($row['label']) ?></td>
                 <td class="r"><?= $row['debit'] > 0 ? $money($row['debit']) : '' ?></td>
                 <td class="r"><?= $row['credit'] > 0 ? $money($row['credit']) : '' ?></td>

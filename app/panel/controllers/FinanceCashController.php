@@ -322,7 +322,7 @@ class FinanceCashController extends PanelController
             foreach ($res['rows'] as $r) {
                 $iade = $r['kind'] === 'iade';
                 $out[] = [
-                    date('d.m.Y', strtotime((string) $r['tarih'])), $iade ? 'Geri ödeme' : 'Tahsilat', $r['receipt'] ?? '',
+                    op_stamp((string) $r['tarih'], (string) ($r['olusturma'] ?? '')), $iade ? 'Geri ödeme' : 'Tahsilat', $r['receipt'] ?? '',
                     $r['student_name'] ?? '', $r['method_name'] ?? '', $r['account_name'] ?? '',
                     ($iade ? -1 : 1) * (int) round((float) $r['amount']), (int) $r['is_void'] === 1 ? 'İptal' : '', $r['user_name'] ?? '',
                 ];

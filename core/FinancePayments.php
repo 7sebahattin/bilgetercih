@@ -376,7 +376,7 @@ class FinancePayments
         }
         unset($e);
         usort($entries, static fn(array $a, array $b): int =>
-            [$a['date'], $order[$a['type']] ?? 9, $a['_i']] <=> [$b['date'], $order[$b['type']] ?? 9, $b['_i']]);
+            [$a['date'], $order[$a['type']] ?? 9, $a['created'] ?? '', $a['_i']] <=> [$b['date'], $order[$b['type']] ?? 9, $b['created'] ?? '', $b['_i']]);
         $bal = 0.0;
         $td  = 0.0;
         $tc  = 0.0;
@@ -626,6 +626,7 @@ class FinancePayments
                 'avans'     => $free,
                 'void'      => (int) ($p['is_void'] ?? 0) === 1,
                 'reason'    => (string) ($p['void_reason'] ?? ''),
+                'voided'    => (string) ($p['voided_at'] ?? ''),
                 'note'      => (string) ($p['notes'] ?? ''),
             ];
         }
@@ -644,6 +645,7 @@ class FinancePayments
                 'avans'   => 0.0,
                 'void'    => (int) ($r['is_void'] ?? 0) === 1,
                 'reason'  => (string) ($r['void_reason'] ?: $r['reason']),
+                'voided'  => (string) ($r['voided_at'] ?? ''),
                 'note'    => (string) ($r['reason'] ?? ''),
             ];
         }
@@ -1211,6 +1213,8 @@ class FinancePayments
             'number'      => (string) ($kind === 'odeme' ? ($r['receipt_number'] ?: $r['receipt_no']) : $r['receipt_number']),
             'date'        => date('d.m.Y', strtotime((string) ($kind === 'odeme' ? $r['payment_date'] : $r['refund_date']))),
             'time'        => !empty($r['created_at']) ? date('H:i', strtotime((string) $r['created_at'])) : '',
+            'stamp'       => op_stamp((string) ($kind === 'odeme' ? $r['payment_date'] : $r['refund_date']), (string) ($r['created_at'] ?? '')),
+            'void_at'     => dt_tr((string) ($r['voided_at'] ?? '')),
             'amount'      => $amount,
             'amount_text' => FinanceV2::money($amount),
             'words'       => self::amountToWords($amount),
@@ -1247,20 +1251,20 @@ class FinancePayments
                 'debit' => (float) $r['amount'], 'credit' => 0.0];
         }
         $st = $db->prepare("
-            SELECT p.payment_date, p.amount_paid, COALESCE(p.receipt_number, p.receipt_no) AS no, pm.name AS m
+            SELECT p.payment_date, p.created_at, p.amount_paid, COALESCE(p.receipt_number, p.receipt_no) AS no, pm.name AS m
             FROM payments p LEFT JOIN payment_methods pm ON pm.id = p.payment_method_id
             WHERE p.contract_id = ? AND p.is_void = 0
         ");
         $st->execute([$contractId]);
         foreach ($st->fetchAll() as $r) {
-            $entries[] = ['date' => (string) $r['payment_date'], 'type' => 'odeme',
+            $entries[] = ['date' => (string) $r['payment_date'], 'created' => (string) ($r['created_at'] ?? ''), 'type' => 'odeme',
                 'label' => 'Ödeme ' . $r['no'] . ($r['m'] ? ' · ' . $r['m'] : ''),
                 'debit' => 0.0, 'credit' => (float) $r['amount_paid']];
         }
-        $st = $db->prepare("SELECT refund_date, amount, receipt_number, reason FROM refunds WHERE contract_id = ? AND is_void = 0");
+        $st = $db->prepare("SELECT refund_date, created_at, amount, receipt_number, reason FROM refunds WHERE contract_id = ? AND is_void = 0");
         $st->execute([$contractId]);
         foreach ($st->fetchAll() as $r) {
-            $entries[] = ['date' => (string) $r['refund_date'], 'type' => 'iade',
+            $entries[] = ['date' => (string) $r['refund_date'], 'created' => (string) ($r['created_at'] ?? ''), 'type' => 'iade',
                 'label' => 'Geri ödeme ' . $r['receipt_number'] . ($r['reason'] ? ' · ' . $r['reason'] : ''),
                 'debit' => (float) $r['amount'], 'credit' => 0.0];
         }

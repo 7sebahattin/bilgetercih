@@ -122,11 +122,11 @@ $accountOptions = static function (array $accounts) use ($h): string {
                 $cls    = trim(($l['void'] ? 'fin-void' : '') . ' ' . ($isPay ? '' : 'fin-refund') . ' ' . ($isNew ? 'fin-new' : ''));
             ?>
                 <tr<?= $cls !== '' ? ' class="' . $h($cls) . '"' : '' ?>>
-                    <td data-label="Tarih" class="nowrap"><?= $h(date('d.m.Y', strtotime($l['date']))) ?></td>
+                    <td data-label="Tarih" class="nowrap"><?= $h(op_stamp($l['date'], $l['created'])) ?></td>
                     <td data-label="Makbuz" class="nowrap">
                         <?= $h($l['number'] ?: '—') ?>
                         <?php if (!$isPay): ?><span class="badge badge-gray no-dot">Geri ödeme</span><?php endif; ?>
-                        <?php if ($l['void']): ?><span class="badge badge-red no-dot" title="<?= $h($l['reason']) ?>">İptal</span><?php endif; ?>
+                        <?php if ($l['void']): ?><span class="badge badge-red no-dot" title="<?= $h(trim(($l['voided'] !== '' ? dt_tr($l['voided']) . ' · ' : '') . $l['reason'])) ?>">İptal<?= $l['voided'] !== '' ? ' · ' . $h(dt_tr($l['voided'])) : '' ?></span><?php endif; ?>
                     </td>
                     <td data-label="Tutar" class="text-right fw-600 nowrap"><?= $isPay ? '' : '−' ?><?= $money($l['amount']) ?></td>
                     <td data-label="Yöntem"><?= $h($l['method'] ?: '—') ?><?= $l['account'] !== '' ? ' · ' . $h($l['account']) : '' ?></td>

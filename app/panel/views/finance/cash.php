@@ -55,7 +55,7 @@ $url  = static fn(string $d, int $acc = 0): string => $base . '/panel/kasa?tarih
     <span class="kasa-state">
         <?php if ($closing): ?>
             <span class="badge badge-gray no-dot">Kapalı gün</span>
-            <span class="text-sm text-muted"><?= $h($closing['closed_by_name'] ?? '') ?> · <?= $h(date('d.m.Y H:i', strtotime((string) $closing['closed_at']))) ?></span>
+            <span class="text-sm text-muted"><?= $h($closing['closed_by_name'] ?? '') ?> · <?= $h(dt_tr((string) $closing['closed_at'])) ?></span>
         <?php elseif ($locked): ?>
             <span class="badge badge-gray no-dot">Kilitli</span>
             <span class="text-sm text-muted"><?= $h($fmtDate((string) $lockedUntil)) ?> kapanışıyla kilitlendi</span>
@@ -123,7 +123,7 @@ foreach ($accounts as $a) { foreach ($tot as $k => $_) { $tot[$k] += $a[$k]; } }
     <?php else: ?>
     <div class="table-wrap">
         <table class="table bt-responsive-table kasa-moves">
-            <thead><tr><th>Saat</th><th>Hesap</th><th>Tür</th><th>Açıklama</th><th class="text-right">Giriş</th><th class="text-right">Çıkış</th><th>İşlemi yapan</th><th></th></tr></thead>
+            <thead><tr><th>Tarih · saat</th><th>Hesap</th><th>Tür</th><th>Açıklama</th><th class="text-right">Giriş</th><th class="text-right">Çıkış</th><th>İşlemi yapan</th><th></th></tr></thead>
             <tbody>
             <?php foreach ($moves as $m):
                 $void = (int) $m['is_void'] === 1;
@@ -132,7 +132,7 @@ foreach ($accounts as $a) { foreach ($tot as $k => $_) { $tot[$k] += $a[$k]; } }
                 $canVoidRow = !$void && !$locked && $canVoid && ($src === 'manuel' || $src === 'transfer');
             ?>
             <tr class="<?= $void ? 'kasa-void' : '' ?>">
-                <td data-label="Saat"><?= $h(date('H:i', strtotime((string) $m['created_at']))) ?></td>
+                <td data-label="Tarih · saat" class="nowrap"><?= $h(op_stamp((string) $m['movement_date'], (string) $m['created_at'])) ?></td>
                 <td data-label="Hesap"><?= $h($m['account_name']) ?></td>
                 <td data-label="Tür"><?= $h(FinanceCash::sourceLabel($src)) ?><?= $void ? ' <span class="badge badge-gray no-dot">İptal</span>' : '' ?></td>
                 <td data-label="Açıklama">
@@ -141,7 +141,7 @@ foreach ($accounts as $a) { foreach ($tot as $k => $_) { $tot[$k] += $a[$k]; } }
                     <?php else: ?>
                         <?= $h($m['description']) ?>
                     <?php endif; ?>
-                    <?php if ($void && !empty($m['void_reason'])): ?><div class="text-sm text-muted">İptal: <?= $h($m['void_reason']) ?></div><?php endif; ?>
+                    <?php if ($void && (!empty($m['void_reason']) || !empty($m['voided_at']))): ?><div class="text-sm text-muted">İptal<?= !empty($m['voided_at']) ? ' ' . $h(dt_tr((string) $m['voided_at'])) : '' ?><?= !empty($m['void_reason']) ? ': ' . $h($m['void_reason']) : '' ?></div><?php endif; ?>
                 </td>
                 <td data-label="Giriş" class="text-right kasa-in"><?= $in ? $h($money($m['amount'])) : '' ?></td>
                 <td data-label="Çıkış" class="text-right kasa-out"><?= !$in ? $h($money($m['amount'])) : '' ?></td>
@@ -195,10 +195,10 @@ foreach ($accounts as $a) { foreach ($tot as $k => $_) { $tot[$k] += $a[$k]; } }
                 <td data-label="Giriş" class="text-right"><?= $h($money($c['total_in'])) ?></td>
                 <td data-label="Çıkış" class="text-right"><?= $h($money($c['total_out'])) ?></td>
                 <td data-label="Sayım farkı" class="text-right"><?= (float) $c['total_diff'] > 0 ? $h($money($c['total_diff'])) : '—' ?></td>
-                <td data-label="Kapatan"><?= $h($c['closed_by_name'] ?? '') ?> · <?= $h(date('d.m H:i', strtotime((string) $c['closed_at']))) ?></td>
+                <td data-label="Kapatan"><?= $h($c['closed_by_name'] ?? '') ?> · <?= $h(dt_tr((string) $c['closed_at'])) ?></td>
                 <td data-label="Durum">
                     <?php if ($re): ?>
-                    <span class="badge badge-amber no-dot" title="<?= $h(($c['reopened_by_name'] ?? '') . ' · ' . ($c['reopen_reason'] ?? '')) ?>">Yeniden açıldı</span>
+                    <span class="badge badge-amber no-dot" title="<?= $h(($c['reopened_by_name'] ?? '') . ' · ' . ($c['reopen_reason'] ?? '')) ?>">Yeniden açıldı · <?= $h(dt_tr((string) $c['reopened_at'])) ?></span>
                     <?php else: ?>
                     <span class="badge badge-gray no-dot">Kapalı</span>
                     <?php endif; ?>

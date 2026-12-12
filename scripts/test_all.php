@@ -3416,7 +3416,7 @@ $runSection(24, 'Çekirdek Sınıf Yükleme, İade ve Gün Sonu Düzeltmeleri (v
 // =========================================================================
 // 25. Öğrenci kartı finans düzeni (v32)
 // =========================================================================
-$runSection(25, 'Öğrenci Kartı Finans Düzeni, Makbuz Paylaşımı & Belirgin Kapat Düğmesi (v32)', function (): array {
+$runSection(25, 'Öğrenci Kartı Finans Düzeni, Makbuz Paylaşımı & Belirgin Kapat Düğmesi (v33)', function (): array {
     $errors = [];
     $fv   = (string) @file_get_contents(APP_ROOT . '/app/panel/views/students/_finance_v2.php');
     $fp   = (string) @file_get_contents(APP_ROOT . '/app/panel/views/students/_finance_payments.php');
@@ -3508,6 +3508,55 @@ $runSection(25, 'Öğrenci Kartı Finans Düzeni, Makbuz Paylaşımı & Belirgin
     }
 
     return ['errors' => $errors, 'note' => 'Ücret penceresi, yan yana kartlar, e-Arşiv aç-kapa, makbuz yazdır, WhatsApp paylaşımı, kurum adı, kırmızı kapat düğmesi'];
+});
+
+$runSection(26, 'İşlem Tarih + Saati «12.12.2026 17:28» (v33)', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/core/helpers.php';
+    if (!function_exists('dt_tr') || !function_exists('op_stamp')) {
+        return ['errors' => ['core/helpers.php içinde dt_tr() / op_stamp() yok.'], 'note' => ''];
+    }
+    $cases = [
+        [dt_tr('2026-12-12 17:28:41'), '12.12.2026 17:28'],
+        [dt_tr(''), ''],
+        [dt_tr('0000-00-00 00:00:00'), ''],
+        [op_stamp('2026-12-12', '2026-12-12 17:28:05'), '12.12.2026 17:28'],
+        [op_stamp('2026-12-10', '2026-12-12 17:28:05'), '10.12.2026 (kayıt 12.12.2026 17:28)'],
+        [op_stamp('2026-12-12', ''), '12.12.2026'],
+        [op_stamp('', '2026-12-12 09:05:00'), '12.12.2026 09:05'],
+        [op_stamp('2026-12-12 08:15:00', '2026-12-12 17:28:00'), '12.12.2026 08:15'],
+    ];
+    foreach ($cases as $i => [$got, $want]) {
+        if ($got !== $want) {
+            $errors[] = "Biçim #{$i}: «{$got}» yerine «{$want}» bekleniyordu.";
+        }
+    }
+    $need = [
+        'app/panel/views/students/_finance_payments.php' => "op_stamp(\$l['date'], \$l['created'])",
+        'app/panel/views/finance/cash.php'               => "op_stamp((string) \$m['movement_date'], (string) \$m['created_at'])",
+        'app/panel/views/finance/collections.php'        => 'op_stamp(',
+        'app/panel/views/finance/statement.php'          => 'op_stamp(',
+        'app/panel/views/finance/receipt_v2.php'         => "\$r['stamp']",
+        'app/panel/controllers/FinanceCashController.php' => 'op_stamp(',
+        'assets/panel/js/finance-payments.js'            => 'r.stamp',
+        'panel/index.php'                                => 'SET time_zone',
+        'scripts/finance_reminders_cron.php'             => 'SET time_zone',
+    ];
+    foreach ($need as $f => $n) {
+        if (!str_contains((string) @file_get_contents(APP_ROOT . '/' . $f), $n)) {
+            $errors[] = "{$f}: işlem saati gösterimi eksik ({$n}).";
+        }
+    }
+    $fp = (string) @file_get_contents(APP_ROOT . '/core/FinancePayments.php');
+    if (!str_contains($fp, "'stamp'") || !str_contains($fp, "'voided'")) {
+        $errors[] = 'FinancePayments: makbuz «stamp» ve ödeme listesi «voided» alanları eksik.';
+    }
+    // Vade tarihleri yalnız tarih kalır
+    $fv = (string) @file_get_contents(APP_ROOT . '/app/panel/views/students/_finance_v2.php');
+    if (!str_contains($fv, "date('d.m.Y', strtotime((string) \$r['due_date']))")) {
+        $errors[] = 'Taksit vadesi yalnız tarih (gg.aa.yyyy) gösterilmeli.';
+    }
+    return ['errors' => $errors, 'note' => count($cases) . ' biçim örneği, ' . count($need) . ' ekran denetlendi'];
 });
 
 // =========================================================================

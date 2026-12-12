@@ -80,7 +80,7 @@ $editorData = [
 <?php if ($isClosed): ?>
 <div class="alert alert-info fin-closed-note">
     <strong>Kayıt kapatıldı</strong>
-    <?php if (!empty($contract['closed_at'])): ?> · <?= $h(date('d.m.Y H:i', strtotime((string) $contract['closed_at']))) ?><?php endif; ?>
+    <?php if (!empty($contract['closed_at'])): ?> · <?= $h(dt_tr((string) $contract['closed_at'])) ?><?php endif; ?>
     <?php if (!empty($contract['close_reason'])): ?> · <?= $h($contract['close_reason']) ?><?php endif; ?>.
     Ödenmemiş satırlar iptal edildi; kayıt yalnızca görüntülenebilir.
 </div>
@@ -130,8 +130,10 @@ $editorData = [
         <?php else: ?>
             <div class="fin-price-big"><?= $money($agreed) ?></div>
             <div class="text-xs text-muted">
-                <?= $isClosed ? 'Kayıt kapatıldı' : ($isFinal ? 'Plan kesinleşti' : 'Plan henüz kesinleşmedi') ?>
-                · <?= $h(date('d.m.Y', strtotime((string) $contract['created_at']))) ?> tarihinde girildi
+                <?= $isClosed ? 'Kayıt kapatıldı' : ($isFinal ? 'Plan kesinleşti' : 'Plan henüz kesinleşmedi') ?><?php
+                    $fStamp = $isClosed ? dt_tr((string) ($contract['closed_at'] ?? '')) : ($isFinal ? dt_tr((string) ($contract['finalized_at'] ?? '')) : '');
+                    if ($fStamp !== '') { echo ' ' . $h($fStamp); } ?>
+                · <?= $h(dt_tr((string) $contract['created_at'])) ?> tarihinde girildi
             </div>
 
             <?php if ($can['price_edit'] && !$isClosed): ?>
@@ -162,7 +164,7 @@ $editorData = [
                 <ul class="fin-history">
                     <?php foreach ($fin['history'] as $hrow): ?>
                     <li>
-                        <span class="nowrap"><?= $h(date('d.m.Y H:i', strtotime((string) $hrow['changed_at']))) ?></span>
+                        <span class="nowrap"><?= $h(dt_tr((string) $hrow['changed_at'])) ?></span>
                         · <?= $hrow['old_amount'] !== null ? $money($hrow['old_amount']) . ' → ' : '' ?><strong><?= $money($hrow['new_amount']) ?></strong>
                         · <?= $h(trim(($hrow['first_name'] ?? '') . ' ' . ($hrow['last_name'] ?? '')) ?: '—') ?>
                         <?php if (!empty($hrow['reason'])): ?><span class="text-muted">· <?= $h($hrow['reason']) ?></span><?php endif; ?>
