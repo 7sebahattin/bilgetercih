@@ -66,10 +66,26 @@ $editorData = [
     <?php else: ?>
     <div class="stat-card blue"><div class="stat-card-label">Ücret</div><div class="stat-card-value"><?= $contract ? $money($sum['agreed']) : '—' ?></div></div>
     <?php endif; ?>
+    <?php if ($contract): /* v39: Ödenen · Kalan · Geciken tıklanınca döküm penceresi (altta Yazdır) */ ?>
+    <button type="button" class="stat-card green fin-fee-card" data-modal-open="finPaidModal" aria-haspopup="dialog" title="Ödenen dökümü">
+        <div class="stat-card-label">Ödenen</div><div class="stat-card-value"><?= $money($sum['paid']) ?></div>
+        <div class="fin-fee-hint">Döküm ›</div>
+    </button>
+    <button type="button" class="stat-card amber fin-fee-card" data-modal-open="finRemainModal" aria-haspopup="dialog" title="Kalan dökümü">
+        <div class="stat-card-label">Kalan</div><div class="stat-card-value"><?= $money($sum['remaining']) ?></div>
+        <div class="fin-fee-hint">Döküm ›</div>
+    </button>
+    <button type="button" class="stat-card red fin-fee-card" data-modal-open="finLateModal" aria-haspopup="dialog" title="Geciken dökümü">
+        <div class="stat-card-label">Geciken</div><div class="stat-card-value"><?= $money($sum['overdue']) ?></div>
+        <div class="fin-fee-hint">Döküm ›</div>
+    </button>
+    <?php else: ?>
     <div class="stat-card green"><div class="stat-card-label">Ödenen</div><div class="stat-card-value"><?= $money($sum['paid']) ?></div></div>
     <div class="stat-card amber"><div class="stat-card-label">Kalan</div><div class="stat-card-value"><?= $money($sum['remaining']) ?></div></div>
     <div class="stat-card red"><div class="stat-card-label">Geciken</div><div class="stat-card-value"><?= $money($sum['overdue']) ?></div></div>
+    <?php endif; ?>
 </div>
+<?php if ($contract) { require __DIR__ . '/_finance_summary_modals.php'; } ?>
 <?php if (!empty($pay['totals']) && ($pay['totals']['credit'] > 0 || $pay['totals']['refunded'] > 0)): ?>
 <div class="fin-extra">
     <?php if ($pay['totals']['credit'] > 0): ?><span class="badge badge-blue no-dot">Avans: <?= $money($pay['totals']['credit']) ?></span><?php endif; ?>

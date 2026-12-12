@@ -3976,6 +3976,84 @@ $runSection(30, 'Öğrenci İşlem Geçmişi & Muhasebe Düzenleme (v37)', funct
     return ['errors' => $errors, 'note' => 'Alan farkı, maskeleme, okunur satır, rota/yetki, migrasyon kartı ve sade form denetlendi'];
 });
 
+$runSection(31, 'Finans Özet Kartları: Ödenen · Kalan · Geciken Dökümleri (v39)', function (): array {
+    require_once APP_ROOT . '/core/helpers.php';
+    require_once APP_ROOT . '/core/FinanceV2.php';
+    $errors = [];
+
+    $v2 = (string) file_get_contents(APP_ROOT . '/app/panel/views/students/_finance_v2.php');
+    foreach (['data-modal-open="finPaidModal"', 'data-modal-open="finRemainModal"', 'data-modal-open="finLateModal"', "require __DIR__ . '/_finance_summary_modals.php'"] as $n) {
+        if (!str_contains($v2, $n)) {
+            $errors[] = "_finance_v2.php «{$n}» içermeli.";
+        }
+    }
+
+    // Partial'ı sahte verilerle çiz: geçerli ödeme + iade, iptal edilen ödeme dışarıda, açık/geciken satırlar
+    $today = '2026-12-12';
+    $h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+    $money = static fn($v): string => FinanceV2::money((float) $v);
+    $base = '';
+    $isClosed = false;
+    $student = ['first_name' => 'AHMET', 'last_name' => 'YILMAZ', 'student_number' => '1001'];
+    $fin = ['termName' => '2026-2027 DÖNEM'];
+    $finInstName = 'DENEME KURUMU';
+    $contract = ['agreed_amount' => 30000, 'plan_status' => 'kesin'];
+    $rows = [
+        ['id' => 1, 'kind' => 'pesinat', 'installment_no' => 0, 'due_date' => '2026-11-01', 'amount' => 10000, 'paid_amount' => 10000, 'status' => 'paid'],
+        ['id' => 2, 'kind' => 'taksit', 'installment_no' => 1, 'due_date' => '2026-12-01', 'amount' => 10000, 'paid_amount' => 4000, 'status' => 'partial'],
+        ['id' => 3, 'kind' => 'taksit', 'installment_no' => 2, 'due_date' => '2027-01-01', 'amount' => 10000, 'paid_amount' => 0, 'status' => 'pending'],
+    ];
+    $sum = FinanceV2::summary($contract, $rows, $today);
+    $mk = static fn(string $kind, int $id, float $amt, bool $void, string $no): array => [
+        'kind' => $kind, 'id' => $id, 'date' => '2026-12-01', 'created' => '2026-12-01 10:15:00', 'number' => $no, 'amount' => $amt,
+        'method' => 'NAKİT', 'account' => 'ANA KASA', 'rows' => $kind === 'odeme' ? 'Peşinat' : '', 'avans' => 0.0,
+        'void' => $void, 'reason' => '', 'voided' => '', 'note' => '',
+    ];
+    $pay = ['ready' => true, 'totals' => ['credit' => 0.0], 'ledger' => [
+        $mk('odeme', 1, 15000, false, 'MKB-1'), $mk('odeme', 2, 9999, true, 'MKB-2'), $mk('iade', 1, 1000, false, 'IAD-1'),
+    ]];
+    ob_start();
+    try {
+        include APP_ROOT . '/app/panel/views/students/_finance_summary_modals.php';
+    } catch (\Throwable $e) {
+        $errors[] = 'Döküm pencereleri çizilemedi: ' . $e->getMessage();
+    }
+    $html = (string) ob_get_clean();
+
+    foreach (['id="finPaidModal"', 'id="finRemainModal"', 'id="finLateModal"', 'data-fin-doc-print="finPaidDoc"', 'data-fin-doc-print="finRemainDoc"',
+              'data-fin-doc-print="finLateDoc"', 'data-print-stamp', 'DENEME KURUMU', 'AHMET YILMAZ', '2026-2027 DÖNEM', 'finance-summary.js'] as $n) {
+        if (!str_contains($html, $n)) {
+            $errors[] = "Döküm çıktısı «{$n}» içermeli.";
+        }
+    }
+    if (str_contains($html, 'MKB-2')) {
+        $errors[] = 'İptal edilen ödeme Ödenen dökümünde görünmemeli.';
+    }
+    if (!str_contains($html, 'MKB-1') || !str_contains($html, 'IAD-1') || !str_contains($html, 'Net ödenen</td><td>14.000 ₺')) {
+        $errors[] = 'Ödenen dökümü ödeme − iade = net 14.000 ₺ göstermeli.';
+    }
+    $late = substr($html, (int) strpos($html, 'id="finLateModal"'));
+    if (!str_contains($late, '11 gün') || !str_contains($late, 'Geciken toplam</td><td>6.000 ₺') || str_contains($late, '2. Taksit')) {
+        $errors[] = 'Geciken dökümü yalnız vadesi geçmiş açık satırı (1. Taksit, 11 gün, 6.000 ₺) göstermeli.';
+    }
+    $rem = substr($html, (int) strpos($html, 'id="finRemainModal"'), (int) strpos($html, 'id="finLateModal"') - (int) strpos($html, 'id="finRemainModal"'));
+    if (str_contains($rem, 'Peşinat') || !str_contains($rem, '2. Taksit') || !str_contains($rem, 'Kalan</td><td>16.000 ₺')) {
+        $errors[] = 'Kalan dökümü açık satırları ve 16.000 ₺ kalanı göstermeli (ödenmiş satır yok).';
+    }
+    if (substr_count($html, 'class="modal-close"') !== 3) {
+        $errors[] = 'Her döküm penceresinde kırmızı × kapat olmalı.';
+    }
+
+    $js = (string) file_get_contents(APP_ROOT . '/assets/panel/js/finance-summary.js');
+    foreach (['size:A4', 'data-fin-doc-print', 'data-print-stamp', 'win.print()'] as $n) {
+        if (!str_contains($js, $n)) {
+            $errors[] = "finance-summary.js «{$n}» içermeli.";
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'Tıklanır kartlar, iptalin dışlanması, net/kalan/geciken toplamları ve A4 yazdırma denetlendi'];
+});
+
 // =========================================================================
 // 31. Telefon migrasyonu «id» kolonu olmayan tablolarda (v39)
 // =========================================================================

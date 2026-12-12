@@ -2497,6 +2497,20 @@ img.sp-avatar { display: block; cursor: pointer; }
     .fin-share-actions .btn { flex: 1 1 calc(50% - .4rem); justify-content: center; }
 }
 #finCloseRefund[hidden] { display: none !important; }
+/* v39: Ödenen · Kalan · Geciken döküm pencereleri (Yazdır ile A4) */
+.fin-doc-modal { max-width: 860px; }
+.fin-doc-head .fin-doc-inst, .fin-doc-head .fin-doc-title, .fin-doc-head .fin-doc-printed { display: none; }
+.fin-doc-meta { display: flex; flex-wrap: wrap; gap: .25rem 1.1rem; margin: 0 0 .75rem; font-size: .875rem; color: var(--text-secondary); }
+.fin-doc-meta b { color: var(--text-primary); }
+.fin-doc-table td, .fin-doc-table th { vertical-align: middle; }
+.fin-doc-neg td { color: var(--danger); }
+.fin-doc-empty { margin: .5rem 0; }
+.fin-doc-totals { margin: .85rem 0 0 auto; min-width: 280px; border-collapse: collapse; font-size: .9rem; }
+.fin-doc-totals td { padding: .3rem .5rem; border-bottom: 1px solid var(--border); color: var(--text-secondary); }
+.fin-doc-totals td:last-child { text-align: right; white-space: nowrap; font-weight: 600; color: var(--text-primary); }
+.fin-doc-grand td { font-weight: 800 !important; color: var(--text-primary); border-top: 2px solid var(--text-primary); border-bottom: 2px solid var(--text-primary); }
+@media (max-width: 640px) { .fin-doc-totals { min-width: 0; width: 100%; } }
+
 @media (max-width: 640px) {
     .fin-pay-actions { width: 100%; }
     .fin-pay-actions .btn { flex: 1 1 auto; }
