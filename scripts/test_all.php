@@ -4223,6 +4223,60 @@ $runSection(33, 'Ödeme Al Mobil, Yöntem Düğmeleri, e-Arşiv & Toplam Borç T
     return ['errors' => $errors, 'note' => 'Pencere formu esnek, örnek yazı yok, yöntem düğmeleri + e-Arşiv, «Makbuzu gönder», makbuz resmi alanları ve toplam borç tiki denetlendi'];
 });
 
+$runSection(34, 'İl / İlçe Sabit Listesi & Okul Listesi (v44)', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/core/TrUpper.php';
+    require_once APP_ROOT . '/core/IlIlce.php';
+    require_once APP_ROOT . '/core/SchoolList.php';
+    $prov = IlIlce::provinces();
+    $dCount = 0; $seenD = 0;
+    foreach (IlIlce::map() as $il => $row) { $dCount += count($row['ilceler']); }
+    if (count($prov) !== 81) $errors[] = 'İl sayısı 81 olmalı: ' . count($prov);
+    if ($dCount !== 973) $errors[] = 'İlçe sayısı 973 olmalı: ' . $dCount;
+    if (!isset($prov[IlIlce::DEFAULT_IL]) || !IlIlce::isDistrict(IlIlce::DEFAULT_IL, IlIlce::DEFAULT_ILCE)) {
+        $errors[] = 'Varsayılan ANTALYA / MANAVGAT listede olmalı.';
+    }
+    if (!IlIlce::isDistrict('antalya', 'manavgat') || IlIlce::isDistrict('ANTALYA', 'ÇANKAYA')) {
+        $errors[] = 'İlçe ile eşleşmesi beklenmedik.';
+    }
+    if (IlIlce::validate('ANTALYA', 'MANAVGAT') !== []) $errors[] = 'Geçerli il/ilçe reddedildi.';
+    if (!isset(IlIlce::validate('ATLANTİS', '')['city'])) $errors[] = 'Listede olmayan il kabul edildi.';
+    if (!isset(IlIlce::validate('ANTALYA', 'ÇANKAYA')['district'])) $errors[] = 'Başka ilin ilçesi kabul edildi.';
+    if (IlIlce::validate('ESKİ İL', 'ESKİ İLÇE', 'ESKİ İL', 'ESKİ İLÇE') !== []) $errors[] = 'Değişmeyen eski değer reddedildi.';
+    if (IlIlce::validate('', '') !== []) $errors[] = 'Boş il/ilçe reddedilmemeli.';
+    if (json_decode(IlIlce::jsonMap(), true) === null) $errors[] = 'jsonMap geçerli JSON değil.';
+
+    if (count(SchoolList::SEED) !== 148) $errors[] = 'Manavgat okul sayısı 148 olmalı: ' . count(SchoolList::SEED);
+    $h = [];
+    foreach (SchoolList::SEED as $r) { $h[SchoolList::nameHash($r[1], SchoolList::SEED_IL, SchoolList::SEED_ILCE)] = 1; }
+    if (count($h) !== count(SchoolList::SEED)) $errors[] = 'Okul adları tekrarsız olmalı.';
+    if (SchoolList::fold('Şehit İlhan Öğüt') !== SchoolList::fold('ŞEHİT ILHAN OGUT')) $errors[] = 'fold Türkçe harfleri eşlemeli.';
+    if (SchoolList::nameProblem('AB') === null || SchoolList::nameProblem('MANAVGAT ANADOLU LİSESİ') !== null) $errors[] = 'nameProblem beklenmedik.';
+
+    $routes = (string) file_get_contents(APP_ROOT . '/config/routes.php');
+    if (strpos($routes, "'/panel/okullar/liste'") === false || strpos($routes, "'/panel/okullar/ekle'") === false) $errors[] = 'Okul rotaları yok.';
+    $idx = (string) file_get_contents(APP_ROOT . '/panel/index.php');
+    if (strpos($idx, '/core/IlIlce.php') === false || strpos($idx, '/core/SchoolList.php') === false) $errors[] = 'panel/index.php yeni sınıfları yüklemeli.';
+    foreach (['students/form.php', 'students/index.php'] as $v) {
+        $c = (string) file_get_contents(APP_ROOT . '/app/panel/views/' . $v);
+        if (strpos($c, '_il_ilce_fields.php') === false || strpos($c, 'data-okul-sec') === false) $errors[] = $v . ': il/ilçe seçimi ve okul önerisi bağlı değil.';
+    }
+    $sa = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/SuperAdminController.php');
+    if (strpos($sa, "'school_list'") === false) $errors[] = 'school_list migrasyon kartı yok.';
+    $sc = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/StudentController.php');
+    if (substr_count($sc, 'IlIlce::validate(') < 2) $errors[] = 'Öğrenci kaydet/güncelle il/ilçeyi sunucuda denetlemeli.';
+    $lay = (string) file_get_contents(APP_ROOT . '/app/panel/views/layouts/main.php');
+    if (strpos($lay, 'school-picker.js') === false) $errors[] = 'Layout school-picker.js yüklemeli.';
+    foreach (['school-picker.js', 'il-ilce.js'] as $js) {
+        if (!is_file(APP_ROOT . '/assets/panel/js/' . $js)) $errors[] = $js . ' yok.';
+    }
+    foreach (['app/views/bursluluk.php', 'app/panel/views/auth/register.php'] as $v) {
+        $c = (string) file_get_contents(APP_ROOT . '/' . $v);
+        if (strpos($c, "'can_add' => false") === false) $errors[] = $v . ': halka açık sayfada ekleme kapalı olmalı.';
+    }
+    return ['errors' => $errors, 'note' => '81 il / 973 ilçe, varsayılan Antalya/Manavgat, 148 Manavgat okulu, rotalar, formlar ve kart denetlendi'];
+});
+
 // =========================================================================
 // ÖZET
 // =========================================================================

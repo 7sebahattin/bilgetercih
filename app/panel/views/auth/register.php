@@ -242,7 +242,7 @@
 
         <div class="form-group">
             <label>Okul Adı</label>
-            <input type="text" name="school_name" placeholder="Okuduğunuz okul"
+            <input type="text" name="school_name" placeholder="Okuduğunuz okul" maxlength="150" data-okul-sec autocomplete="off"
                    value="<?= htmlspecialchars($old['school_name'] ?? '') ?>">
         </div>
 
@@ -280,6 +280,10 @@
 
 <script src="<?= $base ?>/assets/panel/js/tr-upper.js?v=<?= (int) @filemtime(APP_ROOT . '/assets/panel/js/tr-upper.js') ?>"></script>
 <script src="<?= $base ?>/assets/panel/js/phone-input.js?v=<?= (int) @filemtime(APP_ROOT . '/assets/panel/js/phone-input.js') ?>"></script>
+<?php if (!empty($okulListesi)): ?>
+<script type="application/json" id="btOkulListe"><?= json_encode(['schools' => $okulListesi, 'can_add' => false], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+<script src="<?= $base ?>/assets/panel/js/school-picker.js?v=<?= (int) @filemtime(APP_ROOT . '/assets/panel/js/school-picker.js') ?>"></script>
+<?php endif; ?>
 <script>
 document.getElementById('regForm').addEventListener('submit', function() {
     const btn = document.getElementById('submitBtn');

@@ -359,6 +359,9 @@ class StudentController extends PanelController
             }
         }
 
+        // İl / İlçe yalnız sabit listeden (v44, core/IlIlce.php)
+        $errors += IlIlce::validate((string) ($_POST['city'] ?? ''), (string) ($_POST['district'] ?? ''));
+
         $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
                || str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json');
 
@@ -825,6 +828,15 @@ class StudentController extends PanelController
             $dup->execute([...Phone::eqParams($phone), $id]);
             if ($dup->fetch()) $errors['phone'] = 'Bu telefon numarası başka bir kullanıcıya ait.';
         }
+
+        // İl / İlçe yalnız sabit listeden (v44); listede olmayan eski değer değişmeden kalabilir
+        $locSt = $db->prepare("SELECT city, district FROM student_profiles WHERE user_id = ? LIMIT 1");
+        $locSt->execute([$id]);
+        $locOld = $locSt->fetch(\PDO::FETCH_ASSOC) ?: [];
+        $errors += IlIlce::validate(
+            (string) ($_POST['city'] ?? ''), (string) ($_POST['district'] ?? ''),
+            (string) ($locOld['city'] ?? ''), (string) ($locOld['district'] ?? '')
+        );
 
         if ($errors) {
             $_SESSION['form_errors'] = $errors;
