@@ -99,6 +99,10 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Bilge Tercih">
     <meta name="csrf-token" content="<?= CSRF::token() ?>">
+    <meta name="bt-base" content="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>">
+<?php if (class_exists('WebPush') && ($btPushKey = WebPush::publicKeyForClient()) !== ''): ?>
+    <meta name="bt-push-key" content="<?= htmlspecialchars($btPushKey, ENT_QUOTES, 'UTF-8') ?>">
+<?php endif; ?>
     <title><?= htmlspecialchars($pageTitle) ?> — Bilge Tercih</title>
     <!-- Favicon & PWA Icons -->
     <link rel="icon" type="image/png" href="<?= $base ?>/assets/icons/icon-192.png?v=2">
@@ -583,6 +587,7 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
 <script src="<?= $base ?>/assets/panel/js/tr-upper.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/tr-upper.js') ?>"></script>
 <script src="<?= $base ?>/assets/panel/js/panel.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/panel.js') ?>"></script>
 <script src="<?= $base ?>/assets/panel/js/pwa-install.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/pwa-install.js') ?>"></script>
+<script src="<?= $base ?>/assets/panel/js/push.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/push.js') ?>"></script>
 <script>
 /* ── Dönem dropdown dışına tıkla → kapat ─────────────────────────── */
 document.addEventListener('click', function(e) {
@@ -655,7 +660,7 @@ function btAccordion(titleEl, secId) {
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
         </div>
         <h2 id="pinOverlayTitle">Panel Kilitli</h2>
-        <p>5 dakika boşta kaldığınız için panel kilitlendi. Devam etmek için PIN'inizi girin.</p>
+        <p><?= (int) (PinLock::clientIdleSeconds() / 60) ?> dakika boşta kaldığınız için panel kilitlendi. Devam etmek için PIN'inizi girin.</p>
         <form id="pinOverlayForm" autocomplete="off" data-buyuk-harf="hayir">
             <input type="password" id="pinOverlayInput" class="pin-overlay-input" inputmode="numeric"
                    pattern="[0-9]{4,6}" minlength="4" maxlength="6" aria-label="PIN" autocomplete="off" required>
@@ -670,7 +675,7 @@ function btAccordion(titleEl, secId) {
 </div>
 <script src="<?= $base ?>/assets/panel/js/pin-lock.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/pin-lock.js') ?>"
         data-base="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>"
-        data-idle="<?= (int) PinLock::CLIENT_IDLE_SECONDS ?>"
+        data-idle="<?= (int) PinLock::clientIdleSeconds() ?>"
         data-locked="<?= PinLock::isLocked() ? '1' : '0' ?>"></script>
 <?php endif; ?>
 

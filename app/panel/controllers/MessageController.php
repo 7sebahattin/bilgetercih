@@ -253,6 +253,7 @@ class MessageController extends PanelController
                 VALUES (?, ?)
                 ON DUPLICATE KEY UPDATE is_deleted=0
             ");
+            $pushIds = [];
             foreach ($recipientIds as $rid) {
                 if ($rid === $senderId) continue;
                 $ins->execute([$msgId, $rid]);
@@ -262,9 +263,13 @@ class MessageController extends PanelController
                     INSERT INTO notifications (user_id, type, title, action_url)
                     VALUES (?, 'message', ?, ?)
                 ")->execute([$rid, 'Yeni mesaj: ' . ($subject ?: '(Konusuz)'), '/panel/mesaj/' . $msgId]);
+                $pushIds[] = (int) $rid;
             }
 
             $db->commit();
+            if (class_exists('WebPush') && !empty($pushIds)) {
+                WebPush::queue($pushIds, 'Yeni mesaj', (string) ($subject ?: '(Konusuz)'), '/panel/mesaj/' . $msgId);
+            }
         } catch (\Exception $e) {
             $db->rollBack();
             $this->flash('error', 'Mesaj gönderilemedi.');
@@ -401,6 +406,9 @@ class MessageController extends PanelController
             }
 
             $db->commit();
+            if (class_exists('WebPush') && (int) $parent['sender_id'] !== $userId) {
+                WebPush::queue([(int) $parent['sender_id']], 'Yanıt aldınız', '', '/panel/mesaj/' . $parentId);
+            }
         } catch (\Exception $e) {
             $db->rollBack();
             $this->flash('error', 'Yanıt gönderilemedi.');

@@ -53,7 +53,7 @@ $pinIsSet = $pinReady && !empty($profile['pin_hash']);
     </div>
     <div class="card-body">
         <p class="text-sm text-muted mb-3">
-            Bilgisayarda panel 5 dakika boşta kalınca kilitlenir; kilidi ve finans ekranlarını bu PIN ile açarsınız.
+            Bilgisayarda panel <?= (int) (PinLock::clientIdleSeconds() / 60) ?> dakika boşta kalınca kilitlenir; kilidi ve finans ekranlarını bu PIN ile açarsınız.
             Telefon ve tablette PIN sorulmaz.
             <?php if ($pinIsSet && !empty($profile['pin_set_at'])): ?>
                 Son değişiklik: <?= date('d.m.Y H:i', strtotime($profile['pin_set_at'])) ?>.

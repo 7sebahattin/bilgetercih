@@ -445,6 +445,9 @@ class TermController extends PanelController
                 foreach ($users as $uid) {
                     $ins->execute([$uid, $title, "term_{$t['id']}"]);
                 }
+                if (class_exists('WebPush')) {
+                    WebPush::queue(array_map('intval', $users), $title, '', '/panel/admin/donemler');
+                }
             }
         } catch (\Exception $e) {
             error_log('TermController::checkTermEndNotifications: ' . $e->getMessage());

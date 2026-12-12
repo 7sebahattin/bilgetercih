@@ -431,6 +431,8 @@ class PaymentController extends PanelController
             echo 'Ödeme bulunamadı.';
             exit;
         }
+        require_once APP_ROOT . '/core/SystemSettings.php';
+        $payment['institution_name'] = SystemSettings::get('institution_name');
 
         $this->view('finance/receipt_print', [
             'page_title' => 'Makbuz ' . $payment['receipt_number'],

@@ -314,9 +314,8 @@ class AnnouncementController extends PanelController
             if (!$tpl) return;
 
             // Kurum adı
-            $instStmt = $db->prepare("SELECT setting_value FROM system_settings WHERE setting_key='institution_name' LIMIT 1");
-            $instStmt->execute();
-            $institutionName = $instStmt->fetchColumn() ?: 'Kurum';
+            require_once APP_ROOT . '/core/SystemSettings.php';
+            $institutionName = SystemSettings::get('institution_name');
 
             // Hedef velilerin telefonlarını bul
             $where = ["u.status = 'active'", "u.phone IS NOT NULL", "u.phone != ''"];
@@ -423,6 +422,9 @@ class AnnouncementController extends PanelController
                 null,
                 '/panel/duyuru/' . $annId,
             ]);
+        }
+        if (class_exists('WebPush')) {
+            WebPush::queue(array_map('intval', $userIds), 'Yeni duyuru', (string) $title, '/panel/duyuru/' . $annId);
         }
     }
 }

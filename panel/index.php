@@ -97,6 +97,10 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-i
 require_once APP_ROOT . '/config/version.php';
 require_once APP_ROOT . '/core/helpers.php';
 require_once APP_ROOT . '/config/database.php';
+// v34: Sistem Ayarları › Genel › Saat Dilimi (okunamazsa üstteki Europe/Istanbul kalır);
+// aşağıdaki MySQL eşitlemesi bu dilimin farkını kullanır.
+require_once APP_ROOT . '/core/SystemSettings.php';
+SystemSettings::applyTimezone();
 // v33: MySQL oturum saatini PHP saat dilimine eşitle; NOW() ile yazılan işlem saatleri
 // (created_at, closed_at…) ekranda gösterilen «12.12.2026 17:28» ile aynı dilimde olur.
 try {
@@ -127,6 +131,8 @@ require_once APP_ROOT . '/core/FinancePayments.php';
 require_once APP_ROOT . '/core/FinanceCash.php';
 require_once APP_ROOT . '/core/FinanceReminders.php';
 require_once APP_ROOT . '/core/TrUpper.php';
+require_once APP_ROOT . '/core/Mailer.php';
+require_once APP_ROOT . '/core/WebPush.php';
 
 // ── Ortak Controller'lar (diğer controller'lar tarafından kullanılır) ──
 require_once APP_ROOT . '/app/panel/controllers/TermController.php';

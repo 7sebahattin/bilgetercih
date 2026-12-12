@@ -274,8 +274,33 @@ class BurslulukPublicModel extends Model
 
         $id = (int) $this->db->lastInsertId();
         TermIsolation::stamp($this->db, 'bursluluk_applications', $id, TermIsolation::termForDate($this->db));
+        self::notifyStaff($appNo, (string) $data['ad_soyad'], (string) $data['sinif'], (string) $data['seans']);
         $row = $this->findById($id);
         return $row ?: array_merge($data, ['id' => $id, 'application_no' => $appNo, 'created_at' => date('Y-m-d H:i:s')]);
+    }
+
+    /**
+     * Sistem Ayarları › E-posta › «Yeni bursluluk başvurusunu e-postayla bildir» açıksa
+     * bildirim adresine kısa bilgi gider (v32). TC ve telefon yazılmaz. Hata başvuruyu bozmaz.
+     */
+    private static function notifyStaff(string $appNo, string $name, string $grade, string $session): void
+    {
+        try {
+            require_once __DIR__ . '/../../core/SystemSettings.php';
+            require_once __DIR__ . '/../../core/Mailer.php';
+            Mailer::notifyLater(
+                'mail_notify_bursluluk',
+                'Yeni bursluluk başvurusu: ' . $appNo,
+                "Yeni bir bursluluk başvurusu alındı.\n\n"
+                . "Başvuru no: {$appNo}\n"
+                . "Öğrenci: {$name}\n"
+                . "Sınıf: {$grade}\n"
+                . 'Seans: ' . ($session !== '' ? $session : '-') . "\n\n"
+                . 'Ayrıntılar panelde: Bursluluk › Başvurular.'
+            );
+        } catch (\Throwable $e) {
+            error_log('[bursluluk] e-posta bildirimi hazırlanamadı: ' . $e->getMessage());
+        }
     }
 
     public function updateSession(int $id, string $newSession): ?array
