@@ -65,6 +65,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'Öğrenci & Akademik',
                 'items'   => [
                     ['label' => 'Öğrenciler',    'url' => '/panel/ogrenciler',          'icon' => 'users'],
+                    ['label' => 'Öğretmenler',   'url' => '/panel/ogretmenler',         'icon' => 'user'],
                     ['label' => 'Şubeler',       'url' => '/panel/siniflar',            'icon' => 'class'],
                     ['label' => 'Ders Programı', 'url' => '/panel/program',             'icon' => 'calendar'],
                     ['label' => 'Birebir / Etüt','url' => '/panel/etut',                'icon' => 'calendar'],
@@ -142,6 +143,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'items'   => [
                     ['label' => 'Dashboard',    'url' => '/panel/yonetici',        'icon' => 'dashboard'],
                     ['label' => 'Öğrenciler',   'url' => '/panel/ogrenciler',      'icon' => 'users',    'perm' => 'students_read'],
+                    ['label' => 'Öğretmenler',  'url' => '/panel/ogretmenler',     'icon' => 'user'],
                     ['label' => 'Şubeler',      'url' => '/panel/siniflar',        'icon' => 'class',    'perm' => 'classes_read'],
                     ['label' => 'Ders Programı','url' => '/panel/program',         'icon' => 'calendar', 'perm' => 'schedule_read'],
                 ],
@@ -375,6 +377,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                     'items'   => [
                         ['label' => 'Dashboard',         'url' => Portal::defaultDashboard($role, $portalType), 'icon' => 'dashboard'],
                         ['label' => 'Öğrenciler',        'url' => '/panel/ogrenciler',         'icon' => 'users',    'perm' => 'students_read'],
+                        ['label' => 'Öğretmenler',       'url' => '/panel/ogretmenler',        'icon' => 'user',     'perm' => 'settings_update'],
                         ['label' => 'Şubeler',           'url' => '/panel/siniflar',           'icon' => 'class',    'perm' => 'classes_read'],
                         ['label' => 'Ders Programı',     'url' => '/panel/program',            'icon' => 'calendar', 'perm' => 'schedule_read'],
                     ],

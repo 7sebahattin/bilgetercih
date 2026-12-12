@@ -96,6 +96,13 @@ class AuthController extends PanelController
             $this->redirect('/panel/giris');
         }
 
+        // 5b. «Şifre paylaş» geçici şifresinin süresi dolmuş (v23)
+        if ($result === 'temp_expired') {
+            $_SESSION['login_error'] = 'Geçici şifrenizin süresi dolmuş. Yöneticinizden «Şifre paylaş» ile yeni şifre isteyin.';
+            $_SESSION['login_old']   = ['identifier' => htmlspecialchars($identifier, ENT_QUOTES)];
+            $this->redirect('/panel/giris');
+        }
+
         // 6. Hatalı kimlik
         if ($result === false) {
             $left = LoginGuard::remaining($ip);

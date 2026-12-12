@@ -105,6 +105,12 @@
                     <div class="d-flex align-center" style="gap:.3rem;flex-wrap:wrap">
                     <a href="<?= $base ?>/panel/super-admin/kullanici/<?= $u['id'] ?>" class="btn btn-secondary btn-xs">Düzenle</a>
 
+                    <?php if (($u['status'] ?? '') === 'active' && (int) $u['id'] !== (int) Auth::id()): ?>
+                    <button type="button" class="btn btn-success btn-xs" data-share-user="<?= (int) $u['id'] ?>"
+                            data-share-name="<?= htmlspecialchars($u['first_name'] . ' ' . $u['last_name'], ENT_QUOTES, 'UTF-8') ?>"
+                            title="Yeni tek seferlik şifre oluştur ve WhatsApp'tan gönder">Şifre paylaş</button>
+                    <?php endif; ?>
+
                     <?php if ($u['role_name'] !== 'admin'): ?>
                     <!-- YETKİ VER butonu — admin rolü hariç tüm kullanıcılara -->
                     <button class="btn btn-xs"
@@ -174,6 +180,8 @@
     </div>
     <?php endif; ?>
 </div>
+
+<?php include APP_ROOT . '/app/panel/views/admin/_password_share.php'; ?>
 
 <!-- ══════════════════════════════════════════════════════════════
      🔑 YETKİ VER MODAL

@@ -59,17 +59,25 @@ class Auth
             SELECT u.*, r.name AS role_name, r.label AS role_label, r.dashboard_path" . self::roleBaseSelect($db) . "
             FROM users u
             JOIN roles r ON r.id = u.role_id
-            WHERE (u.tc_no = :id OR u.username = :id2 OR u.email = :id3)
+            WHERE (u.tc_no = :id OR u.username = :id2 OR u.email = :id3 OR u.username = :id4)
               AND u.status = 'active'
             LIMIT 1
         ");
-        $stmt->execute([':id' => $identifier, ':id2' => $identifier, ':id3' => $identifier]);
+        // Öğretmenlerin kullanıcı adı telefondur (05XXXXXXXXX); «532 111 22 33», «+90 ...» gibi yazımlar da eşleşir (v23)
+        $phoneId = class_exists('TeacherAccounts') ? (TeacherAccounts::normalizePhone($identifier) ?? $identifier) : $identifier;
+        $stmt->execute([':id' => $identifier, ':id2' => $identifier, ':id3' => $identifier, ':id4' => $phoneId]);
         $user = $stmt->fetch();
 
         if (!$user || !password_verify($password, $user['password_hash'])) {
             AuditService::log('LOGIN_FAILED', 'auth', mb_substr($identifier, 0, 100));
             LoginGuard::recordFail($ip, $identifier);
             return false;
+        }
+
+        // «Şifre paylaş» ile verilen geçici şifrenin süresi dolduysa giriş yapılmaz (v23)
+        if (class_exists('TeacherAccounts') && TeacherAccounts::tempPasswordExpired($user)) {
+            AuditService::log('LOGIN_TEMP_EXPIRED', 'auth', $user['role_name'], (int) $user['id']);
+            return 'temp_expired';
         }
 
         // Oturum sabitleme saldırısını engelle

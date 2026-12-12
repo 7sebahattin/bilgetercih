@@ -81,6 +81,8 @@ class RoleMiddleware
             '/panel/maas'           => 'salaries_read',
             '/panel/raporlar'       => 'reports_read',
             '/panel/kurucu'         => 'finance_read',
+            '/panel/ogretmenler'    => 'settings_update',   // toplu öğretmen (v23)
+            '/panel/kullanici'      => 'settings_update',   // şifre paylaş (v23)
         ];
         foreach ($map as $prefix => $perm) {
             if ($path === $prefix || str_starts_with($path, $prefix . '/')

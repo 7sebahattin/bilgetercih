@@ -498,7 +498,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -524,6 +524,7 @@ class SuperAdminController extends PanelController
                 'merge_ortak_kurucu'     => $this->applyMergeOrtakKurucuMigration($db),
                 'clear_user_exceptions'  => $this->applyClearUserExceptionsMigration($db),
                 'security_login_pin'     => $this->applySecurityLoginPinMigration($db),
+                'teacher_bulk'           => $this->applyTeacherBulkMigration($db),
             };
 
             $this->audit('MIGRATION_RUN', 'super_admin', $cardKey, null, null, [
@@ -1344,6 +1345,19 @@ class SuperAdminController extends PanelController
             ? 'Bot koruması ve PIN yapıları hazır.'
             : 'Eksik: ' . implode(', ', $secPinMissing) . '. (Çalıştırılana kadar eski giriş sınırı kullanılır, PIN kilidi kapalı.)';
 
+        // teacher_bulk (v23)
+        $tbMissing = [];
+        if (!$this->tableExists($db, 'teacher_branches')) {
+            $tbMissing[] = 'teacher_branches tablosu';
+        }
+        if (!$this->columnExists($db, 'users', 'temp_password_expires_at')) {
+            $tbMissing[] = 'users.temp_password_expires_at';
+        }
+        $tbApplied = empty($tbMissing);
+        $tbDetail  = $tbApplied
+            ? 'Öğretmen branşları ve süreli geçici şifre yapıları hazır.'
+            : 'Eksik: ' . implode(', ', $tbMissing) . '. (Çalıştırılana kadar toplu öğretmen ekleme kapalı; «Şifre paylaş» süresiz geçici şifre üretir.)';
+
         $exApplied = ($exTotal === 0);
         $exDetail  = $exApplied
             ? 'Kullanıcıya özel istisna yok; tüm kullanıcılar yalnızca rollerindeki yetkileri kullanıyor.'
@@ -1455,6 +1469,13 @@ class SuperAdminController extends PanelController
                 'applied'     => $secPinApplied,
                 'detail'      => $secPinDetail,
             ],
+            [
+                'key'         => 'teacher_bulk',
+                'title'       => 'Toplu Öğretmen & Şifre Paylaş (v23)',
+                'description' => 'teacher_branches tablosunu (öğretmen ↔ Dersler tanımındaki branş, birden çok branş) ve users.temp_password_expires_at kolonunu (paylaşılan geçici şifre 24 saat geçerli) ekler. Öğretmenler ekranında Excel / tablo ile toplu ekleme bu migrasyona bağlıdır. Mevcut kullanıcılara dokunmaz. Tekrar çalıştırılabilir.',
+                'applied'     => $tbApplied,
+                'detail'      => $tbDetail,
+            ],
         ];
     }
 
@@ -1484,6 +1505,31 @@ class SuperAdminController extends PanelController
             $actions[] = 'users.pin_set_at eklendi';
         }
 
+        return implode(', ', $actions) . '.';
+    }
+
+    /** Toplu öğretmen branşları + geçici şifre süresi (idempotent). */
+    private function applyTeacherBulkMigration(PDO $db): string
+    {
+        $actions = [];
+        $db->exec("
+            CREATE TABLE IF NOT EXISTS teacher_branches (
+                user_id    INT UNSIGNED NOT NULL,
+                course_id  INT UNSIGNED NOT NULL,
+                created_at DATETIME NULL DEFAULT NULL,
+                PRIMARY KEY (user_id, course_id),
+                KEY idx_teacher_branches_course (course_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        ");
+        $actions[] = 'teacher_branches tablosu hazır';
+
+        if (!$this->columnExists($db, 'users', 'temp_password_expires_at')) {
+            $db->exec("ALTER TABLE users ADD COLUMN temp_password_expires_at DATETIME NULL DEFAULT NULL");
+            $actions[] = 'users.temp_password_expires_at eklendi';
+        }
+        if (class_exists('TeacherAccounts')) {
+            TeacherAccounts::resetCache();
+        }
         return implode(', ', $actions) . '.';
     }
 

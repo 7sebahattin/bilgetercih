@@ -15,6 +15,8 @@
  *   8. Dönem (Sezon) Mantığı Testleri
  *   9. Dönem İzolasyonu (term_id) Migrasyonu
  *  10. Dönem Geçiş Sihirbazı (Devir)
+ *  11-16. Bursluluk, roller, güvenlik/PIN ve arayüz bölümleri
+ *  17. Toplu Öğretmen Ekleme & Şifre Paylaş (v23)
  */
 
 declare(strict_types=1);
@@ -42,6 +44,7 @@ require_once APP_ROOT . '/core/BurslulukTerm.php';
 require_once APP_ROOT . '/app/models/BurslulukPublicModel.php';
 require_once APP_ROOT . '/core/BurslulukInternal.php';
 require_once APP_ROOT . '/core/TermRollover.php';
+require_once APP_ROOT . '/core/TeacherAccounts.php';
 require_once APP_ROOT . '/core/RateLimit.php';
 require_once APP_ROOT . '/core/LoginGuard.php';
 require_once APP_ROOT . '/core/Auth.php';
@@ -2081,6 +2084,210 @@ $runSection(16, 'Arayüz: Hızlı Arama, Menü, Öğrenci Sekmeleri, Tema & Yüz
     }
 
     return ['errors' => $errors, 'note' => 'Hızlı arama (Türkçe eşleşme), menü düzeni, tema, öğrenci sekmeleri ve yüzen alt bar doğrulandı'];
+});
+
+$runSection(17, 'Toplu Öğretmen Ekleme & Şifre Paylaş (v23)', function (): array {
+    $errors = [];
+    $read = static fn(string $rel): string => (string) @file_get_contents(APP_ROOT . '/' . $rel);
+    $eq = static function ($got, $want, string $label) use (&$errors): void {
+        if ($got !== $want) {
+            $errors[] = $label . ': beklenen ' . var_export($want, true) . ', gelen ' . var_export($got, true);
+        }
+    };
+
+    // 17.1 Telefon normalizasyonu
+    foreach (['0532 123 45 67', '5321234567', '+90 532 123 45 67', '905321234567', '(0532) 123-45-67'] as $p) {
+        $eq(TeacherAccounts::normalizePhone($p), '05321234567', "normalizePhone({$p})");
+    }
+    foreach (['', '123', '0212 123 45 67', '0532 123 45 6a', '05321234567890'] as $p) {
+        $eq(TeacherAccounts::normalizePhone($p), null, "normalizePhone({$p}) geçersiz olmalı");
+    }
+    $eq(TeacherAccounts::intlPhone('0532 123 45 67'), '905321234567', 'intlPhone');
+    $eq(TeacherAccounts::displayPhone('05321234567'), '0532 123 45 67', 'displayPhone');
+
+    // 17.2 Ad soyad ayırma (son kelime soyad)
+    $eq(TeacherAccounts::splitName('  Ayşe   Nur Yılmaz '), ['Ayşe Nur', 'Yılmaz'], 'splitName üç kelime');
+    $eq(TeacherAccounts::splitName('Ahmet'), ['Ahmet', ''], 'splitName tek kelime');
+
+    // 17.3 Branş eşleştirme (Dersler tanımı, Türkçe büyük/küçük harf, kod)
+    $courses = [
+        ['id' => 1, 'name' => 'Matematik', 'code' => 'MAT'],
+        ['id' => 2, 'name' => 'Türk Dili ve Edebiyatı', 'code' => 'TDE'],
+        ['id' => 3, 'name' => 'İngilizce', 'code' => ''],
+    ];
+    $lookup = TeacherAccounts::branchLookup($courses);
+    $r = TeacherAccounts::resolveBranches('matematik; tde / İNGİLİZCE, Fizik', $lookup);
+    $eq($r['ids'], [1, 2, 3], 'resolveBranches ids');
+    $eq($r['unknown'], ['Fizik'], 'resolveBranches unknown');
+
+    // 17.4 Excel satırları: başlık algısı (sütun sırası farklı olabilir)
+    $sheet = [
+        ['Telefon', 'Branş', 'Ad Soyad'],
+        ['0532 123 45 67', 'Matematik', 'Ali Veli'],
+        ['', '', ''],
+        ['0533 111 22 33', 'MAT, TDE', 'Zeynep Kaya'],
+    ];
+    $rows = TeacherAccounts::rowsFromSheet($sheet);
+    $eq(count($rows), 2, 'rowsFromSheet satır sayısı (boş satır atlanır)');
+    $eq($rows[0]['name'] ?? null, 'Ali Veli', 'rowsFromSheet başlığa göre ad sütunu');
+    $eq($rows[1]['branches'] ?? null, 'MAT, TDE', 'rowsFromSheet branş sütunu');
+    $noHeader = TeacherAccounts::rowsFromSheet([['Ali Veli', '05321234567', 'Matematik']]);
+    $eq($noHeader[0]['phone'] ?? null, '05321234567', 'rowsFromSheet başlıksız A/B/C');
+
+    // 17.5 Ekran tablosu POST'u (branş id dizisi)
+    $post = ['name' => [0 => 'Ali Veli', 3 => 'Can Demir', 4 => ''], 'phone' => [0 => '05321234567', 3 => '05331112233', 4 => ''], 'branches' => [0 => ['1', '99'], 3 => ['2']]];
+    $pr = TeacherAccounts::rowsFromPost($post, [1 => 'Matematik', 2 => 'Türk Dili ve Edebiyatı']);
+    $eq(count($pr), 2, 'rowsFromPost boş satırı atlar');
+    $eq($pr[0]['branches'] ?? null, 'Matematik', 'rowsFromPost bilinmeyen id atılır');
+
+    // 17.6 Doğrulama: tekrar eden / kayıtlı telefon, eksik ad, bilinmeyen ve boş branş
+    $check = TeacherAccounts::validateRows([
+        ['name' => 'Ali Veli',    'phone' => '0532 123 45 67', 'branches' => 'Matematik'],
+        ['name' => 'Ayşe Kaya',   'phone' => '05321234567',    'branches' => 'TDE'],
+        ['name' => 'Mehmet',      'phone' => '05331112233',    'branches' => 'Matematik'],
+        ['name' => 'Can Demir',   'phone' => '05441112233',    'branches' => 'Fizik'],
+        ['name' => 'Ece Ak',      'phone' => '05551112233',    'branches' => ''],
+        ['name' => 'Deniz Su',    'phone' => '05061112233',    'branches' => 'ingilizce'],
+    ], $lookup, ['05061112233' => true]);
+    $eq($check['valid'], 1, 'validateRows geçerli sayısı');
+    $eq($check['invalid'], 5, 'validateRows hatalı sayısı');
+    $eq($check['rows'][0]['branch_ids'], [1], 'validateRows branch_ids');
+    $eq($check['rows'][0]['phone_norm'], '05321234567', 'validateRows phone_norm');
+    $expectErr = [1 => 'birden fazla', 2 => 'Ad ve soyad', 3 => 'Tanımlı olmayan branş', 4 => 'En az bir branş', 5 => 'zaten var'];
+    foreach ($expectErr as $i => $needle) {
+        if (!str_contains(implode(' ', $check['rows'][$i]['errors'] ?? []), $needle)) {
+            $errors[] = "validateRows satır " . ($i + 1) . ": «{$needle}» hatası bekleniyordu.";
+        }
+    }
+
+    // 17.7 Geçici şifre: karışan harf yok, harf + rakam, benzersiz
+    $seen = [];
+    for ($i = 0; $i < 200; $i++) {
+        $pw = TeacherAccounts::generateTempPassword();
+        if (strlen($pw) !== 8 || preg_match('/[0O1lI]/', $pw) || !preg_match('/\d/', $pw) || !preg_match('/[a-z]/i', $pw)) {
+            $errors[] = "generateTempPassword kurala uymayan şifre üretti.";
+            break;
+        }
+        $seen[$pw] = true;
+    }
+    if (count($seen) < 195) {
+        $errors[] = 'generateTempPassword yeterince rastgele değil.';
+    }
+
+    // 17.8 Paylaşma kuralları
+    $eq(TeacherAccounts::shareDenyReason('admin', 'ogretmen', true, 'active') !== null, true, 'kendi şifresi paylaşılamaz');
+    $eq(TeacherAccounts::shareDenyReason('admin', 'ogretmen', false, 'passive') !== null, true, 'pasif hesaba paylaşılamaz');
+    $eq(TeacherAccounts::shareDenyReason('admin', 'admin', false, 'active'), null, 'admin başka admine paylaşabilir');
+    foreach (['ogretmen', 'rehberlik', 'muhasebe', 'ogrenci', 'veli'] as $fam) {
+        $eq(TeacherAccounts::shareDenyReason('yonetici', $fam, false, 'active'), null, "yönetici → {$fam}");
+    }
+    foreach (['admin', 'yonetici', 'kurucu'] as $fam) {
+        $eq(TeacherAccounts::shareDenyReason('yonetici', $fam, false, 'active') !== null, true, "yönetici → {$fam} engellenmeli");
+    }
+    $eq(TeacherAccounts::shareDenyReason('ogretmen', 'ogrenci', false, 'active') !== null, true, 'öğretmen paylaşamaz');
+    $eq(TeacherAccounts::roleFamily('ozel_rol', null), 'yonetici', 'bilinmeyen özel rol temkinli aile');
+    $eq(TeacherAccounts::roleFamily('ozel_ogretmen', 'ogretmen'), 'ogretmen', 'özel rol base_role ailesi');
+
+    // 17.9 WhatsApp bağlantıları (API yok, manuel)
+    $msg = TeacherAccounts::shareMessage('Ali', '05321234567', 'Ab3xYz9k', 'https://bilgetercih.com/panel');
+    if (!str_contains($msg, 'Ab3xYz9k') || !str_contains($msg, '05321234567') || !str_contains($msg, 'İlk girişte')) {
+        $errors[] = 'shareMessage kullanıcı adı, şifre ve ilk giriş notunu içermeli.';
+    }
+    $wa = (string) TeacherAccounts::whatsappUrl('0532 123 45 67', $msg);
+    if (!str_starts_with($wa, 'https://wa.me/905321234567?text=') || str_contains($wa, ' ')) {
+        $errors[] = 'whatsappUrl wa.me/90… biçiminde ve kodlanmış olmalı.';
+    }
+    if (!str_starts_with((string) TeacherAccounts::whatsappWebUrl('05321234567', $msg), 'https://web.whatsapp.com/send?phone=905321234567&text=')) {
+        $errors[] = 'whatsappWebUrl web.whatsapp.com/send biçiminde olmalı.';
+    }
+    $eq(TeacherAccounts::whatsappUrl('', $msg), null, 'telefonsuz kullanıcıda WhatsApp bağlantısı yok');
+
+    // 17.10 Geçici şifre süresi
+    $now = strtotime('2026-12-12 12:00:00');
+    $eq(TeacherAccounts::tempPasswordExpired(['must_change_password' => 1, 'temp_password_expires_at' => '2026-12-12 11:59:00'], $now), true, 'süresi dolmuş');
+    $eq(TeacherAccounts::tempPasswordExpired(['must_change_password' => 1, 'temp_password_expires_at' => '2026-12-13 11:00:00'], $now), false, 'süresi dolmamış');
+    $eq(TeacherAccounts::tempPasswordExpired(['must_change_password' => 0, 'temp_password_expires_at' => '2026-12-01 11:00:00'], $now), false, 'şifre değiştirilmişse süre önemsiz');
+    $eq(TeacherAccounts::tempPasswordExpired(['must_change_password' => 1], $now), false, 'migrasyon öncesi süre yok');
+
+    // 17.11 Excel şablonu gerçek .xlsx ve tekrar okunabilir
+    if (class_exists('ZipArchive')) {
+        $bytes = TeacherAccounts::templateXlsx(['Matematik', 'Fizik']);
+        $tmp = tempnam(sys_get_temp_dir(), 'tpl');
+        file_put_contents($tmp, $bytes);
+        try {
+            $back = BurslulukInternal::readXlsxFirstSheet($tmp);
+            $eq(array_slice(array_values($back[0] ?? []), 0, 3), TeacherAccounts::HEADERS, 'şablon başlıkları');
+            if (count(TeacherAccounts::rowsFromSheet($back)) < 1) {
+                $errors[] = 'Şablondaki örnek satırlar okunamadı.';
+            }
+        } catch (\Throwable $e) {
+            $errors[] = 'Şablon okunamadı: ' . $e->getMessage();
+        }
+        @unlink($tmp);
+    }
+
+    // 17.12 Rotalar, yetki, CSRF, menü, migrasyon, giriş
+    $routes = $read('config/routes.php');
+    foreach ([
+        "get( '/panel/ogretmenler'," => 'TeacherController@index',
+        "get( '/panel/ogretmenler/sablon'," => 'TeacherController@template',
+        "post('/panel/ogretmenler/excel'," => 'TeacherController@excel',
+        "post('/panel/ogretmenler/onizle'," => 'TeacherController@preview',
+        "post('/panel/ogretmenler/kaydet'," => 'TeacherController@store',
+        "post('/panel/ogretmenler/{id}/brans'," => 'TeacherController@updateBranches',
+        "post('/panel/kullanici/{id}/sifre-paylas'," => 'TeacherController@sharePassword',
+    ] as $needle => $action) {
+        if (!preg_match('#Router::' . preg_quote($needle, '#') . "\s*'" . preg_quote($action, '#') . "',\s*\['auth', 'role:admin,yonetici'\]#", $routes)) {
+            $errors[] = "routes.php: {$action} yalnızca admin/yönetici rolüne açık tanımlı olmalı.";
+        }
+    }
+    $ctrl = $read('app/panel/controllers/TeacherController.php');
+    foreach (['excel', 'preview', 'store', 'updateBranches', 'sharePassword'] as $m) {
+        if (!preg_match('/function ' . $m . '\(.*?\{(.*?)\n    \}/s', $ctrl, $mm) || !str_contains($mm[1], 'CSRF::verifyOrFail()')) {
+            $errors[] = "TeacherController::{$m} CSRF::verifyOrFail() çağırmalı.";
+        }
+    }
+    if (preg_match("/AuditService::log\('USER_PASSWORD_SHARE'.*?\]\);/s", $ctrl, $am) && str_contains($am[0], '$password')) {
+        $errors[] = 'Şifre paylaşımı denetim günlüğüne şifreyi yazmamalı.';
+    }
+    if (str_contains($ctrl, 'SmsService') || str_contains($ctrl, 'sms_logs')) {
+        $errors[] = 'Şifre paylaş SMS/WhatsApp API kullanmamalı (manuel wa.me).';
+    }
+    if (!str_contains($ctrl, 'Auth::revokeUserSessions($uid)') || !str_contains($ctrl, 'must_change_password = 1')) {
+        $errors[] = 'Şifre paylaş açık oturumları kapatmalı ve ilk girişte şifre değişimini zorunlu kılmalı.';
+    }
+    if (!str_contains($read('middleware/RoleMiddleware.php'), "'/panel/ogretmenler'")) {
+        $errors[] = 'RoleMiddleware: /panel/ogretmenler özel rol yetki eşlemesinde olmalı.';
+    }
+    foreach (['admin', 'yonetici'] as $role) {
+        $urls = [];
+        foreach (get_navigation($role) as $sec) {
+            foreach ($sec['items'] ?? [] as $it) {
+                $urls[] = $it['url'] ?? '';
+            }
+        }
+        if (!in_array('/panel/ogretmenler', $urls, true)) {
+            $errors[] = "{$role} menüsünde Öğretmenler olmalı.";
+        }
+    }
+    $sa = $read('app/panel/controllers/SuperAdminController.php');
+    if (!str_contains($sa, "'teacher_bulk'") || !str_contains($sa, 'applyTeacherBulkMigration') || !str_contains($sa, 'CREATE TABLE IF NOT EXISTS teacher_branches')) {
+        $errors[] = 'Migrasyon Merkezi teacher_bulk kartını içermeli.';
+    }
+    $auth = $read('core/Auth.php');
+    if (!str_contains($auth, "'temp_expired'") || !str_contains($read('app/panel/controllers/AuthController.php'), "'temp_expired'")) {
+        $errors[] = 'Süresi dolan geçici şifre girişte reddedilmeli (temp_expired).';
+    }
+    $users = $read('app/panel/views/admin/users.php');
+    if (!str_contains($users, 'data-share-user') || !str_contains($users, '_password_share.php')) {
+        $errors[] = 'Kullanıcılar listesinde «Şifre paylaş» butonu olmalı.';
+    }
+    $js = $read('assets/panel/js/password-share.js');
+    if (!str_contains($js, 'wipe()') || str_contains($js, 'localStorage') || str_contains($js, 'sessionStorage')) {
+        $errors[] = 'password-share.js şifreyi pencere kapanınca silmeli ve tarayıcıda saklamamalı.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Telefon/ad/branş doğrulama, Excel şablonu, geçici şifre, paylaşma kuralları, WhatsApp bağlantıları, rotalar ve migrasyon doğrulandı'];
 });
 
 // =========================================================================

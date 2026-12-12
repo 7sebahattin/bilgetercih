@@ -290,6 +290,7 @@ class ProfileController extends PanelController
 
         $db->prepare("UPDATE users SET password_hash=?, must_change_password=0 WHERE id=?")
            ->execute([password_hash($new, PASSWORD_DEFAULT), $userId]);
+        TeacherAccounts::clearTempExpiry($db, (int) $userId); // geçici şifre süresi artık geçersiz (v23)
 
         // Oturum bayrağını temizle
         $_SESSION['auth']['must_change_password'] = false;

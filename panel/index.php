@@ -111,6 +111,7 @@ require_once APP_ROOT . '/core/TermIsolation.php';
 require_once APP_ROOT . '/core/BurslulukTerm.php';
 require_once APP_ROOT . '/core/BurslulukInternal.php';
 require_once APP_ROOT . '/core/TermRollover.php';
+require_once APP_ROOT . '/core/TeacherAccounts.php';
 
 // ── Ortak Controller'lar (diğer controller'lar tarafından kullanılır) ──
 require_once APP_ROOT . '/app/panel/controllers/TermController.php';

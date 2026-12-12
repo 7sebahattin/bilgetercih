@@ -68,10 +68,14 @@
                     <select name="role_id" class="form-control" required <?= $isSelf ? 'disabled' : '' ?>>
                         <?php
                         $db    = Database::getInstance()->getConnection();
-                        $roles = $db->query("SELECT id, label FROM roles ORDER BY sort_order")->fetchAll();
+                        try {
+                            $roles = $db->query("SELECT id, name, label, base_role FROM roles ORDER BY sort_order")->fetchAll();
+                        } catch (\Throwable $e) {
+                            $roles = $db->query("SELECT id, name, label, NULL AS base_role FROM roles ORDER BY sort_order")->fetchAll();
+                        }
                         foreach ($roles as $r):
                         ?>
-                        <option value="<?= $r['id'] ?>" <?= ($editUser['role_id'] ?? '') == $r['id'] ? 'selected' : '' ?>>
+                        <option value="<?= $r['id'] ?>" data-family="<?= htmlspecialchars(TeacherAccounts::roleFamily((string) $r['name'], $r['base_role'] ?? null)) ?>" <?= ($editUser['role_id'] ?? '') == $r['id'] ? 'selected' : '' ?>>
                             <?= htmlspecialchars($r['label']) ?>
                         </option>
                         <?php endforeach; ?>
@@ -86,6 +90,40 @@
                     </select>
                 </div>
             </div>
+
+            <?php if (TeacherAccounts::ready($db)):
+                $branchCourses = $db->query("SELECT id, name FROM courses ORDER BY name")->fetchAll();
+                $selBranches   = array_map('intval', $branchIds ?? []);
+            ?>
+            <div class="form-group" id="branchBox" style="display:none">
+                <input type="hidden" name="branches_present" value="1">
+                <label class="form-label">Branşlar <small class="text-muted">(Dersler tanımından; birden fazla seçilebilir)</small></label>
+                <?php if (!$branchCourses): ?>
+                <p class="text-xs text-muted">Henüz ders tanımı yok. Önce <a href="<?= $base ?>/panel/admin/dersler">Dersler</a> ekranından ekleyin.</p>
+                <?php endif; ?>
+                <div class="branch-chips">
+                    <?php foreach ($branchCourses as $bc): ?>
+                    <label class="branch-chip">
+                        <input type="checkbox" name="branches[]" value="<?= (int) $bc['id'] ?>" <?= in_array((int) $bc['id'], $selBranches, true) ? 'checked' : '' ?>>
+                        <span><?= htmlspecialchars($bc['name']) ?></span>
+                    </label>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+            <script>
+            (function () {
+                var sel = document.querySelector('select[name="role_id"]');
+                var box = document.getElementById('branchBox');
+                if (!sel || !box) return;
+                function sync() {
+                    var opt = sel.options[sel.selectedIndex];
+                    box.style.display = opt && opt.getAttribute('data-family') === 'ogretmen' ? '' : 'none';
+                }
+                sel.addEventListener('change', sync);
+                sync();
+            })();
+            </script>
+            <?php endif; ?>
 
             <?php if ($isSelf): ?>
             <p class="text-xs text-muted">Kendi rolünüzü ve durumunuzu değiştiremezsiniz (Süper Admin kilidi).</p>

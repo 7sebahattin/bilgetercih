@@ -112,6 +112,15 @@ Router::get('/panel/yonetici',                  'YoneticiController@index',     
 // Öğrenci Yönetimi
 Router::get( '/panel/ogrenciler',               'StudentController@index',          ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
 Router::get( '/panel/ogrenciler/hizli-ara',     'StudentController@quickSearch',    ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+
+// Öğretmenler: toplu ekleme (Excel / tablo) + şifre paylaş (v23)
+Router::get( '/panel/ogretmenler',               'TeacherController@index',          ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/ogretmenler/sablon',        'TeacherController@template',       ['auth', 'role:admin,yonetici']);
+Router::post('/panel/ogretmenler/excel',         'TeacherController@excel',          ['auth', 'role:admin,yonetici']);
+Router::post('/panel/ogretmenler/onizle',        'TeacherController@preview',        ['auth', 'role:admin,yonetici']);
+Router::post('/panel/ogretmenler/kaydet',        'TeacherController@store',          ['auth', 'role:admin,yonetici']);
+Router::post('/panel/ogretmenler/{id}/brans',    'TeacherController@updateBranches', ['auth', 'role:admin,yonetici']);
+Router::post('/panel/kullanici/{id}/sifre-paylas', 'TeacherController@sharePassword', ['auth', 'role:admin,yonetici']);
 Router::get( '/panel/ogrenci/yeni',             'StudentController@create',         ['auth', 'role:admin,yonetici']);
 Router::post('/panel/ogrenci/kaydet',           'StudentController@store',          ['auth', 'role:admin,yonetici']);
 Router::get( '/panel/ogrenci/veli-ara',         'StudentController@lookupGuardian', ['auth', 'role:admin,yonetici']);
