@@ -363,7 +363,8 @@
       current = { kind, id, blob, data: r, file: new File([blob], (r.number || 'makbuz') + '.png', { type: 'image/png' }) };
       // Önizleme data: adresiyle (sayfa güvenlik kuralı blob: resimlere izin vermiyor)
       q('[data-share-img]').src = canvas.toDataURL('image/png');
-      q('[data-share-phone]').value = r.phone || D.phone || '';
+      const ph = r.phone || D.phone || '';
+      q('[data-share-phone]').value = window.btPhone ? window.btPhone.format(ph) : ph;
       const nativeOk = isMobile && navigator.canShare && navigator.canShare({ files: [current.file] });
       q('[data-share-steps-mobile]').hidden = !nativeOk;
       q('[data-share-steps-desktop]').hidden = !!nativeOk;

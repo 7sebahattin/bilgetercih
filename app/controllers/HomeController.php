@@ -1,5 +1,6 @@
 <?php
 // Dosya: /app/controllers/HomeController.php
+require_once __DIR__ . '/../../core/Phone.php';
 
 class HomeController extends Controller {
     
@@ -250,8 +251,8 @@ class HomeController extends Controller {
                     }
 
                     $ogrDigits = BurslulukPublicModel::normalizePhone($old['ogrenci_telefon']);
-                    if (!preg_match('/^05\d{9}$/', $ogrDigits)) {
-                        $errors[] = 'Öğrenci Cep Telefonu zorunludur (örn. 05XX XXX XX XX).';
+                    if (!Phone::isValid($ogrDigits)) {
+                        $errors[] = 'Öğrenci Cep Telefonu zorunludur; başında 0 olmadan 10 rakam yazın (örn. 5XX XXX XX XX).';
                     }
 
                     if (mb_strlen($old['veli_ad_soyad'], 'UTF-8') < 3) {
@@ -259,8 +260,8 @@ class HomeController extends Controller {
                     }
 
                     $veliDigits = BurslulukPublicModel::normalizePhone($old['veli_telefon']);
-                    if (!preg_match('/^05\d{9}$/', $veliDigits)) {
-                        $errors[] = 'Veli Cep Telefonu zorunludur (örn. 05XX XXX XX XX).';
+                    if (!Phone::isValid($veliDigits)) {
+                        $errors[] = 'Veli Cep Telefonu zorunludur; başında 0 olmadan 10 rakam yazın (örn. 5XX XXX XX XX).';
                     }
 
                     $sessions = is_array($settings['sessions'] ?? null) ? $settings['sessions'] : [];

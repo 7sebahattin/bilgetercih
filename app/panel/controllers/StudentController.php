@@ -108,7 +108,7 @@ class StudentController extends PanelController
         if ($digits !== '' && $digits === str_replace(' ', '', $q)) {
             $p = $esc($digits) . '%';
             return ['(sp.student_number LIKE :d1 OR u.tc_no LIKE :d2 OR u.phone LIKE :d3 OR u.phone LIKE :d4)', [
-                ':d1' => $p, ':d2' => $p, ':d3' => $p, ':d4' => '%' . $esc($digits) . '%',
+                ':d1' => $p, ':d2' => $p, ':d3' => $p, ':d4' => '%' . $esc(Phone::searchDigits($digits) ?: $digits) . '%',
             ]];
         }
         $parts = [];
@@ -194,7 +194,8 @@ class StudentController extends PanelController
             if (ctype_digit($search)) {
                 // Yalnızca rakam: ad/soyad karşılaştırması gereksiz (TC, telefon, öğrenci no yeterli)
                 $where[] = "(u.tc_no LIKE :s1 OR u.phone LIKE :s2 OR sp.student_number LIKE :s3)";
-                $binds += [':s1' => $like, ':s2' => $like, ':s3' => $like];
+                $pLike   = '%' . addcslashes(Phone::searchDigits($search) ?: $search, '\\%_') . '%';
+                $binds += [':s1' => $like, ':s2' => $pLike, ':s3' => $like];
             } else {
                 $where[] = "(u.first_name LIKE :s1 OR u.last_name LIKE :s2
                              OR u.tc_no LIKE :s3 OR u.phone LIKE :s4
@@ -314,7 +315,7 @@ class StudentController extends PanelController
 
         $firstName = trim($_POST['first_name'] ?? '');
         $lastName  = trim($_POST['last_name']  ?? '');
-        $phone     = preg_replace('/\D/', '', trim($_POST['phone'] ?? ''));
+        $phone     = Phone::clean(trim($_POST['phone'] ?? ''));
         $tcNo      = trim($_POST['tc_no'] ?? '');
         $birthDate = trim($_POST['birth_date'] ?? '');
 
@@ -351,8 +352,8 @@ class StudentController extends PanelController
         }
 
         if ($phone && empty($errors['phone'])) {
-            $dup = $db->prepare("SELECT id FROM users WHERE phone = ? LIMIT 1");
-            $dup->execute([$phone]);
+            $dup = $db->prepare("SELECT id FROM users WHERE phone IN (?, ?) LIMIT 1");
+            $dup->execute(Phone::eqParams($phone));
             if ($dup->fetch()) {
                 $errors['phone'] = 'Bu telefon numarası zaten kayıtlı.';
             }
@@ -433,8 +434,8 @@ class StudentController extends PanelController
                 ':blood'    => trim($_POST['blood_type']   ?? '') ?: null,
                 ':health'   => trim($_POST['health_notes'] ?? '') ?: null,
                 ':notes'    => trim($_POST['notes']        ?? '') ?: null,
-                ':anne_tlf' => preg_replace('/\D/', '', trim($_POST['anne_tlf'] ?? '')) ?: null,
-                ':baba_tlf' => preg_replace('/\D/', '', trim($_POST['baba_tlf'] ?? '')) ?: null,
+                ':anne_tlf' => Phone::clean(trim($_POST['anne_tlf'] ?? '')) ?: null,
+                ':baba_tlf' => Phone::clean(trim($_POST['baba_tlf'] ?? '')) ?: null,
             ]);
 
             $classId = (int) ($_POST['class_id'] ?? 0);
@@ -750,7 +751,7 @@ class StudentController extends PanelController
         $errors    = [];
         $firstName = trim($_POST['first_name'] ?? '');
         $lastName  = trim($_POST['last_name']  ?? '');
-        $phone     = preg_replace('/\D/', '', trim($_POST['phone'] ?? ''));
+        $phone     = Phone::clean(trim($_POST['phone'] ?? ''));
         $tcNo      = trim($_POST['tc_no'] ?? '');
         $birthDate = trim($_POST['birth_date'] ?? '');
 
@@ -771,8 +772,8 @@ class StudentController extends PanelController
         }
 
         if ($phone && empty($errors['phone'])) {
-            $dup = $db->prepare("SELECT id FROM users WHERE phone = ? AND id != ? LIMIT 1");
-            $dup->execute([$phone, $id]);
+            $dup = $db->prepare("SELECT id FROM users WHERE phone IN (?, ?) AND id != ? LIMIT 1");
+            $dup->execute([...Phone::eqParams($phone), $id]);
             if ($dup->fetch()) $errors['phone'] = 'Bu telefon numarası başka bir kullanıcıya ait.';
         }
 
@@ -843,8 +844,8 @@ class StudentController extends PanelController
                 trim($_POST['blood_type']   ?? '') ?: null,
                 trim($_POST['health_notes'] ?? '') ?: null,
                 trim($_POST['notes']        ?? '') ?: null,
-                preg_replace('/\D/', '', trim($_POST['anne_tlf'] ?? '')) ?: null,
-                preg_replace('/\D/', '', trim($_POST['baba_tlf'] ?? '')) ?: null,
+                Phone::clean(trim($_POST['anne_tlf'] ?? '')) ?: null,
+                Phone::clean(trim($_POST['baba_tlf'] ?? '')) ?: null,
                 $id,
             ]);
 
@@ -947,7 +948,7 @@ class StudentController extends PanelController
         Auth::requirePermission('students_read');
         header('Content-Type: application/json; charset=utf-8');
 
-        $phone = preg_replace('/\D/', '', $this->query('telefon', ''));
+        $phone = Phone::clean((string) $this->query('telefon', ''));
         if (strlen($phone) < 10) {
             echo json_encode(['found' => false]);
             exit;
@@ -955,9 +956,9 @@ class StudentController extends PanelController
 
         $db   = Database::getInstance()->getConnection();
         $stmt = $db->prepare(
-            "SELECT id, first_name, last_name, phone FROM users WHERE phone = ? AND role_id = 8 LIMIT 1"
+            "SELECT id, first_name, last_name, phone FROM users WHERE phone IN (?, ?) AND role_id = 8 LIMIT 1"
         );
-        $stmt->execute([$phone]);
+        $stmt->execute(Phone::eqParams($phone));
         $user = $stmt->fetch();
 
         if ($user) {
@@ -1191,7 +1192,7 @@ class StudentController extends PanelController
                     'tc_no'        => $tc,
                     'first_name'   => $firstName,
                     'last_name'    => $lastName,
-                    'phone'        => preg_replace('/\D/', '', trim($row[$col['phone']] ?? '')),
+                    'phone'        => Phone::clean(trim($row[$col['phone']] ?? '')),
                     'birth_date'   => trim($row[$col['birth_date']] ?? '') ?: null,
                     'email'        => trim($row[$col['email']] ?? '') ?: null,
                     'gender'       => $this->normalizeGender(trim($row[$col['gender']] ?? '')),
@@ -1208,7 +1209,7 @@ class StudentController extends PanelController
                 $userId = $this->createStudentFromExcel($db, $data);
 
                 for ($v = 1; $v <= 3; $v++) {
-                    $vPhone = preg_replace('/\D/', '', trim($row[$col["veli{$v}_phone"]] ?? ''));
+                    $vPhone = Phone::clean(trim($row[$col["veli{$v}_phone"]] ?? ''));
                     if (!$vPhone) continue;
                     $vFirst = TrUpper::text(trim($row[$col["veli{$v}_first"]] ?? '') ?: 'Veli');
                     $vLast  = TrUpper::text(trim($row[$col["veli{$v}_last"]]  ?? ''));
@@ -1277,7 +1278,7 @@ class StudentController extends PanelController
         foreach ($students as $s) {
             $rows[] = [
                 $s['id'], $s['tc_no'], $s['first_name'], $s['last_name'],
-                $s['phone'], $s['email'] ?? '',
+                Phone::display($s['phone'] ?? ''), $s['email'] ?? '',
                 $s['student_number'] ?? '', $s['school_grade'] ?? '',
                 $s['class_name'] ?? $s['sube'] ?? '', $s['school_name'] ?? '',
                 $s['birth_date'] ?? '', $s['gender'] ?? '',
@@ -1356,7 +1357,7 @@ class StudentController extends PanelController
                     continue;
                 }
 
-                $phone = preg_replace('/\D/', '', trim($row[$col['phone']] ?? ''));
+                $phone = Phone::clean(trim($row[$col['phone']] ?? ''));
 
                 if ($firstName) {
                     $db->prepare("UPDATE users SET first_name=?, last_name=?, phone=? WHERE id=?")
@@ -1493,7 +1494,7 @@ class StudentController extends PanelController
             $subeDisplay = $s['class_name'] ?? $s['sube'] ?? '';
 
             $row = [
-                $s['tc_no'], $s['first_name'], $s['last_name'], $s['phone'],
+                $s['tc_no'], $s['first_name'], $s['last_name'], Phone::display($s['phone'] ?? ''),
                 $s['birth_date'] ?? '', $s['email'] ?? '', $gender,
                 $s['blood_type'] ?? '', $s['school_grade'] ?? '', $subeDisplay,
                 $s['school_name'] ?? '', $s['city'] ?? '', $s['district'] ?? '',
@@ -1505,7 +1506,7 @@ class StudentController extends PanelController
                 if (isset($veliList[$v])) {
                     $row[] = $veliList[$v]['first_name'] ?? '';
                     $row[] = $veliList[$v]['last_name']  ?? '';
-                    $row[] = $veliList[$v]['phone']       ?? '';
+                    $row[] = Phone::display($veliList[$v]['phone'] ?? '');
                     $row[] = $veliList[$v]['relationship'] ?? '';
                 } else {
                     $row[] = '';
@@ -1577,7 +1578,7 @@ class StudentController extends PanelController
             $excelData = [
                 'first_name'   => TrUpper::text(trim($row[$col['first_name']] ?? '')),
                 'last_name'    => TrUpper::text(trim($row[$col['last_name']]  ?? '')),
-                'phone'        => preg_replace('/\D/', '', trim($row[$col['phone']] ?? '')),
+                'phone'        => Phone::clean(trim($row[$col['phone']] ?? '')),
                 'birth_date'   => trim($row[$col['birth_date']] ?? ''),
                 'email'        => trim($row[$col['email']] ?? ''),
                 'gender'       => $this->normalizeGender(trim($row[$col['gender']] ?? '')),
@@ -1728,7 +1729,7 @@ class StudentController extends PanelController
 
                 if ($type === 'new') {
                     // Yeni kayıt ekle
-                    $phone = preg_replace('/\D/', '', $data['phone'] ?? '');
+                    $phone = Phone::clean($data['phone'] ?? '');
                     if (!($data['first_name'] ?? '') || !$phone) {
                         throw new \Exception('Ad veya telefon eksik');
                     }
@@ -1774,7 +1775,7 @@ class StudentController extends PanelController
                 } elseif ($type === 'update' && $userId) {
                     // Mevcut kaydı güncelle
                     if ($data['first_name'] ?? '') {
-                        $phone = preg_replace('/\D/', '', $data['phone'] ?? '');
+                        $phone = Phone::clean($data['phone'] ?? '');
                         $db->prepare("UPDATE users SET first_name=?, last_name=?, phone=COALESCE(NULLIF(?,''),phone), email=COALESCE(NULLIF(?,''),email) WHERE id=?")
                            ->execute([
                                TrUpper::text($data['first_name']),
@@ -2036,7 +2037,7 @@ class StudentController extends PanelController
         $guardianIds = [];
 
         foreach (array_slice($phones, 0, 3) as $i => $rawPhone) {
-            $phone = preg_replace('/\D/', '', $rawPhone);
+            $phone = Phone::clean($rawPhone);
             if (!$phone) continue;
 
             $firstName = TrUpper::text(trim($fnames[$i] ?? ''));
@@ -2046,8 +2047,8 @@ class StudentController extends PanelController
             if ($isPrimary) $hasPrimary = true;
 
             // Mevcut veli bul (role_id=8)
-            $stmt = $db->prepare("SELECT id FROM users WHERE phone = ? AND role_id = 8 LIMIT 1");
-            $stmt->execute([$phone]);
+            $stmt = $db->prepare("SELECT id FROM users WHERE phone IN (?, ?) AND role_id = 8 LIMIT 1");
+            $stmt->execute(Phone::eqParams($phone));
             $existingId = $stmt->fetchColumn();
 
             if ($existingId) {
@@ -2093,8 +2094,8 @@ class StudentController extends PanelController
 
     private function upsertGuardianLink(\PDO $db, int $studentId, string $phone, string $firstName, string $lastName, string $rel, bool $isPrimary): void
     {
-        $stmt = $db->prepare("SELECT id FROM users WHERE phone = ? AND role_id = 8 LIMIT 1");
-        $stmt->execute([$phone]);
+        $stmt = $db->prepare("SELECT id FROM users WHERE phone IN (?, ?) AND role_id = 8 LIMIT 1");
+        $stmt->execute(Phone::eqParams($phone));
         $guardianId = $stmt->fetchColumn();
 
         if (!$guardianId) {
@@ -2123,7 +2124,7 @@ class StudentController extends PanelController
     private function createStudentFromExcel(\PDO $db, array $data): int
     {
         $tc    = $data['tc_no'] ?? '';
-        $phone = preg_replace('/\D/', '', $data['phone'] ?? '');
+        $phone = Phone::clean($data['phone'] ?? '');
         if (!$tc) throw new \Exception('TC No eksik');
 
         $passHash = password_hash(substr($phone ?: '1234', -4), PASSWORD_DEFAULT);

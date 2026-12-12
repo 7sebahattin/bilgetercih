@@ -109,7 +109,7 @@ $selRel     = $val('guardian_relationship') ?: 'anne';
                             </div>
                             <div class="burs-fg">
                                 <label>Telefon</label>
-                                <input type="text" name="phone" value="<?= htmlspecialchars($val('phone')) ?>" placeholder="05XXXXXXXXX">
+                                <input type="tel" name="phone" value="<?= htmlspecialchars($val('phone')) ?>" placeholder="5XX XXX XX XX">
                             </div>
                         </div>
 
@@ -156,7 +156,7 @@ $selRel     = $val('guardian_relationship') ?: 'anne';
                         <div class="burs-form-grid">
                             <div class="burs-fg">
                                 <label>Veli Telefon</label>
-                                <input type="text" name="guardian_phone" value="<?= htmlspecialchars($val('guardian_phone')) ?>" placeholder="05XXXXXXXXX">
+                                <input type="tel" name="guardian_phone" value="<?= htmlspecialchars($val('guardian_phone')) ?>" placeholder="5XX XXX XX XX">
                             </div>
                             <div class="burs-fg">
                                 <label>Yakınlık</label>

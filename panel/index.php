@@ -131,6 +131,7 @@ require_once APP_ROOT . '/core/FinancePayments.php';
 require_once APP_ROOT . '/core/FinanceCash.php';
 require_once APP_ROOT . '/core/FinanceReminders.php';
 require_once APP_ROOT . '/core/TrUpper.php';
+require_once APP_ROOT . '/core/Phone.php';
 require_once APP_ROOT . '/core/Mailer.php';
 require_once APP_ROOT . '/core/WebPush.php';
 
@@ -231,6 +232,12 @@ if ($method === 'POST' && !empty($_POST['_method'])) {
 
 // Türkçe BÜYÜK HARF kuralı: serbest metin alanları kaydedilmeden önce büyütülür (core/TrUpper.php)
 TrUpper::normalizeRequest('/panel/' . $rawUrl, $method);
+
+// Telefon kuralı: cep numaraları 0 olmadan 10 rakam saklanır (core/Phone.php); geçersiz tekil telefon kaydedilmez
+$phoneError = Phone::normalizeRequest('/panel/' . $rawUrl, $method);
+if ($phoneError !== null) {
+    Phone::rejectRequest($phoneError);
+}
 
 // Router'a gönder — prefix olarak 'panel/' ekle
 Router::dispatch('panel/' . $rawUrl, $method);

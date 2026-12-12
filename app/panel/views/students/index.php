@@ -544,7 +544,7 @@
                         <?php if ($s['tc_no']): ?>
                             <div><?= htmlspecialchars($s['tc_no']) ?></div>
                         <?php endif; ?>
-                        <div class="text-muted"><?= htmlspecialchars($s['phone'] ?? '—') ?></div>
+                        <div class="text-muted"><?= htmlspecialchars(($s['phone'] ?? '') !== '' ? Phone::display($s['phone']) : '—') ?></div>
                         </div>
                     </td>
                     <td class="text-sm text-muted nowrap" data-label="Doğum Tarihi"><?= htmlspecialchars($birthFormatted) ?></td>
@@ -564,13 +564,13 @@
                                     <?php endif; ?>
                                 </div>
                                 <?php if (!empty($primaryGuard['phone'])): ?>
-                                    <div class="text-muted text-xs"><?= htmlspecialchars($primaryGuard['phone']) ?></div>
+                                    <div class="text-muted text-xs"><?= htmlspecialchars(Phone::display($primaryGuard['phone'])) ?></div>
                                 <?php endif; ?>
                             </div>
                         <?php elseif (!empty($s['anne_tlf']) || !empty($s['baba_tlf'])): ?>
                             <div class="text-xs text-muted" style="line-height:1.4">
-                                <?php if (!empty($s['anne_tlf'])): ?><div>Anne: <?= htmlspecialchars($s['anne_tlf']) ?></div><?php endif; ?>
-                                <?php if (!empty($s['baba_tlf'])): ?><div>Baba: <?= htmlspecialchars($s['baba_tlf']) ?></div><?php endif; ?>
+                                <?php if (!empty($s['anne_tlf'])): ?><div>Anne: <?= htmlspecialchars(Phone::display($s['anne_tlf'])) ?></div><?php endif; ?>
+                                <?php if (!empty($s['baba_tlf'])): ?><div>Baba: <?= htmlspecialchars(Phone::display($s['baba_tlf'])) ?></div><?php endif; ?>
                             </div>
                         <?php else: ?>
                             <span class="text-muted">—</span>
@@ -980,7 +980,7 @@
             <div class="form-group" style="margin:0">
                 <label class="form-label" style="font-size:.75rem">Telefon</label>
                 <div style="display:flex;gap:.3rem">
-                    <input type="tel" name="veli_phone[]" class="form-control veli-phone-input" placeholder="05xx xxx xx xx" autocomplete="tel">
+                    <input type="tel" name="veli_phone[]" class="form-control veli-phone-input" placeholder="5xx xxx xx xx" autocomplete="tel">
                     <button type="button" class="btn btn-sm btn-secondary veli-lookup-btn" style="flex-shrink:0;padding:.3rem .5rem" title="Telefona göre ara">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                     </button>

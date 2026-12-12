@@ -28,7 +28,7 @@
                     <div class="form-group">
                         <label class="form-label">Telefon Numaraları</label>
                         <textarea name="manual_phones" class="form-control" rows="6"
-                                  placeholder="Her satıra bir numara:&#10;05xxxxxxxxx&#10;05yyyyyyyyy"></textarea>
+                                  placeholder="Her satıra bir numara:&#10;5xx xxx xx xx&#10;5yy yyy yy yy"></textarea>
                         <small class="text-muted">Her satıra bir numara yazın. Virgül ile de ayırabilirsiniz.</small>
                     </div>
                 </div>

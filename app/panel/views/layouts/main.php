@@ -587,6 +587,7 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
 
 <!-- Panel JS & PWA Kurulum -->
 <script src="<?= $base ?>/assets/panel/js/tr-upper.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/tr-upper.js') ?>"></script>
+<script src="<?= $base ?>/assets/panel/js/phone-input.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/phone-input.js') ?>"></script>
 <script src="<?= $base ?>/assets/panel/js/panel.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/panel.js') ?>"></script>
 <script src="<?= $base ?>/assets/panel/js/pwa-install.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/pwa-install.js') ?>"></script>
 <script src="<?= $base ?>/assets/panel/js/push.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/push.js') ?>"></script>

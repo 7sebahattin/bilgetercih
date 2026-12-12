@@ -752,7 +752,7 @@ $statusBadge = static function (string $status): array {
                         </tr>
                         <tr>
                             <td>Öğrenci Telefonu</td>
-                            <td><?= htmlspecialchars((string) ($app['ogrenci_telefon'] ?? '')) ?></td>
+                            <td><?= htmlspecialchars(Phone::display((string) ($app['ogrenci_telefon'] ?? ''))) ?></td>
                         </tr>
                         <tr>
                             <td>Seçilen Sınav Günü &amp; Seansı</td>
@@ -789,7 +789,7 @@ $statusBadge = static function (string $status): array {
                         </tr>
                         <tr>
                             <td>Veli Telefonu</td>
-                            <td><?= htmlspecialchars((string) ($app['veli_telefon'] ?? '')) ?></td>
+                            <td><?= htmlspecialchars(Phone::display((string) ($app['veli_telefon'] ?? ''))) ?></td>
                         </tr>
                         <tr>
                             <td>Sınav Yeri</td>
@@ -996,10 +996,9 @@ $statusBadge = static function (string $status): array {
 
                                 <div class="btb-fg">
                                     <label for="f_ogr_tel">Öğrenci Cep Telefonu <span style="font-weight:500;color:#64748b;font-size:0.85em">(Yoksa Veli Telefonu yazınız)</span> <span class="btb-req">*</span></label>
-                                    <input type="tel" id="f_ogr_tel" name="ogrenci_telefon" required maxlength="18" inputmode="tel"
-                                           placeholder="05XX XXX XX XX"
-                                           value="<?= htmlspecialchars((string) ($old['ogrenci_telefon'] ?? '')) ?>"
-                                           oninput="btbFormatPhone(this)">
+                                    <input type="tel" id="f_ogr_tel" name="ogrenci_telefon" required maxlength="13" inputmode="numeric"
+                                           placeholder="5XX XXX XX XX"
+                                           value="<?= htmlspecialchars((string) ($old['ogrenci_telefon'] ?? '')) ?>">
                                 </div>
 
                                 <div class="btb-section-label" style="margin-top:22px">2. Veli İletişim Bilgileri</div>
@@ -1013,10 +1012,9 @@ $statusBadge = static function (string $status): array {
                                     </div>
                                     <div class="btb-fg">
                                         <label for="f_veli_tel">Veli Cep Telefonu <span class="btb-req">*</span></label>
-                                        <input type="tel" id="f_veli_tel" name="veli_telefon" required maxlength="18" inputmode="tel"
-                                               placeholder="05XX XXX XX XX"
-                                               value="<?= htmlspecialchars((string) ($old['veli_telefon'] ?? '')) ?>"
-                                               oninput="btbFormatPhone(this)">
+                                        <input type="tel" id="f_veli_tel" name="veli_telefon" required maxlength="13" inputmode="numeric"
+                                               placeholder="5XX XXX XX XX"
+                                               value="<?= htmlspecialchars((string) ($old['veli_telefon'] ?? '')) ?>">
                                     </div>
                                 </div>
 
@@ -1157,9 +1155,8 @@ $statusBadge = static function (string $status): array {
                         </div>
                         <div class="btb-fg">
                             <label for="f_lookup_tel">Doğrulama: Veli veya Öğrenci Cep Telefonu <span class="btb-req">*</span></label>
-                            <input type="tel" id="f_lookup_tel" name="lookup_phone" required maxlength="18" inputmode="tel"
-                                   placeholder="Başvuruda yazdığınız 05XX XXX XX XX"
-                                   oninput="btbFormatPhone(this)">
+                            <input type="tel" id="f_lookup_tel" name="lookup_phone" required maxlength="13" inputmode="numeric"
+                                   placeholder="Başvuruda yazdığınız 5XX XXX XX XX">
                             <small style="display:block;margin-top:5px;color:#64748b;font-size:0.8rem">Güvenliğiniz için başvuruda kayıtlı veli veya öğrenci telefonunu girmeniz gerekir.</small>
                         </div>
                         <button type="submit" class="btb-btn btb-btn-navy" style="width:100%">
@@ -1182,6 +1179,7 @@ $statusBadge = static function (string $status): array {
 </main>
 
 <script src="<?= htmlspecialchars($b) ?>/assets/panel/js/tr-upper.js?v=<?= (int) @filemtime(__DIR__ . '/../../assets/panel/js/tr-upper.js') ?>"></script>
+<script src="<?= htmlspecialchars($b) ?>/assets/panel/js/phone-input.js?v=<?= (int) @filemtime(__DIR__ . '/../../assets/panel/js/phone-input.js') ?>"></script>
 <script>
 function btbSwitchTab(tab) {
     var pBas = document.getElementById('paneBasvuru');
@@ -1203,16 +1201,4 @@ function btbSwitchTab(tab) {
     }
 }
 
-function btbFormatPhone(input) {
-    var d = input.value.replace(/\D/g, '');
-    if (d.length > 0 && d[0] === '5') {
-        d = '0' + d;
-    }
-    d = d.slice(0, 11);
-    var out = d;
-    if (d.length > 4) out = d.slice(0, 4) + ' ' + d.slice(4);
-    if (d.length > 7) out = d.slice(0, 4) + ' ' + d.slice(4, 7) + ' ' + d.slice(7);
-    if (d.length > 9) out = d.slice(0, 4) + ' ' + d.slice(4, 7) + ' ' + d.slice(7, 9) + ' ' + d.slice(9);
-    input.value = out;
-}
 </script>

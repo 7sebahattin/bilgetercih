@@ -323,9 +323,9 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                                 <?php
                                     $aid       = (int) $a['id'];
                                     [$stLbl, $stCol, $stBg] = $statusLabels[$a['status']] ?? ['Yeni Başvuru', '#334155', '#f1f5f9'];
-                                    $vDigits   = preg_replace('/\D+/', '', (string) ($a['veli_telefon'] ?? ''));
-                                    $vWa       = str_starts_with($vDigits, '0') ? ('9' . $vDigits) : $vDigits;
-                                    $oDigits   = preg_replace('/\D+/', '', (string) ($a['ogrenci_telefon'] ?? ''));
+                                    $vDigits   = Phone::telHref((string) ($a['veli_telefon'] ?? ''));
+                                    $vWa       = (string) (Phone::intl((string) ($a['veli_telefon'] ?? '')) ?? '');
+                                    $oDigits   = Phone::telHref((string) ($a['ogrenci_telefon'] ?? ''));
                                     $curSeans  = (string) ($a['seans'] ?? '');
                                     $rowSessions = $seansList;
                                     if ($curSeans !== '' && !in_array($curSeans, $rowSessions, true)) {
@@ -349,7 +349,7 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                                         <div style="font-size:11.5px;color:#64748b;margin-top:2px">
                                             TC: <strong><?= htmlspecialchars((string) $a['tc_no']) ?></strong>
                                             <?php if (!empty($a['ogrenci_telefon'])): ?>
-                                                &bull; Öğr Tel: <a href="tel:<?= htmlspecialchars($oDigits) ?>" style="color:#334155;text-decoration:none"><?= htmlspecialchars((string) $a['ogrenci_telefon']) ?></a>
+                                                &bull; Öğr Tel: <a href="tel:<?= htmlspecialchars($oDigits) ?>" style="color:#334155;text-decoration:none"><?= htmlspecialchars(Phone::display((string) $a['ogrenci_telefon'])) ?></a>
                                             <?php endif; ?>
                                         </div>
                                         <?php if (!empty($a['notlar'])): ?>
@@ -360,7 +360,7 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                                         <div style="font-weight:700"><?= htmlspecialchars((string) $a['veli_ad_soyad']) ?></div>
                                         <div style="font-size:12.5px;margin-top:2px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                                             <a href="tel:<?= htmlspecialchars($vDigits) ?>" style="color:#1d4ed8;font-weight:700;text-decoration:none">
-                                                &#128222; <?= htmlspecialchars((string) $a['veli_telefon']) ?>
+                                                &#128222; <?= htmlspecialchars(Phone::display((string) $a['veli_telefon'])) ?>
                                             </a>
                                             <?php if ($vWa !== ''): ?>
                                                 <a href="https://wa.me/<?= htmlspecialchars($vWa) ?>" target="_blank" rel="noopener" class="no-print"

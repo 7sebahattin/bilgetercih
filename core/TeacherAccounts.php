@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/SchemaCache.php';
 require_once __DIR__ . '/TrUpper.php';
+require_once __DIR__ . '/Phone.php';
 /**
  * TeacherAccounts — Toplu öğretmen ekleme, branş bağı ve «Şifre paylaş» yardımcıları (v23)
  *
@@ -100,42 +101,24 @@ class TeacherAccounts
     // ----------------------------------------------------------------
 
     /**
-     * Türkiye cep telefonunu 05XXXXXXXXX biçimine getirir; geçersizse null.
+     * Türkiye cep telefonunu 5XXXXXXXXX biçimine getirir (v33: baştaki 0 yok); geçersizse null.
      * Kabul: 0532 123 45 67, 5321234567, +90 532 123 45 67, 905321234567, (0532) 123-45-67
      */
     public static function normalizePhone(string $raw): ?string
     {
-        $raw = trim($raw);
-        if ($raw === '' || preg_match('/[^0-9+\s().\-]/', $raw)) {
-            return null;
-        }
-        $d = preg_replace('/\D/', '', $raw);
-        if (strlen($d) === 12 && str_starts_with($d, '90')) {
-            $d = substr($d, 2);
-        } elseif (strlen($d) === 11 && str_starts_with($d, '0')) {
-            $d = substr($d, 1);
-        }
-        if (strlen($d) !== 10 || $d[0] !== '5') {
-            return null;
-        }
-        return '0' . $d;
+        return Phone::normalize($raw);
     }
 
-    /** 05XXXXXXXXX → 905XXXXXXXXX (wa.me biçimi); geçersizse null. */
+    /** → 905XXXXXXXXX (wa.me biçimi); geçersizse null. */
     public static function intlPhone(?string $raw): ?string
     {
-        $p = self::normalizePhone((string) $raw);
-        return $p === null ? null : '90' . substr($p, 1);
+        return Phone::intl($raw);
     }
 
-    /** Görünen telefon: 0532 123 45 67 */
+    /** Görünen telefon: 532 123 45 67 */
     public static function displayPhone(?string $raw): string
     {
-        $p = self::normalizePhone((string) $raw);
-        if ($p === null) {
-            return (string) $raw;
-        }
-        return substr($p, 0, 4) . ' ' . substr($p, 4, 3) . ' ' . substr($p, 7, 2) . ' ' . substr($p, 9, 2);
+        return Phone::display($raw);
     }
 
     /**
@@ -339,14 +322,30 @@ class TeacherAccounts
     }
 
     /**
+     * Kullanılan telefon listesini tek biçime (5XXXXXXXXX) çevirir; eski 05… anahtarlar da eşleşir.
+     * @param array<string,true> $taken
+     * @return array<string,true>
+     */
+    private static function normalizeTaken(array $taken): array
+    {
+        $out = [];
+        foreach ($taken as $k => $v) {
+            $n = self::normalizePhone((string) $k);
+            $out[$n ?? (string) $k] = true;
+        }
+        return $out;
+    }
+
+    /**
      * Satırları doğrular. Her satıra 'errors', 'phone_norm', 'first_name', 'last_name', 'branch_ids' eklenir.
      * @param array<int, array{name:string, phone:string, branches:string}> $rows
      * @param array<string,int> $lookup branchLookup()
-     * @param array<string,true> $taken Kayıtlı (kullanılan) telefonlar: '05XXXXXXXXX' => true
+     * @param array<string,true> $taken Kayıtlı (kullanılan) telefonlar (eski 05… ya da yeni 5… biçimi) => true
      * @return array{rows: array<int, array>, valid:int, invalid:int}
      */
     public static function validateRows(array $rows, array $lookup, array $taken): array
     {
+        $taken = self::normalizeTaken($taken);
         $seen = [];
         $valid = 0;
         $out = [];
@@ -405,6 +404,7 @@ class TeacherAccounts
      */
     public static function validateEdit(array $in, string $currentUsername, array $taken, array $validCourseIds, bool $branchesRequired): array
     {
+        $taken = self::normalizeTaken($taken);
         $errors = [];
         [$first, $last] = self::splitName((string) ($in['name'] ?? ''));
         $first = TrUpper::text($first);

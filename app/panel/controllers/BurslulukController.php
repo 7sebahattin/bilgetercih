@@ -1236,7 +1236,8 @@ class BurslulukController extends PanelController
                         break;
                     }
                 }
-                $tel = $telIdx !== null ? (string) ($row[$telIdx] ?? '') : '';
+                $tel = $telIdx !== null ? trim((string) ($row[$telIdx] ?? '')) : '';
+                $tel = Phone::normalize($tel) ?? $tel; // cep numarası 0 olmadan saklanır (v33)
 
                 $dersData = [];
                 foreach ($dersListesi as $ders) {
@@ -1769,7 +1770,7 @@ class BurslulukController extends PanelController
             'first_name'            => $defaultFirstName,
             'last_name'             => $defaultLastName,
             'tc_no'                 => '',
-            'phone'                 => preg_replace('/\D/', '', (string) ($student['telefon'] ?? '')),
+            'phone'                 => Phone::normalize((string) ($student['telefon'] ?? '')) ?? preg_replace('/\D/', '', (string) ($student['telefon'] ?? '')),
             'class_id'              => 0,
             'guardian_first_name'   => '',
             'guardian_last_name'    => '',
@@ -1827,11 +1828,11 @@ class BurslulukController extends PanelController
         $firstName        = trim((string) ($_POST['first_name'] ?? ''));
         $lastName         = trim((string) ($_POST['last_name'] ?? ''));
         $tcNo             = preg_replace('/\D/', '', trim((string) ($_POST['tc_no'] ?? '')));
-        $phone            = preg_replace('/\D/', '', trim((string) ($_POST['phone'] ?? '')));
+        $phone            = Phone::clean(trim((string) ($_POST['phone'] ?? '')));
         $classId          = (int) ($_POST['class_id'] ?? 0);
         $guardianFirst    = trim((string) ($_POST['guardian_first_name'] ?? ''));
         $guardianLast     = trim((string) ($_POST['guardian_last_name'] ?? ''));
-        $guardianPhone    = preg_replace('/\D/', '', trim((string) ($_POST['guardian_phone'] ?? '')));
+        $guardianPhone    = Phone::clean(trim((string) ($_POST['guardian_phone'] ?? '')));
         $guardianRelRaw   = trim((string) ($_POST['guardian_relationship'] ?? 'diger'));
         $allowedRels      = ['anne', 'baba', 'kardes', '1derece', '2derece', 'diger'];
         $guardianRel      = in_array($guardianRelRaw, $allowedRels, true) ? $guardianRelRaw : 'diger';
@@ -1955,8 +1956,8 @@ class BurslulukController extends PanelController
             // 3. Veli hesabı + bağlantı (opsiyonel)
             if ($guardianPhone !== '' || $guardianFirst !== '' || $guardianLast !== '') {
                 if ($guardianPhone !== '') {
-                    $gStmt = $mainDb->prepare("SELECT id FROM users WHERE phone = ? AND role_id = ? LIMIT 1");
-                    $gStmt->execute([$guardianPhone, $guardianRoleId]);
+                    $gStmt = $mainDb->prepare("SELECT id FROM users WHERE phone IN (?, ?) AND role_id = ? LIMIT 1");
+                    $gStmt->execute([...Phone::eqParams($guardianPhone), $guardianRoleId]);
                     $existingGId = $gStmt->fetchColumn();
                     if ($existingGId) {
                         $guardianUserId = (int) $existingGId;
@@ -2714,9 +2715,9 @@ class BurslulukController extends PanelController
                 $r['tc_no'],
                 $r['sinif'],
                 $r['okul_adi'],
-                $r['ogrenci_telefon'],
+                Phone::display((string) ($r['ogrenci_telefon'] ?? '')),
                 $r['veli_ad_soyad'],
-                $r['veli_telefon'],
+                Phone::display((string) ($r['veli_telefon'] ?? '')),
                 $r['seans'],
                 $r['room_floor'],
                 $r['room_name'],

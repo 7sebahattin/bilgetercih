@@ -118,9 +118,9 @@ $seansLines = static function (string $label): array {
                         </div>
                         <div class="burs-fg"><label>Şube (örn. 11SAY1)</label><input type="text" name="sube" maxlength="80" list="subeDatalist"></div>
                         <div class="burs-fg"><label>Okul</label><input type="text" name="okul_adi" maxlength="150" placeholder="Boşsa: Bilge Tercih Eğitim Kurumu"></div>
-                        <div class="burs-fg"><label>Öğrenci Cep Tel</label><input type="tel" name="ogrenci_telefon" maxlength="18" placeholder="05XX XXX XX XX"></div>
+                        <div class="burs-fg"><label>Öğrenci Cep Tel</label><input type="tel" name="ogrenci_telefon" maxlength="18" placeholder="5XX XXX XX XX"></div>
                         <div class="burs-fg"><label>Veli Ad Soyad</label><input type="text" name="veli_ad_soyad" maxlength="150"></div>
-                        <div class="burs-fg"><label>Veli Cep Tel</label><input type="tel" name="veli_telefon" maxlength="18" placeholder="05XX XXX XX XX"></div>
+                        <div class="burs-fg"><label>Veli Cep Tel</label><input type="tel" name="veli_telefon" maxlength="18" placeholder="5XX XXX XX XX"></div>
                     </div>
                     <p style="font-size:12px;color:#64748b;margin:0 0 12px">En az bir telefon (öğrenci veya veli) zorunludur; öğrenci giriş kartını bu telefonla doğrular. Seans daha sonra atanır.</p>
                     <button type="submit" class="burs-btn burs-btn-dark">Kurum Öğrencisi Olarak Ekle</button>
@@ -292,9 +292,9 @@ $seansLines = static function (string $label): array {
                                 <td data-label="TC"><?= $h($r['tc_no']) ?></td>
                                 <td data-label="Sınıf"><?= $h($r['sinif']) ?></td>
                                 <td data-label="Şube"><?= $h($r['sube'] ?? '') ?></td>
-                                <td data-label="Öğrenci Tel"><?= $h($r['ogrenci_telefon']) ?></td>
+                                <td data-label="Öğrenci Tel"><?= $h(Phone::display($r['ogrenci_telefon'])) ?></td>
                                 <td data-label="Veli"><?= $h($r['veli_ad_soyad']) ?></td>
-                                <td data-label="Veli Tel"><?= $h($r['veli_telefon']) ?></td>
+                                <td data-label="Veli Tel"><?= $h(Phone::display($r['veli_telefon'])) ?></td>
                                 <td data-label="Seans" data-print="<?= $h($cur !== '' ? $cur : 'Atanmadı') ?>">
                                     <?php if ($cur !== ''): ?>
                                         <span style="font-size:12px;font-weight:700;color:#8B1538"><?= $h($cur) ?></span>
@@ -387,9 +387,9 @@ $seansLines = static function (string $label): array {
             document.getElementById('ie_sinif').value = s.sinif;
             document.getElementById('ie_sube').value = s.sube;
             document.getElementById('ie_okul').value = s.okul_adi;
-            document.getElementById('ie_otel').value = s.ogrenci_telefon;
+            document.getElementById('ie_otel').value = window.btPhone ? window.btPhone.format(s.ogrenci_telefon || '') : (s.ogrenci_telefon || '');
             document.getElementById('ie_vad').value = s.veli_ad_soyad;
-            document.getElementById('ie_vtel').value = s.veli_telefon;
+            document.getElementById('ie_vtel').value = window.btPhone ? window.btPhone.format(s.veli_telefon || '') : (s.veli_telefon || '');
             document.getElementById('internalEditModal').classList.add('open');
         };
         window.btbInternalClose = function () { document.getElementById('internalEditModal').classList.remove('open'); };

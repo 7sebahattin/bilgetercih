@@ -365,7 +365,7 @@ if (photoInput) {
                 $vFields = [
                     'Ad Soyad'    => htmlspecialchars($g['first_name'] . ' ' . $g['last_name']),
                     'Yakınlık'    => htmlspecialchars($relLabel) . ($g['is_primary'] ? ' <span class="badge badge-green no-dot">Öncelikli</span>' : ''),
-                    'Telefon'     => '<a href="tel:'.htmlspecialchars($g['phone']).'" class="fw-600">'.htmlspecialchars($g['phone']).'</a>',
+                    'Telefon'     => '<a href="tel:'.htmlspecialchars(Phone::telHref($g['phone'])).'" class="fw-600">'.htmlspecialchars(Phone::display($g['phone'])).'</a>',
                     'E-posta'     => !empty($g['email']) ? htmlspecialchars($g['email']) : null,
                 ];
                 ?>
@@ -379,7 +379,7 @@ if (photoInput) {
                 <div class="sp-row">
                     <span class="sp-row-label"></span>
                     <span class="sp-row-value">
-                        <a href="tel:<?= htmlspecialchars($g['phone']) ?>" class="btn btn-secondary btn-sm">
+                        <a href="tel:<?= htmlspecialchars(Phone::telHref($g['phone'])) ?>" class="btn btn-secondary btn-sm">
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.790 19.790 0 0 1-8.63-3.07A19.500 19.500 0 0 1 4.690 12a19.790 19.790 0 0 1-3.07-8.67A2 2 0 0 1 3.600 1.200h3a2 2 0 0 1 2 1.720c.127.960.361 1.903.700 2.810a2 2 0 0 1-.450 2.110L7.910 8.690a16 16 0 0 0 6.290 6.290l1.060-1.060a2 2 0 0 1 2.110-.450c.907.339 1.850.573 2.810.700A2 2 0 0 1 22 16.920z"/></svg>
                             Ara
                         </a>

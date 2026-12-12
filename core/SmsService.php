@@ -12,6 +12,8 @@
  *   $sms->sendWhatsApp('05xxxxxxxxx', 'WhatsApp mesajı');
  *   $sms->getBalance();
  */
+require_once __DIR__ . '/Phone.php';
+
 class SmsService
 {
     private static ?SmsService $instance = null;
@@ -320,25 +322,8 @@ class SmsService
      */
     private function normalizePhone(string $phone): string
     {
-        // Boşluk, tire, parantez temizle
-        $phone = preg_replace('/[\s\-\(\)\+]/', '', $phone);
-
-        // +90 veya 90 ile başlıyorsa kaldır ve 0 ekle
-        if (str_starts_with($phone, '90') && strlen($phone) === 12) {
-            $phone = '0' . substr($phone, 2);
-        }
-
-        // 5xx ile başlıyorsa 0 ekle
-        if (str_starts_with($phone, '5') && strlen($phone) === 10) {
-            $phone = '0' . $phone;
-        }
-
-        // Doğrulama: 05xxxxxxxxx (11 hane)
-        if (preg_match('/^05\d{9}$/', $phone)) {
-            return $phone;
-        }
-
-        return '';
+        // Sistem 5XXXXXXXXX saklar (core/Phone.php); ilksms 05XXXXXXXXX bekler
+        return Phone::local($phone);
     }
 
     /**

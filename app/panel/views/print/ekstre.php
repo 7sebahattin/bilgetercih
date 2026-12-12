@@ -32,7 +32,7 @@ $methodMap  = ['nakit'=>'Nakit','kart'=>'Kart','havale'=>'Havale','eft'=>'EFT','
     <?php endif; ?>
     <?php if (!empty($student['phone'])): ?>
     <div class="k">Telefon</div>
-    <div class="v"><?= htmlspecialchars($student['phone']) ?></div>
+    <div class="v"><?= htmlspecialchars(Phone::display((string) ($student['phone'] ?? ''))) ?></div>
     <?php endif; ?>
 </div>
 

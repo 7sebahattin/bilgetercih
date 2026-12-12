@@ -498,7 +498,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -529,6 +529,7 @@ class SuperAdminController extends PanelController
                 'finance_v2'             => FinanceV2::apply($db),
                 'uppercase_data'         => $this->applyUppercaseDataMigration($db),
                 'web_push'               => WebPush::applySchema($db),
+                'phone_format'           => $this->applyPhoneFormatMigration($db),
             };
 
             SchemaCache::forget(); // yeni tablo/kolonlar bir sonraki istekte hemen görülsün
@@ -1502,6 +1503,7 @@ class SuperAdminController extends PanelController
             $this->financeV2Card($db),
             $this->uppercaseDataCard($db),
             $this->webPushCard($db),
+            $this->phoneFormatCard($db),
         ];
     }
 
@@ -1595,6 +1597,82 @@ class SuperAdminController extends PanelController
         $conf = $main['conflicts'] + $burs['conflicts'];
         if ($conf > 0) {
             $msg .= ", {$conf} kayıt çevrilemedi (benzersizlik çakışması)";
+        }
+        return $msg . '.';
+    }
+
+    /** Telefonları «5XXXXXXXXX» biçimine çevirme kartı (core/Phone.php, v36). */
+    private function phoneFormatCard(PDO $db): array
+    {
+        $applied = false;
+        try {
+            $bursDb  = $this->uppercaseBursDb();
+            $main    = Phone::pendingCount($db, Phone::DB_TARGETS);
+            $burs    = $bursDb ? Phone::pendingCount($bursDb, Phone::BURS_TARGETS) : 0;
+            $users   = 0;
+            try {
+                $users = (int) $db->query("SELECT COUNT(*) FROM users WHERE username REGEXP '^05[0-9]{9}$'")->fetchColumn();
+            } catch (\Throwable $e) {
+                $users = 0;
+            }
+            $total   = $main + $burs + $users;
+            $applied = $total === 0;
+            if ($applied) {
+                $detail = 'Tüm cep telefonları 5XXXXXXXXX biçiminde. Çevrilecek kayıt yok.';
+            } else {
+                $detail = "{$total} kayıt çevrilecek (telefon: {$main}, bursluluk telefonu: {$burs}, telefon biçimli kullanıcı adı: {$users}).";
+                if (($main + $users) > 0 && TrUpper::recentBackupAt($db, 'main') === null) {
+                    $detail .= ' Önce Yedek ekranından ana veritabanı yedeğini indirin.';
+                }
+                if ($burs > 0 && TrUpper::recentBackupAt($db, 'bursluluk') === null) {
+                    $detail .= ' Önce Yedek ekranından bursluluk veritabanı yedeğini indirin.';
+                }
+            }
+        } catch (\Throwable $e) {
+            $detail = 'Durum okunamadı: ' . $e->getMessage();
+        }
+        return [
+            'key'         => 'phone_format',
+            'title'       => 'Telefonları 5xx xxx xx xx Biçimine Çevir (v36)',
+            'description' => 'Kayıtlı cep telefonlarını baştaki 0 (ya da +90) olmadan 10 rakam olarak saklar: kullanıcı/öğrenci/veli/personel telefonları, bursluluk başvuru ve sonuç kayıtlarındaki öğrenci ve veli telefonları. Kullanıcı adı telefon olan hesaplarda (öğretmenler) kullanıcı adı da 0 olmadan yazılır; aynı adı kullanan başka hesap varsa o hesaba dokunulmaz. Girişte numara hâlâ 0 ile de yazılabilir. Cep numarası olarak okunamayan değerler (sabit hat, eksik numara) değişmez. Çalıştırmadan önce Yedek ekranından ana veritabanı (bursluluk kaydı da çevrilecekse bursluluk veritabanı) yedeğini indirin; son 24 saatte indirilmiş yedek yoksa çalışmaz. Tekrar çalıştırılabilir.',
+            'applied'     => $applied,
+            'detail'      => $detail,
+        ];
+    }
+
+    /** phone_format kartı: yedek koşulu sağlanmışsa telefonları 10 rakama çevirir. */
+    private function applyPhoneFormatMigration(PDO $db): string
+    {
+        $bursDb   = $this->uppercaseBursDb();
+        $mainPend = Phone::pendingCount($db, Phone::DB_TARGETS);
+        try {
+            $mainPend += (int) $db->query("SELECT COUNT(*) FROM users WHERE username REGEXP '^05[0-9]{9}$'")->fetchColumn();
+        } catch (\Throwable $e) {
+            // kolon/REGEXP yoksa yalnız telefonlar
+        }
+        $bursPend = $bursDb ? Phone::pendingCount($bursDb, Phone::BURS_TARGETS) : 0;
+
+        if ($mainPend === 0 && $bursPend === 0) {
+            return 'Çevrilecek kayıt yok.';
+        }
+        if ($mainPend > 0 && TrUpper::recentBackupAt($db, 'main') === null) {
+            throw new \RuntimeException('Önce Yedek ekranından ana veritabanı yedeğini indirin (son 24 saat içinde).');
+        }
+        if ($bursPend > 0 && TrUpper::recentBackupAt($db, 'bursluluk') === null) {
+            throw new \RuntimeException('Önce Yedek ekranından bursluluk veritabanı yedeğini indirin (son 24 saat içinde).');
+        }
+
+        $main  = Phone::migrateDb($db, Phone::DB_TARGETS);
+        $users = Phone::migrateUsernames($db);
+        $burs  = $bursDb ? Phone::migrateDb($bursDb, Phone::BURS_TARGETS) : ['changed' => 0, 'skipped' => 0, 'invalid' => 0, 'notes' => []];
+
+        $msg = ($main['changed'] + $burs['changed']) . ' telefon ve ' . $users['changed'] . ' kullanıcı adı çevrildi';
+        if ($users['conflicts'] > 0) {
+            $msg .= ", {$users['conflicts']} kullanıcı adı çakışma yüzünden değişmedi";
+        }
+        $invalid = $main['invalid'] + $burs['invalid'];
+        if ($invalid > 0) {
+            $msg .= ", {$invalid} değer cep numarası olarak okunamadığı için olduğu gibi kaldı";
         }
         return $msg . '.';
     }

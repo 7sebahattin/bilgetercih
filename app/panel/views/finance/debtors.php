@@ -80,7 +80,7 @@ $qs = http_build_query(array_filter([
             <tr>
                 <?php if ($canSms): ?><td data-label="Seç"><input type="checkbox" class="debt-pick" value="<?= (int) $r['contract_id'] ?>" aria-label="<?= $h($r['student_name']) ?> seç"></td><?php endif; ?>
                 <td data-label="Öğrenci"><a class="fw-600" href="<?= $base ?>/panel/ogrenci/<?= (int) $r['student_id'] ?>/finans"><?= $h($r['student_name']) ?></a>
-                    <?php if (!empty($r['phone'])): ?><div class="text-sm text-muted"><?= $h($r['phone']) ?></div><?php endif; ?></td>
+                    <?php if (!empty($r['phone'])): ?><div class="text-sm text-muted"><?= $h(Phone::display($r['phone'])) ?></div><?php endif; ?></td>
                 <td data-label="Şube"><?= $h($r['class_name'] ?? '—') ?></td>
                 <td data-label="Ücret" class="text-right"><?= $h($money($r['agreed'])) ?></td>
                 <td data-label="Ödenen" class="text-right"><?= $h($money($r['paid'])) ?></td>

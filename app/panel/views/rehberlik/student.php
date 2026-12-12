@@ -113,8 +113,8 @@ $initials = strtoupper(mb_substr($student['first_name'],0,1).mb_substr($student[
                     <div class="list-item-sub"><?= htmlspecialchars($g['relationship']) ?></div>
                 </div>
                 <div class="list-item-right">
-                    <a href="tel:<?= htmlspecialchars($g['phone']) ?>" class="btn btn-secondary btn-sm">
-                        <?= htmlspecialchars($g['phone']) ?>
+                    <a href="tel:<?= htmlspecialchars(Phone::telHref($g['phone'])) ?>" class="btn btn-secondary btn-sm">
+                        <?= htmlspecialchars(Phone::display($g['phone'])) ?>
                     </a>
                 </div>
             </div>

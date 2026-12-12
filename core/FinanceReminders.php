@@ -16,6 +16,8 @@
  *   çalıştırılana kadar ready() false döner; ayar ekranı kurulum notu gösterir, cron ve yedek yol hiçbir şey yapmaz.
  * - Mesaj metinleri BÜYÜK HARF kuralından muaftır (TrUpper::SKIP_PATHS '/panel/finans/sms').
  */
+require_once __DIR__ . '/Phone.php';
+
 class FinanceReminders
 {
     public const TABLES = ['finance_reminder_settings', 'finance_reminder_rules', 'finance_reminder_log'];
@@ -341,14 +343,7 @@ class FinanceReminders
     /** Türk cep numarası → 05XXXXXXXXX (geçersizse ''). SmsService ile aynı kural. */
     public static function normalizePhone(string $phone): string
     {
-        $p = (string) preg_replace('/[\s\-\(\)\+\.]/', '', $phone);
-        if (str_starts_with($p, '90') && strlen($p) === 12) {
-            $p = '0' . substr($p, 2);
-        }
-        if (str_starts_with($p, '5') && strlen($p) === 10) {
-            $p = '0' . $p;
-        }
-        return preg_match('/^05\d{9}$/', $p) ? $p : '';
+        return Phone::local($phone);
     }
 
     /** SMS için tutar: «1.250 TL» (₺ işareti SMS'te bozulabileceği için TL) */
@@ -1018,13 +1013,9 @@ class FinanceReminders
         return $out;
     }
 
-    /** Telefonu ekranda maskeler: 0532 *** ** 12 */
+    /** Telefonu ekranda maskeler: 532 *** ** 12 */
     public static function maskPhone(string $phone): string
     {
-        $p = self::normalizePhone($phone);
-        if ($p === '') {
-            return '';
-        }
-        return substr($p, 0, 4) . ' *** ** ' . substr($p, -2);
+        return Phone::mask($phone);
     }
 }

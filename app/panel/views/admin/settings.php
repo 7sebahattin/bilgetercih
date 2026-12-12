@@ -71,7 +71,7 @@ include APP_ROOT . '/app/panel/views/super_admin/_nav.php';
     <a href="#ss-diger">Diğer ekranlar</a>
 </nav>
 
-<form id="ssForm" data-buyuk-harf="hayir" method="post" action="<?= $base ?>/panel/super-admin/ayarlar" autocomplete="off">
+<form id="ssForm" data-buyuk-harf="hayir" data-telefon="hayir" method="post" action="<?= $base ?>/panel/super-admin/ayarlar" autocomplete="off">
 <input type="hidden" name="_csrf_token" value="<?= CSRF::token() ?>">
 
 <div class="ss-grid">

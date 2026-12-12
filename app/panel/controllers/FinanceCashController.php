@@ -272,7 +272,7 @@ class FinanceCashController extends PanelController
             $out = [['Öğrenci', 'Şube', 'Telefon', 'Ücret', 'Ödenen', 'Kalan', 'Geciken', 'En eski gecikme (gün)', 'Son ödeme']];
             foreach ($rows as $r) {
                 $out[] = [
-                    $r['student_name'], $r['class_name'] ?? '', $r['phone'] ?? '',
+                    $r['student_name'], $r['class_name'] ?? '', Phone::display($r['phone'] ?? ''),
                     (int) round((float) $r['agreed']), (int) round((float) $r['paid']), (int) round((float) $r['remaining']),
                     (int) round((float) $r['overdue']), $r['overdue_days'] ?: '', $r['last_payment'] ? date('d.m.Y', strtotime((string) $r['last_payment'])) : '',
                 ];

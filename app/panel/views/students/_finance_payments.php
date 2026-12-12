@@ -285,7 +285,7 @@ $accountOptions = static function (array $accounts) use ($h): string {
                     <li>Veliyi seçip gönderin; resim ve mesaj birlikte gider.</li>
                 </ol>
                 <label class="form-label" for="finSharePhone">Veli telefonu</label>
-                <input type="tel" id="finSharePhone" class="form-control" placeholder="05XX XXX XX XX" data-share-phone>
+                <input type="tel" id="finSharePhone" class="form-control" placeholder="5XX XXX XX XX" data-share-phone>
             </div>
         </div>
         <div class="modal-footer fin-share-actions">

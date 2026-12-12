@@ -54,7 +54,7 @@
             <?php foreach ($dailyAbsences as $da):
                 $isLate   = ($da['status'] === 'late');
                 $phoneRaw = trim((string) ($da['guardian_phone'] ?? ''));
-                $telHref  = preg_replace('/[^0-9+]/', '', $phoneRaw);
+                $telHref  = $phoneRaw !== '' ? Phone::telHref($phoneRaw) : '';
                 $timeStr  = !empty($da['time_start'])
                     ? date('H:i', strtotime($da['time_start'])) . (!empty($da['time_end']) ? '–' . date('H:i', strtotime($da['time_end'])) : '')
                     : '';
@@ -94,7 +94,7 @@
                             <div class="fw-600"><?= htmlspecialchars($da['guardian_name']) ?></div>
                             <div class="text-xs text-muted">
                                 <?= !empty($da['guardian_relation']) ? htmlspecialchars($da['guardian_relation']) . ' · ' : '' ?>
-                                <?= $phoneRaw !== '' ? htmlspecialchars($phoneRaw) : 'Telefon yok' ?>
+                                <?= $phoneRaw !== '' ? htmlspecialchars(Phone::display($phoneRaw)) : 'Telefon yok' ?>
                             </div>
                         <?php else: ?>
                             <span class="text-muted text-xs">Kayıtlı veli yok</span>

@@ -395,7 +395,7 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
                 <label class="form-label" style="font-size:.8rem">Telefon</label>
                 <div style="display:flex;gap:.35rem">
                     <input type="tel" name="veli_phone[]" class="form-control form-control-sm veli-phone-input"
-                           placeholder="05xx xxx xx xx" autocomplete="tel"
+                           placeholder="5xx xxx xx xx" autocomplete="tel"
                            onblur="lookupGuardian(this)">
                     <button type="button" class="btn btn-sm btn-secondary" style="flex-shrink:0;padding:.35rem .6rem"
                             onclick="lookupGuardian(this.previousElementSibling)" title="Telefona göre ara">

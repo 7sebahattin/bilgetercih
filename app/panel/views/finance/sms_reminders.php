@@ -268,7 +268,7 @@ $sourceLabels = ['cron' => 'Zamanlanmış', 'yedek' => 'Yedek yol', 'elle' => 'E
             <?= CSRF::field() ?>
             <div class="form-group">
                 <label class="form-label" for="testPhone">Cep telefonu</label>
-                <input type="tel" id="testPhone" name="test_phone" class="form-control" inputmode="tel" maxlength="20" required placeholder="05XX XXX XX XX">
+                <input type="tel" id="testPhone" name="test_phone" class="form-control" inputmode="tel" maxlength="20" required placeholder="5XX XXX XX XX">
             </div>
             <div class="form-group">
                 <label class="form-label" for="testRule">Metin</label>

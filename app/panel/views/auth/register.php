@@ -206,8 +206,8 @@
         <div class="form-row">
             <div class="form-group">
                 <label>Telefon <span class="req">*</span></label>
-                <input type="tel" name="phone" placeholder="05xxxxxxxxx"
-                       maxlength="11" pattern="05\d{9}"
+                <input type="tel" name="phone" placeholder="5xx xxx xx xx"
+                       maxlength="13" pattern="5[0-9]{2} [0-9]{3} [0-9]{2} [0-9]{2}"
                        value="<?= htmlspecialchars($old['phone'] ?? '') ?>" required>
                 <div class="hint">Şifreniz: telefonun son 4 hanesi</div>
             </div>
@@ -262,8 +262,8 @@
             </div>
             <div class="form-group">
                 <label>Veli Telefon <span class="req">*</span></label>
-                <input type="tel" name="guardian_phone" placeholder="05xxxxxxxxx"
-                       maxlength="11" pattern="05\d{9}"
+                <input type="tel" name="guardian_phone" placeholder="5xx xxx xx xx"
+                       maxlength="13" pattern="5[0-9]{2} [0-9]{3} [0-9]{2} [0-9]{2}"
                        value="<?= htmlspecialchars($old['guardian_phone'] ?? '') ?>" required>
                 <div class="hint">Aynı telefon varsa mevcut veli hesabına bağlanır</div>
             </div>
@@ -279,6 +279,7 @@
 </div>
 
 <script src="<?= $base ?>/assets/panel/js/tr-upper.js?v=<?= (int) @filemtime(APP_ROOT . '/assets/panel/js/tr-upper.js') ?>"></script>
+<script src="<?= $base ?>/assets/panel/js/phone-input.js?v=<?= (int) @filemtime(APP_ROOT . '/assets/panel/js/phone-input.js') ?>"></script>
 <script>
 document.getElementById('regForm').addEventListener('submit', function() {
     const btn = document.getElementById('submitBtn');
