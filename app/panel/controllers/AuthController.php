@@ -19,8 +19,23 @@ class AuthController extends PanelController
         $oldInput = $_SESSION['login_old']   ?? [];
         unset($_SESSION['login_error'], $_SESSION['login_old']);
 
+        // PIN kilidinden gelen bilgilendirme (v20)
+        $info = null;
+        $pinFlag = (string) ($_GET['pin'] ?? '');
+        if ($error === null && $pinFlag === 'reset') {
+            $info = 'PIN sıfırlandı. Şifrenizle giriş yapın, ardından yeni PIN belirleyin.';
+        } elseif ($error === null && $pinFlag === 'cok') {
+            $error = 'PIN 5 kez hatalı girildiği için oturum kapatıldı. Şifrenizle yeniden giriş yapın.';
+        }
+
+        // Bot koruması: ilk hatalı girişten sonra basit matematik sorusu (v20)
+        $ip       = $_SERVER['REMOTE_ADDR'] ?? '';
+        $question = LoginGuard::challengeRequired($ip) ? LoginGuard::currentQuestion() : null;
+
         $this->view('auth/login', [
             'error'      => $error,
+            'info'       => $info,
+            'question'   => $question,
             'old'        => $oldInput,
             'csrf_field' => CSRF::field(),
             'base'       => defined('APP_BASE') ? APP_BASE : '',
@@ -47,25 +62,49 @@ class AuthController extends PanelController
             $this->redirect('/panel/giris');
         }
 
-        // 3. Auth denemesi
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '';
+
+        // 3. Bot koruması: hatalı girişten sonra matematik sorusu (şifre denenmeden önce)
+        if (LoginGuard::isBlocked($ip, $identifier)) {
+            $wait = (int) ceil(LoginGuard::retryAfter($ip, $identifier) / 60);
+            $_SESSION['login_error'] = "Çok fazla hatalı giriş yapıldı. Lütfen $wait dakika bekleyin.";
+            $this->redirect('/panel/giris');
+        }
+        if (LoginGuard::challengeRequired($ip, $identifier)) {
+            $answer = $_POST['bt_check'] ?? null;
+            if ($answer === null) {
+                // Form soruyu göstermemişti (ör. bu kullanıcı adında başka cihazdan hata var)
+                LoginGuard::markRequired();
+                $_SESSION['login_error'] = 'Güvenlik için lütfen aşağıdaki soruyu da cevaplayın.';
+                $_SESSION['login_old']   = ['identifier' => htmlspecialchars($identifier, ENT_QUOTES)];
+                $this->redirect('/panel/giris');
+            }
+            if (!LoginGuard::verifyAndConsume((string) $answer)) {
+                $_SESSION['login_error'] = 'Doğrulama sorusunun cevabı hatalı. Lütfen yeni soruyu cevaplayın.';
+                $_SESSION['login_old']   = ['identifier' => htmlspecialchars($identifier, ENT_QUOTES)];
+                $this->redirect('/panel/giris');
+            }
+        }
+
+        // 4. Auth denemesi
         $result = Auth::attempt($identifier, $password, $remember);
 
-        // 4. Rate limit
+        // 5. Rate limit
         if ($result === 'rate_limited') {
-            $wait = ceil(RateLimit::retryAfter($_SERVER['REMOTE_ADDR'] ?? '') / 60);
+            $wait = (int) ceil(LoginGuard::retryAfter($ip, $identifier) / 60);
             $_SESSION['login_error'] = "Çok fazla hatalı giriş yapıldı. Lütfen $wait dakika bekleyin.";
             $this->redirect('/panel/giris');
         }
 
-        // 5. Hatalı kimlik
+        // 6. Hatalı kimlik
         if ($result === false) {
-            $left = RateLimit::remaining($_SERVER['REMOTE_ADDR'] ?? '');
+            $left = LoginGuard::remaining($ip);
             $_SESSION['login_error'] = "TC/kullanıcı adı veya şifre hatalı. (Kalan deneme: $left)";
             $_SESSION['login_old']   = ['identifier' => htmlspecialchars($identifier, ENT_QUOTES)];
             $this->redirect('/panel/giris');
         }
 
-        // 6. Başarılı giriş
+        // 7. Başarılı giriş
         // Şifre değiştirme zorunluluğu var mı?
         if (!empty(Auth::user()['must_change_password'])) {
             $this->redirect('/panel/sifre-degistir');

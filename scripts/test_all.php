@@ -42,7 +42,10 @@ require_once APP_ROOT . '/core/BurslulukTerm.php';
 require_once APP_ROOT . '/app/models/BurslulukPublicModel.php';
 require_once APP_ROOT . '/core/BurslulukInternal.php';
 require_once APP_ROOT . '/core/TermRollover.php';
+require_once APP_ROOT . '/core/RateLimit.php';
+require_once APP_ROOT . '/core/LoginGuard.php';
 require_once APP_ROOT . '/core/Auth.php';
+require_once APP_ROOT . '/core/PinLock.php';
 require_once APP_ROOT . '/core/Router.php';
 require_once APP_ROOT . '/core/PanelController.php';
 require_once APP_ROOT . '/config/routes.php';
@@ -778,6 +781,7 @@ $runSection(7, 'JS Sözdizimi Kontrolü (Node)', function (): array {
         'assets/panel/js/panel.js',
         'assets/panel/js/pwa-install.js',
         'assets/panel/js/bursluluk-print.js',
+        'assets/panel/js/pin-lock.js',
     ];
 
     foreach ($jsFiles as $rel) {
@@ -1791,6 +1795,163 @@ $runSection(14, 'Roller, Yetkiler & Kullanıcılar (v14)', function (): array {
     }
 
     return ['errors' => $errors, 'note' => 'Kurucu birleşimi + özel rol ailesi + admin bypass + oturum güvenliği + migrasyonlar + menü birleşimi doğrulandı'];
+});
+
+// =========================================================================
+// 15. Aşama 1 Güvenlik & Mobil (v20) — bot koruması, PIN kilidi, mobil alt bar
+// =========================================================================
+$runSection(15, 'Bot Koruması, Masaüstü PIN Kilidi & Mobil Alt Bar (v20)', function (): array {
+    $errors = [];
+    $read = static fn(string $rel): string => (string) @file_get_contents(APP_ROOT . '/' . $rel);
+    require_once APP_ROOT . '/app/panel/controllers/PinController.php';
+
+    // 15.1 Matematik sorusu: üretim + doğrulama (DB gerektirmez)
+    for ($i = 0; $i < 200; $i++) {
+        $c = LoginGuard::newChallenge(1000);
+        if (!preg_match('/^(\d) ([+−]) (\d)$/u', $c['question'], $m)) {
+            $errors[] = 'LoginGuard::newChallenge biçimi hatalı: ' . $c['question'];
+            break;
+        }
+        $expected = $m[2] === '+' ? (int) $m[1] + (int) $m[3] : (int) $m[1] - (int) $m[3];
+        if ($expected !== $c['answer'] || $c['answer'] < 0 || $c['expires'] !== 1000 + LoginGuard::CHALLENGE_TTL) {
+            $errors[] = 'LoginGuard::newChallenge cevabı/süresi hatalı: ' . json_encode($c, JSON_UNESCAPED_UNICODE);
+            break;
+        }
+    }
+    $ch = ['question' => '4 + 3', 'answer' => 7, 'expires' => 2000];
+    if (!LoginGuard::checkAnswer($ch, '7', 1500) || !LoginGuard::checkAnswer($ch, ' 7 ', 1500)) {
+        $errors[] = 'LoginGuard::checkAnswer doğru cevabı kabul etmeli.';
+    }
+    if (LoginGuard::checkAnswer($ch, '8', 1500) || LoginGuard::checkAnswer($ch, '', 1500)
+        || LoginGuard::checkAnswer($ch, '7', 2001) || LoginGuard::checkAnswer(null, '7', 1500)
+        || LoginGuard::checkAnswer($ch, '7abc', 1500)) {
+        $errors[] = 'LoginGuard::checkAnswer yanlış/süresi dolmuş/boş cevabı reddetmeli.';
+    }
+    if (LoginGuard::identifierHash(' Ali ') !== LoginGuard::identifierHash('ali') || strlen(LoginGuard::identifierHash('x')) !== 64) {
+        $errors[] = 'LoginGuard::identifierHash küçük harf + kırpılmış SHA-256 olmalı.';
+    }
+
+    // 15.2 Giriş akışı: soru şifreden önce, sayaç DB'de
+    $authCtl = $read('app/panel/controllers/AuthController.php');
+    $posQ = strpos($authCtl, 'LoginGuard::challengeRequired($ip, $identifier)');
+    $posA = strpos($authCtl, 'Auth::attempt(');
+    if ($posQ === false || $posA === false || $posQ > $posA || !str_contains($authCtl, 'verifyAndConsume')) {
+        $errors[] = 'AuthController::login: matematik sorusu şifre denemesinden ÖNCE doğrulanmalı.';
+    }
+    $authSrc = $read('core/Auth.php');
+    foreach (['LoginGuard::isBlocked', 'LoginGuard::recordFail', 'LoginGuard::clear', 'PinLock::onPasswordLogin', 'PinLock::onCookieLogin'] as $needle) {
+        if (!str_contains($authSrc, $needle)) {
+            $errors[] = "core/Auth.php içinde {$needle} çağrısı eksik.";
+        }
+    }
+    $login = $read('app/panel/views/auth/login.php');
+    foreach (['name="bt_check"', 'name="bt_touch"', '$question', '$info'] as $needle) {
+        if (!str_contains($login, $needle)) {
+            $errors[] = "auth/login.php içinde {$needle} eksik.";
+        }
+    }
+
+    // 15.3 PIN yardımcıları
+    if (!PinLock::isMobileUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148')
+        || !PinLock::isMobileUserAgent('Mozilla/5.0 (Linux; Android 14; SM-S911B) Mobile Safari/537.36')
+        || PinLock::isMobileUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36')) {
+        $errors[] = 'PinLock::isMobileUserAgent telefon/masaüstü ayrımı hatalı.';
+    }
+    if (PinLock::isDesktop('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15', true)
+        || !PinLock::isDesktop('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15', false)) {
+        $errors[] = 'PinLock::isDesktop dokunmatik bildirimini (iPad masaüstü UA) dikkate almalı.';
+    }
+    foreach (['1234' => false, '12345' => false, '9081' => true, '908172' => true, '1111' => false, 'abcd' => false, '123' => false, '1234567' => false] as $pin => $valid) {
+        $ok = PinLock::isValidPinFormat((string) $pin) && !PinLock::isWeakPin((string) $pin);
+        if ($ok !== $valid) {
+            $errors[] = "PIN kontrolü hatalı: '{$pin}' " . ($valid ? 'kabul edilmeli' : 'reddedilmeli');
+        }
+    }
+    if (PinLock::isValidPinFormat('1111') !== true || PinLock::isWeakPin('1111') !== true) {
+        $errors[] = 'PinLock: 1111 biçimce geçerli ama zayıf sayılmalı.';
+    }
+    foreach (['/panel/muhasebe', '/panel/sozlesme/5', '/panel/sozlesmeler', '/panel/taksitler', '/panel/taksit/7/guncelle', '/panel/odeme/kaydet',
+              '/panel/makbuz/3', '/panel/giderler', '/panel/maaslar', '/panel/maas/2/ode', '/panel/raporlar',
+              '/panel/kurucu/gelir-gider', '/panel/admin/gider-kategorileri'] as $fp) {
+        if (!PinLock::isFinancePath($fp)) {
+            $errors[] = "PinLock::isFinancePath finans yolunu tanımalı: {$fp}";
+        }
+    }
+    foreach (['/panel/ogrenciler', '/panel/muhasebeci', '/panel/profil', '/panel/kurucu', '/panel/giris'] as $np) {
+        if (PinLock::isFinancePath($np)) {
+            $errors[] = "PinLock::isFinancePath finans dışı yolu yakalamamalı: {$np}";
+        }
+    }
+    if (PinLock::isStaffPortal(Portal::OGRENCI) || PinLock::isStaffPortal(Portal::VELI)
+        || !PinLock::isStaffPortal(Portal::IDARECI) || !PinLock::isStaffPortal(Portal::OGRETMEN) || !PinLock::isStaffPortal(Portal::SUPER_ADMIN)) {
+        $errors[] = 'PinLock::isStaffPortal yalnızca öğrenci/veli dışını personel saymalı.';
+    }
+    foreach (['/panel/cikis', '/panel/kilit', '/panel/kilit/ac', '/panel/pin-belirle', '/panel/sifre-degistir'] as $op) {
+        if (!PinLock::isOpenPath($op)) {
+            $errors[] = "Kilitliyken açık kalmalı: {$op}";
+        }
+    }
+    if (PinLock::isOpenPath('/panel/muhasebe')) {
+        $errors[] = 'Kilitliyken finans açık kalmamalı.';
+    }
+    if (PinLock::CLIENT_IDLE_SECONDS !== 300 || PinLock::SERVER_IDLE_SECONDS <= PinLock::CLIENT_IDLE_SECONDS || PinLock::MAX_FAILS !== 5) {
+        $errors[] = 'PIN süreleri: istemci 5 dk, sunucu biraz daha uzun, 5 hatalı deneme olmalı.';
+    }
+
+    // 15.4 Rotalar, middleware, migrasyon, profil
+    $routes = $read('config/routes.php');
+    foreach (["'/panel/kilit'", "'/panel/kilit/ac'", "'/panel/kilit/kilitle'", "'/panel/kilit/nabiz'", "'/panel/kilit/unuttum'", "'/panel/pin-belirle'", "'/panel/profil/pin'"] as $r) {
+        if (!str_contains($routes, $r)) {
+            $errors[] = "routes.php içinde {$r} rotası eksik.";
+        }
+    }
+    if (!str_contains($read('middleware/AuthMiddleware.php'), 'PinLock::guard()')) {
+        $errors[] = 'AuthMiddleware PinLock::guard() çağırmalı.';
+    }
+    $idx = $read('panel/index.php');
+    foreach (['core/LoginGuard.php', 'core/PinLock.php'] as $f) {
+        if (!str_contains($idx, $f)) {
+            $errors[] = "panel/index.php {$f} dosyasını yüklemeli.";
+        }
+    }
+    $sa = $read('app/panel/controllers/SuperAdminController.php');
+    foreach (["'security_login_pin'", 'applySecurityLoginPinMigration', 'login_attempts', 'pin_hash', 'pin_set_at'] as $needle) {
+        if (!str_contains($sa, $needle)) {
+            $errors[] = "SuperAdminController: security_login_pin migrasyonu eksik ({$needle}).";
+        }
+    }
+    if (!str_contains($read('app/panel/views/profile/index.php'), '/panel/profil/pin')) {
+        $errors[] = 'Profil sayfasında PIN değiştirme formu eksik.';
+    }
+    if (!str_contains($read('app/panel/views/auth/pin.php'), '/panel/kilit/unuttum')) {
+        $errors[] = "PIN ekranında 'PIN'imi unuttum' formu eksik.";
+    }
+    if (PinController::pinError('9081', '9081') !== null || PinController::pinError('9081', '9082') === null || PinController::pinError('1234', '1234') === null) {
+        $errors[] = 'PinController::pinError doğrulaması hatalı.';
+    }
+
+    // 15.5 Mobil alt bar: sol menü butonu + çentik payları
+    $layout = $read('app/panel/views/layouts/main.php');
+    $navPos = strpos($layout, 'class="bottom-nav"');
+    $menuPos = strpos($layout, 'id="bnMenuBtn"');
+    if ($navPos === false || $menuPos === false || $menuPos < $navPos || !str_contains($layout, 'array_slice($bottomNav, 0, 4)')) {
+        $errors[] = 'Mobil alt bar: en solda menü butonu (bnMenuBtn) + en fazla 4 kısayol olmalı.';
+    }
+    if (!str_contains($layout, 'PinLock::overlayActive()') || !str_contains($layout, 'pin-lock.js')) {
+        $errors[] = 'Ana şablon PIN kilit katmanını yalnızca PinLock::overlayActive() iken yüklemeli.';
+    }
+    $js = $read('assets/panel/js/panel.js');
+    if (!str_contains($js, 'bnMenuBtn') || !str_contains($js, 'aria-expanded')) {
+        $errors[] = 'panel.js alt bar menü butonunu sidebar açma/kapamaya bağlamalı.';
+    }
+    $css = $read('assets/panel/css/panel.css');
+    foreach (['env(safe-area-inset-top', '.bn-menu', '.pin-overlay'] as $needle) {
+        if (!str_contains($css, $needle)) {
+            $errors[] = "panel.css içinde {$needle} eksik.";
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'Matematik sorusu, DB sayaç, PIN kuralları, finans koruması, rotalar, migrasyon ve mobil alt bar doğrulandı'];
 });
 
 // =========================================================================

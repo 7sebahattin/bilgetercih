@@ -48,6 +48,11 @@ class RateLimit
         self::clear($ip);
     }
 
+    public static function maxAttempts(): int
+    {
+        return self::MAX_ATTEMPTS;
+    }
+
     /** Kalan deneme sayısı */
     public static function remaining(string $ip): int
     {

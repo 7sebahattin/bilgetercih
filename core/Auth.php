@@ -50,7 +50,7 @@ class Auth
     {
         $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
 
-        if (RateLimit::isBlocked($ip)) {
+        if (LoginGuard::isBlocked($ip, $identifier)) {
             return 'rate_limited';
         }
 
@@ -68,7 +68,7 @@ class Auth
 
         if (!$user || !password_verify($password, $user['password_hash'])) {
             AuditService::log('LOGIN_FAILED', 'auth', mb_substr($identifier, 0, 100));
-            RateLimit::recordFail($ip);
+            LoginGuard::recordFail($ip, $identifier);
             return false;
         }
 
@@ -88,7 +88,10 @@ class Auth
            ->execute([$user['id']]);
 
         AuditService::log('LOGIN', 'auth', $user['role_name'], (int) $user['id']);
-        RateLimit::clearFails($ip);
+        LoginGuard::clear($ip, $identifier);
+
+        // PIN kilidi: cihaz sınıfı şifreyle girişte bir kez belirlenir (v20)
+        PinLock::onPasswordLogin($user);
 
         return true;
     }
@@ -619,6 +622,7 @@ class Auth
             session_regenerate_id(true);
             $_SESSION['auth'] = self::buildSessionAuth($db, $row);
             self::touchAuthSession((int) $row['id']);
+            PinLock::onCookieLogin($row);
 
             $db->prepare("UPDATE user_sessions SET last_used_at = NOW() WHERE session_token = ?")
                ->execute([$token]);

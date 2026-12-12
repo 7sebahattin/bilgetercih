@@ -127,6 +127,16 @@ input, select, textarea { font-family: var(--font); }
 @media (max-width: 1023px) {
   .sidebar {
     transform: translateX(-100%);
+    /* iPhone: çentik/saat alanı ve ana ekran çubuğu altında içerik kalmasın */
+    padding-top:    env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-left:   env(safe-area-inset-left, 0px);
+    width: calc(var(--sb-width) + env(safe-area-inset-left, 0px));
+    max-width: 86vw;
+  }
+  /* iOS Safari'de 100vh alt araç çubuğunun arkasına taşar; dvh görünen alanı verir */
+  @supports (height: 100dvh) {
+    .sidebar { height: 100dvh; }
   }
   .sidebar.open {
     transform: translateX(0);
@@ -671,6 +681,23 @@ input, select, textarea { font-family: var(--font); }
   padding:     0 1.25rem;
   gap:         .75rem;
 }
+/* iPhone (black-translucent + viewport-fit=cover): üst bar saat/çentik alanının altına iner */
+@media (max-width: 1023px) {
+  .topbar {
+    height:        calc(var(--tb-height) + env(safe-area-inset-top, 0px));
+    padding-top:   env(safe-area-inset-top, 0px);
+    padding-left:  max(1rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
+  }
+  .topbar-hamburger {
+    min-width:  44px;
+    min-height: 44px;
+    display:    flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: -.5rem;
+  }
+}
 .topbar-hamburger {
   background: none;
   border:     none;
@@ -816,6 +843,22 @@ input, select, textarea { font-family: var(--font); }
   padding-bottom: env(safe-area-inset-bottom);
 }
 @media (max-width: 1023px) { .bottom-nav { display: flex; } }
+.bottom-nav {
+  padding-left:  max(.5rem, env(safe-area-inset-left, 0px));
+  padding-right: max(.5rem, env(safe-area-inset-right, 0px));
+  box-shadow: 0 -2px 12px rgba(15,23,42,.06);
+}
+button.bn-item {
+  background: none;
+  border:     none;
+  font-family: var(--font);
+  -webkit-tap-highlight-color: transparent;
+}
+.bn-item { min-height: 44px; touch-action: manipulation; }
+.bn-menu { color: var(--text-secondary); }
+.bn-menu[aria-expanded="true"] { color: var(--primary); }
+.bn-menu[aria-expanded="true"] svg { stroke: var(--primary); }
+.bn-menu:focus-visible, .bn-item:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
 
 .bn-item {
   flex:            1;
@@ -1938,3 +1981,64 @@ textarea.form-control { resize: vertical; min-height: 100px; }
   .ns-resize-handle { display: none; }
 }
 
+
+/* ── Masaüstü PIN kilidi (v20) ─────────────────────────────── */
+.pin-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(15, 23, 42, .97);
+}
+.pin-overlay[hidden] { display: none; }
+html.pin-locked, html.pin-locked body { overflow: hidden; }
+.pin-overlay-card {
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, .35);
+  width: 100%;
+  max-width: 360px;
+  padding: 2rem 1.75rem;
+  text-align: center;
+  color: #1f2937;
+}
+.pin-overlay-card h2 { font-size: 1.2rem; margin: 0 0 .35rem; }
+.pin-overlay-card p { font-size: .875rem; color: #6b7280; margin: 0 0 1.1rem; line-height: 1.45; }
+.pin-overlay-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: #eff6ff;
+  color: #2563eb;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: .7rem;
+}
+.pin-overlay-input {
+  width: 100%;
+  padding: .75rem;
+  font-size: 1.45rem;
+  letter-spacing: .5em;
+  text-align: center;
+  border: 1.5px solid #e5e7eb;
+  border-radius: 10px;
+  background: #f9fafb;
+  outline: none;
+  margin-bottom: .5rem;
+}
+.pin-overlay-input:focus { border-color: #2563eb; background: #fff; box-shadow: 0 0 0 3px rgba(37, 99, 235, .15); }
+.pin-overlay-error { min-height: 1.2rem; font-size: .8125rem; color: #b91c1c; margin-bottom: .6rem; }
+.pin-overlay-links {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 1.1rem;
+  padding-top: .9rem;
+  border-top: 1px solid #e5e7eb;
+  font-size: .8125rem;
+}
+.pin-overlay-links a { color: #2563eb; text-decoration: none; }
+.pin-overlay-links a:hover { text-decoration: underline; }

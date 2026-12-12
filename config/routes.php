@@ -331,6 +331,15 @@ Router::post('/panel/profil/foto',              'ProfileController@updatePhoto',
 Router::post('/panel/profil/foto-sil',          'ProfileController@deletePhoto',     ['auth']);
 Router::get( '/panel/sifre-degistir',           'ProfileController@forcedChange',       ['auth']);
 Router::post('/panel/sifre-degistir',           'ProfileController@forcedChangeSubmit', ['auth']);
+// Masaüstü PIN kilidi (personel; v20)
+Router::get( '/panel/kilit',                    'PinController@lockScreen',         ['auth']);
+Router::post('/panel/kilit/ac',                 'PinController@unlock',             ['auth']);
+Router::post('/panel/kilit/kilitle',            'PinController@lockNow',            ['auth']);
+Router::post('/panel/kilit/nabiz',              'PinController@heartbeat',          ['auth']);
+Router::post('/panel/kilit/unuttum',            'PinController@forgot',             ['auth']);
+Router::get( '/panel/pin-belirle',              'PinController@setupForm',          ['auth']);
+Router::post('/panel/pin-belirle',              'PinController@setup',              ['auth']);
+Router::post('/panel/profil/pin',               'PinController@change',             ['auth']);
 // Web Sitesi İçerik Yönetimi
 Router::get( '/panel/website',                  'WebsiteController@index',          ['auth', 'role:admin,yonetici']);
 Router::post('/panel/website/ekle',             'WebsiteController@store',          ['auth', 'role:admin,yonetici']);

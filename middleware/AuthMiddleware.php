@@ -45,5 +45,8 @@ class AuthMiddleware
                 exit;
             }
         }
+
+        // Masaüstü PIN kilidi (personel; v20): PIN belirleme, boşta kilit, finans PIN'i
+        PinLock::guard();
     }
 }

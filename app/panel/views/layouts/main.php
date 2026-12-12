@@ -421,8 +421,18 @@ $base = defined('APP_BASE') ? APP_BASE : '';
 </div><!-- /panel-wrapper -->
 
 <!-- ── BOTTOM NAV (mobile) ────────────────────────────────────── -->
-<nav class="bottom-nav">
-    <?php foreach ($bottomNav as $bnItem):
+<nav class="bottom-nav" aria-label="Mobil alt menü">
+    <!-- Sol: Menü (3 çizgi) — sol sidebar'ı açar/kapatır -->
+    <button type="button" class="bn-item bn-menu" id="bnMenuBtn"
+            aria-label="Menüyü aç" aria-controls="sidebar" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="4" y1="6"  x2="20" y2="6"/>
+            <line x1="4" y1="12" x2="20" y2="12"/>
+            <line x1="4" y1="18" x2="20" y2="18"/>
+        </svg>
+        <span>Menü</span>
+    </button>
+    <?php foreach (array_slice($bottomNav, 0, 4) as $bnItem):
         $bnUrl    = $base . $bnItem['url'];
         $isExact  = ($bnItem['icon'] === 'dashboard') || !empty($bnItem['exact']);
         if ($isExact) {
@@ -552,6 +562,33 @@ function btAccordion(titleEl, secId) {
     }
 }
 </script>
+
+<?php if (PinLock::overlayActive()): ?>
+<!-- Masaüstü PIN kilidi (v20): 5 dk boşta kalınca panel kilitlenir -->
+<div class="pin-overlay" id="pinOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="pinOverlayTitle">
+    <div class="pin-overlay-card">
+        <div class="pin-overlay-icon" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        </div>
+        <h2 id="pinOverlayTitle">Panel Kilitli</h2>
+        <p>5 dakika boşta kaldığınız için panel kilitlendi. Devam etmek için PIN'inizi girin.</p>
+        <form id="pinOverlayForm" autocomplete="off">
+            <input type="password" id="pinOverlayInput" class="pin-overlay-input" inputmode="numeric"
+                   pattern="[0-9]{4,6}" minlength="4" maxlength="6" aria-label="PIN" autocomplete="off" required>
+            <div class="pin-overlay-error" id="pinOverlayError" role="alert"></div>
+            <button type="submit" class="btn btn-primary" style="width:100%">Kilidi Aç</button>
+        </form>
+        <div class="pin-overlay-links">
+            <a href="<?= $base ?>/panel/kilit">PIN'imi unuttum</a>
+            <a href="<?= $base ?>/panel/cikis">Çıkış yap</a>
+        </div>
+    </div>
+</div>
+<script src="<?= $base ?>/assets/panel/js/pin-lock.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/pin-lock.js') ?>"
+        data-base="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>"
+        data-idle="<?= (int) PinLock::CLIENT_IDLE_SECONDS ?>"
+        data-locked="<?= PinLock::isLocked() ? '1' : '0' ?>"></script>
+<?php endif; ?>
 
 <!-- Sayfa özel JS varsa -->
 <?php if (!empty($extra_js)): echo $extra_js; endif; ?>

@@ -100,6 +100,20 @@
             gap: .5rem;
         }
         .alert svg { flex-shrink: 0; margin-top: .1rem; }
+        .alert-info { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+
+        /* ── Doğrulama sorusu (v20) ───────────────────────── */
+        .check-box {
+            background: #fffbeb;
+            border: 1px solid #fde68a;
+            border-radius: 8px;
+            padding: .75rem .875rem;
+            margin-bottom: 1.25rem;
+        }
+        .check-box label { color: #92400e; margin-bottom: .5rem; }
+        .check-row { display: flex; align-items: center; gap: .75rem; }
+        .check-q { font-size: 1.125rem; font-weight: 700; color: var(--gray-800); white-space: nowrap; }
+        .check-row input[type="text"] { padding-left: .875rem; max-width: 7rem; text-align: center; font-weight: 600; }
 
         /* ── Form ─────────────────────────────────────────── */
         .form-group {
@@ -258,9 +272,16 @@
     </div>
     <?php endif; ?>
 
+    <?php if (!empty($info)): ?>
+    <div class="alert alert-info" role="status">
+        <?= htmlspecialchars($info, ENT_QUOTES, 'UTF-8') ?>
+    </div>
+    <?php endif; ?>
+
     <!-- Giriş formu -->
     <form method="POST" action="<?= ($base ?? '') ?>/panel/giris" id="loginForm" novalidate>
         <?= $csrf_field ?>
+        <input type="hidden" name="bt_touch" id="btTouch" value="0">
 
         <div class="form-group">
             <label for="identifier">TC Kimlik No / Kullanıcı Adı</label>
@@ -305,6 +326,17 @@
                 </button>
             </div>
         </div>
+
+        <?php if (!empty($question)): ?>
+        <div class="check-box">
+            <label for="btCheck">Güvenlik sorusu: işlemin sonucunu yazın</label>
+            <div class="check-row">
+                <span class="check-q"><?= htmlspecialchars($question, ENT_QUOTES, 'UTF-8') ?> =</span>
+                <input type="text" id="btCheck" name="bt_check" inputmode="numeric" pattern="[0-9]*"
+                       maxlength="3" autocomplete="off" required aria-label="Sorunun cevabı">
+            </div>
+        </div>
+        <?php endif; ?>
 
         <div class="form-options">
             <label class="checkbox-wrap">
@@ -351,6 +383,12 @@ document.getElementById('togglePass').addEventListener('click', function () {
     input.type = isPass ? 'text' : 'password';
     this.style.color = isPass ? 'var(--primary)' : 'var(--gray-400)';
 });
+
+// Dokunmatik cihaz bilgisi (PIN kilidi yalnızca masaüstünde çalışır)
+try {
+    var coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    document.getElementById('btTouch').value = (coarse && (navigator.maxTouchPoints || 0) > 0) ? '1' : '0';
+} catch (e) {}
 
 // Form submit: buton disabled + spinner
 document.getElementById('loginForm').addEventListener('submit', function () {

@@ -7,7 +7,13 @@
 const sidebar    = document.getElementById('sidebar');
 const overlay    = document.getElementById('sbOverlay');
 const hamburger  = document.getElementById('hamburgerBtn');
+const bnMenuBtn  = document.getElementById('bnMenuBtn');
 const DESKTOP_BREAKPOINT = 1024;
+
+function syncMenuButtons(isOpen) {
+  bnMenuBtn?.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+  bnMenuBtn?.setAttribute('aria-label', isOpen ? 'Menüyü kapat' : 'Menüyü aç');
+}
 
 function isDesktop() {
   return window.innerWidth >= DESKTOP_BREAKPOINT;
@@ -17,12 +23,14 @@ function openSidebar() {
   sidebar?.classList.add('open');
   overlay?.classList.add('visible');
   document.body.style.overflow = 'hidden';
+  syncMenuButtons(true);
 }
 
 function closeSidebar() {
   sidebar?.classList.remove('open');
   overlay?.classList.remove('visible');
   syncModalBodyOverflow();
+  syncMenuButtons(false);
 }
 
 function toggleCollapse() {
@@ -44,7 +52,18 @@ hamburger?.addEventListener('click', () => {
   }
 });
 
+// Mobil alt bar: soldaki "Menü" butonu sol menüyü açar/kapatır
+bnMenuBtn?.addEventListener('click', e => {
+  e.preventDefault();
+  sidebar?.classList.contains('open') ? closeSidebar() : openSidebar();
+});
+
 overlay?.addEventListener('click', closeSidebar);
+
+// Menüde bir bağlantıya dokununca (mobil) menüyü kapat
+sidebar?.addEventListener('click', e => {
+  if (!isDesktop() && e.target.closest('a.nav-item')) closeSidebar();
+});
 
 // Escape tuşu sidebar'ı kapat
 document.addEventListener('keydown', e => {

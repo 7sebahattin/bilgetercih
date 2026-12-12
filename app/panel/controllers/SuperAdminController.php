@@ -498,7 +498,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -523,6 +523,7 @@ class SuperAdminController extends PanelController
                 'auth_hardening'         => $this->applyAuthHardeningMigration($db),
                 'merge_ortak_kurucu'     => $this->applyMergeOrtakKurucuMigration($db),
                 'clear_user_exceptions'  => $this->applyClearUserExceptionsMigration($db),
+                'security_login_pin'     => $this->applySecurityLoginPinMigration($db),
             };
 
             $this->audit('MIGRATION_RUN', 'super_admin', $cardKey, null, null, [
@@ -1328,6 +1329,21 @@ class SuperAdminController extends PanelController
                 $exUsers = (int) ($row['u'] ?? 0);
             } catch (\Throwable $e) { /* okunamadı */ }
         }
+        // security_login_pin (v20)
+        $secPinMissing = [];
+        if (!$this->tableExists($db, 'login_attempts')) {
+            $secPinMissing[] = 'login_attempts tablosu';
+        }
+        foreach (['pin_hash', 'pin_set_at'] as $pinCol) {
+            if (!$this->columnExists($db, 'users', $pinCol)) {
+                $secPinMissing[] = 'users.' . $pinCol;
+            }
+        }
+        $secPinApplied = empty($secPinMissing);
+        $secPinDetail  = $secPinApplied
+            ? 'Bot koruması ve PIN yapıları hazır.'
+            : 'Eksik: ' . implode(', ', $secPinMissing) . '. (Çalıştırılana kadar eski giriş sınırı kullanılır, PIN kilidi kapalı.)';
+
         $exApplied = ($exTotal === 0);
         $exDetail  = $exApplied
             ? 'Kullanıcıya özel istisna yok; tüm kullanıcılar yalnızca rollerindeki yetkileri kullanıyor.'
@@ -1432,7 +1448,43 @@ class SuperAdminController extends PanelController
                 'applied'     => $exApplied,
                 'detail'      => $exDetail,
             ],
+            [
+                'key'         => 'security_login_pin',
+                'title'       => 'Giriş Bot Koruması & Masaüstü PIN Kilidi (v20)',
+                'description' => 'login_attempts tablosunu (hatalı giriş sayacı: IP ve kullanıcı adı, 15 dk pencere) ve users.pin_hash / users.pin_set_at kolonlarını ekler. Çalıştırıldıktan sonra masaüstünde personel ilk girişte PIN belirler; panel 5 dk boşta kalınca kilitlenir, finans ekranları PIN ister. Öğrenci/veli ve telefon/tablet etkilenmez. Tekrar çalıştırılabilir.',
+                'applied'     => $secPinApplied,
+                'detail'      => $secPinDetail,
+            ],
         ];
+    }
+
+    /** Giriş bot koruması + masaüstü PIN kilidi yapıları (idempotent). */
+    private function applySecurityLoginPinMigration(PDO $db): string
+    {
+        $actions = [];
+
+        $db->exec("
+            CREATE TABLE IF NOT EXISTS login_attempts (
+                id              INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                ip_address      VARCHAR(64) NOT NULL,
+                identifier_hash CHAR(64) NOT NULL,
+                attempted_at    DATETIME NOT NULL,
+                KEY idx_login_attempts_ip (ip_address, attempted_at),
+                KEY idx_login_attempts_identifier (identifier_hash, attempted_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        ");
+        $actions[] = 'login_attempts tablosu hazır';
+
+        if (!$this->columnExists($db, 'users', 'pin_hash')) {
+            $db->exec("ALTER TABLE users ADD COLUMN pin_hash VARCHAR(255) NULL DEFAULT NULL");
+            $actions[] = 'users.pin_hash eklendi';
+        }
+        if (!$this->columnExists($db, 'users', 'pin_set_at')) {
+            $db->exec("ALTER TABLE users ADD COLUMN pin_set_at DATETIME NULL DEFAULT NULL");
+            $actions[] = 'users.pin_set_at eklendi';
+        }
+
+        return implode(', ', $actions) . '.';
     }
 
     private function applyClearUserExceptionsMigration(PDO $db): string

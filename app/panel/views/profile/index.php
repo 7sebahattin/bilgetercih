@@ -110,6 +110,46 @@ $initials  = strtoupper(mb_substr($profile['first_name'] ?? '?', 0, 1) . mb_subs
 
 </div>
 
+<?php if (PinLock::schemaReady() && PinLock::isStaffPortal(Auth::portal()) && !Auth::isImpersonating()): ?>
+<!-- Masaüstü PIN (v20) -->
+<div class="card mt-4">
+    <div class="card-header"><h3 class="card-title">Masaüstü PIN</h3></div>
+    <div class="card-body">
+        <p class="text-sm text-muted mb-3">
+            Bilgisayarda panel 5 dakika boşta kalınca kilitlenir ve finans ekranları bu PIN ile açılır.
+            Telefon ve tablette PIN sorulmaz.
+            <?php if (!empty($profile['pin_set_at'])): ?>
+                Son değişiklik: <?= date('d.m.Y H:i', strtotime($profile['pin_set_at'])) ?>.
+            <?php else: ?>
+                Henüz PIN belirlenmedi.
+            <?php endif; ?>
+        </p>
+        <form method="POST" action="<?= $base ?>/panel/profil/pin" autocomplete="off">
+            <?= CSRF::field() ?>
+            <div class="form-row cols-3">
+                <div class="form-group mb-3">
+                    <label class="form-label">Mevcut Şifre <span class="req">*</span></label>
+                    <input type="password" name="current_password" class="form-control" required autocomplete="current-password">
+                </div>
+                <div class="form-group mb-3">
+                    <label class="form-label">Yeni PIN (4-6 rakam) <span class="req">*</span></label>
+                    <input type="password" name="pin" class="form-control" required inputmode="numeric"
+                           pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="new-password">
+                </div>
+                <div class="form-group mb-3">
+                    <label class="form-label">Yeni PIN (Tekrar) <span class="req">*</span></label>
+                    <input type="password" name="pin_confirm" class="form-control" required inputmode="numeric"
+                           pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="new-password">
+                </div>
+            </div>
+            <div class="d-flex justify-end">
+                <button type="submit" class="btn btn-primary">PIN'i Kaydet</button>
+            </div>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
+
 <!-- Hesap Bilgisi -->
 <div class="card mt-4">
     <div class="card-header"><h3 class="card-title">Hesap Bilgisi</h3></div>
