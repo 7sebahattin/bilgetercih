@@ -318,6 +318,8 @@
   const voidBtn = q('[data-share-void]');
   const voidedNote = q('[data-share-voided]');
   let voided = false;
+  // Bilgisayarda «Paylaş»tan sonra pencerede kalan hatırlatma (WhatsApp sekmesinde toast görünmez)
+  const nextNote = q('[data-share-next]');
   const setRowActions = (src) => {
     const ds = (src && src.dataset) || {};
     voided = ds.voided === '1';
@@ -370,6 +372,7 @@
       const nativeOk = isMobile && navigator.canShare && navigator.canShare({ files: [current.file] });
       q('[data-share-steps-mobile]').hidden = !nativeOk;
       q('[data-share-steps-desktop]').hidden = !!nativeOk;
+      if (nextNote) nextNote.hidden = true;
       setStep('ready');
     } catch (err) {
       setStep('error', err.message || 'Makbuz hazırlanamadı.');
@@ -433,15 +436,17 @@
       } catch (e) { /* kullanıcı vazgeçti */ }
       return;
     }
-    // Bilgisayar: resmi panoya al, WhatsApp Web'de sohbeti mesajla aç
+    // Bilgisayar: WhatsApp Web bir sitenin dosya eklemesine izin vermez. Resim panoya alınır, sohbet mesaj
+    // kutuda yazılı açılır; Ctrl+V resmi ekler ve WhatsApp kutudaki mesajı resmin açıklaması yapar (tek mesaj).
     const copied = await copyImage();
     if (!copied) downloadImage();
     const opened = openWhatsApp();
     log(isMobile ? 'whatsapp' : 'whatsapp_web');
+    if (nextNote) nextNote.hidden = !(opened && copied);
     if (!opened) {
       toast('Tarayıcı yeni sekmeyi engelledi. Bu site için açılır pencerelere izin verip tekrar deneyin.', 'error');
     } else if (copied) {
-      toast('Makbuz resmi kopyalandı. WhatsApp sohbetinde Ctrl+V ile yapıştırıp gönderin.', 'success');
+      toast('Makbuz resmi kopyalandı. WhatsApp sohbetinde Enter\'a basmadan Ctrl+V ile yapıştırın; mesaj resmin altına geçer.', 'success');
     } else {
       toast('Makbuz resmi indirildi. İndirilenlerden WhatsApp sohbetine sürükleyip gönderin.', 'info');
     }

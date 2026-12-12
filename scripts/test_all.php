@@ -3767,6 +3767,22 @@ $runSection(28, 'Tutar Kutuları «10.000,00», Tıklanabilir Ödeme Satırları
     if ($ftp === false || $vp === false || $pp === false || $sp === false || !($vp < $pp && $pp < $sp)) {
         $errors[] = 'Makbuz penceresinde sıra: Ödemeyi iptal et · Makbuz yazdır · Paylaş olmalı.';
     }
+    // v41: Kapat düğmesi yok (sağ üstteki ×); sağda Makbuz yazdır · Resmi kopyala · Paylaş, hepsi simgeli
+    $footer = $ftp === false ? '' : substr($modal, $ftp, (int) strpos($modal, '</div>', $ftp) - $ftp);
+    if (str_contains($footer, 'data-modal-close')) $errors[] = 'Makbuz penceresinin altında Kapat düğmesi olmamalı.';
+    $cp = strpos($footer, 'data-share-copy');
+    $sp2 = strpos($footer, 'data-share-send');
+    $pp2 = strpos($footer, 'data-share-print');
+    $spc = strpos($footer, 'fin-share-spacer');
+    if ($cp === false || $sp2 === false || $pp2 === false || $spc === false || !($spc < $pp2 && $pp2 < $cp && $cp < $sp2)) {
+        $errors[] = 'Makbuz penceresinde sağdaki sıra: Makbuz yazdır · Resmi kopyala · Paylaş olmalı.';
+    }
+    if (!preg_match('/data-share-copy[^>]*>\s*<svg/', $footer) || !preg_match('/data-share-send[^>]*>\s*<svg/', $footer)) {
+        $errors[] = 'Resmi kopyala ve Paylaş simgeli olmalı.';
+    }
+    if (!str_contains($modal, 'data-share-next') || !str_contains((string) file_get_contents(APP_ROOT . '/assets/panel/js/finance-payments.js'), "nextNote.hidden = !(opened && copied)")) {
+        $errors[] = 'Bilgisayarda Paylaş sonrası Ctrl+V hatırlatması pencerede görünmeli.';
+    }
     if (!str_contains($modal, '<span>Ödemeyi iptal et</span>') || !str_contains($modal, 'max-width:740px')) {
         $errors[] = 'İptal düğmesi «Ödemeyi iptal et» adını almalı, pencere 740px olmalı.';
     }

@@ -263,7 +263,8 @@ $accountOptions = static function (array $accounts) use ($h): string {
 
 <!-- WHATSAPP'TA MAKBUZ RESMİ (elle gönderim; sunucu mesaj göndermez, resim saklanmaz)
      Mobil: «Paylaş» telefonun paylaş menüsünü açar (resim + mesaj birlikte).
-     Bilgisayar: «Paylaş» resmi panoya kopyalar ve WhatsApp Web'de veli sohbetini mesajla açar; Ctrl+V ile resim eklenir. -->
+     Bilgisayar: «Paylaş» resmi panoya kopyalar ve WhatsApp Web'de veli sohbetini mesajla açar; Ctrl+V ile resim eklenir, mesaj açıklama olur.
+     v41: Kapat düğmesi yok (sağ üstteki ×); sıra: Ödemeyi iptal et (sol) · Makbuz yazdır · Resmi kopyala · Paylaş. -->
 <div id="finShareModal" class="modal-backdrop">
     <div class="modal" style="max-width:740px">
         <div class="modal-header">
@@ -277,9 +278,10 @@ $accountOptions = static function (array $accounts) use ($h): string {
             <div data-share-ready hidden>
                 <img alt="Makbuz resmi" class="fin-share-img" data-share-img>
                 <ol class="fin-share-steps text-sm" data-share-steps-desktop>
-                    <li>«Paylaş»a basın: makbuz resmi kopyalanır ve WhatsApp Web'de veliyle sohbet, mesaj yazılı olarak açılır.</li>
-                    <li>Sohbette <strong>Ctrl+V</strong> ile resmi yapıştırın ve gönderin. Mesaj metni resmin altına açıklama olarak eklenir.</li>
+                    <li>«Paylaş»a basın: makbuz resmi kopyalanır ve WhatsApp Web'de veliyle sohbet, mesaj kutuya yazılmış olarak açılır.</li>
+                    <li>Sohbette <strong>Enter'a basmadan</strong> önce <strong>Ctrl+V</strong> ile resmi yapıştırın: mesaj resmin altına açıklama olarak geçer. Sonra gönderin.</li>
                 </ol>
+                <p class="fin-share-next" data-share-next hidden>Resim kopyalandı. WhatsApp sekmesinde sohbet açılınca <strong>Enter'a basmayın</strong>; <strong>Ctrl+V</strong> ile resmi yapıştırın, mesaj resmin altına geçer, sonra gönderin.</p>
                 <ol class="fin-share-steps text-sm" data-share-steps-mobile hidden>
                     <li>«Paylaş»a basın ve listeden WhatsApp'ı seçin.</li>
                     <li>Veliyi seçip gönderin; resim ve mesaj birlikte gider.</li>
@@ -295,14 +297,19 @@ $accountOptions = static function (array $accounts) use ($h): string {
                 <span>Ödemeyi iptal et</span>
             </button>
             <?php endif; ?>
+            <span class="fin-share-spacer" aria-hidden="true"></span>
             <a class="btn btn-secondary fin-share-ico" data-share-print href="#" target="_blank" rel="noopener" hidden>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
                 <span>Makbuz yazdır</span>
             </a>
-            <span class="fin-share-spacer" aria-hidden="true"></span>
-            <button type="button" class="btn btn-success" data-share-send hidden>Paylaş</button>
-            <button type="button" class="btn btn-secondary" data-share-copy hidden>Resmi kopyala</button>
-            <button type="button" class="btn btn-secondary" data-modal-close>Kapat</button>
+            <button type="button" class="btn btn-secondary fin-share-ico" data-share-copy hidden>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <span>Resmi kopyala</span>
+            </button>
+            <button type="button" class="btn btn-success fin-share-ico" data-share-send hidden>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/></svg>
+                <span>Paylaş</span>
+            </button>
         </div>
     </div>
 </div>
