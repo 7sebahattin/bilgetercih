@@ -11,6 +11,46 @@
  */
 class SalaryController extends PanelController
 {
+    // ── Kasa bağlantısı (Finans v2, Aşama 5c) ──
+
+    private function cashReady(\PDO $db): bool
+    {
+        return class_exists('FinanceCash') && FinanceCash::linkReady($db, 'staff_salaries');
+    }
+
+    /**
+     * Ödenen maaşın çıktığı hesabı doğrular. Ödenmediyse null; aktif hesap varsa seçim zorunlu.
+     * @return int|null|false false = hatalı/eksik seçim
+     */
+    private function pickAccount(\PDO $db, bool $paid, ?int $keepId = null): int|null|false
+    {
+        if (!$paid) {
+            return null;
+        }
+        $accounts = FinanceV2::cashAccounts($db, true);
+        $id = (int) ($_POST['cash_account_id'] ?? 0);
+        if ($id > 0) {
+            foreach ($accounts as $a) {
+                if ((int) $a['id'] === $id) {
+                    return $id;
+                }
+            }
+            return ($keepId !== null && $id === $keepId) ? $id : false;
+        }
+        return $accounts ? false : null;
+    }
+
+    /** Maaş ödemesini kasa defterine yansıtır (ödenmediyse hareketi iptal eder). DomainException fırlatabilir. */
+    private function syncCash(\PDO $db, int $salaryId, int $userId, string $month, bool $paid, ?string $paidDate, float $net, ?int $accountId): void
+    {
+        $st = $db->prepare("SELECT CONCAT(first_name, ' ', last_name) FROM users WHERE id = ?");
+        $st->execute([$userId]);
+        $name = (string) ($st->fetchColumn() ?: '');
+        $desc = FinancePayments::upper('MAAŞ · ' . trim($name) . ' · ' . $month);
+        $ok   = $paid && $paidDate && $accountId && $net > 0;
+        FinanceCash::syncSource($db, 'maas', $salaryId, $ok ? $accountId : null, (string) ($paidDate ?: date('Y-m-d')), $net, $desc, Auth::id());
+    }
+
     public function index(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'muhasebe']);
@@ -88,6 +128,8 @@ class SalaryController extends PanelController
             'canCreate'  => Auth::can('salaries_create'),
             'canUpdate'  => Auth::can('salaries_update'),
             'canDelete'  => Auth::can('salaries_delete'),
+            'cashReady'    => $this->cashReady($db),
+            'cashAccounts' => $this->cashReady($db) ? FinanceV2::cashAccounts($db, false) : [],
         ]);
     }
 
@@ -106,14 +148,27 @@ class SalaryController extends PanelController
         $net        = $base + $bonus - $deduction;
         $paid       = !empty($_POST['paid']) ? 1 : 0;
         $paidDate   = $paid ? (trim($_POST['paid_date'] ?? '') ?: date('Y-m-d')) : null;
-        $notes      = trim($_POST['notes'] ?? '') ?: null;
+        $notes      = FinancePayments::upper(trim((string) ($_POST['notes'] ?? ''))) ?: null;
+        $cash       = $this->cashReady($db);
 
-        if (!$userId || !$month || $base <= 0) {
+        if (!$userId || !preg_match('/^\d{4}-\d{2}$/', $month) || $base <= 0) {
             $this->flash('error', 'Personel, dönem ve baz maaş zorunludur.');
-            $this->redirect('/panel/maaslar?ay=' . $month);
+            $this->redirect('/panel/maaslar?ay=' . urlencode($month));
+        }
+        if ($paid && !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $paidDate)) {
+            $paidDate = date('Y-m-d');
+        }
+        $accountId = null;
+        if ($cash) {
+            $accountId = $this->pickAccount($db, (bool) $paid);
+            if ($accountId === false) {
+                $this->flash('error', 'Ödenen maaşın çıktığı kasa/banka hesabını seçin.');
+                $this->redirect('/panel/maaslar?ay=' . urlencode($month));
+            }
         }
 
         try {
+            $db->beginTransaction();
             $oldStmt = $db->prepare("
                 SELECT id, base_salary, bonus, deduction, net_salary, paid, paid_date, notes
                 FROM staff_salaries
@@ -138,6 +193,11 @@ class SalaryController extends PanelController
                 $paid, $paidDate, Auth::id(), $notes,
             ]);
             $salaryId = $oldSalary ? (int) $oldSalary['id'] : (int) $db->lastInsertId();
+            if ($cash && $salaryId) {
+                $db->prepare("UPDATE staff_salaries SET cash_account_id = ? WHERE id = ?")->execute([$accountId, $salaryId]);
+                $this->syncCash($db, $salaryId, $userId, $month, (bool) $paid, $paidDate, $net, $accountId ?: null);
+            }
+            $db->commit();
 
             if (class_exists('AuditService')) {
                 AuditService::log(
@@ -161,8 +221,17 @@ class SalaryController extends PanelController
             }
 
             $this->flash('success', 'Maaş kaydı oluşturuldu.');
+        } catch (\DomainException $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $this->flash('error', $e->getMessage());
         } catch (\Exception $e) {
-            $this->flash('error', 'Hata: ' . $e->getMessage());
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $this->flash('error', 'Maaş kaydedilemedi.');
+            error_log('[SalaryController::store] ' . $e->getMessage());
         }
 
         $this->redirect('/panel/maaslar?ay=' . urlencode($month));
@@ -194,10 +263,25 @@ class SalaryController extends PanelController
 
         $paidDateRaw = trim((string) ($_POST['paid_date'] ?? ''));
         $paidDate    = preg_match('/^\d{4}-\d{2}-\d{2}$/', $paidDateRaw) ? $paidDateRaw : date('Y-m-d');
+        $cash        = $this->cashReady($db);
+        $accountId   = null;
+        if ($cash) {
+            $accountId = $this->pickAccount($db, true);
+            if ($accountId === false) {
+                $this->flash('error', 'Ödenen maaşın çıktığı kasa/banka hesabını seçin.');
+                $this->redirect('/panel/maaslar?ay=' . urlencode($month));
+            }
+        }
 
         try {
+            $db->beginTransaction();
             $db->prepare("UPDATE staff_salaries SET paid = 1, paid_date = ?, paid_by = ? WHERE id = ?")
                ->execute([$paidDate, Auth::id(), $id]);
+            if ($cash) {
+                $db->prepare("UPDATE staff_salaries SET cash_account_id = ? WHERE id = ?")->execute([$accountId, $id]);
+                $this->syncCash($db, $id, (int) $salary['user_id'], $month, true, $paidDate, (float) $salary['net_salary'], $accountId ?: null);
+            }
+            $db->commit();
 
             if (class_exists('AuditService')) {
                 AuditService::log(
@@ -223,8 +307,17 @@ class SalaryController extends PanelController
             }
 
             $this->flash('success', 'Maaş ödendi olarak işaretlendi.');
+        } catch (\DomainException $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $this->flash('error', $e->getMessage());
         } catch (\Exception $e) {
-            $this->flash('error', 'Maaş güncellenemedi: ' . $e->getMessage());
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $this->flash('error', 'Maaş güncellenemedi.');
+            error_log('[SalaryController::markPaid] ' . $e->getMessage());
         }
 
         $this->redirect('/panel/maaslar?ay=' . urlencode($month));
@@ -260,7 +353,8 @@ class SalaryController extends PanelController
             ? (preg_match('/^\d{4}-\d{2}-\d{2}$/', $paidDateIn) ? $paidDateIn : ($salary['paid_date'] ?: date('Y-m-d')))
             : null;
         $paidBy    = $paid ? ($salary['paid_by'] ?: Auth::id()) : null;
-        $notes     = trim((string) ($_POST['notes'] ?? '')) ?: null;
+        $notes     = FinancePayments::upper(trim((string) ($_POST['notes'] ?? ''))) ?: null;
+        $cash      = $this->cashReady($db);
 
         if (!preg_match('/^\d{4}-\d{2}$/', $month)) {
             $this->flash('error', 'Geçerli bir dönem (YYYY-AA) giriniz.');
@@ -271,7 +365,18 @@ class SalaryController extends PanelController
             $this->redirect('/panel/maaslar?ay=' . urlencode($oldMonth));
         }
 
+        $accountId = null;
+        if ($cash) {
+            $oldAcc    = !empty($salary['cash_account_id']) ? (int) $salary['cash_account_id'] : null;
+            $accountId = $this->pickAccount($db, (bool) $paid, $oldAcc);
+            if ($accountId === false) {
+                $this->flash('error', 'Ödenen maaşın çıktığı kasa/banka hesabını seçin.');
+                $this->redirect('/panel/maaslar?ay=' . urlencode($oldMonth));
+            }
+        }
+
         try {
+            $db->beginTransaction();
             $db->prepare("
                 UPDATE staff_salaries
                 SET month = ?, base_salary = ?, bonus = ?, deduction = ?, net_salary = ?,
@@ -281,6 +386,11 @@ class SalaryController extends PanelController
                 $month, $base, $bonus, $deduction, $net,
                 $paid, $paidDate, $paidBy, $notes, $id,
             ]);
+            if ($cash) {
+                $db->prepare("UPDATE staff_salaries SET cash_account_id = ? WHERE id = ?")->execute([$accountId, $id]);
+                $this->syncCash($db, $id, (int) $salary['user_id'], $month, (bool) $paid, $paidDate, $net, $accountId ?: null);
+            }
+            $db->commit();
 
             if (class_exists('AuditService')) {
                 AuditService::log(
@@ -314,8 +424,18 @@ class SalaryController extends PanelController
             }
 
             $this->flash('success', 'Maaş kaydı güncellendi.');
+        } catch (\DomainException $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $this->flash('error', $e->getMessage());
+            $month = $oldMonth;
         } catch (\Exception $e) {
-            $this->flash('error', 'Maaş güncellenemedi: ' . $e->getMessage());
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $this->flash('error', 'Maaş güncellenemedi.');
+            error_log('[SalaryController::update] ' . $e->getMessage());
             $month = $oldMonth;
         }
 
@@ -343,7 +463,12 @@ class SalaryController extends PanelController
         $month = (string) ($salary['month'] ?? date('Y-m'));
 
         try {
+            $db->beginTransaction();
+            if ($this->cashReady($db)) {
+                FinanceCash::voidSource($db, 'maas', $id, Auth::id(), 'MAAŞ KAYDI SİLİNDİ');
+            }
             $db->prepare("DELETE FROM staff_salaries WHERE id = ?")->execute([$id]);
+            $db->commit();
 
             if (class_exists('AuditService')) {
                 AuditService::log(
@@ -367,8 +492,17 @@ class SalaryController extends PanelController
             }
 
             $this->flash('success', 'Maaş kaydı silindi.');
+        } catch (\DomainException $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $this->flash('error', $e->getMessage());
         } catch (\Exception $e) {
-            $this->flash('error', 'Maaş silinemedi: ' . $e->getMessage());
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $this->flash('error', 'Maaş silinemedi.');
+            error_log('[SalaryController::destroy] ' . $e->getMessage());
         }
 
         $this->redirect('/panel/maaslar?ay=' . urlencode($month));

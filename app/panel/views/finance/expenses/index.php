@@ -3,6 +3,20 @@
 $canUpdate  = !empty($canUpdate);
 $canDelete  = !empty($canDelete);
 $hasActions = $canUpdate || $canDelete;
+$cashReady  = !empty($cashReady);
+$cashAccounts = $cashAccounts ?? [];
+$accNames   = [];
+foreach ($cashAccounts as $a) { $accNames[(int) $a['id']] = $a['name']; }
+// Kasa/banka hesabı seçimi (Finans v2, 5c): yalnız aktif hesaplar; düzenlemede eski pasif hesap JS ile eklenir
+$accSelect = static function (string $id) use ($cashAccounts): string {
+    $o = '<select name="cash_account_id" id="' . $id . '" class="form-control"' . ($cashAccounts ? ' required' : '') . '>'
+       . '<option value="">— Seçin —</option>';
+    foreach ($cashAccounts as $a) {
+        if ((int) ($a['is_active'] ?? 1) !== 1) { continue; }
+        $o .= '<option value="' . (int) $a['id'] . '">' . htmlspecialchars($a['name'], ENT_QUOTES, 'UTF-8') . '</option>';
+    }
+    return $o . '</select>';
+};
 ?>
 
 <div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
@@ -119,6 +133,9 @@ $hasActions = $canUpdate || $canDelete;
                     <td class="fw-700" data-label="Tutar">₺<?= number_format($e['amount'], 2, ',', '.') ?></td>
                     <td class="text-muted text-sm" data-label="Yöntem">
                         <?= $e['payment_method'] ? ($methodMap[$e['payment_method']] ?? $e['payment_method']) : '—' ?>
+                        <?php if ($cashReady && !empty($e['cash_account_id'])): ?>
+                        <div><?= htmlspecialchars($accNames[(int) $e['cash_account_id']] ?? '') ?></div>
+                        <?php endif; ?>
                     </td>
                     <td class="text-muted text-sm" data-label="Kaydeden">
                         <?= $e['entered_by_first'] ? htmlspecialchars($e['entered_by_first'].' '.$e['entered_by_last']) : '—' ?>
@@ -128,7 +145,7 @@ $hasActions = $canUpdate || $canDelete;
                         <div class="d-flex align-center" style="gap:.375rem;flex-wrap:wrap">
                             <?php if ($canUpdate): ?>
                             <button type="button" class="btn btn-secondary btn-sm"
-                                    onclick='openEditExpenseModal(<?= (int) $e['id'] ?>, <?= (float) $e['amount'] ?>, <?= htmlspecialchars(json_encode((string) ($e['expense_date'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= (int) ($e['category_id'] ?? 0) ?>, <?= htmlspecialchars(json_encode((string) ($e['description'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode((string) ($e['vendor'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode((string) ($e['payment_method'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)'>
+                                    onclick='openEditExpenseModal(<?= (int) $e['id'] ?>, <?= (float) $e['amount'] ?>, <?= htmlspecialchars(json_encode((string) ($e['expense_date'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= (int) ($e['category_id'] ?? 0) ?>, <?= htmlspecialchars(json_encode((string) ($e['description'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode((string) ($e['vendor'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode((string) ($e['payment_method'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= (int) ($e['cash_account_id'] ?? 0) ?>)'>
                                 Düzenle
                             </button>
                             <?php endif; ?>
@@ -180,7 +197,7 @@ $hasActions = $canUpdate || $canDelete;
                 <div class="form-row cols-2">
                     <div class="form-group">
                         <label class="form-label">Tutar (₺) <span class="req">*</span></label>
-                        <input type="number" name="amount" class="form-control" step="0.01" min="0.01" required>
+                        <input type="number" name="amount" class="form-control" step="<?= $cashReady ? '1' : '0.01' ?>" min="<?= $cashReady ? '1' : '0.01' ?>" required>
                     </div>
                     <div class="form-group">
                         <label class="form-label">Tarih</label>
@@ -198,12 +215,12 @@ $hasActions = $canUpdate || $canDelete;
                 </div>
                 <div class="form-group">
                     <label class="form-label">Açıklama</label>
-                    <input type="text" name="description" class="form-control" placeholder="Gider açıklaması...">
+                    <input type="text" name="description" class="form-control" placeholder="Gider açıklaması..." data-upper>
                 </div>
                 <div class="form-row cols-2">
                     <div class="form-group">
                         <label class="form-label">Tedarikçi / Kişi</label>
-                        <input type="text" name="vendor" class="form-control">
+                        <input type="text" name="vendor" class="form-control" data-upper>
                     </div>
                     <div class="form-group">
                         <label class="form-label">Ödeme Yöntemi</label>
@@ -217,6 +234,13 @@ $hasActions = $canUpdate || $canDelete;
                         </select>
                     </div>
                 </div>
+                <?php if ($cashReady): ?>
+                <div class="form-group">
+                    <label class="form-label">Ödendiği kasa / banka hesabı<?= $cashAccounts ? ' <span class="req">*</span>' : '' ?></label>
+                    <?= $accSelect('addExpAccount') ?>
+                    <?php if (!$cashAccounts): ?><div class="form-hint">Hesap tanımlı değil; Finans Ayarları'ndan ekleyebilirsiniz.</div><?php endif; ?>
+                </div>
+                <?php endif; ?>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-modal-close="addExpenseModal">İptal</button>
@@ -243,7 +267,7 @@ $hasActions = $canUpdate || $canDelete;
                 <div class="form-row cols-2">
                     <div class="form-group">
                         <label class="form-label">Tutar (₺) <span class="req">*</span></label>
-                        <input type="number" name="amount" id="editExpAmount" class="form-control" step="0.01" min="0.01" required>
+                        <input type="number" name="amount" id="editExpAmount" class="form-control" step="<?= $cashReady ? '1' : '0.01' ?>" min="<?= $cashReady ? '1' : '0.01' ?>" required>
                     </div>
                     <div class="form-group">
                         <label class="form-label">Tarih</label>
@@ -261,12 +285,12 @@ $hasActions = $canUpdate || $canDelete;
                 </div>
                 <div class="form-group">
                     <label class="form-label">Açıklama</label>
-                    <input type="text" name="description" id="editExpDesc" class="form-control" placeholder="Gider açıklaması...">
+                    <input type="text" name="description" id="editExpDesc" class="form-control" placeholder="Gider açıklaması..." data-upper>
                 </div>
                 <div class="form-row cols-2">
                     <div class="form-group">
                         <label class="form-label">Tedarikçi / Kişi</label>
-                        <input type="text" name="vendor" id="editExpVendor" class="form-control">
+                        <input type="text" name="vendor" id="editExpVendor" class="form-control" data-upper>
                     </div>
                     <div class="form-group">
                         <label class="form-label">Ödeme Yöntemi</label>
@@ -280,6 +304,13 @@ $hasActions = $canUpdate || $canDelete;
                         </select>
                     </div>
                 </div>
+                <?php if ($cashReady): ?>
+                <div class="form-group">
+                    <label class="form-label">Ödendiği kasa / banka hesabı<?= $cashAccounts ? ' <span class="req">*</span>' : '' ?></label>
+                    <?= $accSelect('editExpAccount') ?>
+                    <div class="form-hint">Tarihi kapatılmış kasa gününe düşen gider değiştirilemez; önce gün yeniden açılmalı.</div>
+                </div>
+                <?php endif; ?>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-modal-close="editExpenseModal">İptal</button>
@@ -290,15 +321,25 @@ $hasActions = $canUpdate || $canDelete;
 </div>
 
 <script>
-function openEditExpenseModal(id, amount, date, categoryId, description, vendor, method) {
+function openEditExpenseModal(id, amount, date, categoryId, description, vendor, method, accountId) {
     document.getElementById('editExpenseForm').action = '<?= $base ?>/panel/gider/' + id + '/guncelle';
-    document.getElementById('editExpAmount').value    = parseFloat(amount).toFixed(2);
+    document.getElementById('editExpAmount').value    = <?= $cashReady ? 'Math.round(parseFloat(amount))' : 'parseFloat(amount).toFixed(2)' ?>;
     document.getElementById('editExpDate').value      = date || '';
     document.getElementById('editExpCategory').value  = categoryId ? String(categoryId) : '';
     document.getElementById('editExpDesc').value      = description || '';
     document.getElementById('editExpVendor').value    = vendor || '';
     document.getElementById('editExpMethod').value    = method || '';
+    var acc = document.getElementById('editExpAccount');
+    if (acc) {
+        var names = <?= json_encode((object) array_map('strval', $accNames), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
+        if (accountId && !acc.querySelector('option[value="' + accountId + '"]') && names[accountId]) {
+            var o = document.createElement('option'); o.value = accountId; o.textContent = names[accountId] + ' (pasif)'; acc.appendChild(o);
+        }
+        acc.value = accountId ? String(accountId) : '';
+    }
     btModal.open('editExpenseModal');
 }
 </script>
 <?php endif; ?>
+
+<script src="<?= $base ?>/assets/panel/js/finance-cash.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/finance-cash.js') ?>" defer></script>

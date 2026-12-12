@@ -15,15 +15,19 @@ class MuhasebeController extends PanelController
         $instTerm = $termId ? " AND i.contract_id IN (SELECT id FROM contracts WHERE term_id = " . (int) $termId . ")" : '';
         $instTermBare = $termId ? " AND contract_id IN (SELECT id FROM contracts WHERE term_id = " . (int) $termId . ")" : '';
 
-        // Bu ay tahsilat
+        // Bu ay tahsilat (v27: Finans v2 ödemeleri taksite bağlı olmayabilir; iptaller ve geri ödemeler düşülür)
+        $pq       = FinanceCash::paySql($db, 'p');
+        $payTerm  = $termId ? " AND {$pq['contract']} IN (SELECT id FROM contracts WHERE term_id = " . (int) $termId . ")" : '';
         $monthlyIncome = (float) $db->query("
             SELECT COALESCE(SUM(p.amount_paid), 0)
             FROM payments p
-            JOIN installments i ON i.id = p.installment_id
+            {$pq['join']}
             WHERE YEAR(p.payment_date)  = YEAR(CURDATE())
               AND MONTH(p.payment_date) = MONTH(CURDATE())
-              $instTerm
+              AND {$pq['active']}
+              $payTerm
         ")->fetchColumn();
+        $monthlyIncome -= FinanceCash::refundTotal($db, date('Y-m-01'), date('Y-m-t'), $termId);
 
         // Bekleyen taksit toplamı (kısmi ödenenlerin kalan tutarları dahil)
         $pendingTotal = (float) $db->query("
@@ -67,12 +71,12 @@ class MuhasebeController extends PanelController
 
         // Son ödemeler (10 kayıt)
         $recentPayments = $db->query("
-            SELECT p.*, i.due_date, i.installment_no,
+            SELECT p.*, p_i.due_date, p_i.installment_no,
                    CONCAT(u.first_name,' ',u.last_name) AS student_name
             FROM payments p
-            JOIN installments i ON i.id = p.installment_id
-            JOIN users u ON u.id = i.student_id
-            WHERE 1=1 $instTerm
+            {$pq['join']}
+            JOIN users u ON u.id = {$pq['student']}
+            WHERE {$pq['active']} $payTerm
             ORDER BY p.created_at DESC LIMIT 10
         ")->fetchAll();
         foreach ($recentPayments as &$rp) {

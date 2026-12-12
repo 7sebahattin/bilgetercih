@@ -21,6 +21,14 @@ $initials  = strtoupper(
 );
 $roleLabel    = $user['role_label'] ?? ucfirst($role);
 $portal       = Auth::portal();
+// Finans v2 (5c) menü sürümü: kasa kartı çalıştıysa Kasa/Tahsilatlar/Borçlular gösterilir
+if (class_exists('FinanceCash') && FinanceCash::$navReady === null && !in_array($role, ['ogrenci', 'veli', 'ogretmen'], true)) {
+    try {
+        FinanceCash::$navReady = FinanceCash::ready(Database::getInstance()->getConnection());
+    } catch (\Throwable $e) {
+        FinanceCash::$navReady = false;
+    }
+}
 $navSections  = get_navigation($role, $portal);
 $bottomNav    = get_bottom_nav($role, $portal);
 $currentPath  = strtok($_SERVER['REQUEST_URI'] ?? '', '?');

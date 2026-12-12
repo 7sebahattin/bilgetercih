@@ -50,6 +50,7 @@ require_once APP_ROOT . '/core/SchemaCache.php';
 require_once APP_ROOT . '/core/PerfIndexes.php';
 require_once APP_ROOT . '/core/FinanceV2.php';
 require_once APP_ROOT . '/core/FinancePayments.php';
+require_once APP_ROOT . '/core/FinanceCash.php';
 require_once APP_ROOT . '/core/RateLimit.php';
 require_once APP_ROOT . '/core/LoginGuard.php';
 require_once APP_ROOT . '/core/Auth.php';
@@ -2829,6 +2830,157 @@ $runSection(20, 'Finans v2 — 5b: Ödemeler, Makbuz, İade & Kaydı Kapat (v26)
     }
 
     return ['errors' => $errors, 'note' => 'Otomatik/elle dağıtım, avans, tutar yazısı, ekstre bakiyesi, defter, rotalar/yetki/CSRF/PIN, migrasyon ve görünümler doğrulandı'];
+});
+
+$runSection(21, 'Finans v2 — 5c: Kasa, Gün Sonu, Borçlular & Tahsilatlar', function (): array {
+    $errors = [];
+    $read = static fn(string $rel): string => (string) @file_get_contents(APP_ROOT . '/' . $rel);
+
+    // 21.1 Gün özeti: devreden + giriş − çıkış
+    $s = FinanceCash::daySummary([1 => 1000, 2 => 0], [
+        ['account_id' => 1, 'direction' => 'giris', 'amount' => 500],
+        ['account_id' => 1, 'direction' => 'cikis', 'amount' => 200],
+        ['account_id' => 2, 'direction' => 'giris', 'amount' => 300],
+        ['account_id' => 3, 'direction' => 'cikis', 'amount' => 50],
+    ]);
+    if (($s[1]['closing'] ?? null) !== 1300.0 || ($s[2]['closing'] ?? null) !== 300.0 || ($s[3]['closing'] ?? null) !== -50.0) {
+        $errors[] = 'daySummary: kapanış = devreden + giriş − çıkış olmalı (devri olmayan hesap 0 ile başlar).';
+    }
+    if (FinanceCash::signed('giris', 10) !== 10.0 || FinanceCash::signed('cikis', 10) !== -10.0) {
+        $errors[] = 'signed: giriş artı, çıkış eksi olmalı.';
+    }
+
+    // 21.2 Kapanış satırları: boş sayım beklenen kabul edilir, fark mutlak toplanır
+    $c = FinanceCash::closingLines([1 => ['closing' => 1300.0], 2 => ['closing' => 300.0]], [1 => '1.250', 2 => '']);
+    if (($c['lines'][1]['difference'] ?? null) !== -50.0 || ($c['lines'][2]['counted'] ?? null) !== 300.0 || $c['diff'] !== 50.0) {
+        $errors[] = 'closingLines: sayılan − beklenen farkı ve boş sayım = beklenen olmalı.';
+    }
+
+    // 21.3 Ödeme sorgu parçaları: v2 ödemesi (installment_id NULL) ve iptaller
+    $p = FinanceCash::paySqlParts('p', true, true);
+    if (!str_contains($p['join'], 'LEFT JOIN installments p_i') || !str_contains($p['contract'], 'COALESCE(p.contract_id') || $p['active'] !== 'p.is_void = 0') {
+        $errors[] = 'paySqlParts (v2): LEFT JOIN, COALESCE sözleşme ve iptal filtresi olmalı.';
+    }
+    $p = FinanceCash::paySqlParts('x', false, false);
+    if ($p['contract'] !== 'x_i.contract_id' || $p['active'] !== '1=1') {
+        $errors[] = 'paySqlParts (eski şema): taksit üzerinden sözleşme, filtre yok olmalı.';
+    }
+
+    // 21.4 Tahsilat ve borçlu toplamları
+    $t = FinanceCash::collectionTotals([
+        ['kind' => 'odeme', 'amount' => 1000, 'method_name' => 'NAKİT', 'account_name' => 'KASA', 'user_name' => 'A'],
+        ['kind' => 'odeme', 'amount' => 500, 'method_name' => 'KART', 'account_name' => 'POS', 'user_name' => 'A', 'is_void' => 1],
+        ['kind' => 'iade', 'amount' => 200, 'method_name' => 'NAKİT', 'account_name' => 'KASA', 'user_name' => 'B'],
+    ]);
+    if ($t['totals']['in'] !== 1000.0 || $t['totals']['out'] !== 200.0 || $t['totals']['net'] !== 800.0
+        || $t['totals']['void_count'] !== 1 || ($t['by_method']['NAKİT'] ?? null) !== 800.0 || isset($t['by_method']['KART'])) {
+        $errors[] = 'collectionTotals: iptal sayılmamalı, iade eksi yazılmalı.';
+    }
+    $d = FinanceCash::debtorTotals([['remaining' => 5000, 'overdue' => 0], ['remaining' => 3000, 'overdue' => 1500]]);
+    if ($d['remaining'] !== 8000.0 || $d['overdue'] !== 1500.0 || $d['overdue_count'] !== 1 || $d['count'] !== 2) {
+        $errors[] = 'debtorTotals: kalan, geciken ve geciken öğrenci sayısı yanlış.';
+    }
+    if (trim(FinanceCash::sourceLabel('gider')) === '' || FinanceCash::sourceLabel('bilinmeyen_kaynak') === '') {
+        $errors[] = 'sourceLabel: kaynak etiketi boş olmamalı.';
+    }
+
+    // 21.5 Şema: veri silmez, boşaltma sırası doğru
+    $src = $read('core/FinanceCash.php');
+    if (preg_match('/function applySchema.*?\n    }\n/s', $src, $mm) && preg_match('/\b(DELETE|TRUNCATE|DROP)\b/i', $mm[0])) {
+        $errors[] = 'FinanceCash::applySchema veri silen/tablo düşüren komut içermemeli.';
+    }
+    $keys = array_keys(FinanceV2::WIPE_TABLES);
+    $pos = array_flip($keys);
+    foreach (['cash_closing_lines', 'cash_closings', 'cash_transfers', 'cash_movements'] as $tbl) {
+        if (!isset($pos[$tbl])) {
+            $errors[] = "FinanceV2::WIPE_TABLES '{$tbl}' içermeli.";
+        }
+    }
+    if (isset($pos['cash_closing_lines'], $pos['cash_closings'], $pos['cash_movements'])
+        && !($pos['cash_closing_lines'] < $pos['cash_closings'] && $pos['cash_closings'] < $pos['cash_movements'])) {
+        $errors[] = 'WIPE_TABLES: kapanış satırları → kapanışlar → hareketler sırasıyla boşaltılmalı.';
+    }
+    if (!str_contains($read('core/FinanceV2.php'), 'FinanceCash::applySchema')) {
+        $errors[] = 'Finans v2 kartı FinanceCash::applySchema çağırmalı.';
+    }
+    if (!str_contains($read('core/FinancePayments.php'), 'FinanceCash::assertOpen')) {
+        $errors[] = 'Ödeme kasa hareketi kapalı güne yazılmamalı (assertOpen).';
+    }
+
+    // 21.6 Rotalar, PIN ve modül yetkisi
+    $routes = $read('config/routes.php');
+    foreach (["'/panel/kasa'", "'/panel/kasa/kapat'", "'/panel/kasa/kapanis/{id}/ac'", "'/panel/kasa/transfer'", "'/panel/finans/borclular'", "'/panel/finans/tahsilatlar'"] as $r) {
+        if (!str_contains($routes, $r)) {
+            $errors[] = "Rota eksik: {$r}";
+        }
+    }
+    if (!PinLock::isFinancePath('/panel/kasa') || !PinLock::isFinancePath('/panel/kasa/kapat')) {
+        $errors[] = 'Kasa yolları PIN finans kalıbında olmalı.';
+    }
+    if (!str_contains($read('middleware/RoleMiddleware.php'), "'/panel/kasa'")) {
+        $errors[] = "RoleMiddleware::modulePermission '/panel/kasa' içermeli.";
+    }
+
+    // 21.7 Yazma uçları: CSRF + doğru yetki
+    $ctl = $read('app/panel/controllers/FinanceCashController.php');
+    $need = [
+        'storeManual' => 'finance_create', 'voidManual' => 'finance_payment_void',
+        'storeTransfer' => 'finance_create', 'voidTransfer' => 'finance_payment_void',
+        'close' => 'finance_cash_close', 'reopen' => 'finance_cash_reopen',
+    ];
+    foreach ($need as $m => $perm) {
+        if (!preg_match('/function ' . $m . '\(.*?(?=\n    (?:public|private|protected) function|\z)/s', $ctl, $mm)) {
+            $errors[] = "FinanceCashController::{$m} bulunamadı.";
+            continue;
+        }
+        if (!str_contains($mm[0], 'CSRF::verifyOrFail()') || !str_contains($mm[0], "requirePermission('{$perm}')")) {
+            $errors[] = "FinanceCashController::{$m} CSRF ve '{$perm}' yetkisi denetlemeli.";
+        }
+    }
+
+    // 21.8 Gider/maaş kasa bağı
+    foreach (['app/panel/controllers/ExpenseController.php', 'app/panel/controllers/SalaryController.php'] as $f) {
+        $x = $read($f);
+        if (!str_contains($x, 'FinanceCash::syncSource') || !str_contains($x, 'FinanceCash::voidSource')) {
+            $errors[] = "{$f} kasa hareketini senkronlamalı (syncSource/voidSource).";
+        }
+    }
+    foreach (['MuhasebeController', 'KurucuController'] as $cn) {
+        if (!str_contains($read("app/panel/controllers/{$cn}.php"), 'FinanceCash::paySql')) {
+            $errors[] = "{$cn} pano toplamları iptalleri dışlamalı ve v2 ödemelerini saymalı (paySql).";
+        }
+    }
+
+    // 21.9 Menü: kart çalışınca Kasa/Borçlular gelir, eski Sözleşmeler/Taksitler gizlenir
+    $flat = static function (array $sections): array {
+        $u = [];
+        foreach ($sections as $sec) {
+            foreach ($sec['items'] ?? [] as $it) {
+                $u[] = $it['url'] ?? '';
+            }
+        }
+        return $u;
+    };
+    FinanceCash::$navReady = true;
+    $on = $flat(get_navigation('admin'));
+    FinanceCash::$navReady = false;
+    $off = $flat(get_navigation('admin'));
+    FinanceCash::$navReady = null;
+    $has = static fn(array $u, string $needle): bool => (bool) array_filter($u, static fn($x) => str_contains((string) $x, $needle));
+    if (!$has($on, '/panel/kasa') || !$has($on, '/panel/finans/borclular') || $has($on, '/panel/sozlesmeler')) {
+        $errors[] = 'Menü (kart sonrası): Kasa ve Borçlular görünmeli, eski Sözleşmeler gizlenmeli.';
+    }
+    if ($has($off, '/panel/kasa') || !$has($off, '/panel/sozlesmeler')) {
+        $errors[] = 'Menü (kart öncesi): eski Sözleşmeler kalmalı, Kasa görünmemeli.';
+    }
+
+    foreach (['finance/cash.php', 'finance/cash_closing_print.php', 'finance/debtors.php', 'finance/collections.php'] as $v) {
+        if (!is_file(APP_ROOT . '/app/panel/views/' . $v)) {
+            $errors[] = "Görünüm eksik: {$v}";
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'gün özeti, kapanış farkı, tahsilat/borçlu toplamları, rotalar, yetkiler, menü'];
 });
 
 // =========================================================================

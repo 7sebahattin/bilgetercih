@@ -85,6 +85,8 @@ class ReportController extends PanelController
         if (!strtotime($baslangic)) $baslangic = date('Y-m-01');
         if (!strtotime($bitis))     $bitis     = date('Y-m-d');
 
+        // v27: iptal edilen (Finans v2) ödemeler sayılmaz
+        $pq   = FinanceCash::paySql($db, 'p');
         $stmt = $db->prepare("
             SELECT
                 p.payment_date,
@@ -93,9 +95,9 @@ class ReportController extends PanelController
                 SUM(CASE WHEN p.payment_method='nakit'          THEN p.amount_paid ELSE 0 END) AS nakit,
                 SUM(CASE WHEN p.payment_method='kart'           THEN p.amount_paid ELSE 0 END) AS kart,
                 SUM(CASE WHEN p.payment_method IN('havale','eft') THEN p.amount_paid ELSE 0 END) AS havale,
-                SUM(CASE WHEN p.payment_method='diger'          THEN p.amount_paid ELSE 0 END) AS diger
+                SUM(CASE WHEN p.payment_method IS NULL OR p.payment_method NOT IN('nakit','kart','havale','eft') THEN p.amount_paid ELSE 0 END) AS diger
             FROM payments p
-            WHERE p.payment_date BETWEEN ? AND ?
+            WHERE p.payment_date BETWEEN ? AND ? AND {$pq['active']}
             GROUP BY p.payment_date
             ORDER BY p.payment_date DESC
         ");
@@ -117,8 +119,8 @@ class ReportController extends PanelController
         $trend = $db->query("
             SELECT DATE_FORMAT(payment_date,'%Y-%m') AS ay,
                    SUM(amount_paid) AS toplam
-            FROM payments
-            WHERE payment_date >= DATE_SUB(CURDATE(), INTERVAL 12 MONTH)
+            FROM payments p
+            WHERE payment_date >= DATE_SUB(CURDATE(), INTERVAL 12 MONTH) AND {$pq['active']}
             GROUP BY ay ORDER BY ay ASC
         ")->fetchAll();
 

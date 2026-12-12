@@ -1,0 +1,60 @@
+/**
+ * Kasa, Borçlular, Tahsilatlar (Finans v2, Aşama 5c)
+ * - Serbest metin alanları Türkçe BÜYÜK HARF (i→İ), imleç yeri korunur
+ * - Günü kapat: sayılan tutara göre farkı anında gösterir, fark varsa açıklamayı zorunlu yapar
+ * - Çift gönderim koruması
+ */
+(function () {
+  'use strict';
+
+  document.addEventListener('input', (ev) => {
+    const el = ev.target;
+    if (!el || !el.matches || !el.matches('input[data-upper], textarea[data-upper]')) return;
+    const up = el.value.toLocaleUpperCase('tr-TR');
+    if (up === el.value) return;
+    const pos = el.selectionStart;
+    el.value = up;
+    if (pos != null) { try { el.setSelectionRange(pos, pos); } catch (e) { /* yoksay */ } }
+  });
+
+  const fmt = (n) => Number(n || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 }) + ' ₺';
+  const parseLira = (v) => {
+    const s = String(v == null ? '' : v).trim().replace(/[,.]\d{1,2}$/, '').replace(/[^\d-]+/g, '');
+    const n = parseInt(s, 10);
+    return Number.isFinite(n) ? n : NaN;
+  };
+
+  const form = document.getElementById('kasaCloseForm');
+  if (form) {
+    const note = document.getElementById('kasaCloseNote');
+    const update = () => {
+      let any = false;
+      form.querySelectorAll('tr[data-expected]').forEach((tr) => {
+        const exp = parseFloat(tr.dataset.expected || '0');
+        const inp = tr.querySelector('.kasa-count');
+        const cell = tr.querySelector('.kasa-diff');
+        const raw = inp ? inp.value.trim() : '';
+        const val = raw === '' ? exp : parseLira(raw);
+        if (!cell) return;
+        if (Number.isNaN(val)) { cell.textContent = '?'; cell.className = 'text-right kasa-diff bad'; return; }
+        const d = Math.round((val - exp) * 100) / 100;
+        if (Math.abs(d) < 0.005) { cell.textContent = '—'; cell.className = 'text-right kasa-diff'; return; }
+        any = true;
+        cell.textContent = (d > 0 ? '+' : '−') + fmt(Math.abs(d));
+        cell.className = 'text-right kasa-diff ' + (d > 0 ? 'plus' : 'minus');
+      });
+      if (note) note.required = any;
+    };
+    form.addEventListener('input', update);
+    update();
+  }
+
+  document.querySelectorAll('form[method="POST"]').forEach((f) => {
+    f.addEventListener('submit', (ev) => {
+      if (f.dataset.sent === '1') { ev.preventDefault(); return; }
+      f.dataset.sent = '1';
+      f.querySelectorAll('button[type="submit"]').forEach((b) => { b.disabled = true; });
+      setTimeout(() => { f.dataset.sent = ''; f.querySelectorAll('button[type="submit"]').forEach((b) => { b.disabled = false; }); }, 8000);
+    });
+  });
+})();

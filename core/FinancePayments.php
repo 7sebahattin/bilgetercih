@@ -729,6 +729,10 @@ class FinancePayments
 
     private static function cashMove(\PDO $db, int $accountId, string $date, string $dir, float $amount, string $source, int $sourceId, int $studentId, string $desc, ?int $userId): void
     {
+        // 5c: kapanmış kasa gününe hareket yazılamaz (işlem geri alınır, kullanıcıya açıklanır)
+        if (class_exists('FinanceCash') && FinanceCash::ready($db)) {
+            FinanceCash::assertOpen($db, $date);
+        }
         $db->prepare("
             INSERT INTO cash_movements (account_id, movement_date, direction, amount, source_type, source_id, student_id, description, created_by, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
