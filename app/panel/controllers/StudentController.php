@@ -458,6 +458,7 @@ class StudentController extends PanelController
             $this->handleGuardians($db, $userId, false);
 
             $db->commit();
+            StudentHistory::logCreate($userId, StudentHistory::snapshot($db, $userId), 'form');
             $successMsg = "Öğrenci $firstName $lastName başarıyla eklendi. (No: $studentNo)";
             $this->flash('success', $successMsg);
             if ($isAjax) {
@@ -528,7 +529,7 @@ class StudentController extends PanelController
             'page_title' => $student['first_name'] . ' ' . $student['last_name'],
             'student'    => $student,
             'tab'        => $tab,
-            'canUpdate'  => Auth::can('students_update'),
+            'canUpdate'  => $this->canEditStudents(),
             'cardTabs'   => $this->cardTabs(),
         ], $tabData));
     }
@@ -565,7 +566,7 @@ class StudentController extends PanelController
             'page_title' => $student['first_name'] . ' ' . $student['last_name'],
             'student'    => $student,
             'tab'        => $tab,
-            'canUpdate'  => Auth::can('students_update'),
+            'canUpdate'  => $this->canEditStudents(),
             'cardTabs'   => $this->cardTabs(),
         ], $data));
     }
@@ -592,7 +593,54 @@ class StudentController extends PanelController
             $tabs['finans']   = ['Finans', '/finans'];
             $tabs['sozlesme'] = ['Sözleşme', '/sozlesme'];
         }
+        if (StudentHistory::canView()) {
+            $tabs['gecmis'] = ['İşlem Geçmişi', '/gecmis'];
+        }
         return $tabs;
+    }
+
+    /** Öğrenciyi düzenleyebilen roller (v37: muhasebe de; yine `students_update` yetkisi gerekir). */
+    private const EDIT_ROLES = ['admin', 'yonetici', 'muhasebe'];
+
+    private function canEditStudents(): bool
+    {
+        return Auth::hasRole(self::EDIT_ROLES) && Auth::can('students_update');
+    }
+
+    /** Düzenleme uçlarında hedef gerçekten öğrenci mi (başka kullanıcı hesabı bu formla değiştirilemez). */
+    private function requireStudent(\PDO $db, int $id): void
+    {
+        $st = $db->prepare("SELECT 1 FROM users WHERE id = ? AND role_id = 7 LIMIT 1");
+        $st->execute([$id]);
+        if (!$st->fetchColumn()) {
+            $this->flash('error', 'Öğrenci bulunamadı.');
+            $this->redirect('/panel/ogrenciler');
+        }
+    }
+
+    /** GET /panel/ogrenci/{id}/gecmis — İşlem geçmişi (v37): düzenlemeler + finans işlemleri, en yeni üstte. */
+    public function history(array $params = []): void
+    {
+        Auth::requireRole(StudentHistory::VIEW_ROLES);
+        if (!StudentHistory::canView()) {
+            $this->flash('error', 'İşlem geçmişini görme yetkiniz yok.');
+            $this->redirect('/panel/ogrenciler');
+        }
+        $id = (int) ($params['id'] ?? 0);
+        $db = Database::getInstance()->getConnection();
+        $student = $this->fetchStudentFull($db, $id);
+        if (!$student) {
+            $this->redirect(Auth::can('students_read') ? '/panel/ogrenciler' : '/panel');
+        }
+
+        $this->view('students/show', [
+            'page_title' => $student['first_name'] . ' ' . $student['last_name'],
+            'student'    => $student,
+            'tab'        => 'gecmis',
+            'canUpdate'  => $this->canEditStudents(),
+            'cardTabs'   => $this->cardTabs(),
+            'history'    => StudentHistory::entries($db, $id),
+        ]);
     }
 
     /** Finans v2 verisi: bu dönemin ücret planı, satırlar, özet, geçmiş, dosyalar. */
@@ -662,7 +710,7 @@ class StudentController extends PanelController
 
     public function edit(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici']);
+        Auth::requireRole(self::EDIT_ROLES);
         Auth::requirePermission('students_update');
         $id = (int) ($params['id'] ?? 0);
         $db = Database::getInstance()->getConnection();
@@ -741,12 +789,13 @@ class StudentController extends PanelController
 
     public function update(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici']);
+        Auth::requireRole(self::EDIT_ROLES);
         Auth::requirePermission('students_update');
         CSRF::verifyOrFail();
 
         $id = (int) ($params['id'] ?? 0);
         $db = Database::getInstance()->getConnection();
+        $this->requireStudent($db, $id);
 
         $errors    = [];
         $firstName = trim($_POST['first_name'] ?? '');
@@ -783,6 +832,7 @@ class StudentController extends PanelController
             $this->redirect('/panel/ogrenci/' . $id . '/duzenle');
         }
 
+        $before = StudentHistory::snapshot($db, $id);
         $db->beginTransaction();
         try {
             $status = trim((string)($_POST['status'] ?? 'active'));
@@ -849,6 +899,12 @@ class StudentController extends PanelController
                 $id,
             ]);
 
+            // Okul şubesi (v37: düzenle formunda da var; alan gönderilmediyse dokunulmaz)
+            if (array_key_exists('sube', $_POST)) {
+                $db->prepare("UPDATE student_profiles SET sube=? WHERE user_id=?")
+                   ->execute([trim((string) $_POST['sube']) ?: null, $id]);
+            }
+
             // Kurum No
             $newStudentNo = trim($_POST['student_number'] ?? '');
             if ($newStudentNo) {
@@ -872,6 +928,7 @@ class StudentController extends PanelController
             $this->handleGuardians($db, $id, true);
 
             $db->commit();
+            StudentHistory::logUpdate($id, $before, StudentHistory::snapshot($db, $id), 'form');
             $this->flash('success', "Öğrenci $firstName $lastName başarıyla güncellendi.");
             $this->redirect('/panel/ogrenci/' . $id);
 
@@ -889,10 +946,11 @@ class StudentController extends PanelController
 
     public function updatePhoto(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici']);
+        Auth::requireRole(self::EDIT_ROLES);
         Auth::requirePermission('students_update');
         CSRF::verifyOrFail();
         $id = (int)($params['id'] ?? 0);
+        $this->requireStudent(Database::getInstance()->getConnection(), $id);
 
         if (empty($_FILES['photo']['tmp_name'])) {
             $this->flash('error', 'Fotoğraf seçilmedi.');
@@ -917,8 +975,10 @@ class StudentController extends PanelController
         move_uploaded_file($_FILES['photo']['tmp_name'], $uploadDir . '/' . $fileName);
 
         $db = Database::getInstance()->getConnection();
+        $hadPhoto = StudentHistory::snapshot($db, $id)['photo'] ?? null;
         $db->prepare("UPDATE student_profiles SET photo_path=? WHERE user_id=?")
            ->execute(['uploads/students/' . $fileName, $id]);
+        AuditService::log('STUDENT_PHOTO', 'students', 'user', $id, ['photo' => $hadPhoto ? 'var' : null], ['photo' => 'yeni fotoğraf']);
 
         $this->flash('success', 'Fotoğraf güncellendi.');
         $this->redirect('/panel/ogrenci/' . $id);
@@ -926,13 +986,18 @@ class StudentController extends PanelController
 
     public function deletePhoto(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici']);
+        Auth::requireRole(self::EDIT_ROLES);
         Auth::requirePermission('students_update');
         CSRF::verifyOrFail();
         $id = (int)($params['id'] ?? 0);
 
         $db = Database::getInstance()->getConnection();
+        $this->requireStudent($db, $id);
+        $hadPhoto = StudentHistory::snapshot($db, $id)['photo'] ?? null;
         $db->prepare("UPDATE student_profiles SET photo_path=NULL WHERE user_id=?")->execute([$id]);
+        if ($hadPhoto) {
+            AuditService::log('STUDENT_PHOTO', 'students', 'user', $id, ['photo' => 'var'], ['photo' => null]);
+        }
 
         $this->flash('success', 'Fotoğraf kaldırıldı.');
         $this->redirect('/panel/ogrenci/' . $id);
@@ -944,8 +1009,10 @@ class StudentController extends PanelController
 
     public function lookupGuardian(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici']);
-        Auth::requirePermission('students_read');
+        Auth::requireRole(self::EDIT_ROLES);
+        if (!Auth::can('students_read') && !Auth::can('students_update')) {
+            Auth::requirePermission('students_read');
+        }
         header('Content-Type: application/json; charset=utf-8');
 
         $phone = Phone::clean((string) $this->query('telefon', ''));
@@ -981,8 +1048,10 @@ class StudentController extends PanelController
     /** GET /panel/ogrenci/tc-ara?tc=... — TC ile mevcut öğrenciyi bul (AJAX). */
     public function lookupByTc(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici']);
-        Auth::requirePermission('students_read');
+        Auth::requireRole(self::EDIT_ROLES);
+        if (!Auth::can('students_read') && !Auth::can('students_update')) {
+            Auth::requirePermission('students_read');
+        }
         header('Content-Type: application/json; charset=utf-8');
 
         $tc = preg_replace('/\D/', '', (string) $this->query('tc', ''));
@@ -1087,15 +1156,23 @@ class StudentController extends PanelController
             $this->redirect('/panel/ogrenci/' . $id . '/duzenle');
         }
 
+        $term = TermController::termById($termId);
         if (class_exists('AuditService')) {
+            $className = null;
+            if ($classId) {
+                $cn = $db->prepare("SELECT name FROM classes WHERE id = ?");
+                $cn->execute([$classId]);
+                $className = $cn->fetchColumn() ?: null;
+            }
             AuditService::log('STUDENT_RENEW', 'students', 'user', $id, null, [
                 'term_id'    => $termId,
+                'term_name'  => $term['name'] ?? null,
                 'class_id'   => $classId ?: null,
+                'class_name' => $className,
                 'bump_grade' => $bump,
                 'old_grade'  => $student['school_grade'],
             ]);
         }
-        $term = TermController::termById($termId);
         $this->flash('success', "{$student['first_name']} {$student['last_name']} için '{$term['name']}' dönemi kaydı yenilendi. Bilgileri kontrol edip kaydedin.");
         $this->redirect('/panel/ogrenci/' . $id . '/duzenle');
     }
@@ -1225,6 +1302,7 @@ class StudentController extends PanelController
                 }
 
                 $db->commit();
+                StudentHistory::logCreate($userId, StudentHistory::snapshot($db, $userId), 'excel');
                 $results[] = ['row' => $rowNum, 'name' => $name, 'status' => 'success', 'msg' => 'Eklendi' . ($subeName ? " — Şube: $subeName" : '')];
                 $successCount++;
 
@@ -1358,6 +1436,7 @@ class StudentController extends PanelController
                 }
 
                 $phone = Phone::clean(trim($row[$col['phone']] ?? ''));
+                $before = StudentHistory::snapshot($db, (int) $userId);
 
                 if ($firstName) {
                     $db->prepare("UPDATE users SET first_name=?, last_name=?, phone=? WHERE id=?")
@@ -1397,6 +1476,7 @@ class StudentController extends PanelController
                 }
 
                 $db->commit();
+                StudentHistory::logUpdate((int) $userId, $before, StudentHistory::snapshot($db, (int) $userId), 'excel');
                 $results[] = ['row' => $rowNum, 'name' => $name, 'status' => 'success', 'msg' => 'Güncellendi' . ($subeName ? " — Şube: $subeName" : '')];
                 $successCount++;
 
@@ -1769,11 +1849,13 @@ class StudentController extends PanelController
                     }
 
                     $db->commit();
+                    StudentHistory::logCreate($newUserId, StudentHistory::snapshot($db, $newUserId), 'excel');
                     $inserted++;
                     $log[] = ['name' => $name, 'status' => 'inserted', 'msg' => 'Yeni kayıt eklendi' . ($subeName ? " — Şube: $subeName" : '')];
 
                 } elseif ($type === 'update' && $userId) {
                     // Mevcut kaydı güncelle
+                    $before = StudentHistory::snapshot($db, (int) $userId);
                     if ($data['first_name'] ?? '') {
                         $phone = Phone::clean($data['phone'] ?? '');
                         $db->prepare("UPDATE users SET first_name=?, last_name=?, phone=COALESCE(NULLIF(?,''),phone), email=COALESCE(NULLIF(?,''),email) WHERE id=?")
@@ -1814,6 +1896,7 @@ class StudentController extends PanelController
                     }
 
                     $db->commit();
+                    StudentHistory::logUpdate((int) $userId, $before, StudentHistory::snapshot($db, (int) $userId), 'excel');
                     $updated++;
                     $log[] = ['name' => $name, 'status' => 'updated', 'msg' => 'Güncellendi' . ($subeName ? " — Şube: $subeName" : '')];
 

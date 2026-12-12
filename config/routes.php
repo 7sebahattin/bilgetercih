@@ -128,7 +128,7 @@ Router::post('/panel/ogretmenler/{id}/duzenle',  'TeacherController@update',    
 Router::post('/panel/kullanici/{id}/sifre-paylas', 'TeacherController@sharePassword', ['auth', 'role:admin,yonetici']);
 Router::get( '/panel/ogrenci/yeni',             'StudentController@create',         ['auth', 'role:admin,yonetici']);
 Router::post('/panel/ogrenci/kaydet',           'StudentController@store',          ['auth', 'role:admin,yonetici']);
-Router::get( '/panel/ogrenci/veli-ara',         'StudentController@lookupGuardian', ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/ogrenci/veli-ara',         'StudentController@lookupGuardian', ['auth', 'role:admin,yonetici,muhasebe']);
 Router::get( '/panel/ogrenci/tc-ara',           'StudentController@lookupByTc',     ['auth', 'role:admin,yonetici']);
 Router::post('/panel/ogrenci/{id}/kayit-yenile','StudentController@renewEnrollment',['auth', 'role:admin,yonetici']);
 Router::get( '/panel/ogrenci/{id}',             'StudentController@show',           ['auth', 'role:admin,yonetici,rehberlik,ogretmen,muhasebe,kurucu']);
@@ -153,10 +153,12 @@ Router::get( '/panel/ogrenci/{id}/sozlesme',    'StudentController@contract',   
 Router::post('/panel/ogrenci/{id}/sozlesme/yukle', 'FinanceCardController@uploadDocument', ['auth', 'role:admin,yonetici,muhasebe']);
 Router::get( '/panel/ogrenci/{id}/sozlesme/dosya/{doc}', 'FinanceCardController@document', ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 Router::post('/panel/ogrenci/{id}/sozlesme/dosya/{doc}/kaldir', 'FinanceCardController@removeDocument', ['auth', 'role:admin,yonetici,muhasebe']);
-Router::get( '/panel/ogrenci/{id}/duzenle',     'StudentController@edit',           ['auth', 'role:admin,yonetici']);
-Router::post('/panel/ogrenci/{id}/guncelle',    'StudentController@update',         ['auth', 'role:admin,yonetici']);
-Router::post('/panel/ogrenci/{id}/foto',        'StudentController@updatePhoto',     ['auth', 'role:admin,yonetici']);
-Router::post('/panel/ogrenci/{id}/foto-sil',   'StudentController@deletePhoto',     ['auth', 'role:admin,yonetici']);
+// v37: muhasebe de öğrenci düzenler (yine students_update yetkisi gerekir); düzenlemeler İşlem Geçmişi'ne yazılır
+Router::get( '/panel/ogrenci/{id}/duzenle',     'StudentController@edit',           ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/ogrenci/{id}/guncelle',    'StudentController@update',         ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/ogrenci/{id}/foto',        'StudentController@updatePhoto',     ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/ogrenci/{id}/foto-sil',   'StudentController@deletePhoto',     ['auth', 'role:admin,yonetici,muhasebe']);
+Router::get( '/panel/ogrenci/{id}/gecmis',      'StudentController@history',         ['auth', 'role:admin,yonetici,kurucu,muhasebe']);
 Router::get( '/panel/ogrenciler/excel-ornek',         'StudentController@downloadSample',     ['auth', 'role:admin,yonetici']);
 Router::post('/panel/ogrenciler/excel-import',        'StudentController@importExcel',        ['auth', 'role:admin,yonetici']);
 Router::get( '/panel/ogrenciler/excel-export',        'StudentController@exportExcel',        ['auth', 'role:admin,yonetici']);

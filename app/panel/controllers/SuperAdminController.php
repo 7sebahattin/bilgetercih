@@ -498,7 +498,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -530,6 +530,7 @@ class SuperAdminController extends PanelController
                 'uppercase_data'         => $this->applyUppercaseDataMigration($db),
                 'web_push'               => WebPush::applySchema($db),
                 'phone_format'           => $this->applyPhoneFormatMigration($db),
+                'student_history'        => StudentHistory::apply($db),
             };
 
             SchemaCache::forget(); // yeni tablo/kolonlar bir sonraki istekte hemen görülsün
@@ -1504,6 +1505,25 @@ class SuperAdminController extends PanelController
             $this->uppercaseDataCard($db),
             $this->webPushCard($db),
             $this->phoneFormatCard($db),
+            $this->studentHistoryCard($db),
+        ];
+    }
+
+    /** Öğrenci işlem geçmişi + muhasebe öğrenci düzenleme kartı (v37, core/StudentHistory.php). */
+    private function studentHistoryCard(PDO $db): array
+    {
+        $in      = StudentHistory::inspect($db);
+        $applied = StudentHistory::isApplied($in);
+        $missing = [];
+        if (!$in['perm'])              $missing[] = '«İşlem geçmişini gör» yetkisi yok';
+        if (!$in['index'])             $missing[] = 'audit_logs hız index\'i yok';
+        if ($in['muhasebe'] === false) $missing[] = 'muhasebe rolü öğrenci düzenleyemiyor';
+        return [
+            'key'         => 'student_history',
+            'title'       => 'Öğrenci İşlem Geçmişi & Muhasebe Öğrenci Düzenleme (v37)',
+            'description' => 'Muhasebe rolüne «Öğrenci Yönetimi — Güncelle» yetkisini verir (öğrenciyi düzenler, Kaydı kapat düğmesini görür). «Öğrenci — İşlem Geçmişini Gör» yetkisini ekler; ilk eklenişte yönetici ve kurucu rollerine verilir (Süper Admin her zaman görür; muhasebeye Roller & Yetkiler\'den verilebilir). Denetim günlüğüne (audit_logs) öğrenci kartındaki geçmişi hızlı açan index ekler. Veriye dokunmaz, tekrar çalıştırılabilir. Kart çalışana kadar düzenleme kayıtları yine yazılır ve geçmişi yönetici/kurucu görür; muhasebe düzenleyemez.',
+            'applied'     => $applied,
+            'detail'      => $applied ? 'Muhasebe öğrenci düzenleyebiliyor; işlem geçmişi yetkisi ve index hazır.' : implode('; ', $missing) . '.',
         ];
     }
 
