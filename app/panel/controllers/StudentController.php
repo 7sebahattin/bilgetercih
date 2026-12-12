@@ -616,7 +616,8 @@ class StudentController extends PanelController
                 'ready'    => true,
                 'ledger'   => $contract ? FinancePayments::ledger(
                     FinancePayments::paymentsFor($db, (int) $contract['id']),
-                    FinancePayments::refundsFor($db, (int) $contract['id'])
+                    FinancePayments::refundsFor($db, (int) $contract['id']),
+                    FinancePayments::totals($db, (int) $contract['id'])['credit']
                 ) : [],
                 'totals'   => $contract ? FinancePayments::totals($db, (int) $contract['id']) : null,
                 'open'     => $contract && !$closed ? FinancePayments::openRows($db, (int) $contract['id']) : [],

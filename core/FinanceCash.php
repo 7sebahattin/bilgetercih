@@ -294,7 +294,11 @@ class FinanceCash
         if (!in_array($dir, ['giris', 'cikis'], true) || $amount <= 0) {
             throw new \DomainException('Geçersiz kasa hareketi.');
         }
-        self::assertOpen($db, $date);
+        // Kapanışın kendi sayım farkı hareketi, o günü kapatan işlemin içinde yazılır; kilit denetimi
+        // yalnız dışarıdan gelen hareketler içindir (v30: farklı sayımla gün kapatılamıyordu).
+        if ($closingId === null) {
+            self::assertOpen($db, $date);
+        }
         $cols = 'account_id, movement_date, direction, amount, source_type, source_id, student_id, description, created_by, created_at';
         $vals = '?, ?, ?, ?, ?, ?, ?, ?, ?, NOW()';
         $args = [$accountId, $date, $dir, round($amount, 2), $source, $sourceId, $studentId, mb_substr($desc, 0, 255), $userId];

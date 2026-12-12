@@ -3289,7 +3289,7 @@ $runSection(23, 'Finans v2 — 5d: SMS Ödeme Hatırlatmaları (v29)', function 
 // =========================================================================
 // 24. Çekirdek sınıf yükleme denetimi (v30: ReceiptService yüklenmediği için ödeme kaydedilemiyordu)
 // =========================================================================
-$runSection(24, 'Çekirdek Sınıf Yükleme Denetimi (v30)', function (): array {
+$runSection(24, 'Çekirdek Sınıf Yükleme, İade ve Gün Sonu Düzeltmeleri (v30–v31)', function (): array {
     $errors = [];
     $idx = (string) @file_get_contents(APP_ROOT . '/panel/index.php');
     preg_match_all("#require_once\s+APP_ROOT\s*\.\s*'/core/([A-Za-z0-9_]+)\.php'#", $idx, $m);
@@ -3331,7 +3331,35 @@ $runSection(24, 'Çekirdek Sınıf Yükleme Denetimi (v30)', function (): array 
     if (!str_contains($pc, 'function errorDetail') || !str_contains($pc, "Auth::role() !== 'admin'")) {
         $errors[] = 'PanelController::errorDetail gerçek hatayı loglamalı, teknik ayrıntıyı yalnız süper admin görmeli.';
     }
-    return ['errors' => $errors, 'note' => "{$checked} koşullu sınıf kullanımı denetlendi"];
+    // 24.2 (v31) İade avanstan fazlaysa son ödenen satırlar yeniden borç olur; makbuz metni net tutarı yazar
+    $fp = (string) @file_get_contents(APP_ROOT . '/core/FinancePayments.php');
+    if (!str_contains($fp, 'function releaseForRefunds')
+        || substr_count($fp, 'self::releaseForRefunds($db, $contractId)') < 2) {
+        $errors[] = 'recordRefund ve refresh, iade avansı aşınca releaseForRefunds ile satırları yeniden açmalı.';
+    }
+    if (!str_contains($fp, 'Önce ilgili geri ödemeyi iptal edin.')) {
+        $errors[] = 'İadesi olan ödeme, iadeler alınan ödemeyi aşacaksa iptal edilememeli.';
+    }
+    $txt = FinancePayments::allocationText('taksit:1:10625|taksit:1:-3000|taksit:2:500|taksit:2:-500');
+    if ($txt !== FinanceV2::rowLabel('taksit', 1) . ' (' . FinanceV2::money(7625) . ')') {
+        $errors[] = 'allocationText aynı satırın parçalarını toplamalı, sıfırlanan satırı yazmamalı: ' . $txt;
+    }
+    $lg = FinancePayments::ledger(
+        [['id' => 1, 'payment_date' => '2026-12-10', 'created_at' => '', 'receipt_number' => 'MKB-1', 'receipt_no' => '', 'amount_paid' => 10625, 'allocated' => 7625, 'is_void' => 0, 'void_reason' => '']],
+        [],
+        0.0
+    );
+    if ($lg[0]['avans'] !== 0.0) {
+        $errors[] = 'ledger: planın avansı 0 iken ödeme satırında avans rozeti çıkmamalı.';
+    }
+
+    // 24.3 (v31) Gün sonu sayım farkı, günü kapatan işlemin içinde yazılabilmeli
+    $fc = (string) @file_get_contents(APP_ROOT . '/core/FinanceCash.php');
+    if (!preg_match('/if \(\$closingId === null\) \{\s*self::assertOpen\(\$db, \$date\);/', $fc)) {
+        $errors[] = 'FinanceCash::addMovement kapanışın kendi fark hareketinde gün kilidine takılmamalı.';
+    }
+
+    return ['errors' => $errors, 'note' => "{$checked} koşullu sınıf kullanımı, iade→taksit geri açma, gün sonu farkı denetlendi"];
 });
 
 // =========================================================================
