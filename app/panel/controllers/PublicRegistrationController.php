@@ -23,7 +23,18 @@ class PublicRegistrationController extends PanelController
             'success'    => $success,
             'old'        => $old,
             'csrf_field' => CSRF::field(),
+            'okulListesi' => $this->schoolNames(),
         ], false); // standalone sayfa — panel layout'u yok
+    }
+
+    /** Okul adı öneri listesi (v44; halka açık sayfa, yalnız öneri). */
+    private function schoolNames(): array
+    {
+        try {
+            return SchoolList::names(Database::getInstance()->getConnection());
+        } catch (\Throwable $e) {
+            return [];
+        }
     }
 
     // ────────────────────────────────────────────────────────────────

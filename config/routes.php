@@ -115,6 +115,9 @@ Router::get('/panel/yonetici',                  'YoneticiController@index',     
 
 // Öğrenci Yönetimi
 Router::get( '/panel/ogrenciler',               'StudentController@index',          ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+// Okul listesi: «Okul Adı» kutularında öneri + elle ekleme (v44, core/SchoolList.php)
+Router::get( '/panel/okullar/liste',          'SchoolController@list',            ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/okullar/ekle',           'SchoolController@store',           ['auth', 'role:admin,yonetici,muhasebe']);
 Router::get( '/panel/ogrenciler/hizli-ara',     'StudentController@quickSearch',    ['auth', 'role:admin,yonetici,rehberlik,ogretmen,muhasebe,kurucu']);
 
 // Öğretmenler: toplu ekleme (Excel / tablo) + şifre paylaş (v23)

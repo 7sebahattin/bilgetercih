@@ -41,6 +41,18 @@ class HomeController extends Controller {
         $this->view('footer');
     }
 
+    /** Halka açık formlar için okul adı öneri listesi (v44; yalnız öneri, ekleme yok). */
+    private static function publicSchoolNames(): array {
+        try {
+            require_once __DIR__ . '/../../config/database.php';
+            require_once __DIR__ . '/../../core/TrUpper.php';
+            require_once __DIR__ . '/../../core/SchoolList.php';
+            return SchoolList::names(Database::getInstance()->getConnection());
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
     public function bursluluk() {
         require_once __DIR__ . '/../../core/QrCodeSvg.php';
         require_once __DIR__ . '/../../core/BurslulukInternal.php';
@@ -347,6 +359,7 @@ class HomeController extends Controller {
             'fromQrScan'    => $fromQrScan,
             'lookupResults' => $lookupResults,
             'lookupQuery'   => $lookupQuery,
+            'okulListesi'   => self::publicSchoolNames(),
         ];
 
         $this->view('header');

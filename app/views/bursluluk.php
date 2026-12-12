@@ -6,6 +6,7 @@ $settings      = $data['settings'] ?? [];
 $siniflar      = $data['siniflar'] ?? [];
 $csrfToken     = (string) ($data['csrfToken'] ?? '');
 $activeTab     = (string) ($data['activeTab'] ?? 'basvuru');
+$okulListesi   = is_array($data['okulListesi'] ?? null) ? $data['okulListesi'] : [];
 $errors        = $data['errors'] ?? [];
 $successMsg    = $data['successMsg'] ?? null;
 $infoMsg       = $data['infoMsg'] ?? null;
@@ -980,7 +981,7 @@ $statusBadge = static function (string $status): array {
                                 <div class="btb-form-row">
                                     <div class="btb-fg">
                                         <label for="f_okul">Okuduğu Okul <span class="btb-req">*</span></label>
-                                        <input type="text" id="f_okul" name="okul_adi" required minlength="2" maxlength="150"
+                                        <input type="text" id="f_okul" name="okul_adi" required minlength="2" maxlength="150" data-okul-sec autocomplete="off"
                                                placeholder="Örn: Manavgat Anadolu Lisesi"
                                                value="<?= htmlspecialchars((string) ($old['okul_adi'] ?? '')) ?>">
                                     </div>
@@ -1180,6 +1181,10 @@ $statusBadge = static function (string $status): array {
 
 <script src="<?= htmlspecialchars($b) ?>/assets/panel/js/tr-upper.js?v=<?= (int) @filemtime(__DIR__ . '/../../assets/panel/js/tr-upper.js') ?>"></script>
 <script src="<?= htmlspecialchars($b) ?>/assets/panel/js/phone-input.js?v=<?= (int) @filemtime(__DIR__ . '/../../assets/panel/js/phone-input.js') ?>"></script>
+<?php if (!empty($okulListesi)): ?>
+<script type="application/json" id="btOkulListe"><?= json_encode(['schools' => $okulListesi, 'can_add' => false], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+<script src="<?= htmlspecialchars($b) ?>/assets/panel/js/school-picker.js?v=<?= (int) @filemtime(__DIR__ . '/../../assets/panel/js/school-picker.js') ?>"></script>
+<?php endif; ?>
 <script>
 function btbSwitchTab(tab) {
     var pBas = document.getElementById('paneBasvuru');

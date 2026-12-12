@@ -498,7 +498,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -531,6 +531,7 @@ class SuperAdminController extends PanelController
                 'web_push'               => WebPush::applySchema($db),
                 'phone_format'           => $this->applyPhoneFormatMigration($db),
                 'student_history'        => StudentHistory::apply($db),
+                'school_list'            => SchoolList::apply($db),
             };
 
             SchemaCache::forget(); // yeni tablo/kolonlar bir sonraki istekte hemen görülsün
@@ -1506,6 +1507,28 @@ class SuperAdminController extends PanelController
             $this->webPushCard($db),
             $this->phoneFormatCard($db),
             $this->studentHistoryCard($db),
+            $this->schoolListCard($db),
+        ];
+    }
+
+    /** Okul listesi kartı (v44, core/SchoolList.php): «Okul Adı» önerileri + Manavgat okulları. */
+    private function schoolListCard(PDO $db): array
+    {
+        $in      = SchoolList::inspect($db);
+        $applied = SchoolList::isApplied($in);
+        if (!$in['table']) {
+            $detail = 'schools tablosu yok; «Okul Adı» kutularında öneri listesi görünmez, okul adı serbest yazılır.';
+        } elseif (!$applied) {
+            $detail = "Manavgat okullarından {$in['seeded']} / {$in['total']} ekli; kartı yeniden çalıştırın.";
+        } else {
+            $detail = "Okul listesi hazır; Manavgat'tan {$in['total']} okul ekli.";
+        }
+        return [
+            'key'         => 'school_list',
+            'title'       => 'Okul Listesi — Antalya / Manavgat Okulları (v44)',
+            'description' => 'schools tablosunu oluşturur ve MEB okul listesindeki Antalya / Manavgat okullarını (' . count(SchoolList::SEED) . ' okul/kurum) ekler. Öğrenci ekle/düzenle ve bursluluk kurum öğrencisi ekranlarındaki «Okul Adı» kutusu yazdıkça bu listeden öneri gösterir; listede olmayan okul «Ekle» ile eklenir, okul adı yine serbest yazılabilir. Halka açık bursluluk başvurusu ve kayıt formunda yalnız öneri gösterilir (ekleme yok). Öğrenci kayıtlarındaki mevcut okul adlarına dokunmaz, eşleştirme yapmaz. Tekrar çalıştırılabilir (var olan okullar yeniden eklenmez).',
+            'applied'     => $applied,
+            'detail'      => $detail,
         ];
     }
 

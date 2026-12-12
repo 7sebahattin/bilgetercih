@@ -117,7 +117,7 @@ $seansLines = static function (string $label): array {
                             </select>
                         </div>
                         <div class="burs-fg"><label>Şube (örn. 11SAY1)</label><input type="text" name="sube" maxlength="80" list="subeDatalist"></div>
-                        <div class="burs-fg"><label>Okul</label><input type="text" name="okul_adi" maxlength="150" placeholder="Boşsa: Bilge Tercih Eğitim Kurumu"></div>
+                        <div class="burs-fg"><label>Okul</label><input type="text" name="okul_adi" maxlength="150" placeholder="Boşsa: Bilge Tercih Eğitim Kurumu" data-okul-sec autocomplete="off"></div>
                         <div class="burs-fg"><label>Öğrenci Cep Tel</label><input type="tel" name="ogrenci_telefon" maxlength="18" placeholder="5XX XXX XX XX"></div>
                         <div class="burs-fg"><label>Veli Ad Soyad</label><input type="text" name="veli_ad_soyad" maxlength="150"></div>
                         <div class="burs-fg"><label>Veli Cep Tel</label><input type="tel" name="veli_telefon" maxlength="18" placeholder="5XX XXX XX XX"></div>
@@ -335,7 +335,7 @@ $seansLines = static function (string $label): array {
                             <?php foreach ($sinifOptions as $k => $lbl): ?><option value="<?= $h($k) ?>"><?= $h($lbl) ?></option><?php endforeach; ?>
                         </select></div>
                     <div class="burs-fg"><label>Şube</label><input type="text" name="sube" id="ie_sube" maxlength="80" list="subeDatalist"></div>
-                    <div class="burs-fg"><label>Okul</label><input type="text" name="okul_adi" id="ie_okul" maxlength="150"></div>
+                    <div class="burs-fg"><label>Okul</label><input type="text" name="okul_adi" id="ie_okul" maxlength="150" data-okul-sec autocomplete="off"></div>
                     <div class="burs-fg"><label>Öğrenci Cep Tel</label><input type="tel" name="ogrenci_telefon" id="ie_otel" maxlength="18"></div>
                     <div class="burs-fg"><label>Veli Ad Soyad</label><input type="text" name="veli_ad_soyad" id="ie_vad" maxlength="150"></div>
                     <div class="burs-fg"><label>Veli Cep Tel</label><input type="tel" name="veli_telefon" id="ie_vtel" maxlength="18"></div>

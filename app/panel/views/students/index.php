@@ -801,14 +801,14 @@
                             </div>
                             <div class="ns-card-body">
                                 <div class="form-row cols-2">
-                                    <div class="form-group">
-                                        <label class="form-label">İl</label>
-                                        <input type="text" name="city" class="form-control" value="<?= $mVal('city') ?>">
-                                    </div>
-                                    <div class="form-group">
-                                        <label class="form-label">İlçe</label>
-                                        <input type="text" name="district" class="form-control" value="<?= $mVal('district') ?>">
-                                    </div>
+                                    <?php
+                                    // İl / İlçe sabit listeden (v44); yeni kayıtta Antalya / Manavgat seçili gelir
+                                    $ilIlceCity     = empty($mOld) ? IlIlce::DEFAULT_IL : (string) ($mOld['city'] ?? '');
+                                    $ilIlceDistrict = empty($mOld) ? IlIlce::DEFAULT_ILCE : (string) ($mOld['district'] ?? '');
+                                    $ilIlceErrors   = $mErr;
+                                    $ilIlceId       = 'ns';
+                                    require __DIR__ . '/_il_ilce_fields.php';
+                                    ?>
                                     <div class="form-group" style="grid-column:1/-1">
                                         <label class="form-label">Açık Adres</label>
                                         <textarea name="address" class="form-control" rows="2"><?= $mVal('address') ?></textarea>
@@ -876,7 +876,7 @@
                                     </div>
                                     <div class="form-group" style="grid-column:1/-1">
                                         <label class="form-label">Okul Adı</label>
-                                        <input type="text" name="school_name" class="form-control" value="<?= $mVal('school_name') ?>">
+                                        <input type="text" name="school_name" class="form-control" value="<?= $mVal('school_name') ?>" maxlength="150" data-okul-sec>
                                     </div>
                                 </div>
                             </div>
