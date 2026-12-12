@@ -274,29 +274,32 @@ class KurucuController extends PanelController
             }
         }
 
-        // 2. Tahsil Edilen Gelir
+        // 2. Tahsil Edilen Gelir (v27: Finans v2 ödemeleri taksite bağlı olmayabilir; iptaller ve geri ödemeler düşülür)
         $totalIncome = 0.0;
+        $pq = FinanceCash::paySql($db, 'p');
         try {
             if ($isFiltered && $hasContractTermId) {
                 $stmt = $db->prepare("
                     SELECT COALESCE(SUM(p.amount_paid), 0)
                     FROM payments p
-                    JOIN installments i ON i.id = p.installment_id
-                    JOIN contracts c    ON c.id = i.contract_id
-                    WHERE c.term_id = ?
+                    {$pq['join']}
+                    JOIN contracts c ON c.id = {$pq['contract']}
+                    WHERE c.term_id = ? AND {$pq['active']}
                 ");
                 $stmt->execute([$termId]);
-                $totalIncome = (float) $stmt->fetchColumn();
+                $totalIncome = (float) $stmt->fetchColumn() - FinanceCash::refundTotal($db, null, null, (int) $termId);
             } elseif ($isFiltered && $termStart && $termEnd) {
                 $stmt = $db->prepare("
-                    SELECT COALESCE(SUM(amount_paid), 0)
-                    FROM payments
-                    WHERE payment_date BETWEEN ? AND ?
+                    SELECT COALESCE(SUM(p.amount_paid), 0)
+                    FROM payments p
+                    {$pq['join']}
+                    WHERE p.payment_date BETWEEN ? AND ? AND {$pq['active']}
                 ");
                 $stmt->execute([$termStart, $termEnd]);
-                $totalIncome = (float) $stmt->fetchColumn();
+                $totalIncome = (float) $stmt->fetchColumn() - FinanceCash::refundTotal($db, $termStart, $termEnd);
             } else {
-                $totalIncome = (float) $db->query("SELECT COALESCE(SUM(amount_paid), 0) FROM payments")->fetchColumn();
+                $totalIncome = (float) $db->query("SELECT COALESCE(SUM(p.amount_paid), 0) FROM payments p {$pq['join']} WHERE {$pq['active']}")->fetchColumn()
+                    - FinanceCash::refundTotal($db, null, null);
             }
         } catch (\Throwable $e) {
             try {
@@ -719,7 +722,16 @@ class KurucuController extends PanelController
         $intervalMonths = max(1, $months);
         $rawRows        = [];
 
+        $pq      = FinanceCash::paySql($db, 'p');
+        $refunds = false;
+        try {
+            $refunds = SchemaCache::tableExists($db, 'refunds');
+        } catch (\Throwable $e) {
+        }
+
         $buildQueries = function (bool $includeSalary) use (
+            $pq,
+            $refunds,
             $isFiltered,
             $termId,
             $termStart,
@@ -735,27 +747,57 @@ class KurucuController extends PanelController
                     SELECT DATE_FORMAT(p.payment_date, '%Y-%m') AS ay_str,
                            p.amount_paid AS gelir, 0 AS gider, 0 AS maas
                     FROM payments p
-                    JOIN installments i ON i.id = p.installment_id
-                    JOIN contracts c    ON c.id = i.contract_id
-                    WHERE c.term_id = ?
+                    {$pq['join']}
+                    JOIN contracts c ON c.id = {$pq['contract']}
+                    WHERE c.term_id = ? AND {$pq['active']}
                 ";
                 $binds[] = $termId;
+                if ($refunds) {
+                    $paySql .= "
+                    UNION ALL
+                    SELECT DATE_FORMAT(rf.refund_date, '%Y-%m'), -rf.amount, 0, 0
+                    FROM refunds rf JOIN contracts rc ON rc.id = rf.contract_id
+                    WHERE rf.is_void = 0 AND rc.term_id = ?
+                    ";
+                    $binds[] = $termId;
+                }
             } elseif ($isFiltered && $termStart && $termEnd) {
                 $paySql = "
-                    SELECT DATE_FORMAT(payment_date, '%Y-%m') AS ay_str,
-                           amount_paid AS gelir, 0 AS gider, 0 AS maas
-                    FROM payments
-                    WHERE payment_date BETWEEN ? AND ?
+                    SELECT DATE_FORMAT(p.payment_date, '%Y-%m') AS ay_str,
+                           p.amount_paid AS gelir, 0 AS gider, 0 AS maas
+                    FROM payments p
+                    {$pq['join']}
+                    WHERE p.payment_date BETWEEN ? AND ? AND {$pq['active']}
                 ";
                 $binds[] = $termStart;
                 $binds[] = $termEnd;
+                if ($refunds) {
+                    $paySql .= "
+                    UNION ALL
+                    SELECT DATE_FORMAT(rf.refund_date, '%Y-%m'), -rf.amount, 0, 0
+                    FROM refunds rf
+                    WHERE rf.is_void = 0 AND rf.refund_date BETWEEN ? AND ?
+                    ";
+                    $binds[] = $termStart;
+                    $binds[] = $termEnd;
+                }
             } else {
+                $since  = "DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL " . ($intervalMonths - 1) . " MONTH), '%Y-%m-01')";
                 $paySql = "
-                    SELECT DATE_FORMAT(payment_date, '%Y-%m') AS ay_str,
-                           amount_paid AS gelir, 0 AS gider, 0 AS maas
-                    FROM payments
-                    WHERE payment_date >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL " . ($intervalMonths - 1) . " MONTH), '%Y-%m-01')
+                    SELECT DATE_FORMAT(p.payment_date, '%Y-%m') AS ay_str,
+                           p.amount_paid AS gelir, 0 AS gider, 0 AS maas
+                    FROM payments p
+                    {$pq['join']}
+                    WHERE p.payment_date >= {$since} AND {$pq['active']}
                 ";
+                if ($refunds) {
+                    $paySql .= "
+                    UNION ALL
+                    SELECT DATE_FORMAT(rf.refund_date, '%Y-%m'), -rf.amount, 0, 0
+                    FROM refunds rf
+                    WHERE rf.is_void = 0 AND rf.refund_date >= {$since}
+                    ";
+                }
             }
 
             if ($isFiltered && $termStart && $termEnd) {
@@ -913,15 +955,16 @@ class KurucuController extends PanelController
         $rows              = [];
 
         try {
-            $where = ['1=1'];
+            $pq    = FinanceCash::paySql($db, 'p');
+            $where = [$pq['active']];
             $binds = [];
             $join  = "
-                JOIN installments i ON i.id = p.installment_id
-                JOIN users u        ON u.id = i.student_id
+                {$pq['join']}
+                JOIN users u ON u.id = {$pq['student']}
             ";
 
             if ($scope['isFiltered'] && $hasContractTermId) {
-                $join   .= "\nJOIN contracts c ON c.id = i.contract_id";
+                $join   .= "\nJOIN contracts c ON c.id = {$pq['contract']}";
                 $where[] = "c.term_id = ?";
                 $binds[] = $scope['termId'];
             } elseif ($scope['isFiltered'] && $scope['termStart'] && $scope['termEnd']) {

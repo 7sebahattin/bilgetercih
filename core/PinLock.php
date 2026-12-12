@@ -37,7 +37,7 @@ class PinLock
         '/panel/pin-belirle',
     ];
 
-    private const FINANCE_PATTERN = '#^/panel/(muhasebe|sozlesmeler|sozlesme|taksitler|taksit|odeme|makbuz|giderler|gider|maaslar|maas|raporlar|finans|ogrenci/\d+/(finans|sozlesme)|kurucu/gelir-gider|admin/gider-kategori(leri)?)(/|$)#';
+    private const FINANCE_PATTERN = '#^/panel/(muhasebe|sozlesmeler|sozlesme|taksitler|taksit|odeme|makbuz|giderler|gider|maaslar|maas|raporlar|finans|kasa|ogrenci/\d+/(finans|sozlesme)|kurucu/gelir-gider|admin/gider-kategori(leri)?)(/|$)#';
 
     private static ?bool $schemaReady = null;
 

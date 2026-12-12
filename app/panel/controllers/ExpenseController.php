@@ -28,6 +28,56 @@ class ExpenseController extends PanelController
         return self::$colCache[$key];
     }
 
+    // ── Kasa bağlantısı (Finans v2, Aşama 5c) ──
+
+    /** Gider kasa/banka hesabına bağlanabiliyor mu (5c kartı çalıştı mı) */
+    private function cashReady(\PDO $db): bool
+    {
+        return class_exists('FinanceCash') && FinanceCash::linkReady($db, 'expenses');
+    }
+
+    /** Formdan dönülecek adres (kasa ekranından açıldıysa kasaya) */
+    private function backUrl(?string $date = null): string
+    {
+        if (($_POST['donus'] ?? '') === 'kasa') {
+            $d = $date && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) ? $date : date('Y-m-d');
+            return '/panel/kasa?tarih=' . $d;
+        }
+        return '/panel/giderler';
+    }
+
+    /**
+     * Seçilen hesabı doğrular. Aktif hesap tanımlıysa seçim zorunludur; hiç hesap yoksa null.
+     * @return int|null|false  false = hatalı seçim
+     */
+    private function pickAccount(\PDO $db, ?int $keepId = null): int|null|false
+    {
+        $accounts = FinanceV2::cashAccounts($db, true);
+        $id = (int) ($_POST['cash_account_id'] ?? 0);
+        if ($id > 0) {
+            foreach ($accounts as $a) {
+                if ((int) $a['id'] === $id) {
+                    return $id;
+                }
+            }
+            // Düzenlemede, sonradan pasifleşmiş eski hesap korunabilir
+            return ($keepId !== null && $id === $keepId) ? $id : false;
+        }
+        return $accounts ? false : null;
+    }
+
+    private function cashDesc(\PDO $db, ?int $categoryId, ?string $description, ?string $vendor): string
+    {
+        $cat = null;
+        if ($categoryId) {
+            $st = $db->prepare('SELECT name FROM expense_categories WHERE id = ?');
+            $st->execute([$categoryId]);
+            $cat = $st->fetchColumn() ?: null;
+        }
+        $parts = array_filter([$cat, $vendor, $description], static fn($v) => $v !== null && $v !== '');
+        return FinancePayments::upper('GİDER' . ($parts ? ' · ' . implode(' · ', $parts) : ''));
+    }
+
     public function index(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu']);
@@ -127,6 +177,8 @@ class ExpenseController extends PanelController
             'canCreate'   => Auth::can('expenses_create'),
             'canUpdate'   => Auth::can('expenses_update'),
             'canDelete'   => Auth::can('expenses_delete'),
+            'cashReady'   => $this->cashReady($db),
+            'cashAccounts'=> $this->cashReady($db) ? FinanceV2::cashAccounts($db, false) : [],
         ]);
     }
 
@@ -244,27 +296,61 @@ class ExpenseController extends PanelController
         Auth::requirePermission('expenses_create');
         CSRF::verifyOrFail();
 
-        $db = Database::getInstance()->getConnection();
+        $db   = Database::getInstance()->getConnection();
+        $cash = $this->cashReady($db);
 
-        $amount      = (float) str_replace(',', '.', $_POST['amount'] ?? 0);
-        $expenseDate = trim($_POST['expense_date'] ?? date('Y-m-d'));
+        $amount      = (float) str_replace(',', '.', (string) ($_POST['amount'] ?? 0));
+        $expenseDate = trim((string) ($_POST['expense_date'] ?? '')) ?: date('Y-m-d');
         $categoryId  = (int) ($_POST['category_id'] ?? 0) ?: null;
-        $description = trim($_POST['description'] ?? '') ?: null;
-        $vendor      = trim($_POST['vendor'] ?? '') ?: null;
-        $method      = trim($_POST['payment_method'] ?? '') ?: null;
+        $description = FinancePayments::upper(trim((string) ($_POST['description'] ?? ''))) ?: null;
+        $vendor      = FinancePayments::upper(trim((string) ($_POST['vendor'] ?? ''))) ?: null;
+        $method      = trim((string) ($_POST['payment_method'] ?? '')) ?: null;
+        $back        = $this->backUrl($expenseDate);
 
+        if ($cash) {
+            $amount = (float) FinanceV2::parseLira((string) ($_POST['amount'] ?? ''));
+        }
         if ($amount <= 0) {
             $this->flash('error', 'Tutar sıfırdan büyük olmalıdır.');
-            $this->redirect('/panel/giderler');
+            $this->redirect($back);
+        }
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $expenseDate, $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            $this->flash('error', 'Geçerli bir tarih giriniz.');
+            $this->redirect($back);
+        }
+        $accountId = null;
+        if ($cash) {
+            $accountId = $this->pickAccount($db);
+            if ($accountId === false) {
+                $this->flash('error', 'Giderin ödendiği kasa/banka hesabını seçin.');
+                $this->redirect($back);
+            }
         }
 
-        $db->prepare("
-            INSERT INTO expenses
-                (category_id, amount, expense_date, description, vendor, payment_method, entered_by, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
-        ")->execute([$categoryId, $amount, $expenseDate, $description, $vendor, $method, Auth::id()]);
-        $expenseId = (int) $db->lastInsertId();
-        TermIsolation::stamp($db, 'expenses', $expenseId, TermIsolation::termForDate($db, $expenseDate));
+        try {
+            $db->beginTransaction();
+            $cols = 'category_id, amount, expense_date, description, vendor, payment_method, entered_by, created_at';
+            $vals = '?, ?, ?, ?, ?, ?, ?, NOW()';
+            $args = [$categoryId, $amount, $expenseDate, $description, $vendor, $method, Auth::id()];
+            if ($cash) {
+                $cols .= ', cash_account_id';
+                $vals .= ', ?';
+                $args[] = $accountId;
+            }
+            $db->prepare("INSERT INTO expenses ({$cols}) VALUES ({$vals})")->execute($args);
+            $expenseId = (int) $db->lastInsertId();
+            TermIsolation::stamp($db, 'expenses', $expenseId, TermIsolation::termForDate($db, $expenseDate));
+            if ($cash && $accountId) {
+                FinanceCash::syncSource($db, 'gider', $expenseId, $accountId, $expenseDate, $amount, $this->cashDesc($db, $categoryId, $description, $vendor), Auth::id());
+            }
+            $db->commit();
+        } catch (\DomainException $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $this->flash('error', $e->getMessage());
+            $this->redirect($back);
+        }
 
         if (class_exists('AuditService')) {
             AuditService::log(
@@ -274,18 +360,19 @@ class ExpenseController extends PanelController
                 $expenseId ?: null,
                 null,
                 [
-                    'category_id'    => $categoryId,
-                    'amount'         => $amount,
-                    'expense_date'   => $expenseDate,
-                    'description'    => $description,
-                    'vendor'         => $vendor,
-                    'payment_method' => $method,
+                    'category_id'     => $categoryId,
+                    'amount'          => $amount,
+                    'expense_date'    => $expenseDate,
+                    'description'     => $description,
+                    'vendor'          => $vendor,
+                    'payment_method'  => $method,
+                    'cash_account_id' => $accountId,
                 ]
             );
         }
 
         $this->flash('success', '₺' . number_format($amount, 2, ',', '.') . ' gider kaydedildi.');
-        $this->redirect('/panel/giderler');
+        $this->redirect($back);
     }
 
     // ----------------------------------------------------------------
@@ -312,11 +399,14 @@ class ExpenseController extends PanelController
             $this->redirect('/panel/giderler');
         }
 
-        $amount      = round((float) str_replace(',', '.', (string) ($_POST['amount'] ?? 0)), 2);
+        $cash        = $this->cashReady($db);
+        $amount      = $cash
+            ? (float) FinanceV2::parseLira((string) ($_POST['amount'] ?? ''))
+            : round((float) str_replace(',', '.', (string) ($_POST['amount'] ?? 0)), 2);
         $expenseDate = trim((string) ($_POST['expense_date'] ?? $expense['expense_date']));
         $categoryId  = (int) ($_POST['category_id'] ?? 0) ?: null;
-        $description = trim((string) ($_POST['description'] ?? '')) ?: null;
-        $vendor      = trim((string) ($_POST['vendor'] ?? '')) ?: null;
+        $description = FinancePayments::upper(trim((string) ($_POST['description'] ?? ''))) ?: null;
+        $vendor      = FinancePayments::upper(trim((string) ($_POST['vendor'] ?? ''))) ?: null;
         $method      = trim((string) ($_POST['payment_method'] ?? '')) ?: null;
 
         if ($amount <= 0) {
@@ -328,12 +418,30 @@ class ExpenseController extends PanelController
             $this->redirect('/panel/giderler');
         }
 
+        $accountId = null;
+        if ($cash) {
+            $oldAcc    = !empty($expense['cash_account_id']) ? (int) $expense['cash_account_id'] : null;
+            $accountId = $this->pickAccount($db, $oldAcc);
+            if ($accountId === false) {
+                $this->flash('error', 'Giderin ödendiği kasa/banka hesabını seçin.');
+                $this->redirect('/panel/giderler');
+            }
+        }
+
         try {
-            $db->prepare("
-                UPDATE expenses
-                SET category_id = ?, amount = ?, expense_date = ?, description = ?, vendor = ?, payment_method = ?
-                WHERE id = ?
-            ")->execute([$categoryId, $amount, $expenseDate, $description, $vendor, $method, $id]);
+            $db->beginTransaction();
+            $set  = 'category_id = ?, amount = ?, expense_date = ?, description = ?, vendor = ?, payment_method = ?';
+            $args = [$categoryId, $amount, $expenseDate, $description, $vendor, $method];
+            if ($cash) {
+                $set   .= ', cash_account_id = ?';
+                $args[] = $accountId;
+            }
+            $args[] = $id;
+            $db->prepare("UPDATE expenses SET {$set} WHERE id = ?")->execute($args);
+            if ($cash) {
+                FinanceCash::syncSource($db, 'gider', $id, $accountId ?: null, $expenseDate, $amount, $this->cashDesc($db, $categoryId, $description, $vendor), Auth::id());
+            }
+            $db->commit();
 
             if (class_exists('AuditService')) {
                 AuditService::log(
@@ -361,8 +469,17 @@ class ExpenseController extends PanelController
             }
 
             $this->flash('success', 'Gider kaydı güncellendi.');
+        } catch (\DomainException $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $this->flash('error', $e->getMessage());
         } catch (\Exception $e) {
-            $this->flash('error', 'Gider güncellenemedi: ' . $e->getMessage());
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $this->flash('error', 'Gider güncellenemedi.');
+            error_log('[ExpenseController::update] ' . $e->getMessage());
         }
 
         $this->redirect('/panel/giderler');
@@ -393,6 +510,10 @@ class ExpenseController extends PanelController
         }
 
         try {
+            $db->beginTransaction();
+            if ($this->cashReady($db)) {
+                FinanceCash::voidSource($db, 'gider', $id, Auth::id(), 'GİDER SİLİNDİ');
+            }
             if ($hasDeletedAt) {
                 if ($this->hasColumn($db, 'expenses', 'deleted_by')) {
                     $db->prepare("UPDATE expenses SET deleted_at = NOW(), deleted_by = ? WHERE id = ?")
@@ -406,6 +527,7 @@ class ExpenseController extends PanelController
                 $db->prepare("DELETE FROM expenses WHERE id = ?")->execute([$id]);
                 $softDeleted = false;
             }
+            $db->commit();
 
             if (class_exists('AuditService')) {
                 AuditService::log(
@@ -429,8 +551,17 @@ class ExpenseController extends PanelController
             }
 
             $this->flash('success', 'Gider kaydı silindi.');
+        } catch (\DomainException $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $this->flash('error', $e->getMessage());
         } catch (\Exception $e) {
-            $this->flash('error', 'Gider silinemedi: ' . $e->getMessage());
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $this->flash('error', 'Gider silinemedi.');
+            error_log('[ExpenseController::destroy] ' . $e->getMessage());
         }
 
         $this->redirect('/panel/giderler');

@@ -3,6 +3,23 @@
 $canUpdate  = !empty($canUpdate);
 $canDelete  = !empty($canDelete);
 $hasActions = $canUpdate || $canDelete;
+$cashReady  = !empty($cashReady);
+$cashAccounts = $cashAccounts ?? [];
+$accNames   = [];
+$activeAcc  = [];
+foreach ($cashAccounts as $a) {
+    $accNames[(int) $a['id']] = $a['name'];
+    if ((int) ($a['is_active'] ?? 1) === 1) { $activeAcc[] = $a; }
+}
+// Ödenen maaşın çıktığı kasa/banka hesabı (Finans v2, 5c)
+$accSelect = static function (string $id) use ($activeAcc): string {
+    $o = '<select name="cash_account_id" id="' . $id . '" class="form-control"><option value="">— Seçin —</option>';
+    foreach ($activeAcc as $a) {
+        $o .= '<option value="' . (int) $a['id'] . '">' . htmlspecialchars($a['name'], ENT_QUOTES, 'UTF-8') . '</option>';
+    }
+    return $o . '</select>';
+};
+$payModal = $cashReady && $activeAcc;
 ?>
 
 <div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
@@ -104,6 +121,9 @@ $hasActions = $canUpdate || $canDelete;
                         <?php if ($s['paid_date']): ?>
                         <div class="text-xs text-muted"><?= date('d.m.Y', strtotime($s['paid_date'])) ?></div>
                         <?php endif; ?>
+                        <?php if ($cashReady && !empty($s['cash_account_id'])): ?>
+                        <div class="text-xs text-muted"><?= htmlspecialchars($accNames[(int) $s['cash_account_id']] ?? '') ?></div>
+                        <?php endif; ?>
                         <?php else: ?>
                         <span class="badge badge-amber no-dot">Bekliyor</span>
                         <?php endif; ?>
@@ -112,7 +132,13 @@ $hasActions = $canUpdate || $canDelete;
                     <?php if ($hasActions): ?>
                     <td class="td-actions" data-label="İşlem">
                         <div class="d-flex align-center" style="gap:.375rem;flex-wrap:wrap">
-                            <?php if ($canUpdate && empty($s['paid'])): ?>
+                            <?php if ($canUpdate && empty($s['paid']) && $payModal): ?>
+                            <button type="button" class="btn btn-sm"
+                                    style="background:rgba(22,163,74,.12);color:#15803d;border:1px solid rgba(22,163,74,.25)"
+                                    onclick='openPaySalaryModal(<?= (int) $s['id'] ?>, <?= htmlspecialchars(json_encode((string) ($s['first_name'].' '.$s['last_name']), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= (float) $s['net_salary'] ?>)'>
+                                ✓ Ödendi
+                            </button>
+                            <?php elseif ($canUpdate && empty($s['paid'])): ?>
                             <form method="POST" action="<?= $base ?>/panel/maas/<?= (int) $s['id'] ?>/ode" style="margin:0;display:inline">
                                 <?= CSRF::field() ?>
                                 <button type="submit" class="btn btn-sm"
@@ -123,7 +149,7 @@ $hasActions = $canUpdate || $canDelete;
                             <?php endif; ?>
                             <?php if ($canUpdate): ?>
                             <button type="button" class="btn btn-secondary btn-sm"
-                                    onclick='openEditSalaryModal(<?= (int) $s['id'] ?>, <?= htmlspecialchars(json_encode((string) ($s['first_name'].' '.$s['last_name']), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode((string) $s['month'], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= (float) $s['base_salary'] ?>, <?= (float) $s['bonus'] ?>, <?= (float) $s['deduction'] ?>, <?= !empty($s['paid']) ? 1 : 0 ?>, <?= htmlspecialchars(json_encode((string) ($s['paid_date'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode((string) ($s['notes'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)'>
+                                    onclick='openEditSalaryModal(<?= (int) $s['id'] ?>, <?= htmlspecialchars(json_encode((string) ($s['first_name'].' '.$s['last_name']), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode((string) $s['month'], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= (float) $s['base_salary'] ?>, <?= (float) $s['bonus'] ?>, <?= (float) $s['deduction'] ?>, <?= !empty($s['paid']) ? 1 : 0 ?>, <?= htmlspecialchars(json_encode((string) ($s['paid_date'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode((string) ($s['notes'] ?? ''), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>, <?= (int) ($s['cash_account_id'] ?? 0) ?>)'>
                                 Düzenle
                             </button>
                             <?php endif; ?>
@@ -208,11 +234,15 @@ $hasActions = $canUpdate || $canDelete;
                     <div class="form-group" id="paidDateGroup" style="display:none">
                         <label class="form-label">Ödeme Tarihi</label>
                         <input type="date" name="paid_date" class="form-control" value="<?= date('Y-m-d') ?>">
+                        <?php if ($cashReady): ?>
+                        <label class="form-label" style="margin-top:.5rem">Çıktığı hesap<?= $activeAcc ? ' <span class="req">*</span>' : '' ?></label>
+                        <?= $accSelect('addSalAccount') ?>
+                        <?php endif; ?>
                     </div>
                 </div>
                 <div class="form-group">
                     <label class="form-label">Notlar</label>
-                    <input type="text" name="notes" class="form-control">
+                    <input type="text" name="notes" class="form-control" data-upper>
                 </div>
             </div>
             <div class="modal-footer">
@@ -288,11 +318,16 @@ document.getElementById('salaryPaid').addEventListener('change', function() {
                     <div class="form-group" id="editPaidDateGroup" style="display:none">
                         <label class="form-label">Ödeme Tarihi</label>
                         <input type="date" name="paid_date" id="editSalPaidDate" class="form-control" value="<?= date('Y-m-d') ?>">
+                        <?php if ($cashReady): ?>
+                        <label class="form-label" style="margin-top:.5rem">Çıktığı hesap<?= $activeAcc ? ' <span class="req">*</span>' : '' ?></label>
+                        <?= $accSelect('editSalAccount') ?>
+                        <?php endif; ?>
                     </div>
                 </div>
                 <div class="form-group">
                     <label class="form-label">Notlar</label>
-                    <input type="text" name="notes" id="editSalNotes" class="form-control">
+                    <input type="text" name="notes" id="editSalNotes" class="form-control" data-upper>
+                    <?php if ($cashReady): ?><div class="form-hint">Kapatılmış kasa gününe düşen ödeme değiştirilemez; önce gün yeniden açılmalı.</div><?php endif; ?>
                 </div>
             </div>
             <div class="modal-footer">
@@ -314,7 +349,15 @@ function calcEditSalNet() {
 document.getElementById('editSalPaid').addEventListener('change', function() {
     document.getElementById('editPaidDateGroup').style.display = this.checked ? 'block' : 'none';
 });
-function openEditSalaryModal(id, staffName, month, base, bonus, ded, paid, paidDate, notes) {
+function openEditSalaryModal(id, staffName, month, base, bonus, ded, paid, paidDate, notes, accountId) {
+    var acc = document.getElementById('editSalAccount');
+    if (acc) {
+        var names = <?= json_encode((object) array_map('strval', $accNames), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
+        if (accountId && !acc.querySelector('option[value="' + accountId + '"]') && names[accountId]) {
+            var o = document.createElement('option'); o.value = accountId; o.textContent = names[accountId] + ' (pasif)'; acc.appendChild(o);
+        }
+        acc.value = accountId ? String(accountId) : '';
+    }
     document.getElementById('editSalaryForm').action = '<?= $base ?>/panel/maas/' + id + '/guncelle';
     document.getElementById('editSalaryStaffName').textContent = staffName || '';
     document.getElementById('editSalMonth').value    = month || '';
@@ -331,3 +374,44 @@ function openEditSalaryModal(id, staffName, month, base, bonus, ded, paid, paidD
 }
 </script>
 <?php endif; ?>
+
+<?php if ($canUpdate && $payModal): ?>
+<!-- Modal: Maaşı öde (kasa/banka hesabı ile; Finans v2, 5c) -->
+<div id="paySalaryModal" class="modal-backdrop">
+    <div class="modal" style="max-width:420px">
+        <div class="modal-header">
+            <h3 class="modal-title">Maaşı öde — <span id="paySalName"></span></h3>
+            <button type="button" class="modal-close" data-modal-close="paySalaryModal">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+        </div>
+        <form method="POST" id="paySalaryForm">
+            <?= CSRF::field() ?>
+            <div class="modal-body" style="display:flex;flex-direction:column;gap:.875rem">
+                <div class="text-sm">Net maaş: <strong id="paySalNet"></strong></div>
+                <div class="form-group">
+                    <label class="form-label">Ödeme tarihi</label>
+                    <input type="date" name="paid_date" class="form-control" value="<?= date('Y-m-d') ?>" max="<?= date('Y-m-d') ?>" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Çıktığı hesap <span class="req">*</span></label>
+                    <?= str_replace('<select ', '<select required ', $accSelect('paySalAccount')) ?>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-modal-close="paySalaryModal">İptal</button>
+                <button type="submit" class="btn btn-primary">Ödendi olarak kaydet</button>
+            </div>
+        </form>
+    </div>
+</div>
+<script>
+function openPaySalaryModal(id, staffName, net) {
+    document.getElementById('paySalaryForm').action = '<?= $base ?>/panel/maas/' + id + '/ode';
+    document.getElementById('paySalName').textContent = staffName || '';
+    document.getElementById('paySalNet').textContent = '₺' + Number(net || 0).toLocaleString('tr-TR', {minimumFractionDigits: 2});
+    btModal.open('paySalaryModal');
+}
+</script>
+<?php endif; ?>
+<script src="<?= $base ?>/assets/panel/js/finance-cash.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/finance-cash.js') ?>" defer></script>

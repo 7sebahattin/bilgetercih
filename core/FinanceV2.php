@@ -74,7 +74,7 @@ class FinanceV2
         self::$ready = null;
     }
 
-    /** @return array{missing:string[],perms_missing:string[],methods_missing:string[],missing_5b:string[]} */
+    /** @return array{missing:string[],perms_missing:string[],methods_missing:string[],missing_5b:string[],missing_5c:string[]} */
     public static function inspect(\PDO $db, bool $with5b = true): array
     {
         $missing = [];
@@ -129,25 +129,38 @@ class FinanceV2
             }
         }
 
-        return ['missing' => $missing, 'perms_missing' => $permsMissing, 'methods_missing' => $methodsMissing, 'missing_5b' => $missing5b];
+        $missing5c = [];
+        if ($with5b && class_exists('FinanceCash')) {
+            try {
+                $missing5c = FinanceCash::missing($db);
+            } catch (\Throwable $e) {
+                $missing5c = ['kasa tabloları okunamadı'];
+            }
+        }
+
+        return ['missing' => $missing, 'perms_missing' => $permsMissing, 'methods_missing' => $methodsMissing, 'missing_5b' => $missing5b, 'missing_5c' => $missing5c];
     }
 
     public static function isApplied(array $inspect): bool
     {
         return !$inspect['missing'] && !$inspect['perms_missing'] && !$inspect['methods_missing']
-            && empty($inspect['missing_5b']);
+            && empty($inspect['missing_5b']) && empty($inspect['missing_5c']);
     }
 
     public static function describe(array $inspect): string
     {
         if (self::isApplied($inspect)) {
             return 'Ödeme yöntemleri, kasa/banka hesapları, anlaşılan fiyat, peşinat/taksit planı, imzalı sözleşme yükleme, '
-                . 'ödeme alma (çoklu satıra dağıtım, avans), makbuz, geri ödeme, iptal, kaydı kapatma ve '
+                . 'ödeme alma (çoklu satıra dağıtım, avans), makbuz, geri ödeme, iptal, kaydı kapatma, '
+                . 'kasa defteri, gün sonu kapanışı, hesaplar arası transfer, gider/maaş kasa bağlantısı ve '
                 . count(self::NEW_PERMS) . ' yeni finans yetkisi hazır.';
         }
         $parts = $inspect['missing'];
         if (!empty($inspect['missing_5b'])) {
             $parts[] = 'ödemeler (v26): ' . implode(', ', $inspect['missing_5b']);
+        }
+        if (!empty($inspect['missing_5c'])) {
+            $parts[] = 'kasa ve cari (v27): ' . implode(', ', $inspect['missing_5c']);
         }
         if ($inspect['perms_missing']) {
             $parts[] = 'yetkiler: ' . implode(', ', $inspect['perms_missing']);
@@ -342,6 +355,13 @@ class FinanceV2
             }
         }
         SchemaCache::forget();
+        if (class_exists('FinanceCash')) {
+            foreach (FinanceCash::applySchema($db) as $a) {
+                $actions[] = $a;
+            }
+            FinanceCash::resetCache();
+        }
+        SchemaCache::forget();
         self::resetCache();
         if (class_exists('Auth')) {
             Auth::flushPermissionCache();
@@ -359,6 +379,9 @@ class FinanceV2
         'payment_reminders'       => 'Ödeme hatırlatma kayıtları',
         'payment_allocations'     => 'Ödeme dağıtımları',
         'refunds'                 => 'Geri ödemeler',
+        'cash_closing_lines'      => 'Gün sonu kapanış satırları',
+        'cash_closings'           => 'Gün sonu kapanışları',
+        'cash_transfers'          => 'Hesaplar arası transferler',
         'cash_movements'          => 'Kasa hareketleri',
         'finance_share_logs'      => 'Makbuz paylaşım kayıtları',
         'payments'                => 'Ödemeler',

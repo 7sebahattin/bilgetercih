@@ -263,7 +263,8 @@ class PrintController extends PanelController
         if (!strtotime($baslangic)) $baslangic = date('Y-m-01');
         if (!strtotime($bitis))     $bitis     = date('Y-m-d');
 
-        // Günlük tahsilat kırılımı
+        // Günlük tahsilat kırılımı (v27: iptal edilen Finans v2 ödemeleri sayılmaz; taksite bağlı olmayan ödemeler de listelenir)
+        $pq    = FinanceCash::paySql($db, 'p');
         $stmtD = $db->prepare("
             SELECT
                 p.payment_date,
@@ -272,9 +273,9 @@ class PrintController extends PanelController
                 SUM(CASE WHEN p.payment_method = 'nakit'           THEN p.amount_paid ELSE 0 END) AS nakit,
                 SUM(CASE WHEN p.payment_method = 'kart'            THEN p.amount_paid ELSE 0 END) AS kart,
                 SUM(CASE WHEN p.payment_method IN('havale','eft')  THEN p.amount_paid ELSE 0 END) AS havale,
-                SUM(CASE WHEN p.payment_method = 'diger'           THEN p.amount_paid ELSE 0 END) AS diger
+                SUM(CASE WHEN p.payment_method IS NULL OR p.payment_method NOT IN('nakit','kart','havale','eft') THEN p.amount_paid ELSE 0 END) AS diger
             FROM payments p
-            WHERE p.payment_date BETWEEN ? AND ?
+            WHERE p.payment_date BETWEEN ? AND ? AND {$pq['active']}
             GROUP BY p.payment_date
             ORDER BY p.payment_date ASC
         ");
@@ -339,14 +340,14 @@ class PrintController extends PanelController
                    COALESCE(p.receipt_number, p.receipt_no, '—') AS makbuz_no,
                    CONCAT(u.first_name,' ',u.last_name) AS ogrenci_adi,
                    sp.student_number,
-                   i.installment_no,
+                   p_i.installment_no,
                    CONCAT(col.first_name,' ',col.last_name) AS tahsil_eden
             FROM payments p
-            JOIN installments i   ON i.id  = p.installment_id
-            JOIN users        u   ON u.id  = i.student_id
+            {$pq['join']}
+            JOIN users        u   ON u.id  = {$pq['student']}
             LEFT JOIN student_profiles sp  ON sp.user_id = u.id
             LEFT JOIN users           col  ON col.id = p.collected_by
-            WHERE p.payment_date BETWEEN ? AND ?
+            WHERE p.payment_date BETWEEN ? AND ? AND {$pq['active']}
             ORDER BY p.payment_date ASC, p.created_at ASC
         ");
         $stmtP->execute([$baslangic, $bitis]);

@@ -226,6 +226,17 @@ Router::post('/panel/finans/ayarlar/yontem/kaydet',     'FinanceSettingsControll
 Router::post('/panel/finans/ayarlar/yontem/{id}/durum', 'FinanceSettingsController@toggleMethod',  ['auth', 'role:admin,yonetici,muhasebe']);
 Router::post('/panel/finans/ayarlar/hesap/kaydet',      'FinanceSettingsController@saveAccount',   ['auth', 'role:admin,yonetici,muhasebe']);
 Router::post('/panel/finans/ayarlar/hesap/{id}/durum',  'FinanceSettingsController@toggleAccount', ['auth', 'role:admin,yonetici,muhasebe']);
+// Kasa, gün sonu, borçlular, tahsilatlar (Finans v2, Aşama 5c)
+Router::get( '/panel/kasa',                        'FinanceCashController@index',          ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::post('/panel/kasa/hareket',                'FinanceCashController@storeManual',    ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/kasa/hareket/{id}/iptal',     'FinanceCashController@voidManual',     ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/kasa/transfer',               'FinanceCashController@storeTransfer',  ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/kasa/transfer/{id}/iptal',    'FinanceCashController@voidTransfer',   ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/kasa/kapat',                  'FinanceCashController@close',          ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/kasa/kapanis/{id}/ac',        'FinanceCashController@reopen',         ['auth', 'role:admin,yonetici,muhasebe']);
+Router::get( '/panel/kasa/kapanis/{id}',           'FinanceCashController@closingPrint',   ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::get( '/panel/finans/borclular',            'FinanceCashController@debtors',        ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::get( '/panel/finans/tahsilatlar',          'FinanceCashController@collections',    ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 Router::get( '/panel/maaslar',                  'SalaryController@index',           ['auth', 'role:admin,yonetici,muhasebe']);
 Router::post('/panel/maas/kaydet',              'SalaryController@store',            ['auth', 'role:admin,yonetici,muhasebe']);
 Router::post('/panel/maas/{id}/ode',            'SalaryController@markPaid',         ['auth', 'role:admin,yonetici,muhasebe']);

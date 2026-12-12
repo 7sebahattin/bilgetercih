@@ -2457,3 +2457,49 @@ img.sp-avatar { display: block; cursor: pointer; }
     .fin-pay-actions .btn { flex: 1 1 auto; }
     .fin-ledger-btns { text-align: left; white-space: normal; }
 }
+
+/* ── Finans v2 5c: Kasa, gün sonu, borçlular, tahsilatlar ── */
+.kasa-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.kasa-datebar { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; padding: .75rem 1rem; margin-bottom: 1rem; }
+.kasa-datebar input[type="date"] { max-width: 180px; }
+.kasa-day { font-weight: 700; font-size: 1.05rem; color: var(--text-primary); }
+.kasa-state { margin-left: auto; }
+.kasa-warn { border-left: 4px solid var(--warning); }
+.kasa-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .75rem; margin-bottom: 1rem; }
+.kasa-acc { display: block; padding: .9rem 1rem; border: 1px solid var(--border); border-radius: 12px; background: var(--card-bg); color: var(--text-primary); text-decoration: none; transition: border-color .15s, box-shadow .15s; }
+.kasa-acc:hover { border-color: var(--primary, #2563eb); }
+.kasa-acc.sel { border-color: var(--primary, #2563eb); box-shadow: 0 0 0 2px rgba(37, 99, 235, .18); }
+.kasa-acc-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-weight: 600; font-size: .9rem; }
+.kasa-acc-bal { font-size: 1.45rem; font-weight: 800; margin: .35rem 0 .25rem; letter-spacing: -.01em; }
+.kasa-acc-rows { display: grid; grid-template-columns: 1fr auto; gap: .1rem .75rem; font-size: .8rem; color: var(--text-secondary); }
+.kasa-acc-rows b { font-weight: 600; text-align: right; color: var(--text-primary); }
+.kasa-total { background: var(--content-bg); }
+.kasa-in { color: var(--success); }
+.kasa-out { color: var(--danger); }
+.kasa-void td { opacity: .55; text-decoration: line-through; }
+.kasa-void td:last-child { text-decoration: none; }
+.kasa-reopen { margin-top: .75rem; }
+.kasa-reopen > summary { cursor: pointer; font-weight: 600; font-size: .875rem; color: var(--text-secondary); }
+.kasa-reopen form { margin-top: .75rem; }
+.kasa-close-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.kasa-close-table th, .kasa-close-table td { padding: .45rem .5rem; border-bottom: 1px solid var(--border); text-align: right; }
+.kasa-close-table th:first-child, .kasa-close-table td:first-child { text-align: left; }
+.kasa-close-table input { max-width: 130px; margin-left: auto; text-align: right; }
+.kasa-diff.plus { color: var(--success); font-weight: 600; }
+.kasa-diff.minus { color: var(--danger); font-weight: 600; }
+.kasa-diff.bad { color: var(--danger); }
+.kasa-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: .75rem; }
+.kasa-sum > .card { padding: .9rem 1rem; display: flex; flex-direction: column; gap: .2rem; margin: 0; }
+.kasa-sum > .card span { font-size: .8rem; color: var(--text-secondary); }
+.kasa-sum > .card b { font-size: 1.4rem; font-weight: 800; color: var(--text-primary); }
+.kasa-sum > .card.warn b { color: var(--danger); }
+.kasa-sum > .card.ok b { color: var(--success); }
+.kasa-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .75rem; }
+.kasa-groups > .card { margin: 0; }
+.kasa-group-row { display: flex; justify-content: space-between; gap: .75rem; padding: .3rem 0; border-bottom: 1px dashed var(--border); font-size: .875rem; }
+.kasa-group-row:last-child { border-bottom: 0; }
+@media (max-width: 767px) {
+  .kasa-state { margin-left: 0; width: 100%; }
+  .kasa-acc-bal { font-size: 1.25rem; }
+  .kasa-close-table input { max-width: 100px; }
+}
