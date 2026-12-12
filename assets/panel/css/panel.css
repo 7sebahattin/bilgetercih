@@ -2487,7 +2487,7 @@ img.sp-avatar { display: block; cursor: pointer; }
 .fin-share-spacer { flex: 1 1 auto; }
 .fin-share-voided { margin: 0 0 .75rem; padding: .55rem .75rem; border: 1px solid var(--danger); border-radius: var(--r-sm);
     background: rgba(220, 38, 38, .07); color: var(--danger); font-weight: 600; font-size: .875rem; }
-/* v37: düğmeler masaüstünde tek satır (Ödemeyi iptal et en solda); pencere 740px */
+/* v38: düğmeler masaüstünde tek satır (Ödemeyi iptal et en solda); pencere 740px */
 .fin-share-actions .btn { white-space: nowrap; }
 @media (min-width: 760px) {
     .fin-share-actions { flex-wrap: nowrap; }
@@ -2573,3 +2573,63 @@ img.sp-avatar { display: block; cursor: pointer; }
     .sf-actions-left, .sf-actions-right { width: 100%; }
     .sf-actions .btn { flex: 1 1 auto; justify-content: center; }
 }
+
+/* v37: öğrenci düzenleme formu — «Yeni ekle» penceresi gibi sıkı renkli kartlar.
+   ≥1280px üç sütun (Kişisel | Okul + Adres | Veli), ≥900px iki sütun, altında tek sütun. */
+.sf-page { max-width: 1480px; }
+.sf-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: .85rem; align-items: start; margin-bottom: .85rem; }
+.sf-col { display: flex; flex-direction: column; gap: .85rem; min-width: 0; }
+@media (min-width: 900px)  { .sf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sf-grid > .sf-col:nth-child(3) { grid-column: 1 / -1; } }
+@media (min-width: 1280px) { .sf-grid { grid-template-columns: 1.05fr 1fr .95fr; } .sf-grid > .sf-col:nth-child(3) { grid-column: auto; } }
+.sf-page .ns-card-head { padding: .5rem .85rem; }
+.sf-page .ns-card-body { padding: .75rem .85rem; }
+.sf-page .ns-card-body .form-row { gap: .55rem .7rem; }
+.sf-page .ns-card-body .form-group { margin-bottom: 0; }
+.sf-page .ns-card-body .form-label { font-size: .76rem; margin-bottom: .2rem; }
+.sf-page .ns-card-body .form-label small { font-weight: 400; font-size: .7rem; }
+.sf-page .ns-card-body .form-control { padding: .42rem .65rem; font-size: .85rem; }
+.sf-page .ns-card-body textarea.form-control { min-height: 52px; }
+.sf-page .ns-card-body input[type=file].form-control { padding: .3rem .5rem; font-size: .8rem; }
+.sf-photo-thumb { width: 30px; height: 30px; object-fit: cover; border-radius: 50%; border: 2px solid rgba(255,255,255,.7); }
+.sf-head-btn { background: rgba(255,255,255,.18); color: #fff; border: 1px solid rgba(255,255,255,.35); }
+.sf-head-btn:hover { background: rgba(255,255,255,.28); color: #fff; }
+.sf-head-btn:disabled { opacity: .5; }
+.sf-head-pill { font-size: .7rem; background: rgba(255,255,255,.18); padding: .15rem .55rem; border-radius: 999px; }
+.sf-renew { padding: .65rem .75rem; border: 1px solid var(--t-blue-bd, #bfdbfe); background: var(--t-blue-bg, #eff6ff); border-radius: 8px; font-size: .82rem; }
+.sf-guardian { border: 1px solid var(--border); border-radius: 8px; padding: .6rem .7rem; margin-bottom: .5rem; background: var(--surface-2); }
+.sf-guardian-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: .45rem; }
+.sf-guardian-head .guardian-label { font-weight: 600; font-size: .78rem; color: var(--text-muted); }
+.sf-guardian-head .btn-xs { padding: .15rem .45rem; font-size: .72rem; }
+.sf-guardian-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .45rem .55rem; }
+.sf-guardian-grid .form-group { margin: 0; }
+.sf-guardian-grid .form-label { font-size: .72rem; margin-bottom: .15rem; }
+/* Alt düğme çubuğu masaüstünde ekranın altına yapışık (uzun formda kaydırmadan Kaydet) */
+.sf-actions-sticky { padding: .6rem .85rem; border: 1px solid var(--border); border-radius: 10px; background: var(--card-bg); }
+@media (min-width: 1024px) {
+    .sf-actions-sticky { position: sticky; bottom: .5rem; z-index: 20; box-shadow: 0 -4px 16px rgba(15, 23, 42, .08); }
+}
+
+/* v37: öğrenci kartı → İşlem Geçmişi (zaman çizelgesi) */
+.sh-card > .card-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+.sh-filter { display: inline-flex; gap: .3rem; flex-wrap: wrap; }
+.sh-chip { border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.12); color: #fff; border-radius: 999px; padding: .2rem .7rem; font-size: .75rem; cursor: pointer; }
+.sh-chip.active { background: #fff; color: var(--brand-navy, #1e3a8a); border-color: #fff; font-weight: 600; }
+.sh-list { list-style: none; margin: 0; padding: .75rem 1rem .9rem 1.6rem; position: relative; }
+.sh-list::before { content: ""; position: absolute; left: 1.05rem; top: .9rem; bottom: .9rem; width: 2px; background: var(--border); }
+.sh-item { position: relative; display: flex; gap: .6rem; padding: .45rem 0 .55rem; border-bottom: 1px dashed var(--border); }
+.sh-item:last-child { border-bottom: 0; }
+.sh-item[hidden] { display: none; }
+.sh-dot { position: absolute; left: -.82rem; top: .72rem; width: 10px; height: 10px; border-radius: 50%; background: var(--text-muted); box-shadow: 0 0 0 3px var(--card-bg); }
+.sh-new .sh-dot    { background: #2563eb; }
+.sh-edit .sh-dot   { background: #0d9488; }
+.sh-money .sh-dot  { background: #16a34a; }
+.sh-warn .sh-dot   { background: #d97706; }
+.sh-danger .sh-dot { background: #dc2626; }
+.sh-main { min-width: 0; flex: 1; }
+.sh-head { display: flex; justify-content: space-between; align-items: baseline; gap: .25rem .75rem; flex-wrap: wrap; }
+.sh-title { font-size: .88rem; color: var(--text-primary); }
+.sh-meta { font-size: .75rem; color: var(--text-muted); white-space: nowrap; }
+.sh-lines { list-style: none; margin: .2rem 0 0; padding: 0; font-size: .8rem; color: var(--text-secondary); }
+.sh-lines li { padding: .05rem 0; overflow-wrap: anywhere; }
+.sh-empty-filter { padding: 1rem; text-align: center; font-size: .85rem; }
+@media print { .sh-filter { display: none; } .sf-actions-sticky { position: static; box-shadow: none; } }

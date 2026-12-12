@@ -134,6 +134,7 @@ require_once APP_ROOT . '/core/TrUpper.php';
 require_once APP_ROOT . '/core/Phone.php';
 require_once APP_ROOT . '/core/Mailer.php';
 require_once APP_ROOT . '/core/WebPush.php';
+require_once APP_ROOT . '/core/StudentHistory.php';
 
 // ── Ortak Controller'lar (diğer controller'lar tarafından kullanılır) ──
 require_once APP_ROOT . '/app/panel/controllers/TermController.php';

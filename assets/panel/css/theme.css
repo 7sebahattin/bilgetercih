@@ -331,3 +331,9 @@
 @media print {
   html[data-theme] { color-scheme: light; }
 }
+
+/* v37: öğrenci formu ve işlem geçmişi — koyu tema */
+@media screen {
+[data-theme="dark"] .sf-actions-sticky { box-shadow: 0 -4px 16px rgba(0,0,0,.45); }
+[data-theme="dark"] .sh-chip.active { color: #0f172a; }
+}

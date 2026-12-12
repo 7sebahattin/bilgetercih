@@ -3759,7 +3759,7 @@ $runSection(28, 'Tutar Kutuları «10.000,00», Tıklanabilir Ödeme Satırları
     if (!preg_match('/data-share-print[^>]*>\s*<svg/', $modal) || !preg_match('/data-share-void[^>]*>\s*<svg/', $modal)) {
         $errors[] = 'Makbuz yazdır ve İptal pencerede simgeli düğme olmalı.';
     }
-    // v37: «Ödemeyi iptal et» en solda, ardından Makbuz yazdır; masaüstünde tek satır, pencere geniş
+    // v38: «Ödemeyi iptal et» en solda, ardından Makbuz yazdır; masaüstünde tek satır, pencere geniş
     $ftp = strpos($modal, 'fin-share-actions');
     $vp = strpos($modal, 'data-share-void', (int) $ftp);
     $pp = strpos($modal, 'data-share-print', (int) $ftp);
@@ -3888,6 +3888,92 @@ $runSection(29, 'Telefon Biçimi 5xx xxx xx xx (v36)', function (): array {
     }
 
     return ['errors' => $errors, 'note' => 'Biçimleme, POST normalizasyonu, SMS/WhatsApp biçimleri, giriş eşleşmesi ve migrasyon kartı denetlendi'];
+});
+
+// =========================================================================
+// 30. Öğrenci işlem geçmişi, muhasebe öğrenci düzenleme & sade Düzenle ekranı (v37)
+// =========================================================================
+$runSection(30, 'Öğrenci İşlem Geçmişi & Muhasebe Düzenleme (v37)', function (): array {
+    require_once APP_ROOT . '/core/StudentHistory.php';
+    $errors = [];
+
+    // Fark: yalnız değişen alanlar, telefon biçimden bağımsız, TC maskeli
+    $before = ['first_name' => 'AYŞE', 'phone' => '05321234567', 'tc_no' => '12345678901', 'city' => 'ANKARA'];
+    $after  = ['first_name' => 'AYŞE', 'phone' => '5321234567',  'tc_no' => '12345678902', 'city' => 'İZMİR'];
+    $d = StudentHistory::diff($before, $after);
+    if (isset($d['first_name']) || isset($d['phone'])) {
+        $errors[] = 'diff değişmeyen alanı (ad / biçimi farklı telefon) yazmamalı.';
+    }
+    if (($d['city'] ?? null) !== ['ANKARA', 'İZMİR']) {
+        $errors[] = 'diff il değişikliğini eski → yeni vermeli.';
+    }
+    if (!isset($d['tc_no']) || str_contains(json_encode($d['tc_no'], JSON_UNESCAPED_UNICODE), '12345678901')) {
+        $errors[] = 'diff TC değişikliğini maskeli yazmalı.';
+    }
+    if (StudentHistory::maskTc('12345678901') !== '123******01' && !preg_match('/^123\*+01$/', StudentHistory::maskTc('12345678901'))) {
+        $errors[] = 'maskTc ilk 3 ve son 2 haneyi göstermeli.';
+    }
+
+    // Okunur satır: düzenleme ve finans olayı
+    $row = StudentHistory::describe([
+        'action' => 'STUDENT_UPDATE', 'old_values' => json_encode(['city' => 'ANKARA']),
+        'new_values' => json_encode(['city' => 'İZMİR', 'source' => 'form']),
+        'created_at' => '2026-12-12 17:28:00', 'first_name' => 'ALİ', 'last_name' => 'VELİ', 'role_name' => 'muhasebe',
+    ]);
+    if (!in_array('İl: ANKARA → İZMİR', $row['lines'] ?? [], true)) {
+        $errors[] = 'describe düzenlemeyi «İl: eski → yeni» yazmalı: ' . json_encode($row['lines'] ?? [], JSON_UNESCAPED_UNICODE);
+    }
+    if (($row['at'] ?? '') !== '12.12.2026 17:28') {
+        $errors[] = 'describe tarihi «12.12.2026 17:28» vermeli, gelen: ' . ($row['at'] ?? '');
+    }
+    $pw = StudentHistory::describe([
+        'action' => 'USER_UPDATE', 'old_values' => json_encode(['password' => '***']),
+        'new_values' => json_encode(['password' => '***']), 'created_at' => '2026-12-12 10:00:00',
+    ]);
+    foreach ($pw['lines'] ?? [] as $ln) {
+        if (stripos($ln, 'şifre') !== false || stripos($ln, 'password') !== false) {
+            $errors[] = 'describe şifre alanını satıra yazmamalı.';
+        }
+    }
+
+    // Bağlantılar: yükleme, rota, migrasyon kartı, yetki
+    $idx = (string) @file_get_contents(APP_ROOT . '/panel/index.php');
+    if (!str_contains($idx, "require_once APP_ROOT . '/core/StudentHistory.php'")) {
+        $errors[] = 'panel/index.php core/StudentHistory.php yüklemeli.';
+    }
+    $routes = (string) @file_get_contents(APP_ROOT . '/config/routes.php');
+    if (!str_contains($routes, "/panel/ogrenci/{id}/gecmis")) {
+        $errors[] = 'İşlem geçmişi rotası /panel/ogrenci/{id}/gecmis tanımlı olmalı.';
+    }
+    if (!preg_match("#/panel/ogrenci/\{id\}/guncelle'[^\n]*muhasebe#", $routes)) {
+        $errors[] = 'Öğrenci güncelle rotası muhasebeye açık olmalı.';
+    }
+    $sa = (string) @file_get_contents(APP_ROOT . '/app/panel/controllers/SuperAdminController.php');
+    if (!str_contains($sa, "'student_history'") || !str_contains($sa, 'StudentHistory::apply(')) {
+        $errors[] = 'Migrasyon Merkezi student_history kartını içermeli.';
+    }
+    $sc = (string) @file_get_contents(APP_ROOT . '/app/panel/controllers/StudentController.php');
+    foreach (['StudentHistory::logUpdate(', 'StudentHistory::logCreate(', 'requireStudent(', 'EDIT_ROLES'] as $needle) {
+        if (!str_contains($sc, $needle)) {
+            $errors[] = "StudentController {$needle} kullanmalı.";
+        }
+    }
+
+    // Sade Düzenle ekranı: renkli kartlar, Okul Şubesi alanı, alttaki düğmeler, CSS text-transform yok
+    $form = (string) @file_get_contents(APP_ROOT . '/app/panel/views/students/form.php');
+    foreach (['class="sf-grid"', 'ns-card-head blue', 'name="sube"', 'Kurum Şubesi', 'sf-actions-sticky', 'id="addGuardianBtn"', 'id="guardianCardTpl"', 'data-modal-open="finCloseModal"'] as $needle) {
+        if (!str_contains($form, $needle)) {
+            $errors[] = "students/form.php «{$needle}» içermeli.";
+        }
+    }
+    if (str_contains($form, 'text-transform')) {
+        $errors[] = 'students/form.php CSS text-transform ile büyütmemeli (TrUpper kuralı).';
+    }
+    if (preg_match('/\.toUpperCase\(\)/', $form)) {
+        $errors[] = 'students/form.php Türkçe metinde .toUpperCase() kullanmamalı.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Alan farkı, maskeleme, okunur satır, rota/yetki, migrasyon kartı ve sade form denetlendi'];
 });
 
 // =========================================================================
