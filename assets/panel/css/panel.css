@@ -2485,6 +2485,9 @@ img.sp-avatar { display: block; cursor: pointer; }
 .fin-share-ico svg { flex-shrink: 0; }
 .fin-share-ico[hidden], .fin-share-voided[hidden] { display: none !important; }
 .fin-share-spacer { flex: 1 1 auto; }
+.fin-share-next { margin: 0 0 .75rem; padding: .55rem .75rem; border: 1px solid var(--success, #16a34a); border-radius: var(--r-sm);
+    background: rgba(22, 163, 74, .08); color: var(--text-primary); font-size: .875rem; }
+.fin-share-next[hidden] { display: none !important; }
 .fin-share-voided { margin: 0 0 .75rem; padding: .55rem .75rem; border: 1px solid var(--danger); border-radius: var(--r-sm);
     background: rgba(220, 38, 38, .07); color: var(--danger); font-weight: 600; font-size: .875rem; }
 /* v38: düğmeler masaüstünde tek satır (Ödemeyi iptal et en solda); pencere 740px */
