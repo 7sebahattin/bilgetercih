@@ -294,7 +294,16 @@ class FinanceCashController extends PanelController
             'filters'    => $f,
             'classes'    => $ready ? $this->classes($db, $termId) : [],
             'termName'   => TermController::activeTerm()['name'] ?? null,
+            'canSms'     => $canSms = ($ready && self::canManualSms($db)),
+            'smsText'    => $canSms ? FinanceReminders::settings($db)['manual_text'] : '',
         ]);
+    }
+
+    /** Elle / toplu veli SMS'i (5d) bu kullanıcıya açık mı? */
+    private static function canManualSms(\PDO $db): bool
+    {
+        return class_exists('FinanceReminders') && FinanceReminders::ready($db)
+            && Auth::roleGate(['admin', 'yonetici', 'muhasebe', 'kurucu']) && Auth::can('finance_sms');
     }
 
     public function collections(array $params = []): void
