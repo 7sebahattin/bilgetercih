@@ -11,11 +11,15 @@ $contract = $fin['contract'];
 $rows     = $fin['rows'];
 $sum      = $fin['summary'];
 $can      = $fin['can'];
+$isClosed = !empty($fin['closed']);
 $isFinal  = $contract && ($contract['plan_status'] ?? '') === 'kesin';
+$pay      = $fin['pay'] ?? ['ready' => false];
 $agreed   = $contract ? (int) round((float) $contract['agreed_amount']) : 0;
 $planSum  = 0;
 foreach ($rows as $r) {
-    $planSum += (int) round((float) $r['amount']);
+    if (($r['status'] ?? '') !== 'cancelled') {
+        $planSum += (int) round((float) $r['amount']);
+    }
 }
 $today = date('Y-m-d');
 
@@ -53,6 +57,21 @@ $editorData = [
     <div class="stat-card amber"><div class="stat-card-label">Kalan</div><div class="stat-card-value"><?= $money($sum['remaining']) ?></div></div>
     <div class="stat-card red"><div class="stat-card-label">Geciken</div><div class="stat-card-value"><?= $money($sum['overdue']) ?></div></div>
 </div>
+<?php if (!empty($pay['totals']) && ($pay['totals']['credit'] > 0 || $pay['totals']['refunded'] > 0)): ?>
+<div class="fin-extra">
+    <?php if ($pay['totals']['credit'] > 0): ?><span class="badge badge-blue no-dot">Avans: <?= $money($pay['totals']['credit']) ?></span><?php endif; ?>
+    <?php if ($pay['totals']['refunded'] > 0): ?><span class="badge badge-gray no-dot">Geri ödenen: <?= $money($pay['totals']['refunded']) ?></span><?php endif; ?>
+</div>
+<?php endif; ?>
+
+<?php if ($isClosed): ?>
+<div class="alert alert-info fin-closed-note">
+    <strong>Kayıt kapatıldı</strong>
+    <?php if (!empty($contract['closed_at'])): ?> · <?= $h(date('d.m.Y H:i', strtotime((string) $contract['closed_at']))) ?><?php endif; ?>
+    <?php if (!empty($contract['close_reason'])): ?> · <?= $h($contract['close_reason']) ?><?php endif; ?>.
+    Ödenmemiş satırlar iptal edildi; kayıt yalnızca görüntülenebilir.
+</div>
+<?php endif; ?>
 
 <?php if ((int) $fin['legacyCount'] > 0): ?>
 <div class="alert alert-info">
@@ -102,7 +121,7 @@ $editorData = [
         <?php else: ?>
             <div class="fin-price-big"><?= $money($agreed) ?></div>
             <div class="text-xs text-muted">
-                <?= $isFinal ? 'Plan kesinleşti' : 'Plan henüz kesinleşmedi' ?>
+                <?= $isClosed ? 'Kayıt kapatıldı' : ($isFinal ? 'Plan kesinleşti' : 'Plan henüz kesinleşmedi') ?>
                 · <?= $h(date('d.m.Y', strtotime((string) $contract['created_at']))) ?> tarihinde girildi
             </div>
 
@@ -112,7 +131,7 @@ $editorData = [
             </div>
             <?php endif; ?>
 
-            <?php if ($can['price_edit']): ?>
+            <?php if ($can['price_edit'] && !$isClosed): ?>
             <details class="fin-details">
                 <summary>Fiyatı değiştir</summary>
                 <form method="POST" action="<?= $base ?>/panel/ogrenci/<?= $sid ?>/finans/fiyat" class="fin-change-form">
@@ -161,7 +180,7 @@ $editorData = [
         <?php endif; ?>
     </div>
 
-    <?php if ($isFinal): ?>
+    <?php if ($isFinal || $isClosed): ?>
     <!-- Kesinleşmiş plan -->
     <div class="table-wrap" id="finPlanView">
         <table class="table bt-responsive-table">
@@ -171,7 +190,7 @@ $editorData = [
                 $label = $r['kind'] === 'pesinat' ? 'Peşinat' : (++$tn) . '. Taksit';
                 $b = FinanceV2::badge($r, $today);
             ?>
-                <tr>
+                <tr<?= ($r['status'] ?? '') === 'cancelled' ? ' class="fin-row-cancelled"' : '' ?>>
                     <td data-label="Satır" class="fw-600"><?= $h($label) ?></td>
                     <td data-label="Vade" class="nowrap"><?= $h(date('d.m.Y', strtotime((string) $r['due_date']))) ?></td>
                     <td data-label="Tutar" class="text-right fw-600 nowrap"><?= $money($r['amount']) ?></td>
@@ -183,7 +202,7 @@ $editorData = [
             <tfoot><tr><td colspan="2" class="fw-600">Toplam</td><td class="text-right fw-600 nowrap"><?= $money($planSum) ?></td><td class="text-right nowrap"><?= $money($sum['paid']) ?></td><td></td></tr></tfoot>
         </table>
     </div>
-    <?php elseif ($can['create']): ?>
+    <?php elseif ($can['create'] && !$isClosed): ?>
     <!-- Taksitlendir -->
     <div class="card-body" id="finBuildPanel">
         <p class="text-sm text-muted" style="margin-top:0">
@@ -217,7 +236,7 @@ $editorData = [
     <div class="card-body text-muted">Plan henüz oluşturulmadı.</div>
     <?php endif; ?>
 
-    <?php if (($isFinal && $can['update']) || (!$isFinal && $can['create'])): ?>
+    <?php if (!$isClosed && (($isFinal && $can['update']) || (!$isFinal && $can['create']))): ?>
     <!-- Plan düzenleyici (taslak tarayıcıda; Kesinleştir ile kaydedilir) -->
     <div class="card-body fin-editor" id="finEditor" hidden>
         <div class="table-wrap">
@@ -240,5 +259,13 @@ $editorData = [
     <script type="application/json" id="finPlanData"><?= json_encode($editorData, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
     <script src="<?= $base ?>/assets/panel/js/finance-plan.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/finance-plan.js') ?>" defer></script>
     <?php endif; ?>
+</div>
+<?php endif; ?>
+
+<?php if ($contract && !empty($pay['ready'])): ?>
+<?php require __DIR__ . '/_finance_payments.php'; ?>
+<?php elseif ($contract && ($can['pay'] ?? false)): ?>
+<div class="alert alert-warning" id="odemeler">
+    Ödeme almak için Süper Admin → Migrasyon Merkezi'nde «Finans v2» kartını yeniden çalıştırın (v26 ödeme tabloları).
 </div>
 <?php endif; ?>

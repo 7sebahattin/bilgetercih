@@ -50,6 +50,16 @@ class PaymentController extends PanelController
             $this->flash('error', 'Bu taksit zaten tam ödenmiş.');
             $this->back();
         }
+        // Finans v2 planı: ödemeler öğrenci kartındaki «Ödeme al» ile çoklu satıra dağıtılır (Aşama 5b).
+        if (FinancePayments::ready($db)) {
+            $pc = $db->prepare("SELECT plan_status, student_id FROM contracts WHERE id = ?");
+            $pc->execute([(int) $installment['contract_id']]);
+            $pcRow = $pc->fetch();
+            if ($pcRow && $pcRow['plan_status'] !== null) {
+                $this->flash('error', 'Bu öğrencinin ücret planı yeni finans kartında. Ödemeyi öğrenci kartı → Finans → «Ödeme al» ile girin.');
+                $this->redirect('/panel/ogrenci/' . (int) $pcRow['student_id'] . '/finans#odemeler');
+            }
+        }
 
         // Mevcut kalan borç
         $remaining = (float) $installment['remaining_amount'];

@@ -76,6 +76,11 @@ class FinanceCardController extends PanelController
             $this->redirect($back);
         }
 
+        if (($contract['plan_status'] ?? '') === 'kapali') {
+            $this->flash('error', 'Kayıt kapatılmış; anlaşılan fiyat değiştirilemez.');
+            $this->redirect($back);
+        }
+
         // Değişiklik: özel yetki + gerekçe
         Auth::requirePermission('finance_price_edit');
         $old = (int) round((float) $contract['agreed_amount']);
@@ -141,6 +146,9 @@ class FinanceCardController extends PanelController
         $contract = FinanceV2::contractFor($db, $studentId, $termId);
         if (!$contract) {
             $this->jsonError('Önce anlaşılan fiyatı girin.', 422);
+        }
+        if (($contract['plan_status'] ?? '') === 'kapali') {
+            $this->jsonError('Kayıt kapatılmış; plan düzenlenemez.', 409);
         }
         $cid      = (int) $contract['id'];
         $isFirst  = ($contract['plan_status'] ?? '') !== 'kesin';
@@ -226,6 +234,10 @@ class FinanceCardController extends PanelController
                     finalized_at = COALESCE(finalized_at, NOW()), finalized_by = COALESCE(finalized_by, ?)
                 WHERE id = ?
             ")->execute([$taksitCount, $rows[0]['due_date'], Auth::id(), $cid]);
+            // 6) Ödemeler (5b): satırları dağıtımdan eşitle, varsa avansı yeni satırlara düş
+            if (FinancePayments::ready($db)) {
+                FinancePayments::refresh($db, $cid);
+            }
             $db->commit();
         } catch (\Throwable $e) {
             if ($db->inTransaction()) {

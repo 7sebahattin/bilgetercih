@@ -58,8 +58,10 @@ class FinanceV2
     {
         if (self::$ready === null) {
             try {
-                $i = self::inspect($db);
-                self::$ready = self::isApplied($i);
+                // Yalnızca 5a parçaları: 5b şeması eksikken de yeni kart görünümü kalır
+                // (ödeme bölümü FinancePayments::ready ile ayrıca açılır).
+                $i = self::inspect($db, false);
+                self::$ready = !$i['missing'] && !$i['perms_missing'] && !$i['methods_missing'];
             } catch (\Throwable $e) {
                 self::$ready = false;
             }
@@ -72,8 +74,8 @@ class FinanceV2
         self::$ready = null;
     }
 
-    /** @return array{missing:string[],perms_missing:string[],methods_missing:string[]} */
-    public static function inspect(\PDO $db): array
+    /** @return array{missing:string[],perms_missing:string[],methods_missing:string[],missing_5b:string[]} */
+    public static function inspect(\PDO $db, bool $with5b = true): array
     {
         $missing = [];
         foreach (['payment_methods', 'cash_accounts', 'contract_price_history', 'contract_documents'] as $t) {
@@ -118,20 +120,35 @@ class FinanceV2
             }
         }
 
-        return ['missing' => $missing, 'perms_missing' => $permsMissing, 'methods_missing' => $methodsMissing];
+        $missing5b = [];
+        if ($with5b && class_exists('FinancePayments')) {
+            try {
+                $missing5b = FinancePayments::missing($db);
+            } catch (\Throwable $e) {
+                $missing5b = ['ödeme tabloları okunamadı'];
+            }
+        }
+
+        return ['missing' => $missing, 'perms_missing' => $permsMissing, 'methods_missing' => $methodsMissing, 'missing_5b' => $missing5b];
     }
 
     public static function isApplied(array $inspect): bool
     {
-        return !$inspect['missing'] && !$inspect['perms_missing'] && !$inspect['methods_missing'];
+        return !$inspect['missing'] && !$inspect['perms_missing'] && !$inspect['methods_missing']
+            && empty($inspect['missing_5b']);
     }
 
     public static function describe(array $inspect): string
     {
         if (self::isApplied($inspect)) {
-            return 'Ödeme yöntemleri, kasa/banka hesapları, anlaşılan fiyat, peşinat/taksit planı, imzalı sözleşme yükleme ve ' . count(self::NEW_PERMS) . ' yeni finans yetkisi hazır.';
+            return 'Ödeme yöntemleri, kasa/banka hesapları, anlaşılan fiyat, peşinat/taksit planı, imzalı sözleşme yükleme, '
+                . 'ödeme alma (çoklu satıra dağıtım, avans), makbuz, geri ödeme, iptal, kaydı kapatma ve '
+                . count(self::NEW_PERMS) . ' yeni finans yetkisi hazır.';
         }
         $parts = $inspect['missing'];
+        if (!empty($inspect['missing_5b'])) {
+            $parts[] = 'ödemeler (v26): ' . implode(', ', $inspect['missing_5b']);
+        }
         if ($inspect['perms_missing']) {
             $parts[] = 'yetkiler: ' . implode(', ', $inspect['perms_missing']);
         }
@@ -319,6 +336,12 @@ class FinanceV2
         $actions[] = count(self::NEW_PERMS) . ' finans yetkisi (' . $granted . ' rol ataması)';
 
         SchemaCache::forget();
+        if (class_exists('FinancePayments')) {
+            foreach (FinancePayments::applySchema($db) as $a) {
+                $actions[] = $a;
+            }
+        }
+        SchemaCache::forget();
         self::resetCache();
         if (class_exists('Auth')) {
             Auth::flushPermissionCache();
@@ -334,6 +357,10 @@ class FinanceV2
     /** Boşaltılacak tablolar (silme sırası önemlidir: bağımlı olanlar önce). */
     public const WIPE_TABLES = [
         'payment_reminders'       => 'Ödeme hatırlatma kayıtları',
+        'payment_allocations'     => 'Ödeme dağıtımları',
+        'refunds'                 => 'Geri ödemeler',
+        'cash_movements'          => 'Kasa hareketleri',
+        'finance_share_logs'      => 'Makbuz paylaşım kayıtları',
         'payments'                => 'Ödemeler',
         'installments'            => 'Taksitler',
         'contract_price_history'  => 'Fiyat değişiklik geçmişi',
@@ -693,9 +720,9 @@ class FinanceV2
         $st = $db->prepare("
             SELECT * FROM contracts
             WHERE student_id = ? AND term_id = ? AND plan_status IS NOT NULL
-              AND (status IS NULL OR status <> 'cancelled')
+              AND (status IS NULL OR status <> 'cancelled' OR plan_status = 'kapali')
               " . (SchemaCache::columnExists($db, 'contracts', 'deleted_at') ? 'AND deleted_at IS NULL' : '') . "
-            ORDER BY id DESC LIMIT 1
+            ORDER BY (plan_status = 'kapali') ASC, id DESC LIMIT 1
         ");
         $st->execute([$studentId, $termId]);
         $row = $st->fetch();
@@ -719,14 +746,16 @@ class FinanceV2
     }
 
     /** Planın satırları (iptal olmayanlar), son ödeme tarihiyle. */
-    public static function rowsFor(\PDO $db, int $contractId): array
+    public static function rowsFor(\PDO $db, int $contractId, bool $withCancelled = false): array
     {
         $st = $db->prepare("
             SELECT i.id, i.installment_no, i.kind, i.is_pinned, i.due_date, i.amount,
                    COALESCE(i.paid_amount, 0) AS paid_amount, i.status,
-                   (SELECT MAX(p.payment_date) FROM payments p WHERE p.installment_id = i.id) AS last_payment_date
+                   " . (SchemaCache::tableExists($db, 'payment_allocations') && SchemaCache::columnExists($db, 'payments', 'is_void')
+                       ? "(SELECT MAX(p.payment_date) FROM payment_allocations a JOIN payments p ON p.id = a.payment_id AND p.is_void = 0 WHERE a.installment_id = i.id)"
+                       : "(SELECT MAX(p.payment_date) FROM payments p WHERE p.installment_id = i.id)") . " AS last_payment_date
             FROM installments i
-            WHERE i.contract_id = ? AND i.status <> 'cancelled'
+            WHERE i.contract_id = ? " . ($withCancelled ? '' : "AND i.status <> 'cancelled'") . "
             ORDER BY (i.kind = 'pesinat') DESC, i.due_date ASC, i.installment_no ASC, i.id ASC
         ");
         $st->execute([$contractId]);
@@ -744,11 +773,18 @@ class FinanceV2
         $paid = 0.0;
         $overdue = 0.0;
         foreach ($rows as $r) {
+            if (($r['status'] ?? '') === 'cancelled') {
+                continue;
+            }
             $p = (float) ($r['paid_amount'] ?? 0);
             $paid += $p;
             if ((string) $r['due_date'] < $today) {
                 $overdue += max(0.0, (float) $r['amount'] - $p);
             }
+        }
+        if (($contract['plan_status'] ?? '') === 'kapali') {
+            // Kapatılan kayıtta borç kalmaz (kalan satırlar iptal edildi).
+            return ['agreed' => $agreed, 'paid' => round($paid, 2), 'remaining' => 0.0, 'overdue' => 0.0];
         }
         return [
             'agreed'    => $agreed,

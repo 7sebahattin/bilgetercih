@@ -52,7 +52,7 @@ class ReceiptService
                 IFNULL(SUM(CASE WHEN p.payment_method='kart'   THEN p.amount_paid ELSE 0 END),0) AS total_kart,
                 IFNULL(SUM(CASE WHEN p.payment_method IN ('havale','eft') THEN p.amount_paid ELSE 0 END),0) AS total_havale
             FROM payments p
-            WHERE p.payment_date = ?
+            WHERE p.payment_date = ?" . (SchemaCache::columnExists($db, 'payments', 'is_void') ? ' AND p.is_void = 0' : '') . "
         ");
         $row->execute([$date]);
         $daily = $row->fetch(\PDO::FETCH_ASSOC);

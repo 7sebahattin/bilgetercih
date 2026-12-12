@@ -605,7 +605,27 @@ class StudentController extends PanelController
             $termName = $st->fetchColumn() ?: null;
         }
         $contract = FinanceV2::contractFor($db, $id, $termId);
-        $rows     = $contract ? FinanceV2::rowsFor($db, (int) $contract['id']) : [];
+        $closed   = $contract && ($contract['plan_status'] ?? '') === 'kapali';
+        $rows     = $contract ? FinanceV2::rowsFor($db, (int) $contract['id'], $closed) : [];
+        $staff    = Auth::hasRole(['admin', 'yonetici', 'muhasebe']);
+
+        // Ödemeler (5b): şema hazırsa
+        $pay = ['ready' => false];
+        if ($tab === 'finans' && FinancePayments::ready($db)) {
+            $pay = [
+                'ready'    => true,
+                'ledger'   => $contract ? FinancePayments::ledger(
+                    FinancePayments::paymentsFor($db, (int) $contract['id']),
+                    FinancePayments::refundsFor($db, (int) $contract['id'])
+                ) : [],
+                'totals'   => $contract ? FinancePayments::totals($db, (int) $contract['id']) : null,
+                'open'     => $contract && !$closed ? FinancePayments::openRows($db, (int) $contract['id']) : [],
+                'methods'  => FinanceV2::paymentMethods($db, true),
+                'accounts' => FinanceV2::cashAccounts($db, true),
+                'party'    => FinancePayments::party($db, $id, $contract),
+                'refundable' => $contract ? FinancePayments::refundable($db, (int) $contract['id']) : 0,
+            ];
+        }
 
         return [
             'financeV2'      => true,
@@ -621,8 +641,15 @@ class StudentController extends PanelController
                 'can'         => [
                     'create'     => Auth::hasRole(['admin', 'yonetici', 'muhasebe']) && Auth::can('finance_create'),
                     'update'     => Auth::hasRole(['admin', 'yonetici', 'muhasebe']) && Auth::can('finance_update'),
-                    'price_edit' => Auth::hasRole(['admin', 'yonetici', 'muhasebe']) && Auth::can('finance_price_edit'),
+                    'price_edit' => $staff && Auth::can('finance_price_edit'),
+                    'pay'        => $staff && Auth::can('finance_create'),
+                    'void'       => $staff && Auth::can('finance_payment_void'),
+                    'refund'     => $staff && Auth::can('finance_refund'),
+                    'close'      => $staff && Auth::can('finance_update'),
+                    'print'      => Auth::can('finance_print') || Auth::can('finance_read'),
                 ],
+                'closed'      => $closed,
+                'pay'         => $pay,
             ],
         ];
     }
