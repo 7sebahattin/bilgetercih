@@ -4055,9 +4055,9 @@ $runSection(31, 'Finans Özet Kartları: Ödenen · Kalan · Geciken Dökümleri
 });
 
 // =========================================================================
-// 31. Telefon migrasyonu «id» kolonu olmayan tablolarda (v39)
+// 32. Telefon migrasyonu «id» kolonu olmayan tablolarda (v40)
 // =========================================================================
-$runSection(31, 'Telefon Kartı id Olmayan Tablolarda (v39)', function (): array {
+$runSection(32, 'Telefon Kartı id Olmayan Tablolarda (v40)', function (): array {
     require_once APP_ROOT . '/core/Phone.php';
     $errors = [];
     $db = new PDO('sqlite::memory:');
