@@ -695,6 +695,7 @@ class StudentController extends PanelController
         $formTermId  = $enrolledRow && $enrolledRow['term_id'] ? (int) $enrolledRow['term_id'] : $workTermId;
 
         $this->view('students/form', [
+            'finClose'   => $this->finCloseData($db, $id),
             'page_title' => 'Öğrenci Düzenle',
             'student'    => $student,
             'profile'    => $student,
@@ -708,6 +709,29 @@ class StudentController extends PanelController
             'old'        => $_SESSION['form_old'] ?? [],
         ]);
         unset($_SESSION['form_errors'], $_SESSION['form_old']);
+    }
+
+    /**
+     * Düzenle formundaki «Kaydı kapat» (v35): bu dönemin açık Finans v2 kaydı varsa ve kullanıcı
+     * kaydı kapatabiliyorsa (FinancePaymentController@close ile aynı kapı) pencere verisi; yoksa null.
+     */
+    private function finCloseData(\PDO $db, int $id): ?array
+    {
+        try {
+            if (!Auth::hasRole(['admin', 'yonetici', 'muhasebe']) || !Auth::can('finance_update')) return null;
+            if (!FinanceV2::ready($db) || !FinancePayments::ready($db)) return null;
+            $contract = FinanceV2::contractFor($db, $id, TermController::activeTermId());
+            if (!$contract || ($contract['plan_status'] ?? '') === 'kapali') return null;
+            return [
+                'canRefund'  => Auth::can('finance_refund'),
+                'refundable' => FinancePayments::refundable($db, (int) $contract['id']),
+                'methods'    => FinanceV2::paymentMethods($db, true),
+                'accounts'   => FinanceV2::cashAccounts($db, true),
+            ];
+        } catch (\Throwable $e) {
+            error_log('StudentController finCloseData: ' . $e->getMessage());
+            return null;
+        }
     }
 
     // ----------------------------------------------------------------

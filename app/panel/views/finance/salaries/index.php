@@ -205,19 +205,19 @@ $payModal = $cashReady && $activeAcc;
                     </div>
                     <div class="form-group">
                         <label class="form-label">Baz Maaş (₺) <span class="req">*</span></label>
-                        <input type="number" name="base_salary" class="form-control" step="0.01" min="0" required
+                        <input type="text" inputmode="decimal" data-money name="base_salary" class="form-control" autocomplete="off" placeholder="0,00" required
                                oninput="calcNet()">
                     </div>
                 </div>
                 <div class="form-row cols-2">
                     <div class="form-group">
                         <label class="form-label">Prim (₺)</label>
-                        <input type="number" name="bonus" class="form-control" step="0.01" min="0" value="0"
+                        <input type="text" inputmode="decimal" data-money name="bonus" class="form-control" autocomplete="off" value="0,00"
                                oninput="calcNet()">
                     </div>
                     <div class="form-group">
                         <label class="form-label">Kesinti (₺)</label>
-                        <input type="number" name="deduction" class="form-control" step="0.01" min="0" value="0"
+                        <input type="text" inputmode="decimal" data-money name="deduction" class="form-control" autocomplete="off" value="0,00"
                                oninput="calcNet()">
                     </div>
                 </div>
@@ -257,9 +257,9 @@ $payModal = $cashReady && $activeAcc;
 function calcNet() {
     const scope = document.getElementById('addSalaryModal');
     if (!scope) return;
-    const base = parseFloat(scope.querySelector('[name=base_salary]').value)||0;
-    const bonus = parseFloat(scope.querySelector('[name=bonus]').value)||0;
-    const ded = parseFloat(scope.querySelector('[name=deduction]').value)||0;
+    const base = window.btMoney.parse(scope.querySelector('[name=base_salary]').value);
+    const bonus = window.btMoney.parse(scope.querySelector('[name=bonus]').value);
+    const ded = window.btMoney.parse(scope.querySelector('[name=deduction]').value);
     const net = base + bonus - ded;
     document.getElementById('salaryNetDisplay').textContent = '₺'+net.toLocaleString('tr-TR',{minimumFractionDigits:2});
 }
@@ -289,19 +289,19 @@ document.getElementById('salaryPaid').addEventListener('change', function() {
                     </div>
                     <div class="form-group">
                         <label class="form-label">Baz Maaş (₺) <span class="req">*</span></label>
-                        <input type="number" name="base_salary" id="editSalBase" class="form-control" step="0.01" min="0.01" required
+                        <input type="text" inputmode="decimal" data-money name="base_salary" id="editSalBase" class="form-control" autocomplete="off" placeholder="0,00" required
                                oninput="calcEditSalNet()">
                     </div>
                 </div>
                 <div class="form-row cols-2">
                     <div class="form-group">
                         <label class="form-label">Prim (₺)</label>
-                        <input type="number" name="bonus" id="editSalBonus" class="form-control" step="0.01" min="0" value="0"
+                        <input type="text" inputmode="decimal" data-money name="bonus" id="editSalBonus" class="form-control" autocomplete="off" value="0,00"
                                oninput="calcEditSalNet()">
                     </div>
                     <div class="form-group">
                         <label class="form-label">Kesinti (₺)</label>
-                        <input type="number" name="deduction" id="editSalDed" class="form-control" step="0.01" min="0" value="0"
+                        <input type="text" inputmode="decimal" data-money name="deduction" id="editSalDed" class="form-control" autocomplete="off" value="0,00"
                                oninput="calcEditSalNet()">
                     </div>
                 </div>
@@ -340,9 +340,9 @@ document.getElementById('salaryPaid').addEventListener('change', function() {
 
 <script>
 function calcEditSalNet() {
-    const base  = parseFloat(document.getElementById('editSalBase').value)  || 0;
-    const bonus = parseFloat(document.getElementById('editSalBonus').value) || 0;
-    const ded   = parseFloat(document.getElementById('editSalDed').value)   || 0;
+    const base  = window.btMoney.parse(document.getElementById('editSalBase').value)  || 0;
+    const bonus = window.btMoney.parse(document.getElementById('editSalBonus').value) || 0;
+    const ded   = window.btMoney.parse(document.getElementById('editSalDed').value)   || 0;
     const net   = base + bonus - ded;
     document.getElementById('editSalaryNetDisplay').textContent = '₺' + net.toLocaleString('tr-TR', {minimumFractionDigits:2});
 }
@@ -361,9 +361,9 @@ function openEditSalaryModal(id, staffName, month, base, bonus, ded, paid, paidD
     document.getElementById('editSalaryForm').action = '<?= $base ?>/panel/maas/' + id + '/guncelle';
     document.getElementById('editSalaryStaffName').textContent = staffName || '';
     document.getElementById('editSalMonth').value    = month || '';
-    document.getElementById('editSalBase').value     = parseFloat(base).toFixed(2);
-    document.getElementById('editSalBonus').value    = parseFloat(bonus).toFixed(2);
-    document.getElementById('editSalDed').value      = parseFloat(ded).toFixed(2);
+    document.getElementById('editSalBase').value     = window.btMoney.format(parseFloat(base) || 0);
+    document.getElementById('editSalBonus').value    = window.btMoney.format(parseFloat(bonus) || 0);
+    document.getElementById('editSalDed').value      = window.btMoney.format(parseFloat(ded) || 0);
     document.getElementById('editSalNotes').value    = notes || '';
     const paidEl = document.getElementById('editSalPaid');
     paidEl.checked = Boolean(paid);

@@ -197,7 +197,7 @@ $accSelect = static function (string $id) use ($cashAccounts): string {
                 <div class="form-row cols-2">
                     <div class="form-group">
                         <label class="form-label">Tutar (₺) <span class="req">*</span></label>
-                        <input type="number" name="amount" class="form-control" step="<?= $cashReady ? '1' : '0.01' ?>" min="<?= $cashReady ? '1' : '0.01' ?>" required>
+                        <input type="text" inputmode="decimal" data-money="<?= $cashReady ? 'lira' : '' ?>" name="amount" class="form-control" placeholder="0,00" autocomplete="off" required>
                     </div>
                     <div class="form-group">
                         <label class="form-label">Tarih</label>
@@ -267,7 +267,7 @@ $accSelect = static function (string $id) use ($cashAccounts): string {
                 <div class="form-row cols-2">
                     <div class="form-group">
                         <label class="form-label">Tutar (₺) <span class="req">*</span></label>
-                        <input type="number" name="amount" id="editExpAmount" class="form-control" step="<?= $cashReady ? '1' : '0.01' ?>" min="<?= $cashReady ? '1' : '0.01' ?>" required>
+                        <input type="text" inputmode="decimal" data-money="<?= $cashReady ? 'lira' : '' ?>" name="amount" id="editExpAmount" class="form-control" autocomplete="off" required>
                     </div>
                     <div class="form-group">
                         <label class="form-label">Tarih</label>
@@ -323,7 +323,7 @@ $accSelect = static function (string $id) use ($cashAccounts): string {
 <script>
 function openEditExpenseModal(id, amount, date, categoryId, description, vendor, method, accountId) {
     document.getElementById('editExpenseForm').action = '<?= $base ?>/panel/gider/' + id + '/guncelle';
-    document.getElementById('editExpAmount').value    = <?= $cashReady ? 'Math.round(parseFloat(amount))' : 'parseFloat(amount).toFixed(2)' ?>;
+    document.getElementById('editExpAmount').value    = window.btMoney.format(<?= $cashReady ? 'Math.round(parseFloat(amount))' : 'parseFloat(amount)' ?>);
     document.getElementById('editExpDate').value      = date || '';
     document.getElementById('editExpCategory').value  = categoryId ? String(categoryId) : '';
     document.getElementById('editExpDesc').value      = description || '';

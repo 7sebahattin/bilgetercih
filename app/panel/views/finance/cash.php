@@ -245,7 +245,7 @@ $accOptions = static function (string $empty = '— Seçin —') use ($allAccoun
                     </div>
                     <div class="form-group">
                         <label class="form-label" for="kasaMoveAmount">Tutar (₺)</label>
-                        <input type="text" inputmode="numeric" id="kasaMoveAmount" name="amount" class="form-control" required placeholder="ör. 1.500">
+                        <input type="text" inputmode="decimal" data-money="lira" id="kasaMoveAmount" name="amount" class="form-control" required placeholder="ör. 1.500,00">
                     </div>
                 </div>
                 <div class="form-group">
@@ -288,7 +288,7 @@ $accOptions = static function (string $empty = '— Seçin —') use ($allAccoun
                     </div>
                     <div class="form-group">
                         <label class="form-label" for="kasaTrAmount">Tutar (₺)</label>
-                        <input type="text" inputmode="numeric" id="kasaTrAmount" name="amount" class="form-control" required placeholder="ör. 20.000">
+                        <input type="text" inputmode="decimal" data-money="lira" id="kasaTrAmount" name="amount" class="form-control" required placeholder="ör. 20.000,00">
                     </div>
                     <div class="form-group">
                         <label class="form-label" for="kasaTrNote">Not</label>
@@ -322,7 +322,7 @@ $accOptions = static function (string $empty = '— Seçin —') use ($allAccoun
                 <div class="form-row cols-2">
                     <div class="form-group">
                         <label class="form-label" for="kasaExpAmount">Tutar (₺)</label>
-                        <input type="text" inputmode="numeric" id="kasaExpAmount" name="amount" class="form-control" required placeholder="ör. 750">
+                        <input type="text" inputmode="decimal" data-money="lira" id="kasaExpAmount" name="amount" class="form-control" required placeholder="ör. 750,00">
                     </div>
                     <div class="form-group">
                         <label class="form-label" for="kasaExpAcc">Ödendiği hesap</label>
@@ -380,7 +380,7 @@ $accOptions = static function (string $empty = '— Seçin —') use ($allAccoun
                         <tr data-expected="<?= $h(round($a['closing'], 2)) ?>">
                             <td><?= $h($a['name']) ?></td>
                             <td class="text-right"><?= $h($money($a['closing'])) ?></td>
-                            <td class="text-right"><input type="text" inputmode="numeric" name="counted[<?= (int) $a['id'] ?>]" class="form-control kasa-count" value="<?= $h((string) (int) round($a['closing'])) ?>" aria-label="<?= $h($a['name']) ?> sayılan"></td>
+                            <td class="text-right"><input type="text" inputmode="decimal" data-money="lira" data-money-neg name="counted[<?= (int) $a['id'] ?>]" class="form-control kasa-count" value="<?= $h((string) (int) round($a['closing'])) ?>" aria-label="<?= $h($a['name']) ?> sayılan"></td>
                             <td class="text-right kasa-diff">—</td>
                         </tr>
                         <?php endforeach; ?>

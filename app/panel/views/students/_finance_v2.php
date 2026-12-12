@@ -121,8 +121,8 @@ $editorData = [
                 <?= CSRF::field() ?>
                 <label class="form-label" for="finAgreed">Bu dönem için toplam ücret (₺)</label>
                 <div class="fin-price-row">
-                    <input type="text" inputmode="numeric" id="finAgreed" name="agreed_amount" class="form-control fin-price-input"
-                           placeholder="ör. 85.000" required autocomplete="off">
+                    <input type="text" inputmode="decimal" data-money="lira" id="finAgreed" name="agreed_amount" class="form-control fin-price-input"
+                           placeholder="ör. 85.000,00" required autocomplete="off">
                     <button type="submit" class="btn btn-primary">Kaydet</button>
                 </div>
                 <p class="form-hint">Kaydedildikten sonra ücret kilitlenir; değiştirmek özel yetki ve gerekçe ister. Tutarlar tam lira olarak tutulur.</p>
@@ -144,7 +144,7 @@ $editorData = [
                     <div class="form-row cols-2">
                         <div class="form-group">
                             <label class="form-label" for="finNewAmount">Yeni ücret (₺)</label>
-                            <input type="text" inputmode="numeric" id="finNewAmount" name="agreed_amount" class="form-control" required autocomplete="off">
+                            <input type="text" inputmode="decimal" data-money="lira" id="finNewAmount" name="agreed_amount" class="form-control" required autocomplete="off">
                         </div>
                         <div class="form-group">
                             <label class="form-label" for="finReason">Gerekçe</label>
@@ -241,7 +241,7 @@ $editorData = [
         <div class="form-row fin-build-grid">
             <div class="form-group">
                 <label class="form-label" for="finDown">Peşinat tutarı (₺)</label>
-                <input type="text" inputmode="numeric" id="finDown" class="form-control" placeholder="0" autocomplete="off">
+                <input type="text" inputmode="decimal" data-money="lira" id="finDown" class="form-control" placeholder="0,00" autocomplete="off">
             </div>
             <div class="form-group">
                 <label class="form-label" for="finDownDate">Peşinat vadesi</label>

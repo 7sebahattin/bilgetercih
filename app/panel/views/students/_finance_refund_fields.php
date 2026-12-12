@@ -10,7 +10,7 @@ $req = $closeMode ? '' : ' required';
 <div class="form-row cols-2">
     <div class="form-group">
         <label class="form-label" for="<?= $px ?>Amount">İade tutarı (₺)</label>
-        <input type="text" inputmode="numeric" id="<?= $px ?>Amount" name="refund_amount" class="form-control"<?= $req ?> placeholder="ör. 10.000">
+        <input type="text" inputmode="decimal" data-money="lira" id="<?= $px ?>Amount" name="refund_amount" class="form-control"<?= $req ?> placeholder="ör. 10.000,00">
     </div>
     <div class="form-group">
         <label class="form-label" for="<?= $px ?>Date">Tarih</label>
