@@ -2168,18 +2168,69 @@ $runSection(17, 'Toplu Öğretmen Ekleme & Şifre Paylaş (v23)', function (): a
         }
     }
 
-    // 17.7 Geçici şifre: karışan harf yok, harf + rakam, benzersiz
+    // 17.7 Geçici şifre (v32): 4 rakam, aynı rakam / ardışık dizi yok, dağılım rastgele
     $seen = [];
-    for ($i = 0; $i < 200; $i++) {
+    for ($i = 0; $i < 400; $i++) {
         $pw = TeacherAccounts::generateTempPassword();
-        if (strlen($pw) !== 8 || preg_match('/[0O1lI]/', $pw) || !preg_match('/\d/', $pw) || !preg_match('/[a-z]/i', $pw)) {
-            $errors[] = "generateTempPassword kurala uymayan şifre üretti.";
+        if (!preg_match('/^\d{4}$/', $pw) || TeacherAccounts::weakDigits($pw)) {
+            $errors[] = "generateTempPassword kurala uymayan şifre üretti: 4 rakam bekleniyordu.";
             break;
         }
         $seen[$pw] = true;
     }
-    if (count($seen) < 195) {
+    if (count($seen) < 300) {
         $errors[] = 'generateTempPassword yeterince rastgele değil.';
+    }
+    foreach (['0000', '7777', '1234', '0123', '9876', '3210'] as $weak) {
+        $eq(TeacherAccounts::weakDigits($weak), true, "zayıf geçici şifre {$weak}");
+    }
+    foreach (['4082', '1235', '9081'] as $ok) {
+        $eq(TeacherAccounts::weakDigits($ok), false, "geçerli geçici şifre {$ok}");
+    }
+
+    // 17.7b Şifre kuralı (v32): en az 6 karakter, en az bir harf ve bir rakam; başka şart yok
+    $eq(Auth::passwordProblem('abc123'), null, 'abc123 kabul');
+    $eq(Auth::passwordProblem('Şeyma2026'), null, 'Türkçe harfli şifre kabul');
+    $eq(Auth::passwordProblem('ali12') !== null, true, '5 karakter reddedilir');
+    $eq(Auth::passwordProblem('123456') !== null, true, 'yalnız rakam reddedilir');
+    $eq(Auth::passwordProblem('abcdef') !== null, true, 'yalnız harf reddedilir');
+    $eq(LoginGuard::accountKey(5) !== LoginGuard::accountKey(6), true, 'hesap sayacı anahtarı hesaba özel');
+    if (Auth::TEMP_PASSWORD_MAX_FAILS > 10 || Auth::TEMP_PASSWORD_MAX_FAILS < 3) {
+        $errors[] = 'Geçici şifre hatalı deneme sınırı 3..10 aralığında olmalı.';
+    }
+    $authSrc = (string) file_get_contents(APP_ROOT . '/core/Auth.php');
+    if (!str_contains($authSrc, 'self::guardTempPassword($db, $user)')) {
+        $errors[] = 'Auth::attempt hatalı girişte geçici şifre korumasını çağırmıyor.';
+    }
+    foreach (['app/panel/controllers/ProfileController.php', 'app/panel/controllers/AdminController.php'] as $f) {
+        if (substr_count((string) file_get_contents(APP_ROOT . '/' . $f), 'Auth::passwordProblem(') < ($f === 'app/panel/controllers/ProfileController.php' ? 2 : 2)) {
+            $errors[] = "{$f}: şifre kuralı Auth::passwordProblem ile denetlenmiyor.";
+        }
+    }
+
+    // 17.7c Kayıtlı öğretmeni düzenle (v32)
+    $ed = TeacherAccounts::validateEdit(
+        ['name' => 'servet  aydın', 'phone' => '+90 532 111 22 33', 'phone_username' => true, 'status' => 'active', 'branches' => [1, 99]],
+        'SERVET', [], [1, 2], true
+    );
+    $eq($ed['errors'], [], 'validateEdit geçerli');
+    $eq([$ed['first_name'], $ed['last_name']], ['SERVET', 'AYDIN'], 'validateEdit ad soyad büyük harf');
+    $eq($ed['username'], '05321112233', 'validateEdit kullanıcı adı telefon olur');
+    $eq($ed['branch_ids'], [1], 'validateEdit yalnız tanımlı branşlar');
+    $ed2 = TeacherAccounts::validateEdit(['name' => 'Ali Veli', 'phone' => '', 'phone_username' => false, 'status' => 'passive', 'branches' => [2]], 'ALI', [], [1, 2], true);
+    $eq([$ed2['errors'], $ed2['username'], $ed2['status'], $ed2['phone']], [[], 'ALI', 'passive', null], 'validateEdit telefonsuz, kullanıcı adı korunur, pasif');
+    $ed3 = TeacherAccounts::validateEdit(['name' => 'Ali', 'phone' => '0532 111 22 33', 'phone_username' => true, 'status' => 'x', 'branches' => []], 'ALI', ['05321112233' => true], [1], true);
+    foreach (['Ad ve soyad', 'başka bir kullanıcı', 'Geçersiz durum', 'En az bir branş'] as $needle) {
+        if (!str_contains(implode(' ', $ed3['errors']), $needle)) {
+            $errors[] = "validateEdit: «{$needle}» hatası bekleniyordu.";
+        }
+    }
+    $teachSrc = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/TeacherController.php');
+    if (!preg_match('/function update\(.*?CSRF::verifyOrFail\(\)/s', $teachSrc) || !str_contains($teachSrc, "AuditService::log('TEACHER_UPDATE'")) {
+        $errors[] = 'TeacherController::update CSRF ya da denetim kaydı eksik.';
+    }
+    if (!str_contains((string) file_get_contents(APP_ROOT . '/config/routes.php'), "'/panel/ogretmenler/{id}/duzenle',  'TeacherController@update'")) {
+        $errors[] = 'Öğretmen düzenle route eksik.';
     }
 
     // 17.8 Paylaşma kuralları

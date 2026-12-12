@@ -45,7 +45,9 @@
                     <label class="form-label">Şifre <?= $isEdit ? '' : '<span class="req">*</span>' ?></label>
                     <input type="password" name="password" class="form-control"
                            <?= $isEdit ? '' : 'required' ?> autocomplete="new-password"
-                           minlength="6" placeholder="<?= $isEdit ? 'Değiştirmek için doldurun (en az 6)' : 'En az 6 karakter' ?>">
+                           minlength="<?= Auth::PASSWORD_MIN_LENGTH ?>" pattern="<?= htmlspecialchars(Auth::passwordPattern(), ENT_QUOTES) ?>"
+                           title="<?= htmlspecialchars(Auth::passwordHint(), ENT_QUOTES) ?>"
+                           placeholder="<?= $isEdit ? 'Değiştirmek için doldurun' : 'En az ' . Auth::PASSWORD_MIN_LENGTH . ' karakter, harf ve rakam' ?>">
                 </div>
                 <div class="form-group">
                     <label class="form-label">TC Kimlik No <small class="text-muted">(girişte kullanılabilir)</small></label>

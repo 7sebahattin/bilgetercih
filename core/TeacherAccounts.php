@@ -28,8 +28,8 @@ class TeacherAccounts
     /** Excel şablon başlıkları. */
     public const HEADERS = ['Ad Soyad', 'Telefon', 'Branş'];
 
-    /** Karışabilecek karakterler (0/O, 1/l/I) olmadan geçici şifre alfabesi. */
-    private const PW_ALPHABET = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    /** Geçici şifre uzunluğu (yalnız rakam, v32). */
+    public const TEMP_DIGITS = 4;
 
     private static ?bool $ready = null;
     private static ?bool $tempCol = null;
@@ -392,22 +392,111 @@ class TeacherAccounts
     }
 
     // ----------------------------------------------------------------
+    // KAYITLI ÖĞRETMENİ DÜZENLE (v32)
+    // ----------------------------------------------------------------
+
+    /**
+     * Düzenleme formunu doğrular (DB'siz). Girdi: name, phone, phone_username (bool), status,
+     * branches (int[]). $current: düzenlenen kullanıcının username değeri.
+     * $taken: başka kullanıcıların kullandığı telefonlar (düzenlenen kişi hariç).
+     * @param array<string,true> $taken
+     * @param int[] $validCourseIds Seçilebilir dersler (boşsa branş alanı yok sayılır)
+     * @return array{errors:string[], first_name:string, last_name:string, phone:?string, username:string, status:string, branch_ids:int[]}
+     */
+    public static function validateEdit(array $in, string $currentUsername, array $taken, array $validCourseIds, bool $branchesRequired): array
+    {
+        $errors = [];
+        [$first, $last] = self::splitName((string) ($in['name'] ?? ''));
+        $first = TrUpper::text($first);
+        $last  = TrUpper::text($last);
+        if ($first === '' || $last === '') {
+            $errors[] = 'Ad ve soyad birlikte yazılmalı.';
+        } elseif (mb_strlen($first . ' ' . $last) > 100) {
+            $errors[] = 'Ad soyad çok uzun.';
+        }
+
+        $rawPhone = trim((string) ($in['phone'] ?? ''));
+        $phone = null;
+        if ($rawPhone !== '') {
+            $phone = self::normalizePhone($rawPhone);
+            if ($phone === null) {
+                $errors[] = 'Telefon geçersiz (05XX XXX XX XX).';
+            } elseif (isset($taken[$phone])) {
+                $errors[] = 'Bu telefonla kayıtlı başka bir kullanıcı var.';
+            }
+        }
+
+        $username = $currentUsername;
+        if (!empty($in['phone_username'])) {
+            if ($phone === null) {
+                if ($rawPhone === '') {
+                    $errors[] = 'Kullanıcı adı telefon olacaksa telefon yazılmalı.';
+                }
+            } else {
+                $username = $phone;
+            }
+        }
+
+        $status = (string) ($in['status'] ?? 'active');
+        if (!in_array($status, ['active', 'passive'], true)) {
+            $errors[] = 'Geçersiz durum.';
+            $status = 'active';
+        }
+
+        $ids = [];
+        if ($validCourseIds) {
+            $valid = array_map('intval', $validCourseIds);
+            $ids = array_values(array_unique(array_intersect(array_map('intval', (array) ($in['branches'] ?? [])), $valid)));
+            if ($branchesRequired && !$ids) {
+                $errors[] = 'En az bir branş seçin.';
+            }
+        }
+
+        return [
+            'errors'     => $errors,
+            'first_name' => $first,
+            'last_name'  => $last,
+            'phone'      => $phone,
+            'username'   => $username,
+            'status'     => $status,
+            'branch_ids' => $ids,
+        ];
+    }
+
+    // ----------------------------------------------------------------
     // ŞİFRE PAYLAŞ
     // ----------------------------------------------------------------
 
-    /** Tek seferlik geçici şifre (varsayılan 8 karakter, karışan harfler yok, en az 1 rakam). */
-    public static function generateTempPassword(int $length = 8): string
+    /**
+     * Tek seferlik geçici şifre: 4 rakam (v32). 0000/1111 gibi aynı rakamlar ve 1234/9876 gibi
+     * ardışık diziler üretilmez. Tahmin koruması: girişte matematik sorusu + IP/kullanıcı adı sınırı
+     * ve hesap bazında Auth::TEMP_PASSWORD_MAX_FAILS hatalı denemede geçici şifrenin geçersiz olması.
+     */
+    public static function generateTempPassword(int $length = self::TEMP_DIGITS): string
     {
-        $length = max(6, $length);
-        $alpha = self::PW_ALPHABET;
-        $max = strlen($alpha) - 1;
+        $length = max(4, $length);
         do {
             $pw = '';
             for ($i = 0; $i < $length; $i++) {
-                $pw .= $alpha[random_int(0, $max)];
+                $pw .= (string) random_int(0, 9);
             }
-        } while (!preg_match('/\d/', $pw) || !preg_match('/[a-z]/i', $pw));
+        } while (self::weakDigits($pw));
         return $pw;
+    }
+
+    /** Aynı rakamlar (0000) ya da ardışık dizi (0123, 9876) mı? */
+    public static function weakDigits(string $pw): bool
+    {
+        if (preg_match('/^(\d)\1+$/', $pw)) {
+            return true;
+        }
+        $up = $down = true;
+        for ($i = 1, $n = strlen($pw); $i < $n; $i++) {
+            $d = (int) $pw[$i] - (int) $pw[$i - 1];
+            $up   = $up && $d === 1;
+            $down = $down && $d === -1;
+        }
+        return $up || $down;
     }
 
     /**

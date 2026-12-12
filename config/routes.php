@@ -121,6 +121,7 @@ Router::post('/panel/ogretmenler/excel',         'TeacherController@excel',     
 Router::post('/panel/ogretmenler/onizle',        'TeacherController@preview',        ['auth', 'role:admin,yonetici']);
 Router::post('/panel/ogretmenler/kaydet',        'TeacherController@store',          ['auth', 'role:admin,yonetici']);
 Router::post('/panel/ogretmenler/{id}/brans',    'TeacherController@updateBranches', ['auth', 'role:admin,yonetici']);
+Router::post('/panel/ogretmenler/{id}/duzenle',  'TeacherController@update',         ['auth', 'role:admin,yonetici']);
 Router::post('/panel/kullanici/{id}/sifre-paylas', 'TeacherController@sharePassword', ['auth', 'role:admin,yonetici']);
 Router::get( '/panel/ogrenci/yeni',             'StudentController@create',         ['auth', 'role:admin,yonetici']);
 Router::post('/panel/ogrenci/kaydet',           'StudentController@store',          ['auth', 'role:admin,yonetici']);

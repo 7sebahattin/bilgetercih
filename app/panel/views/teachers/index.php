@@ -7,6 +7,8 @@
  * @var array  $teachers         Öğretmen kullanıcıları
  * @var array  $branches         [uid => [courseId => ad]]
  * @var string $search
+ * @var bool   $passive          Pasif öğretmenler listeleniyor mu (v32)
+ * @var int    $passiveCount
  * @var ?array $checked          validateRows() sonucu (önizleme / Excel / kayıttan kalan)
  * @var ?string $source          excel | check | left
  * @var array  $created          Az önce eklenen öğretmenler
@@ -63,7 +65,13 @@ $sourceText = [
 <div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
     <div>
         <h1 style="font-size:1.375rem;font-weight:700;margin:0">Öğretmenler</h1>
-        <div class="text-sm text-muted"><?= count($teachers) ?> aktif öğretmen</div>
+        <div class="text-sm text-muted">
+            <?php if ($passive): ?>
+            <?= count($teachers) ?> pasif öğretmen · <a href="<?= $base ?>/panel/ogretmenler">Aktif öğretmenlere dön</a>
+            <?php else: ?>
+            <?= count($teachers) ?> aktif öğretmen<?php if ($passiveCount > 0): ?> · <a href="<?= $base ?>/panel/ogretmenler?durum=pasif">Pasifler (<?= (int) $passiveCount ?>)</a><?php endif; ?>
+            <?php endif; ?>
+        </div>
     </div>
     <a href="#toplu" class="btn btn-primary">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -125,16 +133,17 @@ $sourceText = [
 <!-- ÖĞRETMEN LİSTESİ -->
 <div class="card mb-4">
     <form method="GET" action="<?= $base ?>/panel/ogretmenler" class="card-body d-flex" style="gap:.5rem;flex-wrap:wrap;align-items:flex-end">
+        <?php if ($passive): ?><input type="hidden" name="durum" value="pasif"><?php endif; ?>
         <div style="flex:1;min-width:200px">
             <label class="form-label" for="tSearch">Ad, telefon veya kullanıcı adı</label>
             <input type="text" id="tSearch" name="ara" value="<?= $h($search) ?>" class="form-control" placeholder="Öğretmen ara...">
         </div>
         <button type="submit" class="btn btn-primary btn-sm">Ara</button>
-        <?php if ($search !== ''): ?><a href="<?= $base ?>/panel/ogretmenler" class="btn btn-secondary btn-sm">Temizle</a><?php endif; ?>
+        <?php if ($search !== ''): ?><a href="<?= $base ?>/panel/ogretmenler<?= $passive ? '?durum=pasif' : '' ?>" class="btn btn-secondary btn-sm">Temizle</a><?php endif; ?>
     </form>
     <?php if (!$teachers): ?>
     <div class="empty-state">
-        <h3><?= $search !== '' ? 'Aramaya uyan öğretmen yok' : 'Henüz öğretmen yok' ?></h3>
+        <h3><?= $search !== '' ? 'Aramaya uyan öğretmen yok' : ($passive ? 'Pasif öğretmen yok' : 'Henüz öğretmen yok') ?></h3>
         <p>Aşağıdaki toplu ekleme bölümünden Excel ile ya da tabloya yazarak öğretmen ekleyebilirsiniz.</p>
     </div>
     <?php else: ?>
@@ -153,7 +162,9 @@ $sourceText = [
                     <td data-label="Telefon" class="text-sm nowrap"><?= $t['phone'] ? $h(TeacherAccounts::normalizePhone((string) $t['phone']) !== null ? TeacherAccounts::displayPhone((string) $t['phone']) : $t['phone']) : '—' ?></td>
                     <td data-label="Branşlar" class="text-sm"><?= $tb ? $h(implode(', ', $tb)) : '<span class="text-muted">—</span>' ?></td>
                     <td data-label="Durum" class="text-sm">
-                        <?php if (!empty($t['must_change_password'])): ?>
+                        <?php if (($t['status'] ?? 'active') !== 'active'): ?>
+                        <span class="badge badge-gray">Pasif</span>
+                        <?php elseif (!empty($t['must_change_password'])): ?>
                         <span class="badge badge-amber">İlk giriş bekliyor</span>
                         <?php elseif (!empty($t['last_login_at'])): ?>
                         <span class="text-muted">Son giriş <?= $h(date('d.m.Y', strtotime((string) $t['last_login_at']))) ?></span>
@@ -163,11 +174,22 @@ $sourceText = [
                     </td>
                     <td class="td-actions" data-label="İşlem">
                         <div class="d-flex align-center" style="gap:.3rem;flex-wrap:wrap">
-                            <?php if ($ready && $courses): ?>
-                            <button type="button" class="btn btn-secondary btn-xs" data-branch-edit="<?= $tid ?>"
-                                    data-branch-name="<?= $h($name) ?>" data-branch-ids="<?= $h(json_encode(array_map('intval', array_keys($tb)))) ?>">Branş düzenle</button>
+                            <?php if ($tid !== (int) Auth::id()):
+                                $tPhone = TeacherAccounts::normalizePhone((string) ($t['phone'] ?? ''));
+                                $uPhone = TeacherAccounts::normalizePhone((string) $t['username']);
+                                $edit = [
+                                    'id'        => $tid,
+                                    'name'      => $name,
+                                    'phone'     => $tPhone !== null ? TeacherAccounts::displayPhone($tPhone) : (string) ($t['phone'] ?? ''),
+                                    'username'  => (string) $t['username'],
+                                    'phoneUser' => $uPhone !== null,
+                                    'status'    => ($t['status'] ?? 'active') === 'active' ? 'active' : 'passive',
+                                    'branches'  => array_map('intval', array_keys($tb)),
+                                ];
+                            ?>
+                            <button type="button" class="btn btn-secondary btn-xs" data-teacher-edit="<?= $h(json_encode($edit, JSON_UNESCAPED_UNICODE)) ?>">Düzenle</button>
                             <?php endif; ?>
-                            <?php if ($tid !== (int) Auth::id()): ?>
+                            <?php if ($tid !== (int) Auth::id() && ($t['status'] ?? 'active') === 'active'): ?>
                             <button type="button" class="btn btn-success btn-xs" data-share-user="<?= $tid ?>" data-share-name="<?= $h($name) ?>">Şifre paylaş</button>
                             <?php endif; ?>
                         </div>
@@ -268,33 +290,58 @@ $sourceText = [
     </div>
 </div>
 
-<?php if ($ready && $courses): ?>
-<!-- BRANŞ DÜZENLE -->
-<div id="branchModal" class="modal-backdrop">
-    <div class="modal" style="max-width:480px">
+<!-- ÖĞRETMEN DÜZENLE (v32) -->
+<div id="teacherEditModal" class="modal-backdrop">
+    <div class="modal" style="max-width:520px">
         <div class="modal-header">
-            <h3 class="modal-title">Branşlar: <span data-branch-title></span></h3>
-            <button type="button" class="modal-close" data-modal-close="branchModal" aria-label="Kapat">
+            <h3 class="modal-title">Öğretmeni düzenle</h3>
+            <button type="button" class="modal-close" data-modal-close="teacherEditModal" aria-label="Kapat">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
         </div>
-        <form method="POST" action="" data-branch-form data-action-base="<?= $h($base . '/panel/ogretmenler/') ?>">
+        <form method="POST" action="" data-teacher-form data-action-base="<?= $h($base . '/panel/ogretmenler/') ?>">
             <?= CSRF::field() ?>
             <div class="modal-body">
-                <div class="branch-chips">
-                    <?php foreach ($courseMap as $id => $name): ?>
-                    <label class="branch-chip"><input type="checkbox" name="branches[]" value="<?= (int) $id ?>"> <?= $h($name) ?></label>
-                    <?php endforeach; ?>
+                <div class="form-group mb-3">
+                    <label class="form-label" for="teName">Ad Soyad <span class="req">*</span></label>
+                    <input type="text" id="teName" name="name" class="form-control" maxlength="100" required autocomplete="off">
+                </div>
+                <div class="form-group mb-2">
+                    <label class="form-label" for="tePhone">Cep telefonu</label>
+                    <input type="tel" id="tePhone" name="phone" class="form-control" maxlength="20" inputmode="tel" placeholder="05XX XXX XX XX" autocomplete="off">
+                </div>
+                <div class="form-group mb-3">
+                    <label class="d-flex align-center" style="gap:.4rem;cursor:pointer;font-size:.875rem">
+                        <input type="checkbox" name="phone_username" value="1" id="tePhoneUser">
+                        Kullanıcı adı telefon numarası olsun
+                    </label>
+                    <div class="text-xs text-muted mt-1">Şu anki kullanıcı adı: <strong data-te-username></strong></div>
+                </div>
+                <?php if ($ready && $courses): ?>
+                <div class="form-group mb-3">
+                    <label class="form-label">Branşlar <span class="req">*</span></label>
+                    <div class="branch-chips">
+                        <?php foreach ($courseMap as $id => $cname): ?>
+                        <label class="branch-chip"><input type="checkbox" name="branches[]" value="<?= (int) $id ?>"> <?= $h($cname) ?></label>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+                <?php endif; ?>
+                <div class="form-group">
+                    <label class="form-label" for="teStatus">Durum</label>
+                    <select id="teStatus" name="status" class="form-control">
+                        <option value="active">Aktif</option>
+                        <option value="passive">Pasif (giriş yapamaz)</option>
+                    </select>
                 </div>
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-modal-close="branchModal">İptal</button>
+                <button type="button" class="btn btn-secondary" data-modal-close="teacherEditModal">İptal</button>
                 <button type="submit" class="btn btn-primary">Kaydet</button>
             </div>
         </form>
     </div>
 </div>
-<?php endif; ?>
 
 <?php include APP_ROOT . '/app/panel/views/admin/_password_share.php'; ?>
 <script src="<?= $base ?>/assets/panel/js/teachers.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/teachers.js') ?>" defer></script>

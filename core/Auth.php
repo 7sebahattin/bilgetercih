@@ -37,6 +37,43 @@ class Auth
     /** Oturum doğrulama aralığı (sn): rol/durum/oturum sürümü DB'den bu sıklıkla yeniden okunur. */
     private const REVALIDATE_EVERY = 60;
 
+    /** Kullanıcının belirlediği şifre için en az uzunluk (v32: harf + rakam yeterli, özel karakter/büyük harf istenmez). */
+    public const PASSWORD_MIN_LENGTH = 6;
+
+    /**
+     * Geçici şifre (Şifre paylaş, 4 rakam) için hatalı deneme sınırı (v32). Bu kadar hatalı denemede
+     * geçici şifre geçersiz olur; yönetici yeniden paylaşır. Kullanıcı adının yazılışından bağımsız
+     * (hesap bazında) sayılır.
+     */
+    public const TEMP_PASSWORD_MAX_FAILS = 5;
+
+    /**
+     * Şifre kuralı (v32): en az PASSWORD_MIN_LENGTH karakter, en az bir harf ve bir rakam.
+     * Dönüş: null = uygun, string = kullanıcıya gösterilecek neden.
+     */
+    public static function passwordProblem(string $password): ?string
+    {
+        if (mb_strlen($password, 'UTF-8') < self::PASSWORD_MIN_LENGTH) {
+            return 'Şifre en az ' . self::PASSWORD_MIN_LENGTH . ' karakter olmalı (harf ve rakam).';
+        }
+        if (!preg_match('/\p{L}/u', $password) || !preg_match('/\d/', $password)) {
+            return 'Şifrede en az bir harf ve bir rakam olmalı.';
+        }
+        return null;
+    }
+
+    /** Şifre kutuları için HTML pattern (sunucu kuralının istemci eşi). */
+    public static function passwordPattern(): string
+    {
+        return '(?=.*\p{L})(?=.*\d).{' . self::PASSWORD_MIN_LENGTH . ',}';
+    }
+
+    /** Şifre kutusu altındaki kısa açıklama. */
+    public static function passwordHint(): string
+    {
+        return 'En az ' . self::PASSWORD_MIN_LENGTH . ' karakter; en az bir harf ve bir rakam yeterli.';
+    }
+
     // ----------------------------------------------------------------
     // GİRİŞ DENEME
     // ----------------------------------------------------------------
@@ -69,6 +106,9 @@ class Auth
         if (!$user || !password_verify($password, $user['password_hash'])) {
             AuditService::log('LOGIN_FAILED', 'auth', mb_substr($identifier, 0, 100));
             LoginGuard::recordFail($ip, $identifier);
+            if ($user) {
+                self::guardTempPassword($db, $user);
+            }
             return false;
         }
 
@@ -95,11 +135,51 @@ class Auth
 
         AuditService::log('LOGIN', 'auth', $user['role_name'], (int) $user['id']);
         LoginGuard::clear($ip, $identifier);
+        LoginGuard::clearAccountFails((int) $user['id']);
 
         // PIN kilidi: cihaz sınıfı şifreyle girişte bir kez belirlenir (v20)
         PinLock::onPasswordLogin($user);
 
         return true;
+    }
+
+    /**
+     * Geçici şifreli (ilk girişte değişim zorunlu) hesapta hatalı denemeyi hesap bazında sayar;
+     * TEMP_PASSWORD_MAX_FAILS'e ulaşınca geçici şifreyi geçersiz kılar (v32). 4 rakamlı geçici şifre
+     * tahminle bulunamasın diye: süre kolonu varsa süresi hemen dolar (doğru şifreyle girişte
+     * «süresi doldu» mesajı çıkar), yoksa şifre özeti kimsenin bilmediği rastgele bir değerle değişir.
+     * Şifre veya deneme metni hiçbir yere yazılmaz.
+     */
+    private static function guardTempPassword(\PDO $db, array $user): void
+    {
+        if (empty($user['must_change_password'])) {
+            return;
+        }
+        if (!class_exists('TeacherAccounts') || !class_exists('LoginGuard')) {
+            return;
+        }
+        $uid = (int) $user['id'];
+        $hasExpiry = TeacherAccounts::hasTempExpiry($db);
+        if ($hasExpiry && (($user['temp_password_expires_at'] ?? null) === null || TeacherAccounts::tempPasswordExpired($user))) {
+            return; // paylaşılmış, süresi işleyen bir geçici şifre yok
+        }
+        $fails = LoginGuard::recordAccountFail($uid, TeacherAccounts::TEMP_HOURS);
+        if ($fails < self::TEMP_PASSWORD_MAX_FAILS) {
+            return;
+        }
+        try {
+            if ($hasExpiry) {
+                $db->prepare("UPDATE users SET temp_password_expires_at = (NOW() - INTERVAL 1 SECOND) WHERE id = ? AND must_change_password = 1")
+                   ->execute([$uid]);
+            } else {
+                $db->prepare("UPDATE users SET password_hash = ? WHERE id = ? AND must_change_password = 1")
+                   ->execute([password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT), $uid]);
+            }
+            LoginGuard::clearAccountFails($uid);
+            AuditService::log('TEMP_PASSWORD_LOCKED', 'auth', 'user', $uid, null, ['fails' => $fails]);
+        } catch (\Throwable $e) {
+            error_log('Auth::guardTempPassword: ' . $e->getMessage());
+        }
     }
 
     // ----------------------------------------------------------------

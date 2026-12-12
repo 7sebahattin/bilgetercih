@@ -299,7 +299,7 @@ class AdminController extends PanelController
 
         [$f, $errors] = $this->validateUserInput($db, null);
         $password = $_POST['password'] ?? '';
-        if (strlen($password) < 6) $errors[] = 'Şifre en az 6 karakter olmalı.';
+        if (($pwErr = Auth::passwordProblem((string) $password)) !== null) $errors[] = $pwErr;
 
         if (!empty($errors)) {
             $this->flash('error', implode(' ', $errors));
@@ -400,8 +400,8 @@ class AdminController extends PanelController
         [$fields, $errors] = $this->validateUserInput($db, $uid);
 
         $password = $_POST['password'] ?? '';
-        if ($password !== '' && strlen($password) < 6) {
-            $errors[] = 'Şifre en az 6 karakter olmalı.';
+        if ($password !== '' && ($pwErr = Auth::passwordProblem((string) $password)) !== null) {
+            $errors[] = $pwErr;
         }
 
         // Son aktif Süper Admin korunur

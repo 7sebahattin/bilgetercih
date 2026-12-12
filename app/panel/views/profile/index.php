@@ -151,13 +151,14 @@ $pinIsSet = $pinReady && !empty($profile['pin_hash']);
                 <div class="form-group mb-3">
                     <label class="form-label">Yeni Şifre <span class="req">*</span></label>
                     <input type="password" name="new_password" class="form-control" required
-                           minlength="4" autocomplete="new-password" id="newPw">
-                    <div class="text-xs text-muted mt-1">En az 4 karakter</div>
+                           minlength="<?= Auth::PASSWORD_MIN_LENGTH ?>" pattern="<?= htmlspecialchars(Auth::passwordPattern(), ENT_QUOTES) ?>"
+                           title="<?= htmlspecialchars(Auth::passwordHint(), ENT_QUOTES) ?>" autocomplete="new-password" id="newPw">
+                    <div class="text-xs text-muted mt-1"><?= htmlspecialchars(Auth::passwordHint()) ?></div>
                 </div>
                 <div class="form-group mb-4">
                     <label class="form-label">Yeni Şifre (Tekrar) <span class="req">*</span></label>
                     <input type="password" name="confirm_password" class="form-control" required
-                           minlength="4" autocomplete="new-password" id="confirmPw">
+                           minlength="<?= Auth::PASSWORD_MIN_LENGTH ?>" autocomplete="new-password" id="confirmPw">
                     <div class="text-xs" id="pwMatch" style="margin-top:.25rem"></div>
                 </div>
                 <div class="d-flex justify-end">

@@ -27,12 +27,15 @@
                 <div class="form-group">
                     <label class="form-label">Yeni Şifre <span class="req">*</span></label>
                     <input type="password" name="new_password" class="form-control"
-                           minlength="4" required autofocus placeholder="En az 4 karakter">
+                           minlength="<?= Auth::PASSWORD_MIN_LENGTH ?>" pattern="<?= htmlspecialchars(Auth::passwordPattern(), ENT_QUOTES) ?>"
+                           title="<?= htmlspecialchars(Auth::passwordHint(), ENT_QUOTES) ?>"
+                           required autofocus autocomplete="new-password" placeholder="Örn. ali2026">
+                    <div class="text-xs text-muted mt-1"><?= htmlspecialchars(Auth::passwordHint()) ?></div>
                 </div>
                 <div class="form-group">
                     <label class="form-label">Yeni Şifre (Tekrar) <span class="req">*</span></label>
                     <input type="password" name="confirm_password" class="form-control"
-                           minlength="4" required placeholder="Şifreyi tekrar girin">
+                           minlength="<?= Auth::PASSWORD_MIN_LENGTH ?>" required autocomplete="new-password" placeholder="Şifreyi tekrar girin">
                 </div>
                 <button type="submit" class="btn btn-primary" style="width:100%;margin-top:.5rem">
                     Şifremi Güncelle ve Devam Et

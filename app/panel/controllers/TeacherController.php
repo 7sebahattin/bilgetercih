@@ -8,6 +8,7 @@
  * POST /panel/ogretmenler/onizle        → preview()      Ekrandaki tabloyu kontrol et (kaydetmez)
  * POST /panel/ogretmenler/kaydet        → store()        Geçerli satırları öğretmen hesabı olarak ekle
  * POST /panel/ogretmenler/{id}/brans    → updateBranches()
+ * POST /panel/ogretmenler/{id}/duzenle  → update()       Kayıtlı öğretmeni düzenle (ad soyad, telefon, kullanıcı adı, branş, durum; v32)
  * POST /panel/kullanici/{id}/sifre-paylas → sharePassword()  (JSON; tüm kullanıcılar)
  *
  * Erişim: Süper Admin + Yönetici (özel roller RoleMiddleware'de users_* yetkisiyle).
@@ -30,6 +31,7 @@ class TeacherController extends PanelController
         $ready   = TeacherAccounts::ready($db);
         $courses = $this->courses($db);
         $search  = trim((string) $this->query('ara', ''));
+        $passive = $this->query('durum', '') === 'pasif';
 
         // Excel / önizleme / kayıt sonrası oturumda bekleyen satırlar (tek seferlik)
         $pendingRows = $_SESSION['teacher_bulk_rows'] ?? null;
@@ -48,7 +50,7 @@ class TeacherController extends PanelController
             // bu satırlar zaten kaydedilmemiş hatalı satırlardır, olduğu gibi gösterilir.
         }
 
-        $teachers = $this->teachers($db, $search);
+        $teachers = $this->teachers($db, $search, $passive);
         $branches = TeacherAccounts::branchesFor($db, array_column($teachers, 'id'));
 
         $created = [];
@@ -67,6 +69,8 @@ class TeacherController extends PanelController
             'teachers'        => $teachers,
             'branches'        => $branches,
             'search'          => $search,
+            'passive'         => $passive,
+            'passiveCount'    => $this->passiveCount($db),
             'checked'         => $checked,
             'source'          => $source,
             'created'         => $created,
@@ -271,6 +275,108 @@ class TeacherController extends PanelController
     }
 
     // ----------------------------------------------------------------
+    // KAYITLI ÖĞRETMENİ DÜZENLE (v32)
+    // ----------------------------------------------------------------
+
+    public function update(array $params = []): void
+    {
+        Auth::requireRole(self::ROLES);
+        CSRF::verifyOrFail();
+
+        $db  = Database::getInstance()->getConnection();
+        $uid = (int) ($params['id'] ?? 0);
+        $target = $this->userWithFamily($db, $uid);
+        if (!$target || $target['family'] !== 'ogretmen') {
+            $this->flash('error', 'Öğretmen bulunamadı.');
+            $this->redirect(self::URL);
+        }
+        if ($uid === (int) Auth::id()) {
+            $this->flash('error', 'Kendi hesabınızı Profil ekranından düzenleyin.');
+            $this->redirect(self::URL);
+        }
+
+        $ready   = TeacherAccounts::ready($db);
+        $courses = $ready ? $this->courses($db) : [];
+        $res = TeacherAccounts::validateEdit(
+            [
+                'name'           => (string) ($_POST['name'] ?? ''),
+                'phone'          => (string) ($_POST['phone'] ?? ''),
+                'phone_username' => !empty($_POST['phone_username']),
+                'status'         => (string) ($_POST['status'] ?? 'active'),
+                'branches'       => (array) ($_POST['branches'] ?? []),
+            ],
+            (string) $target['username'],
+            $this->takenPhones($db, $uid),
+            array_map('intval', array_column($courses, 'id')),
+            (bool) $courses
+        );
+        $back = self::URL . ($target['status'] !== 'active' ? '?durum=pasif' : '');
+        if ($res['errors']) {
+            $this->flash('error', trim($target['first_name'] . ' ' . $target['last_name']) . ': ' . implode(' ', $res['errors']));
+            $this->redirect($back);
+        }
+
+        $oldBranches = $courses ? array_keys(TeacherAccounts::branchesFor($db, [$uid])[$uid] ?? []) : [];
+        $old = [
+            'first_name' => (string) $target['first_name'],
+            'last_name'  => (string) $target['last_name'],
+            'phone'      => (string) ($target['phone'] ?? ''),
+            'username'   => (string) $target['username'],
+            'status'     => (string) $target['status'],
+        ];
+        $new = [
+            'first_name' => $res['first_name'],
+            'last_name'  => $res['last_name'],
+            'phone'      => (string) ($res['phone'] ?? ''),
+            'username'   => $res['username'],
+            'status'     => $res['status'],
+        ];
+
+        try {
+            $db->beginTransaction();
+            $db->prepare("UPDATE users SET first_name = ?, last_name = ?, phone = ?, username = ?, status = ? WHERE id = ?")
+               ->execute([$new['first_name'], $new['last_name'], $new['phone'] !== '' ? $new['phone'] : null, $new['username'], $new['status'], $uid]);
+            if ($courses) {
+                TeacherAccounts::setBranches($db, $uid, $res['branch_ids']);
+            }
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            error_log('TeacherController::update: ' . $e->getMessage());
+            $this->flash('error', 'Öğretmen kaydedilemedi. Kullanıcı adı ya da telefon başka bir hesapta olabilir.');
+            $this->redirect($back);
+        }
+
+        // Pasife alınan ya da kullanıcı adı değişen öğretmenin açık oturumları kapanır
+        if ($new['status'] !== $old['status'] || $new['username'] !== $old['username']) {
+            Auth::revokeUserSessions($uid);
+        }
+
+        $changed = array_keys(array_diff_assoc($new, $old));
+        $oldLog = array_intersect_key($old, array_flip($changed));
+        $newLog = array_intersect_key($new, array_flip($changed));
+        if ($courses && $oldBranches != $res['branch_ids']) {
+            $oldLog['course_ids'] = $oldBranches;
+            $newLog['course_ids'] = $res['branch_ids'];
+        }
+        if ($newLog) {
+            AuditService::log('TEACHER_UPDATE', 'users', 'user', $uid, $oldLog, $newLog);
+        }
+
+        $name = trim($new['first_name'] . ' ' . $new['last_name']);
+        if (!$newLog) {
+            $this->flash('success', $name . ' için değişiklik yok.');
+        } elseif ($new['status'] === 'passive' && $old['status'] !== 'passive') {
+            $this->flash('success', $name . ' pasife alındı; açık oturumları kapatıldı. Pasif öğretmenler «Pasifler» listesinde.');
+        } else {
+            $this->flash('success', $name . ' güncellendi.' . ($new['username'] !== $old['username'] ? ' Yeni kullanıcı adı: ' . $new['username'] . '.' : ''));
+        }
+        $this->redirect(self::URL . ($new['status'] === 'passive' ? '?durum=pasif' : ''));
+    }
+
+    // ----------------------------------------------------------------
     // ŞİFRE PAYLAŞ (tüm kullanıcılar)
     // ----------------------------------------------------------------
 
@@ -309,6 +415,7 @@ class TeacherController extends PanelController
                ->execute([password_hash($password, PASSWORD_DEFAULT), $uid]);
         }
         Auth::revokeUserSessions($uid);
+        LoginGuard::clearAccountFails($uid); // yeni geçici şifre: hatalı deneme sayacı sıfırdan başlar
 
         // Denetim günlüğü: şifre ASLA yazılmaz
         AuditService::log('USER_PASSWORD_SHARE', 'users', 'user', $uid, null, [
@@ -392,11 +499,12 @@ class TeacherController extends PanelController
      * Velinin aynı telefonu olması öğretmen hesabı açmaya engel değildir.
      * @return array<string,true>
      */
-    private function takenPhones(\PDO $db): array
+    private function takenPhones(\PDO $db, int $exceptUserId = 0): array
     {
         $base = $this->hasBaseRole($db) ? 'r.base_role' : 'NULL';
         $taken = [];
-        $st = $db->query("SELECT u.username, u.phone, r.name AS role_name, {$base} AS role_base FROM users u JOIN roles r ON r.id = u.role_id");
+        $st = $db->prepare("SELECT u.username, u.phone, r.name AS role_name, {$base} AS role_base FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id <> ?");
+        $st->execute([$exceptUserId]);
         foreach ($st as $row) {
             $u = TeacherAccounts::normalizePhone((string) $row['username']);
             if ($u !== null) {
@@ -413,10 +521,10 @@ class TeacherController extends PanelController
     }
 
     /** Öğretmen rolü (veya öğretmen ailesinden özel rol) kullanıcıları. */
-    private function teachers(\PDO $db, string $search): array
+    private function teachers(\PDO $db, string $search, bool $passive = false): array
     {
         $baseCond = $this->hasBaseRole($db) ? " OR r.base_role = 'ogretmen'" : '';
-        $where = "(r.name = 'ogretmen'{$baseCond}) AND u.status = 'active'";
+        $where = "(r.name = 'ogretmen'{$baseCond}) AND " . ($passive ? "u.status <> 'active'" : "u.status = 'active'");
         $binds = [];
         if ($search !== '') {
             $like = '%' . addcslashes($search, '%_\\') . '%';
@@ -424,7 +532,7 @@ class TeacherController extends PanelController
             $binds = [$like, $like, $like];
         }
         $st = $db->prepare("
-            SELECT u.id, u.first_name, u.last_name, u.username, u.phone, u.last_login_at, u.must_change_password
+            SELECT u.id, u.first_name, u.last_name, u.username, u.phone, u.status, u.last_login_at, u.must_change_password
             FROM users u JOIN roles r ON r.id = u.role_id
             WHERE {$where}
             ORDER BY u.first_name, u.last_name
@@ -432,6 +540,17 @@ class TeacherController extends PanelController
         ");
         $st->execute($binds);
         return $st->fetchAll();
+    }
+
+    /** Pasif (aktif olmayan) öğretmen sayısı. */
+    private function passiveCount(\PDO $db): int
+    {
+        $baseCond = $this->hasBaseRole($db) ? " OR r.base_role = 'ogretmen'" : '';
+        try {
+            return (int) $db->query("SELECT COUNT(*) FROM users u JOIN roles r ON r.id = u.role_id WHERE (r.name = 'ogretmen'{$baseCond}) AND u.status <> 'active'")->fetchColumn();
+        } catch (\Throwable $e) {
+            return 0;
+        }
     }
 
     /** Kullanıcı + rol ailesi. */
