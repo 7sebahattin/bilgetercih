@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/SchemaCache.php';
 /**
  * PinLock — Masaüstü PIN Kilidi (v20)
  *
@@ -394,11 +395,7 @@ class PinLock
             return self::$schemaReady;
         }
         try {
-            $st = Database::getInstance()->getConnection()->prepare(
-                "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'pin_hash'"
-            );
-            $st->execute();
-            self::$schemaReady = ((int) $st->fetchColumn()) > 0;
+            self::$schemaReady = SchemaCache::columnExists(Database::getInstance()->getConnection(), 'users', 'pin_hash');
         } catch (\Throwable $e) {
             self::$schemaReady = false;
         }

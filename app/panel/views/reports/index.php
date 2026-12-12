@@ -19,6 +19,41 @@ $filterQuery = http_build_query($qp);
 function fmt(float $n, int $dec = 2): string {
     return '₺' . number_format($n, $dec, ',', '.');
 }
+
+// Sayfalama (Aşama 4): uzun raporlar ekranda 100'er satır; Excel İndir tümünü verir
+$rowOffset    = (int) ($report_offset ?? 0);
+$report_page  = (int) ($report_page ?? 1);
+$report_pages = (int) ($report_pages ?? 1);
+$report_total = (int) ($report_total ?? 0);
+$reportPager  = static function () use ($report_page, $report_pages, $report_total, $rowOffset): void {
+    $pages = (int) ($report_pages ?? 1);
+    if ($pages <= 1) {
+        return;
+    }
+    $page = (int) ($report_page ?? 1);
+    $qs   = $_GET;
+    unset($qs['export'], $qs['sayfa']);
+    $link = static fn(int $p): string => '?' . htmlspecialchars(http_build_query($qs + ['sayfa' => $p]), ENT_QUOTES);
+    $last = min((int) $report_total, $rowOffset + 100);
+    ?>
+    <div class="card-footer d-flex align-center justify-between" style="flex-wrap:wrap;gap:.5rem">
+        <div class="text-sm text-muted">
+            <?= (int) $report_total ?> kayıttan <?= $rowOffset + 1 ?>–<?= $last ?> gösteriliyor · Sayfa <?= $page ?> / <?= $pages ?>
+        </div>
+        <div class="d-flex" style="gap:.375rem;flex-wrap:wrap">
+            <?php if ($page > 1): ?>
+            <a href="<?= $link($page - 1) ?>" class="btn btn-sm btn-secondary">‹ Önceki</a>
+            <?php endif; ?>
+            <?php for ($p = max(1, $page - 2); $p <= min($pages, $page + 2); $p++): ?>
+            <a href="<?= $link($p) ?>" class="btn btn-sm <?= $p === $page ? 'btn-primary' : 'btn-secondary' ?>"><?= $p ?></a>
+            <?php endfor; ?>
+            <?php if ($page < $pages): ?>
+            <a href="<?= $link($page + 1) ?>" class="btn btn-sm btn-secondary">Sonraki ›</a>
+            <?php endif; ?>
+        </div>
+    </div>
+    <?php
+};
 ?>
 
 <!-- SAYFA BAŞLIĞI -->
@@ -250,7 +285,7 @@ function fmt(float $n, int $dec = 2): string {
             <tbody>
             <?php foreach ($alacaklar as $i => $r): ?>
             <tr>
-                <td class="text-muted"><?= $i + 1 ?></td>
+                <td class="text-muted"><?= $rowOffset + $i + 1 ?></td>
                 <td class="fw-600">
                     <a href="<?= $base ?>/panel/ogrenci/<?= $r['student_id'] ?>" class="link">
                         <?= htmlspecialchars($r['ogrenci_adi']) ?>
@@ -290,6 +325,7 @@ function fmt(float $n, int $dec = 2): string {
             </tbody>
         </table>
     </div>
+    <?php $reportPager(); ?>
 </div>
 
 <?php endif; ?>
@@ -376,7 +412,7 @@ function fmt(float $n, int $dec = 2): string {
             <tbody>
             <?php foreach ($ogr_rows as $i => $r): ?>
             <tr>
-                <td class="text-muted"><?= $i + 1 ?></td>
+                <td class="text-muted"><?= $rowOffset + $i + 1 ?></td>
                 <td class="fw-600">
                     <a href="<?= $base ?>/panel/ogrenci/<?= $r['id'] ?>" class="link">
                         <?= htmlspecialchars($r['first_name'] . ' ' . $r['last_name']) ?>
@@ -411,6 +447,7 @@ function fmt(float $n, int $dec = 2): string {
             </tbody>
         </table>
     </div>
+    <?php $reportPager(); ?>
 </div>
 
 <?php endif; ?>
@@ -467,7 +504,7 @@ function fmt(float $n, int $dec = 2): string {
 <div class="card">
     <div class="card-header">
         <h2 class="card-title">Devamsızlık Raporu</h2>
-        <span class="text-sm text-muted"><?= count($dev_rows) ?> öğrenci</span>
+        <span class="text-sm text-muted"><?= (int) ($dev_total ?? count($dev_rows)) ?> öğrenci</span>
     </div>
     <div class="table-wrap">
         <table class="table">
@@ -489,7 +526,7 @@ function fmt(float $n, int $dec = 2): string {
             <?php foreach ($dev_rows as $i => $r): ?>
             <?php $pct = (float)$r['devamsizlik_yuzde']; ?>
             <tr <?= $pct >= 30 ? 'style="background:rgba(239,68,68,.04)"' : '' ?>>
-                <td class="text-muted"><?= $i + 1 ?></td>
+                <td class="text-muted"><?= $rowOffset + $i + 1 ?></td>
                 <td class="fw-600">
                     <a href="<?= $base ?>/panel/ogrenci/<?= $r['student_id'] ?>" class="link">
                         <?= htmlspecialchars($r['ogrenci_adi']) ?>
@@ -517,6 +554,7 @@ function fmt(float $n, int $dec = 2): string {
             </tbody>
         </table>
     </div>
+    <?php $reportPager(); ?>
 </div>
 
 <?php endif; ?>

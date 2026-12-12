@@ -242,6 +242,8 @@ class SmsController extends PanelController
         $sms = SmsService::getInstance();
 
         if ($channel === 'whatsapp') {
+            @set_time_limit(max(60, 3 * count($phones))); // WhatsApp alıcı başına ayrı çağrı
+            $phones = array_values(array_unique($phones));
             $sent = 0;
             $failed = 0;
             foreach ($phones as $phone) {

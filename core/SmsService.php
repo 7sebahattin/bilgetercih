@@ -23,6 +23,9 @@ class SmsService
     private bool   $wpEnabled   = false;
     private string $baseUrl     = 'https://app.ilksms.com/api/';
 
+    /** Toplu gönderimde tek API çağrısındaki en fazla alıcı (Aşama 4). */
+    private const BULK_CHUNK = 250;
+
     // ----------------------------------------------------------------
     // SINGLETON
     // ----------------------------------------------------------------
@@ -152,27 +155,33 @@ class SmsService
             return ['success' => false, 'sent' => 0, 'failed' => count($recipients), 'raw' => null];
         }
 
-        $result = $this->apiCall('ntonsms', [
-            'apiUsername'  => $this->apiUsername,
-            'apiPassword'  => $this->apiPassword,
-            'baslik'       => $this->senderTitle,
-            'tur'          => 'turkce',
-            'telMesajlar'  => json_encode($payload),
-        ]);
+        // Aşama 4: 1000+ alıcı tek API çağrısında 30 sn sınırına takılıyordu → parçalı gönderim.
+        // Her parça ayrı çağrı; bir parçanın hatası diğerlerini durdurmaz. Loglar parça başına tek INSERT.
+        @set_time_limit(max(60, 30 * (int) ceil(count($payload) / self::BULK_CHUNK) + 30));
 
-        $success = isset($result['status']) && $result['status'] === true;
-        $sent    = $success ? count($payload) : 0;
-
-        // Toplu log
-        foreach ($payload as $p) {
-            $this->log($p['telefon'], $p['mesaj'], 'sms', $success, $result);
+        $sent    = 0;
+        $results = [];
+        foreach (array_chunk($payload, self::BULK_CHUNK) as $chunk) {
+            $result = $this->apiCall('ntonsms', [
+                'apiUsername'  => $this->apiUsername,
+                'apiPassword'  => $this->apiPassword,
+                'baslik'       => $this->senderTitle,
+                'tur'          => 'turkce',
+                'telMesajlar'  => json_encode($chunk),
+            ]);
+            $ok = isset($result['status']) && $result['status'] === true;
+            if ($ok) {
+                $sent += count($chunk);
+            }
+            $results[] = $result;
+            $this->logMany($chunk, 'sms', $ok, $result);
         }
 
         return [
-            'success' => $success,
+            'success' => $sent > 0,
             'sent'    => $sent,
             'failed'  => count($recipients) - $sent,
-            'raw'     => $result,
+            'raw'     => count($results) === 1 ? $results[0] : $results,
         ];
     }
 
@@ -189,8 +198,15 @@ class SmsService
      */
     public function sendSame(array $phones, string $message): array
     {
+        // Aynı numaraya aynı mesaj bir kez gider (ör. iki çocuğu aynı şubede olan veli)
         $recipients = [];
+        $seen       = [];
         foreach ($phones as $phone) {
+            $key = $this->normalizePhone((string) $phone) ?: (string) $phone;
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key]   = true;
             $recipients[] = ['phone' => $phone, 'message' => $message];
         }
         return $this->sendBulk($recipients);
@@ -393,6 +409,32 @@ class SmsService
             ]);
         } catch (\Exception $e) {
             error_log('SmsService::log error: ' . $e->getMessage());
+        }
+    }
+
+    /** Toplu gönderim logu: parça başına tek çok-satırlı INSERT (satır başına sorgu yerine). */
+    private function logMany(array $chunk, string $channel, bool $success, ?array $apiResponse = null): void
+    {
+        if (!$chunk) {
+            return;
+        }
+        try {
+            $db     = Database::getInstance()->getConnection();
+            $resp   = json_encode($apiResponse, JSON_UNESCAPED_UNICODE);
+            $status = $success ? 'sent' : 'failed';
+            $by     = Auth::id();
+            $rows   = [];
+            $vals   = [];
+            foreach ($chunk as $p) {
+                $rows[] = '(?, ?, ?, ?, ?, ?, NOW())';
+                array_push($vals, $p['telefon'], mb_substr($p['mesaj'], 0, 500), $channel, $status, $resp, $by);
+            }
+            $db->prepare("
+                INSERT INTO sms_logs (phone, message, channel, status, api_response, sent_by, created_at)
+                VALUES " . implode(', ', $rows)
+            )->execute($vals);
+        } catch (\Exception $e) {
+            error_log('SmsService::logMany error: ' . $e->getMessage());
         }
     }
 

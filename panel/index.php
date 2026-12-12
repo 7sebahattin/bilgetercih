@@ -98,6 +98,7 @@ require_once APP_ROOT . '/config/version.php';
 require_once APP_ROOT . '/core/helpers.php';
 require_once APP_ROOT . '/config/database.php';
 require_once APP_ROOT . '/core/CSRF.php';
+require_once APP_ROOT . '/core/SchemaCache.php';
 require_once APP_ROOT . '/core/RateLimit.php';
 require_once APP_ROOT . '/core/LoginGuard.php';
 require_once APP_ROOT . '/core/Portal.php';
@@ -112,6 +113,7 @@ require_once APP_ROOT . '/core/BurslulukTerm.php';
 require_once APP_ROOT . '/core/BurslulukInternal.php';
 require_once APP_ROOT . '/core/TermRollover.php';
 require_once APP_ROOT . '/core/TeacherAccounts.php';
+require_once APP_ROOT . '/core/PerfIndexes.php';
 
 // ── Ortak Controller'lar (diğer controller'lar tarafından kullanılır) ──
 require_once APP_ROOT . '/app/panel/controllers/TermController.php';

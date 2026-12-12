@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/SchemaCache.php';
 /**
  * TermIsolation — Dönem İzolasyonu (Aşama 2: Veritabanı Standardizasyonu)
  *
@@ -37,6 +38,7 @@ final class TermIsolation
     public static function resetCache(): void
     {
         self::$colCache = [];
+        SchemaCache::forget();
     }
 
     // ── Şema yoklama ────────────────────────────────────────────────
@@ -56,16 +58,7 @@ final class TermIsolation
         }
         $key = $table . '.term_id';
         if (!array_key_exists($key, self::$colCache)) {
-            try {
-                $stmt = $db->prepare("
-                    SELECT COUNT(*) FROM information_schema.COLUMNS
-                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'term_id'
-                ");
-                $stmt->execute([$table]);
-                self::$colCache[$key] = (int) $stmt->fetchColumn() > 0;
-            } catch (\Throwable $e) {
-                self::$colCache[$key] = false;
-            }
+            self::$colCache[$key] = SchemaCache::columnExists($db, $table, 'term_id');
         }
         return self::$colCache[$key];
     }

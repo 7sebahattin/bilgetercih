@@ -17,6 +17,7 @@
  *  10. Dönem Geçiş Sihirbazı (Devir)
  *  11-16. Bursluluk, roller, güvenlik/PIN ve arayüz bölümleri
  *  17. Toplu Öğretmen Ekleme & Şifre Paylaş (v23)
+ *  18. Kapasite: 1000 öğrenci performansı (v24)
  */
 
 declare(strict_types=1);
@@ -45,6 +46,8 @@ require_once APP_ROOT . '/app/models/BurslulukPublicModel.php';
 require_once APP_ROOT . '/core/BurslulukInternal.php';
 require_once APP_ROOT . '/core/TermRollover.php';
 require_once APP_ROOT . '/core/TeacherAccounts.php';
+require_once APP_ROOT . '/core/SchemaCache.php';
+require_once APP_ROOT . '/core/PerfIndexes.php';
 require_once APP_ROOT . '/core/RateLimit.php';
 require_once APP_ROOT . '/core/LoginGuard.php';
 require_once APP_ROOT . '/core/Auth.php';
@@ -2288,6 +2291,184 @@ $runSection(17, 'Toplu Öğretmen Ekleme & Şifre Paylaş (v23)', function (): a
     }
 
     return ['errors' => $errors, 'note' => 'Telefon/ad/branş doğrulama, Excel şablonu, geçici şifre, paylaşma kuralları, WhatsApp bağlantıları, rotalar ve migrasyon doğrulandı'];
+});
+
+$runSection(18, 'Kapasite: 1000 Öğrenci Performansı (v24)', function (): array {
+    $errors = [];
+    $read = static fn(string $rel): string => (string) @file_get_contents(APP_ROOT . '/' . $rel);
+
+    // Sahte information_schema (SQLite) — sorgu sayacıyla
+    $fakeSchema = static function (array $columns, array $stats = []): \PDO {
+        $pdo = new class('sqlite::memory:') extends \PDO {
+            public int $prepares = 0;
+            public function prepare(string $query, array $options = []): \PDOStatement|false
+            {
+                $this->prepares++;
+                return parent::prepare($query, $options);
+            }
+        };
+        $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        $pdo->sqliteCreateFunction('DATABASE', static fn(): string => 'bt', 0);
+        $pdo->exec("ATTACH DATABASE ':memory:' AS information_schema");
+        $pdo->exec('CREATE TABLE information_schema.TABLES (TABLE_SCHEMA TEXT, TABLE_NAME TEXT)');
+        $pdo->exec('CREATE TABLE information_schema.COLUMNS (TABLE_SCHEMA TEXT, TABLE_NAME TEXT, COLUMN_NAME TEXT)');
+        $pdo->exec('CREATE TABLE information_schema.STATISTICS (TABLE_SCHEMA TEXT, TABLE_NAME TEXT, INDEX_NAME TEXT, SEQ_IN_INDEX INT, COLUMN_NAME TEXT)');
+        $tables = [];
+        foreach ($columns as $t => $cols) {
+            $tables[$t] = true;
+            foreach ($cols as $c) {
+                $pdo->prepare("INSERT INTO information_schema.COLUMNS VALUES ('bt', ?, ?)")->execute([$t, $c]);
+            }
+        }
+        foreach (array_keys($tables) as $t) {
+            $pdo->prepare("INSERT INTO information_schema.TABLES VALUES ('bt', ?)")->execute([$t]);
+        }
+        foreach ($stats as [$t, $idx, $seq, $c]) {
+            $pdo->prepare("INSERT INTO information_schema.STATISTICS VALUES ('bt', ?, ?, ?, ?)")->execute([$t, $idx, $seq, $c]);
+        }
+        $pdo->prepares = 0;
+        return $pdo;
+    };
+
+    // 18.1 Index adayları: geçerli ad, ≤ 64 karakter, tekrar yok
+    $names = [];
+    foreach (PerfIndexes::CANDIDATES as [$t, $cols, $why]) {
+        $n = PerfIndexes::indexName($t, $cols);
+        if (strlen($n) > 64 || !preg_match('/^[a-z0-9_]+$/', $n)) {
+            $errors[] = "Geçersiz index adı: {$n}";
+        }
+        if (isset($names[$n])) {
+            $errors[] = "Tekrarlanan index adayı: {$n}";
+        }
+        $names[$n] = true;
+        foreach (array_merge([$t], $cols) as $ident) {
+            if (!preg_match('/^[a-z_]+$/', $ident)) {
+                $errors[] = "Geçersiz tanımlayıcı: {$ident}";
+            }
+        }
+        if (trim((string) $why) === '') {
+            $errors[] = "Index adayının açıklaması yok: {$n}";
+        }
+    }
+    if (count(PerfIndexes::CANDIDATES) < 20) {
+        $errors[] = 'Performans index adayları eksik görünüyor.';
+    }
+
+    // 18.2 inspect: tablo/kolon yoksa atla, kapsayan index varsa (PK/UNIQUE dahil) tekrar ekleme
+    $db = $fakeSchema(
+        [
+            'users'              => ['id', 'role_id', 'status'],          // phone yok → atlanır
+            'attendance_records' => ['id', 'session_id', 'student_id'],
+        ],
+        [
+            ['attendance_records', 'uq_sess_stu', 1, 'session_id'],
+            ['attendance_records', 'uq_sess_stu', 2, 'student_id'],
+            ['users', 'idx_status_role', 1, 'status'],                   // ters sıra kapsamaz
+            ['users', 'idx_status_role', 2, 'role_id'],
+        ]
+    );
+    $byKey = [];
+    foreach (PerfIndexes::inspect($db) as $r) {
+        $byKey[$r['table'] . '(' . implode(',', $r['cols']) . ')'] = $r['state'];
+    }
+    $want = [
+        'users(role_id,status)'          => 'missing',
+        'users(phone)'                   => 'skipped',
+        'attendance_records(session_id)' => 'present',
+        'attendance_records(student_id)' => 'missing',
+        'installments(contract_id)'      => 'skipped',
+    ];
+    foreach ($want as $k => $st) {
+        if (($byKey[$k] ?? null) !== $st) {
+            $errors[] = "PerfIndexes::inspect {$k}: beklenen {$st}, gelen " . var_export($byKey[$k] ?? null, true);
+        }
+    }
+    if ($db->prepares > 2) {
+        $errors[] = 'PerfIndexes::inspect information_schema\'ya en çok 2 sorgu atmalı (atılan: ' . $db->prepares . ').';
+    }
+    if (PerfIndexes::isApplied(PerfIndexes::inspect($db))) {
+        $errors[] = 'Eksik index varken kart uygulanmış görünmemeli.';
+    }
+
+    // 18.3 SchemaCache: istek içinde bir kez sorar, «yok» cevabı kalıcı değildir
+    SchemaCache::forget();
+    $db = $fakeSchema(['users' => ['id', 'pin_hash']]);
+    $a = SchemaCache::columnExists($db, 'users', 'pin_hash');
+    $b = SchemaCache::columnExists($db, 'users', 'pin_hash');
+    $c = SchemaCache::tableExists($db, 'users');
+    $d = SchemaCache::columnExists($db, 'users', 'session_version');
+    if (!$a || !$b || !$c || $d) {
+        $errors[] = 'SchemaCache yanlış sonuç döndürdü.';
+    }
+    if ($db->prepares !== 3) {
+        $errors[] = 'SchemaCache aynı soruyu istek içinde tekrar sormamalı (sorgu: ' . $db->prepares . ').';
+    }
+    $db->exec("INSERT INTO information_schema.COLUMNS VALUES ('bt', 'users', 'session_version')");
+    SchemaCache::forget();
+    if (!SchemaCache::columnExists($db, 'users', 'session_version')) {
+        $errors[] = 'SchemaCache::forget sonrası migrasyonla eklenen kolon görülmeli.';
+    }
+    SchemaCache::forget();
+    foreach (['core/Auth.php', 'core/PinLock.php', 'core/LoginGuard.php', 'core/TermIsolation.php', 'core/TeacherAccounts.php'] as $f) {
+        $src = $read($f);
+        if (!str_contains($src, 'SchemaCache::')) {
+            $errors[] = "{$f} şema yoklamasını SchemaCache ile yapmalı.";
+        }
+    }
+    if (preg_match('/SHOW COLUMNS|SHOW TABLES|information_schema/', $read('core/Auth.php') . $read('core/PinLock.php') . $read('core/LoginGuard.php'))) {
+        $errors[] = 'Her istekte çalışan Auth/PinLock/LoginGuard doğrudan şema sorgusu yapmamalı.';
+    }
+
+    // 18.4 Öğrenci listesi: dönem filtresi satır başına alt sorgu değil tek JOIN
+    $sc = $read('app/panel/controllers/StudentController.php');
+    if (!preg_match('/public function index\(.*?\n    \}/s', $sc, $mIdx)) {
+        $errors[] = 'StudentController::index bulunamadı.';
+    } else {
+        if (str_contains($mIdx[0], 'ce2.student_id = u.id')) {
+            $errors[] = 'Öğrenci listesi dönem filtresi ilişkili alt sorgu kullanmamalı.';
+        }
+        if (!str_contains($mIdx[0], 'GROUP BY student_id') || !str_contains($mIdx[0], 'LIMIT :limit OFFSET :offset')) {
+            $errors[] = 'Öğrenci listesi dönem kayıtlarını tek seferde gruplayıp sayfalamalı.';
+        }
+        if (!str_contains($mIdx[0], 'addcslashes($search')) {
+            $errors[] = 'Öğrenci listesi araması LIKE jokerlerini kaçırmalı.';
+        }
+    }
+    if (preg_match('/function downloadSyncSample\(.*?\n    \}/s', $sc, $mDl) && preg_match('/foreach \(\$students as \$s\).*->prepare\(/s', $mDl[0])) {
+        $errors[] = 'Eşleştirme şablonu veli bilgisini öğrenci başına sorguyla çekmemeli.';
+    }
+    if (preg_match('/foreach \(\$examResults as &\$er\) \{\s*\$s = \$db->prepare/', $sc)) {
+        $errors[] = 'Öğrenci profili sınav netlerini sınav başına sorguyla çekmemeli.';
+    }
+
+    // 18.5 Raporlar: ekranda sayfalı, Excel tümü
+    $rc = $read('app/panel/controllers/ReportController.php');
+    if (!str_contains($rc, 'PAGE_SIZE') || !str_contains($rc, 'tabOgrenciler($db, false)') || !str_contains($rc, 'tabAlacaklar($db, false)') || !str_contains($rc, 'tabDevamsizlik($db, false)')) {
+        $errors[] = 'Raporlar ekranda sayfalanmalı, Excel İndir tüm satırları vermeli.';
+    }
+    if (substr_count($read('app/panel/views/reports/index.php'), '$reportPager()') < 3) {
+        $errors[] = 'Rapor görünümü uzun sekmelerde sayfa geçişi göstermeli.';
+    }
+
+    // 18.6 Toplu SMS parçalı gönderilir, log tek INSERT
+    $sms = $read('core/SmsService.php');
+    if (!str_contains($sms, 'array_chunk($payload, self::BULK_CHUNK)') || !str_contains($sms, 'function logMany(')) {
+        $errors[] = 'SmsService::sendBulk alıcıları parçalara bölmeli ve logları toplu yazmalı.';
+    }
+
+    // 18.7 Migrasyon kartı
+    $sa = $read('app/panel/controllers/SuperAdminController.php');
+    if (!str_contains($sa, "'performance_indexes'    => PerfIndexes::apply(\$db)") || substr_count($sa, "'performance_indexes'") < 3) {
+        $errors[] = 'Migrasyon Merkezi performance_indexes kartını içermeli.';
+    }
+    if (!str_contains($sa, 'SchemaCache::forget();')) {
+        $errors[] = 'Migrasyon çalıştırıldıktan sonra şema önbelleği temizlenmeli.';
+    }
+    if (!str_contains($read('panel/index.php'), "core/SchemaCache.php") || !str_contains($read('panel/index.php'), "core/PerfIndexes.php")) {
+        $errors[] = 'panel/index.php SchemaCache ve PerfIndexes dosyalarını yüklemeli.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Index kartı (kapsama/atlama), şema önbelleği, öğrenci listesi tek JOIN, N+1 temizliği, rapor sayfalama ve parçalı SMS doğrulandı'];
 });
 
 // =========================================================================

@@ -161,19 +161,21 @@ class StudentController extends PanelController
         $where  = ["u.role_id = 7"];
         $binds  = [];
         // Dönem filtresi: öğrencinin O dönemdeki kaydı (varsa aktif olan, yoksa en yeni) ile eşleştirilir
-        // ve WHERE tarafında zorunlu kılınır; böylece o dönemde kaydı olmayan öğrenci listelenmez.
+        // ve zorunlu kılınır; böylece o dönemde kaydı olmayan öğrenci listelenmez.
+        // Aşama 4: satır başına alt sorgu yerine dönemin kayıtları bir kez gruplanıp tek JOIN ile bağlanır
+        // (aktif kayıt varsa en yeni aktif, yoksa en yeni kayıt — eski ORDER BY (left_at IS NULL) DESC, id DESC ile aynı).
         if ($filterTermId) {
-            $termJoin = "AND ce.id = (
-                SELECT ce2.id FROM class_enrollments ce2
-                WHERE ce2.student_id = u.id AND ce2.term_id = :term_id
-                ORDER BY (ce2.left_at IS NULL) DESC, ce2.id DESC LIMIT 1
-            )";
+            $enrollJoin = "JOIN (
+                    SELECT student_id,
+                           COALESCE(MAX(CASE WHEN left_at IS NULL THEN id END), MAX(id)) AS pick_id
+                    FROM class_enrollments
+                    WHERE term_id = :term_id
+                    GROUP BY student_id
+                ) tpick ON tpick.student_id = u.id
+                JOIN class_enrollments ce ON ce.id = tpick.pick_id";
             $binds[':term_id'] = $filterTermId;
-            $where[] = "ce.id IS NOT NULL";
-            $leftedJoin = "";
         } else {
-            $termJoin   = "";
-            $leftedJoin = "AND ce.left_at IS NULL";
+            $enrollJoin = "LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL";
         }
 
         if ($status !== 'all') {
@@ -185,10 +187,17 @@ class StudentController extends PanelController
             }
         }
         if ($search !== '') {
-            $where[] = "(u.first_name LIKE :s OR u.last_name LIKE :s
-                         OR u.tc_no LIKE :s OR u.phone LIKE :s
-                         OR sp.student_number LIKE :s)";
-            $binds[':s'] = '%' . $search . '%';
+            $like = '%' . addcslashes($search, '\\%_') . '%';
+            if (ctype_digit($search)) {
+                // Yalnızca rakam: ad/soyad karşılaştırması gereksiz (TC, telefon, öğrenci no yeterli)
+                $where[] = "(u.tc_no LIKE :s1 OR u.phone LIKE :s2 OR sp.student_number LIKE :s3)";
+                $binds += [':s1' => $like, ':s2' => $like, ':s3' => $like];
+            } else {
+                $where[] = "(u.first_name LIKE :s1 OR u.last_name LIKE :s2
+                             OR u.tc_no LIKE :s3 OR u.phone LIKE :s4
+                             OR sp.student_number LIKE :s5)";
+                $binds += [':s1' => $like, ':s2' => $like, ':s3' => $like, ':s4' => $like, ':s5' => $like];
+            }
         }
         if ($classId > 0) {
             $where[] = "ce.class_id = :cid";
@@ -200,8 +209,7 @@ class StudentController extends PanelController
         $countSql = "SELECT COUNT(DISTINCT u.id)
                      FROM users u
                      LEFT JOIN student_profiles sp ON sp.user_id = u.id
-                     LEFT JOIN class_enrollments ce ON ce.student_id = u.id
-                         $leftedJoin $termJoin
+                     $enrollJoin
                      $whereStr";
         $countStmt = $db->prepare($countSql);
         $countStmt->execute($binds);
@@ -213,8 +221,7 @@ class StudentController extends PanelController
                        c.name AS class_name
                 FROM users u
                 LEFT JOIN student_profiles sp ON sp.user_id = u.id
-                LEFT JOIN class_enrollments ce ON ce.student_id = u.id
-                    $leftedJoin $termJoin
+                $enrollJoin
                 LEFT JOIN classes c ON c.id = ce.class_id
                 $whereStr
                 GROUP BY u.id
@@ -964,6 +971,7 @@ class StudentController extends PanelController
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('students_create');
         CSRF::verifyOrFail();
+        @set_time_limit(300); // 1000 satırlık dosyalar varsayılan 30 sn sınırına takılmasın
         header('Content-Type: application/json; charset=utf-8');
 
         if (empty($_FILES['excel_file']['tmp_name'])) {
@@ -1124,6 +1132,7 @@ class StudentController extends PanelController
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('students_update');
         CSRF::verifyOrFail();
+        @set_time_limit(300); // 1000 satırlık dosyalar varsayılan 30 sn sınırına takılmasın
         header('Content-Type: application/json; charset=utf-8');
 
         if (empty($_FILES['excel_file']['tmp_name'])) {
@@ -1289,18 +1298,24 @@ class StudentController extends PanelController
             ORDER BY u.last_name, u.first_name
         ")->fetchAll();
 
+        // Tüm velileri tek sorguda çek (öğrenci başına sorgu yerine — Aşama 4); öğrenci başına ilk 3
+        $guardiansBy = [];
+        $gAll = $db->query("
+            SELECT sgl.student_id, u.first_name, u.last_name, u.phone, sgl.relationship
+            FROM student_guardian_links sgl
+            JOIN users u ON u.id = sgl.guardian_id
+            ORDER BY sgl.student_id, sgl.is_primary DESC, sgl.id ASC
+        ");
+        while ($g = $gAll->fetch()) {
+            $sid = (int) $g['student_id'];
+            if (count($guardiansBy[$sid] ?? []) < 3) {
+                $guardiansBy[$sid][] = $g;
+            }
+        }
+
         foreach ($students as $s) {
-            // Bu öğrencinin velilerini al (max 3)
-            $guardians = $db->prepare("
-                SELECT u.first_name, u.last_name, u.phone, sgl.relationship
-                FROM student_guardian_links sgl
-                JOIN users u ON u.id = sgl.guardian_id
-                WHERE sgl.student_id = ?
-                ORDER BY sgl.is_primary DESC, sgl.id ASC
-                LIMIT 3
-            ");
-            $guardians->execute([$s['id']]);
-            $veliList = $guardians->fetchAll();
+            // Bu öğrencinin velileri (max 3)
+            $veliList = $guardiansBy[(int) $s['id']] ?? [];
 
             $gender = match($s['gender'] ?? '') {
                 'male'   => 'E',
@@ -1511,6 +1526,7 @@ class StudentController extends PanelController
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('students_update');
         CSRF::verifyOrFail();
+        @set_time_limit(300); // 1000 satırlık dosyalar varsayılan 30 sn sınırına takılmasın
         header('Content-Type: application/json; charset=utf-8');
 
         $body = json_decode(file_get_contents('php://input'), true);
@@ -1726,16 +1742,21 @@ class StudentController extends PanelController
         $stmt->execute([$id]);
         $examResults = $stmt->fetchAll();
 
-        foreach ($examResults as &$er) {
-            $s = $db->prepare("SELECT subject_name, net FROM exam_subject_results WHERE result_id = ?");
-            $s->execute([$er['result_id']]);
-            $subs = $s->fetchAll();
-            $str  = [];
-            foreach ($subs as $sub) {
-                $str[] = $sub['subject_name'] . ':' . $sub['net'];
+        // Ders netleri: sınav başına ayrı sorgu yerine tek sorgu (Aşama 4)
+        $subsByResult = [];
+        if ($examResults) {
+            $ids = array_map(static fn(array $r): int => (int) $r['result_id'], $examResults);
+            $s   = $db->prepare("SELECT result_id, subject_name, net FROM exam_subject_results WHERE result_id IN ("
+                 . implode(',', array_fill(0, count($ids), '?')) . ")");
+            $s->execute($ids);
+            foreach ($s->fetchAll() as $sub) {
+                $subsByResult[(int) $sub['result_id']][] = $sub['subject_name'] . ':' . $sub['net'];
             }
-            $er['subjects'] = implode('|', $str);
         }
+        foreach ($examResults as &$er) {
+            $er['subjects'] = implode('|', $subsByResult[(int) $er['result_id']] ?? []);
+        }
+        unset($er);
 
         return ['examResults' => $examResults];
     }
@@ -2075,11 +2096,18 @@ class StudentController extends PanelController
             $academicYear = $y0 . '-' . ($y0 + 1);
         }
 
+        // Excel aktarımında yüzlerce satır aynı şubeyi sorar: bulunan şube istek boyunca hatırlanır (Aşama 4).
+        // Yalnızca SELECT ile bulunan (kalıcı) şube hatırlanır; bu satırda yeni oluşturulan hatırlanmaz,
+        // çünkü satırın işlemi geri alınırsa o şube de geri alınır.
+        static $found = [];
+        $memoKey = mb_strtolower($className, 'UTF-8') . '|' . $academicYear;
+        if (isset($found[$memoKey])) return $found[$memoKey];
+
         // İsme göre bul (case-insensitive) — yalnızca aynı akademik yılın şubesi (eski yılın aynı adlısı dönmez)
         $stmt = $db->prepare("SELECT id FROM classes WHERE LOWER(name) = LOWER(?) AND academic_year = ? AND is_active = 1 LIMIT 1");
         $stmt->execute([$className, $academicYear]);
         $id = $stmt->fetchColumn();
-        if ($id) return (int)$id;
+        if ($id) return $found[$memoKey] = (int)$id;
 
         // Oluştur
         $db->prepare("

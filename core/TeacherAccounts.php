@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/SchemaCache.php';
 /**
  * TeacherAccounts — Toplu öğretmen ekleme, branş bağı ve «Şifre paylaş» yardımcıları (v23)
  *
@@ -36,6 +37,7 @@ class TeacherAccounts
     {
         self::$ready = null;
         self::$tempCol = null;
+        SchemaCache::forget();
     }
 
     // ----------------------------------------------------------------
@@ -60,13 +62,7 @@ class TeacherAccounts
     public static function hasTempExpiry(\PDO $db): bool
     {
         if (self::$tempCol === null) {
-            try {
-                $st = $db->prepare("SHOW COLUMNS FROM users LIKE ?");
-                $st->execute(['temp_password_expires_at']);
-                self::$tempCol = (bool) $st->fetch();
-            } catch (\Throwable $e) {
-                self::$tempCol = false;
-            }
+            self::$tempCol = SchemaCache::columnExists($db, 'users', 'temp_password_expires_at');
         }
         return self::$tempCol;
     }

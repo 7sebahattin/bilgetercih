@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/SchemaCache.php';
 /**
  * LoginGuard — Giriş Bot Koruması (v20)
  *
@@ -231,11 +232,7 @@ class LoginGuard
             return self::$tableReady;
         }
         try {
-            $st = Database::getInstance()->getConnection()->prepare(
-                "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'login_attempts'"
-            );
-            $st->execute();
-            self::$tableReady = ((int) $st->fetchColumn()) > 0;
+            self::$tableReady = SchemaCache::tableExists(Database::getInstance()->getConnection(), 'login_attempts');
         } catch (\Throwable $e) {
             self::$tableReady = false;
         }

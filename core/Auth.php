@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/SchemaCache.php';
 /**
  * Auth — Kimlik Doğrulama ve Yetkilendirme
  *
@@ -35,9 +36,6 @@ class Auth
 
     /** Oturum doğrulama aralığı (sn): rol/durum/oturum sürümü DB'den bu sıklıkla yeniden okunur. */
     private const REVALIDATE_EVERY = 60;
-
-    /** @var array<string,bool> tablo.kolon varlık önbelleği */
-    private static array $_colCache = [];
 
     // ----------------------------------------------------------------
     // GİRİŞ DENEME
@@ -656,32 +654,12 @@ class Auth
 
     private static function colExists(\PDO $db, string $table, string $col): bool
     {
-        $key = $table . '.' . $col;
-        if (!array_key_exists($key, self::$_colCache)) {
-            try {
-                $st = $db->prepare("SHOW COLUMNS FROM `{$table}` LIKE ?");
-                $st->execute([$col]);
-                self::$_colCache[$key] = (bool) $st->fetch();
-            } catch (\Throwable $e) {
-                self::$_colCache[$key] = false;
-            }
-        }
-        return self::$_colCache[$key];
+        return SchemaCache::columnExists($db, $table, $col);
     }
 
     private static function tableExists(\PDO $db, string $table): bool
     {
-        $key = 'table:' . $table;
-        if (!array_key_exists($key, self::$_colCache)) {
-            try {
-                $st = $db->prepare("SHOW TABLES LIKE ?");
-                $st->execute([$table]);
-                self::$_colCache[$key] = (bool) $st->fetch();
-            } catch (\Throwable $e) {
-                self::$_colCache[$key] = false;
-            }
-        }
-        return self::$_colCache[$key];
+        return SchemaCache::tableExists($db, $table);
     }
 
     /** users satırı + rol alanlarından oturum dizisini üretir (giriş, çerez, taklit ortak yolu). */

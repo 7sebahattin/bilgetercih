@@ -12,6 +12,37 @@ class ReportController extends PanelController
 {
     private const VALID_TABS = ['kasa', 'alacaklar', 'ogrenciler', 'devamsizlik'];
 
+    /** Ekranda sayfa başına satır (Aşama 4). Excel indir her zaman tüm satırları verir. */
+    private const PAGE_SIZE = 100;
+
+    /** ?sayfa= → [page, offset] */
+    private function pageParams(): array
+    {
+        $page = max(1, (int) ($_GET['sayfa'] ?? 1));
+        return [$page, ($page - 1) * self::PAGE_SIZE];
+    }
+
+    /** Sayfalama bilgisini görünüme verilecek diziye çevirir; sayfa aralık dışındaysa son sayfaya çeker. */
+    private function pageInfo(int $total, int $page): array
+    {
+        $pages = max(1, (int) ceil($total / self::PAGE_SIZE));
+        $page  = min($page, $pages);
+        return [
+            'report_total'  => $total,
+            'report_page'   => $page,
+            'report_pages'  => $pages,
+            'report_offset' => ($page - 1) * self::PAGE_SIZE,
+        ];
+    }
+
+    /** Tüm satırları alınmış (toplam/özet gereken) raporu ekranda sayfalara böler. */
+    private function slicePage(array $rows): array
+    {
+        [$page] = $this->pageParams();
+        $info   = $this->pageInfo(count($rows), $page);
+        return [array_slice($rows, $info['report_offset'], self::PAGE_SIZE), $info];
+    }
+
     public function index(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu']);
@@ -95,7 +126,7 @@ class ReportController extends PanelController
     }
 
     // ── ALACAKLAR ────────────────────────────────────────────────────
-    private function tabAlacaklar(\PDO $db): array
+    private function tabAlacaklar(\PDO $db, bool $paged = true): array
     {
         // Seçili dönemin sözleşmelerine ait taksitler; ?tum=1 → tüm dönemler (devreden eski borçlar dahil)
         $allTerms = (($_GET['tum'] ?? '') === '1');
@@ -135,49 +166,79 @@ class ReportController extends PanelController
         $alacak_term_scoped = $termId !== null;
         $alacak_term_name   = (string) (TermController::activeTerm()['name'] ?? '');
 
-        return compact('alacaklar', 'alacak_totals', 'alacak_term_scoped', 'alacak_term_name');
+        $pageInfo = [];
+        if ($paged) {
+            [$alacaklar, $pageInfo] = $this->slicePage($alacaklar);
+        }
+
+        return compact('alacaklar', 'alacak_totals', 'alacak_term_scoped', 'alacak_term_name') + $pageInfo;
     }
 
     // ── ÖĞRENCİLER ───────────────────────────────────────────────────
-    private function tabOgrenciler(\PDO $db): array
+    private function tabOgrenciler(\PDO $db, bool $paged = true): array
     {
         $filterClass  = (int)($_GET['class_id'] ?? 0);
         $filterStatus = in_array($_GET['ostatus'] ?? '', ['active', 'passive'])
                         ? ($_GET['ostatus'] ?? '') : '';
 
-        $stmt = $db->prepare("
+        $from = "
+            FROM users u
+            JOIN roles r ON r.id = u.role_id AND r.name = 'ogrenci'
+            LEFT JOIN student_profiles  sp ON sp.user_id = u.id
+            LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
+            LEFT JOIN classes           cl ON cl.id = ce.class_id
+            WHERE (:class_id = 0 OR ce.class_id = :class_id2)
+              AND (:status = '' OR u.status = :status2)
+        ";
+        $binds = [
+            ':class_id'  => $filterClass,
+            ':class_id2' => $filterClass,
+            ':status'    => $filterStatus,
+            ':status2'   => $filterStatus,
+        ];
+
+        // Özet kartları tüm satırlar üzerinden tek toplama sorgusuyla (Aşama 4)
+        $sum = $db->prepare("
+            SELECT COUNT(*) AS toplam,
+                   COALESCE(SUM(u.status = 'active'), 0)  AS aktif,
+                   COALESCE(SUM(u.status <> 'active'), 0) AS pasif
+            $from
+        ");
+        $sum->execute($binds);
+        $agg = $sum->fetch() ?: [];
+        $ogr_summary = [
+            'toplam' => (int) ($agg['toplam'] ?? 0),
+            'aktif'  => (int) ($agg['aktif'] ?? 0),
+            'pasif'  => (int) ($agg['pasif'] ?? 0),
+        ];
+
+        $sql = "
             SELECT
                 u.id, u.first_name, u.last_name, u.phone, u.status,
                 u.created_at AS kayit_tarihi,
                 sp.student_number, sp.school_grade,
                 cl.name AS sinif_adi,
                 ce.enrolled_at
-            FROM users u
-            JOIN roles r ON r.id = u.role_id AND r.name = 'ogrenci'
-            LEFT JOIN student_profiles  sp ON sp.user_id = u.id
-            LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
-            LEFT JOIN classes           cl ON cl.id = ce.class_id
-            WHERE (:class_id = 0 OR ce.class_id = :class_id)
-              AND (:status = '' OR u.status = :status)
-            ORDER BY cl.name, u.last_name, u.first_name
-        ");
-        $stmt->execute([
-            ':class_id' => $filterClass,
-            ':status'   => $filterStatus,
-        ]);
+            $from
+            ORDER BY cl.name, u.last_name, u.first_name, u.id
+        ";
+
+        $pageInfo = [];
+        if ($paged) {
+            [$page] = $this->pageParams();
+            $pageInfo = $this->pageInfo($ogr_summary['toplam'], $page);
+            $sql .= ' LIMIT ' . self::PAGE_SIZE . ' OFFSET ' . (int) $pageInfo['report_offset'];
+        }
+
+        $stmt = $db->prepare($sql);
+        $stmt->execute($binds);
         $ogr_rows = $stmt->fetchAll();
 
-        $ogr_summary = [
-            'toplam' => count($ogr_rows),
-            'aktif'  => count(array_filter($ogr_rows, fn($r) => $r['status'] === 'active')),
-            'pasif'  => count(array_filter($ogr_rows, fn($r) => $r['status'] !== 'active')),
-        ];
-
-        return compact('ogr_rows', 'ogr_summary', 'filterClass', 'filterStatus');
+        return compact('ogr_rows', 'ogr_summary', 'filterClass', 'filterStatus') + $pageInfo;
     }
 
     // ── DEVAMSIZLIK ───────────────────────────────────────────────────
-    private function tabDevamsizlik(\PDO $db): array
+    private function tabDevamsizlik(\PDO $db, bool $paged = true): array
     {
         $filterClass     = (int)($_GET['class_id'] ?? 0);
         $filterBaslangic = trim($_GET['dbaslangic'] ?? date('Y-m-01'));
@@ -203,7 +264,6 @@ class ReportController extends PanelController
             JOIN attendance_sessions s ON s.id = ar.session_id
             JOIN users u               ON u.id = ar.student_id
             LEFT JOIN student_profiles sp ON sp.user_id = u.id
-            LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
             LEFT JOIN classes cl           ON cl.id = (
                 CASE WHEN :class_id > 0 THEN :class_id ELSE s.class_id END
             )
@@ -220,14 +280,21 @@ class ReportController extends PanelController
             ':bit'        => $filterBitis,
             ':min_yuzde'  => $filterMinYuzde,
         ]);
-        $dev_rows = $stmt->fetchAll();
+        $dev_rows  = $stmt->fetchAll();
+        $dev_total = count($dev_rows);
 
-        return compact('dev_rows', 'filterClass', 'filterBaslangic', 'filterBitis', 'filterMinYuzde');
+        $pageInfo = [];
+        if ($paged) {
+            [$dev_rows, $pageInfo] = $this->slicePage($dev_rows);
+        }
+
+        return compact('dev_rows', 'dev_total', 'filterClass', 'filterBaslangic', 'filterBitis', 'filterMinYuzde') + $pageInfo;
     }
 
     // ── CSV EXPORT ────────────────────────────────────────────────────
     private function exportCsv(\PDO $db, string $tab): void
     {
+        @set_time_limit(120);
         $filename = 'rapor_' . $tab . '_' . date('Ymd_His') . '.csv';
         header('Content-Type: text/csv; charset=utf-8');
         header('Content-Disposition: attachment; filename="' . $filename . '"');
@@ -261,7 +328,7 @@ class ReportController extends PanelController
                 break;
 
             case 'alacaklar':
-                $d = $this->tabAlacaklar($db);
+                $d = $this->tabAlacaklar($db, false);
                 fputcsv($out, ['Öğrenci','Öğrenci No','Sınıf','Telefon',
                                'Geciken Taksit','Kalan Borç (₺)','En Eski Vade','Max Gecikme (Gün)'], ';');
                 foreach ($d['alacaklar'] as $r) {
@@ -277,7 +344,7 @@ class ReportController extends PanelController
                 break;
 
             case 'ogrenciler':
-                $d = $this->tabOgrenciler($db);
+                $d = $this->tabOgrenciler($db, false);
                 fputcsv($out, ['Öğrenci No','Ad Soyad','Sınıf','Sınıf Seviyesi',
                                'Telefon','Durum','Kayıt Tarihi'], ';');
                 foreach ($d['ogr_rows'] as $r) {
@@ -294,7 +361,7 @@ class ReportController extends PanelController
                 break;
 
             case 'devamsizlik':
-                $d = $this->tabDevamsizlik($db);
+                $d = $this->tabDevamsizlik($db, false);
                 fputcsv($out, ['Öğrenci','Öğrenci No','Sınıf','Toplam Ders',
                                'Katıldı','Devamsız','Geç Geldi','Mazeret','Devamsızlık %'], ';');
                 foreach ($d['dev_rows'] as $r) {

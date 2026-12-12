@@ -498,7 +498,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -525,7 +525,10 @@ class SuperAdminController extends PanelController
                 'clear_user_exceptions'  => $this->applyClearUserExceptionsMigration($db),
                 'security_login_pin'     => $this->applySecurityLoginPinMigration($db),
                 'teacher_bulk'           => $this->applyTeacherBulkMigration($db),
+                'performance_indexes'    => PerfIndexes::apply($db),
             };
+
+            SchemaCache::forget(); // yeni tablo/kolonlar bir sonraki istekte hemen görülsün
 
             $this->audit('MIGRATION_RUN', 'super_admin', $cardKey, null, null, [
                 'card'   => $cardKey,
@@ -1358,6 +1361,16 @@ class SuperAdminController extends PanelController
             ? 'Öğretmen branşları ve süreli geçici şifre yapıları hazır.'
             : 'Eksik: ' . implode(', ', $tbMissing) . '. (Çalıştırılana kadar toplu öğretmen ekleme kapalı; «Şifre paylaş» süresiz geçici şifre üretir.)';
 
+        // performance_indexes (v24)
+        try {
+            $perfInspect = PerfIndexes::inspect($db);
+            $perfApplied = PerfIndexes::isApplied($perfInspect);
+            $perfDetail  = PerfIndexes::describe($perfInspect);
+        } catch (\Throwable $e) {
+            $perfApplied = false;
+            $perfDetail  = 'Index durumu okunamadı: ' . $e->getMessage();
+        }
+
         $exApplied = ($exTotal === 0);
         $exDetail  = $exApplied
             ? 'Kullanıcıya özel istisna yok; tüm kullanıcılar yalnızca rollerindeki yetkileri kullanıyor.'
@@ -1475,6 +1488,13 @@ class SuperAdminController extends PanelController
                 'description' => 'teacher_branches tablosunu (öğretmen ↔ Dersler tanımındaki branş, birden çok branş) ve users.temp_password_expires_at kolonunu (paylaşılan geçici şifre 24 saat geçerli) ekler. Öğretmenler ekranında Excel / tablo ile toplu ekleme bu migrasyona bağlıdır. Mevcut kullanıcılara dokunmaz. Tekrar çalıştırılabilir.',
                 'applied'     => $tbApplied,
                 'detail'      => $tbDetail,
+            ],
+            [
+                'key'         => 'performance_indexes',
+                'title'       => 'Performans Index\'leri — 1000 öğrenci (v24)',
+                'description' => 'Öğrenci, veli, şube, finans, yoklama, ödev, sınav, etüt, bildirim ve log tablolarına sık kullanılan aramalar için index ekler (en çok ' . count(PerfIndexes::CANDIDATES) . '). Her index önce kontrol edilir: aynı kolonlarla başlayan index zaten varsa eklenmez, tablo/kolon bu veritabanında yoksa atlanır. Veriye dokunmaz, yalnızca okumayı hızlandırır; sonuçta eklenen/var olan/atlanan index\'ler listelenir. Tekrar çalıştırılabilir.',
+                'applied'     => $perfApplied,
+                'detail'      => $perfDetail,
             ],
         ];
     }
