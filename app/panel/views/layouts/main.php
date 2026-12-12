@@ -62,10 +62,25 @@ $avatarColor = $avatarColors[$role] ?? '#2563eb';
 
 // Subdirectory desteği — tüm URL'ler bu prefix ile başlar
 $base = defined('APP_BASE') ? APP_BASE : '';
+
+// Üst bar hızlı öğrenci arama: yalnızca öğrenci listesini görebilen roller (StudentController@quickSearch ile aynı kapı)
+$showQuickSearch = Auth::roleGate(['admin', 'yonetici', 'rehberlik', 'ogretmen']) && Auth::can('students_read');
 ?>
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="tr" data-theme="light">
 <head>
+    <script>
+    /* Tema (v22): kayıtlı seçim → yoksa cihaz teması. Sayfa çizilmeden önce uygulanır (beyaz parlama olmaz). */
+    (function () {
+        try {
+            var t = localStorage.getItem('bt_theme');
+            if (t !== 'light' && t !== 'dark') {
+                t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+            }
+            document.documentElement.setAttribute('data-theme', t);
+        } catch (e) {}
+    })();
+    </script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#0f172a">
@@ -83,6 +98,7 @@ $base = defined('APP_BASE') ? APP_BASE : '';
     <link rel="manifest" href="<?= $base ?>/manifest.json?v=2">
     <!-- Panel CSS -->
     <link rel="stylesheet" href="<?= $base ?>/assets/panel/css/panel.css?v=<?= filemtime(APP_ROOT . '/assets/panel/css/panel.css') ?>">
+    <link rel="stylesheet" href="<?= $base ?>/assets/panel/css/theme.css?v=<?= filemtime(APP_ROOT . '/assets/panel/css/theme.css') ?>">
     <!-- Sayfa özel CSS varsa -->
     <?php if (!empty($extra_css)): echo $extra_css; endif; ?>
 </head>
@@ -147,6 +163,9 @@ $base = defined('APP_BASE') ? APP_BASE : '';
             ?>
                 <div class="sb-section-title <?= $sectionHasActive ? 'open' : '' ?>"
                      data-section="sec-<?= $si ?>"
+                     data-section-key="<?= htmlspecialchars($section['section']) ?>"
+                     data-has-active="<?= $sectionHasActive ? '1' : '0' ?>"
+                     role="button" tabindex="0" aria-expanded="<?= $sectionHasActive ? 'true' : 'false' ?>"
                      onclick="btAccordion(this,'sec-<?= $si ?>')">
                     <span><?= htmlspecialchars($section['section']) ?></span>
                     <svg class="sb-section-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none"
@@ -371,6 +390,35 @@ $base = defined('APP_BASE') ? APP_BASE : '';
 
             <!-- Sayfa Başlığı -->
             <span class="topbar-title"><?= htmlspecialchars($pageTitle) ?></span>
+
+            <div class="topbar-actions">
+                <?php if ($showQuickSearch): ?>
+                <!-- Hızlı öğrenci arama (v22): "/" kısayolu, en az 2 harf, en fazla 8 öneri -->
+                <div class="tb-search" id="tbSearch" data-endpoint="<?= $base ?>/panel/ogrenciler/hizli-ara"
+                     data-list-url="<?= $base ?>/panel/ogrenciler">
+                    <button type="button" class="tb-btn tb-search-open" id="tbSearchOpen" aria-label="Öğrenci ara">
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    </button>
+                    <div class="tb-search-box" role="combobox" aria-haspopup="listbox" aria-owns="tbSearchList" aria-expanded="false">
+                        <svg class="tb-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <input type="search" id="tbSearchInput" class="tb-search-input" placeholder="Öğrenci ara (ad, no, TC, tel)"
+                               autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"
+                               aria-autocomplete="list" aria-controls="tbSearchList" aria-label="Öğrenci ara">
+                        <kbd class="tb-search-kbd" aria-hidden="true">/</kbd>
+                        <button type="button" class="tb-search-close" id="tbSearchClose" aria-label="Aramayı kapat">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                        <div class="tb-search-results" id="tbSearchList" role="listbox" hidden></div>
+                    </div>
+                </div>
+                <?php endif; ?>
+
+                <!-- Açık / koyu tema (v22) -->
+                <button type="button" class="tb-btn tb-theme" id="themeToggle" aria-label="Koyu temaya geç" title="Tema">
+                    <svg class="tb-theme-moon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                    <svg class="tb-theme-sun" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></svg>
+                </button>
+            </div>
         </header>
 
         <!-- İÇERİK ALANI -->
@@ -421,7 +469,7 @@ $base = defined('APP_BASE') ? APP_BASE : '';
 </div><!-- /panel-wrapper -->
 
 <!-- ── BOTTOM NAV (mobile) ────────────────────────────────────── -->
-<nav class="bottom-nav" aria-label="Mobil alt menü">
+<nav class="bottom-nav bn-floating" aria-label="Mobil alt menü">
     <!-- Sol: Menü (3 çizgi) — sol sidebar'ı açar/kapatır -->
     <button type="button" class="bn-item bn-menu" id="bnMenuBtn"
             aria-label="Menüyü aç" aria-controls="sidebar" aria-expanded="false">
@@ -443,7 +491,7 @@ $base = defined('APP_BASE') ? APP_BASE : '';
         }
     ?>
     <a href="<?= htmlspecialchars($bnUrl) ?>"
-       class="bn-item <?= $isActive ? 'active' : '' ?>">
+       class="bn-item <?= $isActive ? 'active' : '' ?>"<?= $isActive ? ' aria-current="page"' : '' ?>>
         <?= nav_icon($bnItem['icon']) ?>
         <span><?= htmlspecialchars($bnItem['label']) ?></span>
         <?php if (!empty($bnItem['badge']) && $unreadNotif > 0): ?>
@@ -542,13 +590,14 @@ document.querySelectorAll('.term-switch-form').forEach(function(form) {
     });
 });
 
-/* ── Sidebar accordion toggle ─────────────────────────────────────── */
+/* ── Sidebar accordion toggle (v22: açılan bölüm hatırlanır) ───────── */
 function btAccordion(titleEl, secId) {
     var isOpen = titleEl.classList.contains('open');
 
     // Tüm section'ları kapat
     document.querySelectorAll('.sb-section-title').forEach(function(t) {
         t.classList.remove('open');
+        t.setAttribute('aria-expanded', 'false');
     });
     document.querySelectorAll('.sb-section-items').forEach(function(s) {
         s.classList.remove('open');
@@ -557,10 +606,34 @@ function btAccordion(titleEl, secId) {
     // Tıklanan kapalıysa aç, açıksa kapalı bırak
     if (!isOpen) {
         titleEl.classList.add('open');
+        titleEl.setAttribute('aria-expanded', 'true');
         var sec = document.getElementById(secId);
         if (sec) sec.classList.add('open');
     }
+    try { localStorage.setItem('bt_nav_open', isOpen ? '' : (titleEl.dataset.sectionKey || '')); } catch (e) {}
 }
+(function () {
+    // Sayfanın bölümü açık gelir; değilse en son açılan bölüm geri açılır
+    var titles = document.querySelectorAll('.sb-section-title');
+    var hasActive = Array.prototype.some.call(titles, function (t) { return t.dataset.hasActive === '1'; });
+    if (!hasActive) {
+        var key = '';
+        try { key = localStorage.getItem('bt_nav_open') || ''; } catch (e) {}
+        Array.prototype.forEach.call(titles, function (t) {
+            if (key !== '' && t.dataset.sectionKey === key) {
+                t.classList.add('open');
+                t.setAttribute('aria-expanded', 'true');
+                var sec = document.getElementById(t.dataset.section);
+                if (sec) sec.classList.add('open');
+            }
+        });
+    }
+    Array.prototype.forEach.call(titles, function (t) {
+        t.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); t.click(); }
+        });
+    });
+})();
 </script>
 
 <?php if (PinLock::overlayActive()): ?>

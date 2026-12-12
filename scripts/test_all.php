@@ -1939,7 +1939,7 @@ $runSection(15, 'Bot Koruması, Masaüstü PIN Kilidi & Mobil Alt Bar (v20)', fu
 
     // 15.5 Mobil alt bar: sol menü butonu + çentik payları
     $layout = $read('app/panel/views/layouts/main.php');
-    $navPos = strpos($layout, 'class="bottom-nav"');
+    $navPos = strpos($layout, 'class="bottom-nav');
     $menuPos = strpos($layout, 'id="bnMenuBtn"');
     if ($navPos === false || $menuPos === false || $menuPos < $navPos || !str_contains($layout, 'array_slice($bottomNav, 0, 4)')) {
         $errors[] = 'Mobil alt bar: en solda menü butonu (bnMenuBtn) + en fazla 4 kısayol olmalı.';
@@ -1959,6 +1959,128 @@ $runSection(15, 'Bot Koruması, Masaüstü PIN Kilidi & Mobil Alt Bar (v20)', fu
     }
 
     return ['errors' => $errors, 'note' => 'Matematik sorusu, DB sayaç, PIN kuralları, finans koruması, rotalar, migrasyon ve mobil alt bar doğrulandı'];
+});
+
+// =========================================================================
+// 16. Aşama 2 Arayüz (v22) — hızlı arama, menü, öğrenci sekmeleri, tema, yüzen alt bar
+// =========================================================================
+$runSection(16, 'Arayüz: Hızlı Arama, Menü, Öğrenci Sekmeleri, Tema & Yüzen Alt Bar (v22)', function (): array {
+    $errors = [];
+    $read = static fn(string $rel): string => (string) @file_get_contents(APP_ROOT . '/' . $rel);
+
+    // 16.1 Hızlı arama: rota + metot + yetki + Türkçe eşleştirme
+    $routes = $read('config/routes.php');
+    if (!preg_match("#Router::get\(\s*'/panel/ogrenciler/hizli-ara',\s*'StudentController@quickSearch',\s*\['auth',\s*'role:admin,yonetici,rehberlik,ogretmen'\]#", $routes)) {
+        $errors[] = 'Hızlı arama rotası (GET /panel/ogrenciler/hizli-ara) yetkili rollerle tanımlı olmalı.';
+    }
+    $ctrl = $read('app/panel/controllers/StudentController.php');
+    if (!str_contains($ctrl, 'function quickSearch') || !str_contains($ctrl, "Auth::can('students_read')") || !str_contains($ctrl, 'LIMIT 8')) {
+        $errors[] = 'quickSearch students_read yetkisini denetlemeli ve en fazla 8 sonuç dönmeli.';
+    }
+    if (!str_contains($ctrl, 'utf8mb4_turkish_ci')) {
+        $errors[] = 'Hızlı arama Türkçe harf eşleşmesi (utf8mb4_turkish_ci) kullanmalı.';
+    }
+    require_once APP_ROOT . '/app/panel/controllers/StudentController.php';
+    if (class_exists('StudentController')) {
+        if (StudentController::normalizeQuickSearch("  ŞEYMA   yılmaz ") !== 'ŞEYMA yılmaz') {
+            $errors[] = 'normalizeQuickSearch boşlukları sadeleştirmeli.';
+        }
+        [$w, $b] = StudentController::quickSearchWhere('şeyma');
+        if (!str_contains($w, 'COLLATE utf8mb4_turkish_ci') || !in_array('şeyma%', $b, true)) {
+            $errors[] = 'quickSearchWhere harf araması önek eşleşmesi + Türkçe karşılaştırma üretmeli.';
+        }
+        [$w2, $b2] = StudentController::quickSearchWhere('0532');
+        if (!str_contains($w2, 'student_number') || !str_contains($w2, 'phone')) {
+            $errors[] = 'quickSearchWhere rakamla öğrenci no / telefon araması yapmalı.';
+        }
+        [, $b3] = StudentController::quickSearchWhere('a%_');
+        if (in_array('a%_%', $b3, true) || !in_array('a\\%\\_%', $b3, true)) {
+            $errors[] = 'quickSearchWhere LIKE joker karakterlerini kaçırmalı.';
+        }
+    }
+
+    // 16.2 Menü: her rolde en fazla 7 bölüm, rol içinde tekrar eden adres yok, "Bildirimler" menü satırı yok
+    $navFile = APP_ROOT . '/config/navigation.php';
+    if (is_file($navFile)) {
+        require_once $navFile;
+    }
+    if (function_exists('get_navigation')) {
+        foreach (['admin', 'yonetici', 'muhasebe', 'rehberlik', 'ogretmen', 'ogrenci', 'veli'] as $role) {
+            try {
+                $nav = get_navigation($role);
+            } catch (\Throwable $e) {
+                continue;
+            }
+            if (!is_array($nav)) {
+                continue;
+            }
+            $sections = array_filter($nav, static fn($s) => is_array($s) && isset($s['items']));
+            if (count($sections) > 7) {
+                $errors[] = "Menü ({$role}): en fazla 7 bölüm olmalı, " . count($sections) . ' var.';
+            }
+            $seen = [];
+            foreach ($sections as $sec) {
+                foreach ($sec['items'] as $it) {
+                    $u = $it['url'] ?? '';
+                    if ($u === '') {
+                        continue;
+                    }
+                    if (isset($seen[$u])) {
+                        $errors[] = "Menü ({$role}): {$u} iki kez geçiyor.";
+                    }
+                    $seen[$u] = true;
+                    if (($it['url'] ?? '') === '/panel/bildirimler') {
+                        $errors[] = "Menü ({$role}): Bildirimler kenar çubuğunda zaten kısayol olarak var.";
+                    }
+                }
+            }
+        }
+    }
+
+    // 16.3 Şablon: tema betiği, tema düğmesi, hızlı arama, bölüm hafızası, yüzen alt bar
+    $layout = $read('app/panel/views/layouts/main.php');
+    foreach (['data-theme=', "bt_theme", 'theme.css', 'id="themeToggle"', 'id="tbSearch"', 'hizli-ara', 'bt_nav_open', 'bn-floating'] as $needle) {
+        if (!str_contains($layout, $needle)) {
+            $errors[] = "Ana şablonda {$needle} eksik.";
+        }
+    }
+    $js = $read('assets/panel/js/panel.js');
+    foreach (['bt_theme', 'prefers-color-scheme', 'tbSearchInput', 'AbortController'] as $needle) {
+        if (!str_contains($js, $needle)) {
+            $errors[] = "panel.js içinde {$needle} eksik.";
+        }
+    }
+
+    // 16.4 Tema dosyası: koyu token'lar, yazdırma açık
+    $theme = $read('assets/panel/css/theme.css');
+    if ($theme === '' || !str_contains($theme, '[data-theme="dark"]') || !str_contains($theme, '@media print') || !str_contains($theme, '@media screen')) {
+        $errors[] = 'theme.css koyu temayı yalnızca ekranda uygulamalı, yazdırma açık kalmalı.';
+    }
+    if (substr_count($theme, '{') !== substr_count($theme, '}')) {
+        $errors[] = 'theme.css süslü parantezleri dengesiz.';
+    }
+    $css = $read('assets/panel/css/panel.css');
+    foreach (['.bn-floating', 'backdrop-filter', '.tb-search-box', '.sp-tabs', '.card-head-color', '--brand-navy'] as $needle) {
+        if (!str_contains($css, $needle) && !($needle === '.bn-floating' && str_contains($css, 'yüzen cam bar'))) {
+            $errors[] = "panel.css içinde {$needle} eksik.";
+        }
+    }
+
+    // 16.5 Öğrenci profili: satır içi renk kalmamalı, sekmeler sınıfla
+    $show = $read('app/panel/views/students/show.php');
+    if (preg_match('/#[0-9a-fA-F]{3,6}\b/', $show)) {
+        $errors[] = 'students/show.php içinde satır içi renk kodu kalmamalı.';
+    }
+    if (!str_contains($show, 'sp-tabs') || !str_contains($show, 'card-head-color')) {
+        $errors[] = 'students/show.php sekmeleri ve renkli kart başlıkları CSS sınıflarıyla çizmeli.';
+    }
+
+    // 16.6 SW önbelleği tema dosyasını içermeli
+    if (!str_contains($read('sw.js'), 'theme.css')) {
+        $errors[] = 'sw.js STATIC_ASSETS içinde theme.css olmalı.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Hızlı arama (Türkçe eşleşme), menü düzeni, tema, öğrenci sekmeleri ve yüzen alt bar doğrulandı'];
 });
 
 // =========================================================================

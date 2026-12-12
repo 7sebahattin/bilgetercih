@@ -111,6 +111,7 @@ Router::get('/panel/yonetici',                  'YoneticiController@index',     
 
 // Öğrenci Yönetimi
 Router::get( '/panel/ogrenciler',               'StudentController@index',          ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::get( '/panel/ogrenciler/hizli-ara',     'StudentController@quickSearch',    ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
 Router::get( '/panel/ogrenci/yeni',             'StudentController@create',         ['auth', 'role:admin,yonetici']);
 Router::post('/panel/ogrenci/kaydet',           'StudentController@store',          ['auth', 'role:admin,yonetici']);
 Router::get( '/panel/ogrenci/veli-ara',         'StudentController@lookupGuardian', ['auth', 'role:admin,yonetici']);

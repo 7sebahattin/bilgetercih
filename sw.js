@@ -1,7 +1,8 @@
-const CACHE_NAME = 'bilgetercih-v21';
+const CACHE_NAME = 'bilgetercih-v22';
 const STATIC_ASSETS = [
   './offline.html',
   './assets/panel/css/panel.css',
+  './assets/panel/css/theme.css',
   './assets/panel/js/panel.js',
   './assets/panel/js/pwa-install.js',
   './assets/icons/icon-192.png?v=2',

@@ -27,6 +27,114 @@ class StudentController extends PanelController
     // LİSTE
     // ----------------------------------------------------------------
 
+    // ----------------------------------------------------------------
+    // ÜST BAR HIZLI ÖĞRENCİ ARAMA (JSON, en fazla 8 sonuç)
+    // ----------------------------------------------------------------
+
+    /**
+     * Ad/soyad başından eşleşme (çok kelimede her kelime ad ya da soyadın başında),
+     * rakamla aramada öğrenci no / TC / telefon başından eşleşme. Türkçe büyük-küçük
+     * harf farkı veritabanı karşılaştırmasına ek olarak PHP'de de normalize edilir.
+     */
+    public function quickSearch(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']);
+        if (!Auth::can('students_read')) {
+            $this->jsonError('Bu işlem için yetkiniz bulunmuyor.', 403);
+        }
+
+        $q = self::normalizeQuickSearch((string) $this->query('q', ''));
+        if (mb_strlen($q) < 2) {
+            $this->json(['success' => true, 'results' => []]);
+        }
+
+        [$whereSql, $binds] = self::quickSearchWhere($q);
+        $db = Database::getInstance()->getConnection();
+        $sql = "SELECT u.id, u.first_name, u.last_name, u.status,
+                       sp.student_number, sp.school_grade, sp.photo_path,
+                       MAX(c.name) AS class_name
+                FROM users u
+                LEFT JOIN student_profiles sp ON sp.user_id = u.id
+                LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
+                LEFT JOIN classes c ON c.id = ce.class_id
+                WHERE u.role_id = 7 AND {$whereSql}
+                GROUP BY u.id, u.first_name, u.last_name, u.status, sp.student_number, sp.school_grade, sp.photo_path
+                ORDER BY (u.status = 'active') DESC, u.first_name, u.last_name
+                LIMIT 8";
+        $stmt = $db->prepare($sql);
+        $stmt->execute($binds);
+
+        $base = defined('APP_BASE') ? APP_BASE : '';
+        $results = [];
+        foreach ($stmt->fetchAll() as $r) {
+            $meta = array_values(array_filter([
+                $r['class_name'] ?? null,
+                $r['school_grade'] ?? null,
+                !empty($r['student_number']) ? 'No ' . $r['student_number'] : null,
+            ]));
+            $results[] = [
+                'id'       => (int) $r['id'],
+                'name'     => trim($r['first_name'] . ' ' . $r['last_name']),
+                'initials' => mb_strtoupper(mb_substr((string) $r['first_name'], 0, 1) . mb_substr((string) $r['last_name'], 0, 1)),
+                'meta'     => implode(' · ', $meta),
+                'passive'  => ($r['status'] ?? 'active') !== 'active',
+                'photo'    => !empty($r['photo_path']) ? $base . '/' . ltrim((string) $r['photo_path'], '/') : null,
+                'url'      => $base . '/panel/ogrenci/' . (int) $r['id'],
+            ];
+        }
+        $this->json(['success' => true, 'results' => $results]);
+    }
+
+    /** Boşlukları sadeleştirir, en fazla 60 karakter. Büyük-küçük harf farkını veritabanı karşılaştırması çözer. */
+    public static function normalizeQuickSearch(string $q): string
+    {
+        $q = trim((string) preg_replace('/\s+/u', ' ', $q));
+        return mb_substr($q, 0, 60);
+    }
+
+    /**
+     * Hızlı arama WHERE parçası ve bağlamaları. LIKE joker karakterleri kaçışlanır.
+     * İsim karşılaştırması iki kez yapılır: tablo karşılaştırması (unicode_ci: "ŞEYMA" = "şeyma",
+     * "ILAYDA" = "İlayda") ve utf8mb4_turkish_ci ("IŞIK" = "ışık").
+     * @return array{0:string,1:array<string,string>}
+     */
+    public static function quickSearchWhere(string $q): array
+    {
+        $esc = static fn(string $v): string => addcslashes($v, '%_\\');
+        $digits = preg_replace('/\D+/', '', $q);
+        if ($digits !== '' && $digits === str_replace(' ', '', $q)) {
+            $p = $esc($digits) . '%';
+            return ['(sp.student_number LIKE :d1 OR u.tc_no LIKE :d2 OR u.phone LIKE :d3 OR u.phone LIKE :d4)', [
+                ':d1' => $p, ':d2' => $p, ':d3' => $p, ':d4' => '%' . $esc($digits) . '%',
+            ]];
+        }
+        $parts = [];
+        $binds = [];
+        foreach (array_slice(explode(' ', $q), 0, 4) as $i => $word) {
+            if ($word === '') {
+                continue;
+            }
+            $w   = $esc($word);
+            $ors = [];
+            $n   = 0;
+            foreach (['', ' COLLATE utf8mb4_turkish_ci'] as $coll) {
+                foreach (['u.first_name', 'u.last_name'] as $col) {
+                    foreach ([$w . '%', '% ' . $w . '%'] as $pattern) {
+                        $key = ":w{$i}_{$n}";
+                        $ors[] = "{$col} LIKE {$key}{$coll}";
+                        $binds[$key] = $pattern;
+                        $n++;
+                    }
+                }
+            }
+            $parts[] = '(' . implode(' OR ', $ors) . ')';
+        }
+        if ($parts === []) {
+            return ['1 = 0', []];
+        }
+        return ['(' . implode(' AND ', $parts) . ')', $binds];
+    }
+
     public function index(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']);

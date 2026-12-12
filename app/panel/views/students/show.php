@@ -1,4 +1,4 @@
-<?php /* Öğrenci Profili — 6 Sekme */ ?>
+<?php /* Öğrenci Profili — 6 Sekme (v22: renkler CSS sınıflarında, satır içi renk yok) */ ?>
 <?php
 $tabLabels = [
     'genel'       => 'Genel Bilgiler',
@@ -14,89 +14,64 @@ $initials  = strtoupper(mb_substr($student['first_name'], 0, 1) . mb_substr($stu
 ?>
 
 <!-- Profil Başlık Kartı -->
-<div class="card mb-0" style="background:linear-gradient(135deg,#1e40af,#0891b2);border:none;color:#fff;border-radius:12px 12px 0 0">
-    <div class="card-body d-flex align-center" style="gap:1.25rem;flex-wrap:wrap">
+<div class="card mb-0 sp-hero">
+    <div class="card-body">
 
         <!-- Avatar -->
         <div style="position:relative;flex-shrink:0" id="avatarWrap">
             <?php if ($student['photo_path']): ?>
-                <img id="profileAvatar"
+                <img id="profileAvatar" class="sp-avatar"
                      src="<?= $base ?>/<?= htmlspecialchars($student['photo_path']) ?>"
-                     style="width:80px;height:80px;border-radius:50%;object-fit:cover;border:3px solid rgba(255,255,255,.4);display:block;cursor:pointer"
                      alt="" onclick="togglePhotoMenu(event)">
             <?php else: ?>
-                <div id="profileAvatar"
-                     style="width:80px;height:80px;border-radius:50%;background:rgba(255,255,255,.2);
-                            display:flex;align-items:center;justify-content:center;
-                            font-size:1.875rem;font-weight:700">
-                    <?= $initials ?>
-                </div>
+                <div id="profileAvatar" class="sp-avatar"><?= $initials ?></div>
             <?php endif; ?>
 
             <?php if ($canUpdate): ?>
             <?php if ($student['photo_path']): ?>
             <!-- Fotoğraf varsa: üzerine hover ikonu + tıkla menüsü -->
-            <div id="avatarOverlay"
-                 style="position:absolute;inset:0;border-radius:50%;background:rgba(0,0,0,.38);
-                        display:flex;align-items:center;justify-content:center;
-                        cursor:pointer;opacity:0;transition:opacity .2s;pointer-events:none">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2">
+            <div id="avatarOverlay" class="sp-avatar-overlay" style="pointer-events:none">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>
                 </svg>
             </div>
             <!-- Menü -->
-            <div id="photoMenu"
-                 style="display:none;position:absolute;top:88px;left:50%;transform:translateX(-50%);
-                        background:#fff;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);
-                        min-width:160px;z-index:100;overflow:hidden">
-                <button onclick="openLightbox()"
-                        style="width:100%;padding:.75rem 1rem;border:none;background:none;text-align:left;
-                               cursor:pointer;font-size:.875rem;font-weight:500;color:#111827;display:flex;align-items:center;gap:.5rem">
+            <div id="photoMenu" class="sp-photo-menu" style="display:none">
+                <button type="button" onclick="openLightbox()">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                     Resmi Gör
                 </button>
-                <div style="height:1px;background:#f3f4f6"></div>
-                <button onclick="deletePhoto()"
-                        style="width:100%;padding:.75rem 1rem;border:none;background:none;text-align:left;
-                               cursor:pointer;font-size:.875rem;font-weight:500;color:#dc2626;display:flex;align-items:center;gap:.5rem">
+                <hr>
+                <button type="button" class="danger" onclick="deletePhoto()">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
                     Resmi Sil
                 </button>
             </div>
             <?php else: ?>
             <!-- Fotoğraf yoksa: kamera ikonu, tıklayınca yükle -->
-            <label for="photoInput"
-                   style="position:absolute;inset:0;border-radius:50%;background:rgba(0,0,0,.45);
-                          display:flex;align-items:center;justify-content:center;
-                          cursor:pointer;opacity:0;transition:opacity .2s"
-                   id="avatarOverlay" title="Fotoğraf yükle">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.75">
+            <label for="photoInput" class="sp-avatar-overlay" id="avatarOverlay" title="Fotoğraf yükle">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
                     <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
                     <circle cx="12" cy="13" r="4"/>
                 </svg>
             </label>
             <?php endif; ?>
-            <input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp" style="display:none">
+            <input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp" hidden>
             <?php endif; ?>
         </div>
 
         <!-- Lightbox Modal -->
         <?php if ($student['photo_path']): ?>
-        <div id="photoLightbox"
-             style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:9999;
-                    align-items:center;justify-content:center;cursor:zoom-out"
-             onclick="closeLightbox()">
-            <img src="<?= $base ?>/<?= htmlspecialchars($student['photo_path']) ?>" id="lightboxImg"
-                 style="max-width:90vw;max-height:90vh;border-radius:12px;box-shadow:0 24px 48px rgba(0,0,0,.5)"
-                 alt="">
+        <div id="photoLightbox" class="sp-lightbox" onclick="closeLightbox()">
+            <img src="<?= $base ?>/<?= htmlspecialchars($student['photo_path']) ?>" id="lightboxImg" alt="">
         </div>
         <?php endif; ?>
 
         <div style="flex:1;min-width:0">
-            <div style="font-size:1.375rem;font-weight:700">
+            <div class="sp-hero-name">
                 <?= htmlspecialchars($student['first_name'] . ' ' . $student['last_name']) ?>
             </div>
-            <div style="opacity:.8;font-size:.875rem;margin-top:.25rem">
+            <div class="sp-hero-meta">
                 <?= htmlspecialchars($student['student_number'] ?? '—') ?>
                 <?php if ($student['class_name']): ?>
                     &nbsp;·&nbsp; <?= htmlspecialchars($student['class_name']) ?>
@@ -109,8 +84,7 @@ $initials  = strtoupper(mb_substr($student['first_name'], 0, 1) . mb_substr($stu
         <div class="d-flex" style="gap:.625rem;align-items:center">
             <span class="badge badge-<?= $sc ?> no-dot"><?= $sl ?></span>
             <?php if ($canUpdate): ?>
-            <a href="<?= $base ?>/panel/ogrenci/<?= $student['id'] ?>/duzenle" class="btn btn-sm"
-               style="background:rgba(255,255,255,.2);color:#fff;border-color:rgba(255,255,255,.3)">
+            <a href="<?= $base ?>/panel/ogrenci/<?= $student['id'] ?>/duzenle" class="btn btn-sm sp-hero-btn">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                 Düzenle
             </a>
@@ -119,21 +93,24 @@ $initials  = strtoupper(mb_substr($student['first_name'], 0, 1) . mb_substr($stu
     </div>
 </div>
 
-<!-- Sekme Navigasyonu -->
-<div class="card mb-4" style="border-radius:0 0 12px 12px;border-top:1px solid rgba(255,255,255,.1);background:#fff;box-shadow:0 4px 12px rgba(0,0,0,.06)">
-    <div style="display:flex;gap:0;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:0 .25rem">
-        <?php foreach ($tabLabels as $tk => $tl): ?>
-        <a href="<?= $base ?>/panel/ogrenci/<?= $student['id'] ?>?sekme=<?= $tk ?>"
-           style="padding:.875rem 1.25rem;font-size:.875rem;font-weight:600;white-space:nowrap;
-                  border-bottom:3px solid <?= $tab === $tk ? '#2563eb' : 'transparent' ?>;
-                  color:<?= $tab === $tk ? '#2563eb' : '#6b7280' ?>;
-                  text-decoration:none;transition:color .15s,border-color .15s;
-                  <?= $tab === $tk ? 'background:rgba(37,99,235,.05);' : '' ?>">
-            <?= $tl ?>
-        </a>
-        <?php endforeach; ?>
-    </div>
-</div>
+<!-- Sekme Navigasyonu (mobilde yatay kaydırılır) -->
+<nav class="sp-tabs" aria-label="Öğrenci sekmeleri" id="spTabs">
+    <?php foreach ($tabLabels as $tk => $tl): ?>
+    <a href="<?= $base ?>/panel/ogrenci/<?= $student['id'] ?>?sekme=<?= $tk ?>"
+       class="sp-tab<?= $tab === $tk ? ' active' : '' ?>"<?= $tab === $tk ? ' aria-current="page"' : '' ?>>
+        <span class="sp-tab-dot" aria-hidden="true"></span><?= $tl ?>
+    </a>
+    <?php endforeach; ?>
+</nav>
+<script>
+/* Seçili sekme mobilde görünür alana kaysın */
+(function(){
+    var t = document.querySelector('#spTabs .sp-tab.active');
+    if (t && t.scrollIntoView && window.innerWidth < 768) {
+        try { t.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) {}
+    }
+})();
+</script>
 
 <?php if ($canUpdate): ?>
 <script>
@@ -242,8 +219,9 @@ if (photoInput) {
 <div class="grid-2" style="gap:1rem;align-items:start">
 
     <!-- Kişisel Bilgiler -->
-    <div class="card" style="overflow:hidden">
+    <div class="card card-head-color head-navy">
         <div class="card-header"><h2 class="card-title">Kişisel Bilgiler</h2></div>
+        <div class="sp-rows">
         <?php
         $fields = [
             'TC Kimlik No'  => $student['tc_no'],
@@ -255,33 +233,36 @@ if (photoInput) {
             'İl / İlçe'     => trim(($student['city'] ?? '') . ' / ' . ($student['district'] ?? ''), ' /') ?: null,
             'Adres'         => $student['address'],
         ];
-        $rowIdx = 0;
+        $shown = 0;
         foreach ($fields as $label => $val):
             if (!$val) continue;
-            $bg = ($rowIdx % 2 === 1) ? 'background:#f9fafb' : '';
-            $rowIdx++;
+            $shown++;
         ?>
-        <div style="display:grid;grid-template-columns:140px 1fr;gap:.5rem 1rem;padding:.625rem 1.25rem;border-top:1px solid #e5e7eb;<?= $bg ?>">
-            <span style="font-size:.8125rem;font-weight:600;color:#6b7280;align-self:start;padding-top:.05rem"><?= $label ?></span>
-            <span style="font-size:.875rem;color:#111827;word-break:break-word"><?= htmlspecialchars($val) ?></span>
+        <div class="sp-row">
+            <span class="sp-row-label"><?= $label ?></span>
+            <span class="sp-row-value"><?= htmlspecialchars($val) ?></span>
         </div>
         <?php endforeach; ?>
 
-        <?php if ($student['health_notes']): $bg = ($rowIdx % 2 === 1) ? 'background:#f9fafb' : ''; $rowIdx++; ?>
-        <div style="display:grid;grid-template-columns:140px 1fr;gap:.5rem 1rem;padding:.625rem 1.25rem;border-top:1px solid #e5e7eb;<?= $bg ?>">
-            <span style="font-size:.8125rem;font-weight:600;color:#92400e;align-self:start;padding-top:.05rem;display:flex;align-items:center;gap:.3rem">
+        <?php if ($student['health_notes']): $shown++; ?>
+        <div class="sp-row sp-row-warn">
+            <span class="sp-row-label" style="display:flex;align-items:center;gap:.3rem">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
                 Sağlık
             </span>
-            <span style="font-size:.875rem;color:#92400e;word-break:break-word"><?= htmlspecialchars($student['health_notes']) ?></span>
+            <span class="sp-row-value"><?= htmlspecialchars($student['health_notes']) ?></span>
         </div>
         <?php endif; ?>
 
-        <?php if (!empty($student['notes'])): $bg = ($rowIdx % 2 === 1) ? 'background:#f9fafb' : ''; ?>
-        <div style="display:grid;grid-template-columns:140px 1fr;gap:.5rem 1rem;padding:.625rem 1.25rem;border-top:1px solid #e5e7eb;<?= $bg ?>">
-            <span style="font-size:.8125rem;font-weight:600;color:#6b7280;align-self:start;padding-top:.05rem">Not</span>
-            <span style="font-size:.875rem;color:#111827;white-space:pre-wrap;word-break:break-word"><?= htmlspecialchars($student['notes']) ?></span>
+        <?php if (!empty($student['notes'])): $shown++; ?>
+        <div class="sp-row">
+            <span class="sp-row-label">Not</span>
+            <span class="sp-row-value sp-row-pre"><?= htmlspecialchars($student['notes']) ?></span>
         </div>
+        <?php endif; ?>
+        </div>
+        <?php if ($shown === 0): ?>
+        <div class="sp-empty">Kişisel bilgi girilmemiş.</div>
         <?php endif; ?>
     </div>
 
@@ -289,8 +270,9 @@ if (photoInput) {
     <div style="display:flex;flex-direction:column;gap:1rem">
 
         <!-- Okul Bilgileri -->
-        <div class="card" style="overflow:hidden">
+        <div class="card card-head-color head-teal">
             <div class="card-header"><h2 class="card-title">Okul Bilgileri</h2></div>
+            <div class="sp-rows">
             <?php
             $okulFields = [
                 'Okul'          => $student['school_name'] ?? null,
@@ -300,12 +282,11 @@ if (photoInput) {
             $oIdx = 0;
             foreach ($okulFields as $label => $val):
                 if (!$val) continue;
-                $bg = ($oIdx % 2 === 1) ? 'background:#f9fafb' : '';
                 $oIdx++;
             ?>
-            <div style="display:grid;grid-template-columns:130px 1fr;gap:.5rem 1rem;padding:.625rem 1.25rem;border-top:1px solid #e5e7eb;<?= $bg ?>">
-                <span style="font-size:.8125rem;font-weight:600;color:#6b7280;align-self:center"><?= $label ?></span>
-                <span style="font-size:.875rem;color:#111827">
+            <div class="sp-row">
+                <span class="sp-row-label"><?= $label ?></span>
+                <span class="sp-row-value">
                     <?php if ($label === 'Kurum Şubesi'): ?>
                         <span class="badge badge-blue no-dot"><?= htmlspecialchars($val) ?></span>
                     <?php else: ?>
@@ -314,13 +295,14 @@ if (photoInput) {
                 </span>
             </div>
             <?php endforeach; ?>
+            </div>
             <?php if ($oIdx === 0): ?>
-            <div style="padding:1.25rem;text-align:center;color:#9ca3af;font-size:.875rem">Okul bilgisi girilmemiş.</div>
+            <div class="sp-empty">Okul bilgisi girilmemiş.</div>
             <?php endif; ?>
         </div>
 
         <!-- Veliler -->
-        <div class="card" style="overflow:hidden">
+        <div class="card card-head-color head-burgundy">
             <div class="card-header">
                 <h2 class="card-title">Veli / Vasi Bilgileri</h2>
                 <?php if ($canUpdate): ?>
@@ -334,31 +316,33 @@ if (photoInput) {
                 $relLabel = $relMap[$g['relationship']] ?? $g['relationship'];
                 $vFields = [
                     'Ad Soyad'    => htmlspecialchars($g['first_name'] . ' ' . $g['last_name']),
-                    'Yakınlık'    => htmlspecialchars($relLabel) . ($g['is_primary'] ? ' <span class="badge badge-green no-dot" style="font-size:.7rem;padding:.1rem .45rem">Öncelikli</span>' : ''),
-                    'Telefon'     => '<a href="tel:'.htmlspecialchars($g['phone']).'" style="color:#2563eb;font-weight:500">'.htmlspecialchars($g['phone']).'</a>',
+                    'Yakınlık'    => htmlspecialchars($relLabel) . ($g['is_primary'] ? ' <span class="badge badge-green no-dot">Öncelikli</span>' : ''),
+                    'Telefon'     => '<a href="tel:'.htmlspecialchars($g['phone']).'" class="fw-600">'.htmlspecialchars($g['phone']).'</a>',
                     'E-posta'     => !empty($g['email']) ? htmlspecialchars($g['email']) : null,
                 ];
                 ?>
-                <?php if ($gi > 0): ?>
-                <div style="height:6px;background:#f3f4f6;border-top:1px solid #e5e7eb;border-bottom:1px solid #e5e7eb"></div>
-                <?php endif; ?>
-                <?php $vIdx = 0; foreach ($vFields as $vl => $vv): if ($vv === null) continue; $bg = ($vIdx % 2 === 1) ? 'background:#f9fafb' : ''; $vIdx++; ?>
-                <div style="display:grid;grid-template-columns:100px 1fr;gap:.5rem 1rem;padding:.5rem 1.25rem;border-top:1px solid #e5e7eb;<?= $bg ?>">
-                    <span style="font-size:.8125rem;font-weight:600;color:#6b7280;align-self:center"><?= $vl ?></span>
-                    <span style="font-size:.875rem;color:#111827;display:flex;align-items:center;gap:.4rem"><?= $vv ?></span>
+                <div class="sp-rows sp-rows-narrow sp-guardian">
+                <?php foreach ($vFields as $vl => $vv): if ($vv === null) continue; ?>
+                <div class="sp-row">
+                    <span class="sp-row-label"><?= $vl ?></span>
+                    <span class="sp-row-value"><?= $vv ?></span>
                 </div>
                 <?php endforeach; ?>
-                <div style="padding:.5rem 1.25rem;border-top:1px solid #e5e7eb;<?= ($vIdx % 2 === 1) ? 'background:#f9fafb' : '' ?>">
-                    <a href="tel:<?= htmlspecialchars($g['phone']) ?>" class="btn btn-secondary btn-sm">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12a19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 3.6 1.2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L7.91 8.69a16 16 0 0 0 6.29 6.29l1.06-1.06a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
-                        Ara
-                    </a>
+                <div class="sp-row">
+                    <span class="sp-row-label"></span>
+                    <span class="sp-row-value">
+                        <a href="tel:<?= htmlspecialchars($g['phone']) ?>" class="btn btn-secondary btn-sm">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.790 19.790 0 0 1-8.63-3.07A19.500 19.500 0 0 1 4.690 12a19.790 19.790 0 0 1-3.07-8.67A2 2 0 0 1 3.600 1.200h3a2 2 0 0 1 2 1.720c.127.960.361 1.903.700 2.810a2 2 0 0 1-.450 2.110L7.910 8.690a16 16 0 0 0 6.290 6.290l1.060-1.060a2 2 0 0 1 2.110-.450c.907.339 1.850.573 2.810.700A2 2 0 0 1 22 16.920z"/></svg>
+                            Ara
+                        </a>
+                    </span>
+                </div>
                 </div>
                 <?php endforeach; ?>
             <?php else: ?>
-                <div style="padding:2rem;text-align:center">
-                    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#d1d5db" stroke-width="1.5" style="margin-bottom:.75rem"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                    <p style="font-size:.875rem;color:#9ca3af;margin:0 0 .75rem">Veli bilgisi girilmemiş.</p>
+                <div class="sp-empty">
+                    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="margin-bottom:.75rem;opacity:.6"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                    <p style="margin:0 0 .75rem">Veli bilgisi girilmemiş.</p>
                     <?php if ($canUpdate): ?>
                     <a href="<?= $base ?>/panel/ogrenci/<?= $student['id'] ?>/duzenle" class="btn btn-secondary btn-sm">+ Veli Ekle</a>
                     <?php endif; ?>
@@ -383,7 +367,7 @@ if (photoInput) {
     <div class="stat-card blue"><div class="stat-card-label">Geç Geldi</div><div class="stat-card-value"><?= $attendanceSummary['late'] ?></div></div>
 </div>
 
-<div class="card">
+<div class="card card-head-color head-navy">
     <div class="card-header"><h2 class="card-title">Yoklama Kayıtları</h2><span class="text-sm text-muted">Son 60 kayıt</span></div>
     <?php if (empty($attendance)): ?>
         <div class="empty-state"><p>Henüz yoklama kaydı yok.</p></div>
@@ -422,7 +406,7 @@ if (photoInput) {
 ═══════════════════════════════════════════════════════ -->
 <?php elseif ($tab === 'odevler'): ?>
 
-<div class="card">
+<div class="card card-head-color head-violet">
     <div class="card-header"><h2 class="card-title">Ödevler</h2></div>
     <?php if (empty($assignments)): ?>
         <div class="empty-state"><p>Bu öğrenciye atanmış ödev bulunamadı.</p></div>
@@ -462,7 +446,7 @@ if (photoInput) {
 ═══════════════════════════════════════════════════════ -->
 <?php elseif ($tab === 'sinavlar'): ?>
 
-<div class="card">
+<div class="card card-head-color head-amber">
     <div class="card-header"><h2 class="card-title">Sınav Sonuçları</h2></div>
     <?php if (empty($examResults)): ?>
         <div class="empty-state"><p>Henüz sınav sonucu yok.</p></div>
@@ -481,7 +465,7 @@ if (photoInput) {
                         <?php if ($er['subjects']): ?>
                             <?php foreach (explode('|', $er['subjects']) as $sub): ?>
                                 <?php [$sn, $sv] = explode(':', $sub, 2); ?>
-                                <span class="badge badge-purple no-dot" style="margin-right:2px">
+                                <span class="badge badge-purple no-dot">
                                     <?= htmlspecialchars($sn) ?>: <?= htmlspecialchars($sv) ?>
                                 </span>
                             <?php endforeach; ?>
@@ -515,7 +499,7 @@ if (photoInput) {
         <div class="card-header">
             <div>
                 <span class="badge badge-purple no-dot"><?= htmlspecialchars($gn['category']) ?></span>
-                <span class="badge badge-blue no-dot" style="margin-left:.25rem"><?= htmlspecialchars($gn['session_type']) ?></span>
+                <span class="badge badge-blue no-dot"><?= htmlspecialchars($gn['session_type']) ?></span>
             </div>
             <div class="text-sm text-muted"><?= date('d.m.Y', strtotime($gn['session_date'])) ?></div>
         </div>
@@ -523,7 +507,7 @@ if (photoInput) {
             <p class="text-sm" style="margin:0;white-space:pre-line"><?= htmlspecialchars($gn['note']) ?></p>
         </div>
         <?php if ($gn['follow_up_date'] || $gn['counselor_first']): ?>
-        <div class="card-footer d-flex justify-between" style="font-size:.8rem;color:var(--text-muted)">
+        <div class="card-footer d-flex justify-between text-sm text-muted">
             <span>
                 <?= htmlspecialchars($gn['counselor_first'] . ' ' . $gn['counselor_last']) ?>
             </span>
@@ -548,7 +532,7 @@ if (photoInput) {
     <div class="stat-card red"><div class="stat-card-label">Gecikmiş</div><div class="stat-card-value">₺<?= number_format($financeTotals['overdue'], 0, ',', '.') ?></div></div>
 </div>
 
-<div class="card">
+<div class="card card-head-color head-green">
     <div class="card-header">
         <h2 class="card-title">Ödeme Planı</h2>
         <?php if (Auth::hasRole(['admin', 'yonetici', 'muhasebe'])): ?>

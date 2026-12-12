@@ -407,3 +407,155 @@ document.querySelectorAll('[data-confirm]').forEach(el => {
     if (!confirm(msg)) e.preventDefault();
   });
 });
+
+/* ── AÇIK / KOYU TEMA (v22) ────────────────────────────────────── */
+(function () {
+  const root   = document.documentElement;
+  const btn    = document.getElementById('themeToggle');
+  const metaTC = document.querySelector('meta[name="theme-color"]');
+  const mq     = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+  function saved() {
+    try {
+      const t = localStorage.getItem('bt_theme');
+      return (t === 'light' || t === 'dark') ? t : null;
+    } catch (e) { return null; }
+  }
+  function apply(theme) {
+    root.setAttribute('data-theme', theme);
+    if (metaTC) metaTC.setAttribute('content', theme === 'dark' ? '#0b1220' : '#0f172a');
+    if (btn) {
+      const label = theme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç';
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('title', label);
+    }
+  }
+  apply(saved() || (mq && mq.matches ? 'dark' : 'light'));
+
+  btn?.addEventListener('click', () => {
+    const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem('bt_theme', next); } catch (e) {}
+    apply(next);
+  });
+  // Kullanıcı seçim yapmadıysa cihaz teması değişince uy
+  mq?.addEventListener?.('change', e => { if (!saved()) apply(e.matches ? 'dark' : 'light'); });
+  // Diğer sekmede değişirse eşitle
+  window.addEventListener('storage', e => { if (e.key === 'bt_theme' && (e.newValue === 'light' || e.newValue === 'dark')) apply(e.newValue); });
+})();
+
+/* ── ÜST BAR HIZLI ÖĞRENCİ ARAMA (v22) ─────────────────────────── */
+(function () {
+  const wrap  = document.getElementById('tbSearch');
+  if (!wrap) return;
+  const input   = document.getElementById('tbSearchInput');
+  const list    = document.getElementById('tbSearchList');
+  const box     = wrap.querySelector('.tb-search-box');
+  const openBtn = document.getElementById('tbSearchOpen');
+  const closeBtn= document.getElementById('tbSearchClose');
+  const endpoint= wrap.dataset.endpoint;
+  const listUrl = wrap.dataset.listUrl;
+  let timer = null, ctrl = null, items = [], active = -1, lastQ = '';
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  function setOpen(isOpen) {
+    list.hidden = !isOpen;
+    box.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+  }
+  function openMobile() {
+    wrap.classList.add('open');
+    document.body.classList.add('tb-search-active');
+    setTimeout(() => input.focus(), 30);
+  }
+  function closeAll() {
+    setOpen(false);
+    wrap.classList.remove('open');
+    document.body.classList.remove('tb-search-active');
+    active = -1;
+  }
+  function highlight(i) {
+    const rows = list.querySelectorAll('.tb-sr-item');
+    rows.forEach((r, k) => {
+      r.classList.toggle('active', k === i);
+      r.setAttribute('aria-selected', k === i ? 'true' : 'false');
+    });
+    active = i;
+    if (rows[i]) {
+      rows[i].scrollIntoView({ block: 'nearest' });
+      input.setAttribute('aria-activedescendant', rows[i].id);
+    } else {
+      input.removeAttribute('aria-activedescendant');
+    }
+  }
+  function render(q, results, state) {
+    if (state) {
+      list.innerHTML = '<div class="tb-sr-state">' + esc(state) + '</div>';
+      setOpen(true);
+      return;
+    }
+    items = results;
+    let html = '';
+    if (!results.length) {
+      html = '<div class="tb-sr-state">“' + esc(q) + '” ile eşleşen öğrenci yok.</div>';
+    } else {
+      results.forEach((r, i) => {
+        const av = r.photo
+          ? '<img src="' + esc(r.photo) + '" alt="" loading="lazy">'
+          : esc(r.initials || '?');
+        html += '<a class="tb-sr-item" role="option" id="tbsr-' + i + '" href="' + esc(r.url) + '">'
+              +   '<span class="tb-sr-avatar">' + av + '</span>'
+              +   '<span class="tb-sr-text"><span class="tb-sr-name">' + esc(r.name)
+              +     (r.passive ? ' <span class="tb-sr-tag">Pasif</span>' : '') + '</span>'
+              +     (r.meta ? '<span class="tb-sr-meta">' + esc(r.meta) + '</span>' : '')
+              +   '</span></a>';
+      });
+    }
+    html += '<a class="tb-sr-all" href="' + esc(listUrl) + '?durum=all&ara=' + encodeURIComponent(q) + '">Öğrenci listesinde ara →</a>';
+    list.innerHTML = html;
+    setOpen(true);
+    highlight(results.length ? 0 : -1);
+  }
+  function search(q) {
+    if (ctrl) ctrl.abort();
+    ctrl = ('AbortController' in window) ? new AbortController() : null;
+    fetch(endpoint + '?q=' + encodeURIComponent(q), {
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+      signal: ctrl ? ctrl.signal : undefined,
+    })
+      .then(r => r.ok ? r.json() : Promise.reject(r.status))
+      .then(d => { if (q === lastQ) render(q, (d && d.results) || []); })
+      .catch(err => { if (err && err.name === 'AbortError') return; if (q === lastQ) render(q, [], 'Arama şu an yapılamadı.'); });
+  }
+
+  input.addEventListener('input', () => {
+    const q = input.value.trim().replace(/\s+/g, ' ');
+    lastQ = q;
+    clearTimeout(timer);
+    if (q.length < 2) { setOpen(false); items = []; return; }
+    timer = setTimeout(() => search(q), 220);
+  });
+  input.addEventListener('focus', () => { if (items.length && input.value.trim().length >= 2) setOpen(true); });
+  input.addEventListener('keydown', e => {
+    const rows = list.querySelectorAll('.tb-sr-item');
+    if (e.key === 'ArrowDown' && rows.length) { e.preventDefault(); highlight((active + 1) % rows.length); }
+    else if (e.key === 'ArrowUp' && rows.length) { e.preventDefault(); highlight((active - 1 + rows.length) % rows.length); }
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (rows[active]) { window.location.href = rows[active].href; }
+      else if (input.value.trim().length >= 2) { window.location.href = listUrl + '?durum=all&ara=' + encodeURIComponent(input.value.trim()); }
+    } else if (e.key === 'Escape') { e.stopPropagation(); input.blur(); closeAll(); }
+  });
+  openBtn?.addEventListener('click', openMobile);
+  closeBtn?.addEventListener('click', () => { input.value = ''; items = []; closeAll(); });
+  document.addEventListener('click', e => { if (!wrap.contains(e.target)) { setOpen(false); if (!input.value) closeAll(); } });
+  // "/" ile odaklan (yazı alanındayken değil)
+  document.addEventListener('keydown', e => {
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (document.querySelector('.modal-backdrop.open') || document.getElementById('pinOverlay')?.hidden === false) return;
+    e.preventDefault();
+    if (window.innerWidth < 768) openMobile(); else input.focus();
+  });
+})();
