@@ -290,20 +290,23 @@ final class Phone
                 $out['skipped']++;
                 continue;
             }
-            $rows = $db->query("SELECT id, `{$col}` AS v FROM `{$table}` WHERE `{$col}` IS NOT NULL AND `{$col}` <> ''")->fetchAll(\PDO::FETCH_ASSOC);
-            $upd  = $db->prepare("UPDATE `{$table}` SET `{$col}` = ? WHERE id = ?");
+            // Tabloların birincil anahtarı farklı olabilir (student_profiles.user_id, bursluluk
+            // students…): «id» varsaymadan, farklı değerler üzerinden değerle güncellenir.
+            $vals = $db->query("SELECT DISTINCT `{$col}` AS v FROM `{$table}` WHERE `{$col}` IS NOT NULL AND `{$col}` <> ''")->fetchAll(\PDO::FETCH_COLUMN);
+            $upd  = $db->prepare("UPDATE `{$table}` SET `{$col}` = ? WHERE `{$col}` = ?");
             $n = 0;
-            foreach ($rows as $r) {
-                $new = self::migratedValue((string) $r['v']);
+            foreach ($vals as $v) {
+                $v   = (string) $v;
+                $new = self::migratedValue($v);
                 if ($new !== null) {
                     try {
-                        $upd->execute([$new, (int) $r['id']]);
-                        $n++;
+                        $upd->execute([$new, $v]);
+                        $n += $upd->rowCount();
                     } catch (\PDOException $e) {
-                        // Benzersiz index çakışması vb.: o satır eski hâliyle kalır.
+                        // Benzersiz index çakışması vb.: o değer eski hâliyle kalır.
                         $out['invalid']++;
                     }
-                } elseif (self::normalize((string) $r['v']) === null) {
+                } elseif (self::normalize($v) === null) {
                     $out['invalid']++;
                 }
             }
@@ -364,6 +367,14 @@ final class Phone
     private static function columnExists(\PDO $db, string $table, string $col): bool
     {
         try {
+            if ($db->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'sqlite') { // test paketi
+                foreach ($db->query("PRAGMA table_info(`{$table}`)")->fetchAll(\PDO::FETCH_ASSOC) as $c) {
+                    if (($c['name'] ?? '') === $col) {
+                        return true;
+                    }
+                }
+                return false;
+            }
             $st = $db->prepare("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?");
             $st->execute([$table, $col]);
             return (int) $st->fetchColumn() > 0;
