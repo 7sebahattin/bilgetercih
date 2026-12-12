@@ -498,7 +498,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -526,6 +526,7 @@ class SuperAdminController extends PanelController
                 'security_login_pin'     => $this->applySecurityLoginPinMigration($db),
                 'teacher_bulk'           => $this->applyTeacherBulkMigration($db),
                 'performance_indexes'    => PerfIndexes::apply($db),
+                'finance_v2'             => FinanceV2::apply($db),
             };
 
             SchemaCache::forget(); // yeni tablo/kolonlar bir sonraki istekte hemen görülsün
@@ -1496,7 +1497,77 @@ class SuperAdminController extends PanelController
                 'applied'     => $perfApplied,
                 'detail'      => $perfDetail,
             ],
+            $this->financeV2Card($db),
         ];
+    }
+
+    /** Finans v2 (Aşama 5a) kartı + eski finans kayıtlarını boşaltma bilgisi. */
+    private function financeV2Card(PDO $db): array
+    {
+        try {
+            $inspect = FinanceV2::inspect($db);
+            $applied = FinanceV2::isApplied($inspect);
+            $detail  = FinanceV2::describe($inspect);
+        } catch (\Throwable $e) {
+            $applied = false;
+            $detail  = 'Durum okunamadı: ' . $e->getMessage();
+        }
+        $card = [
+            'key'         => 'finance_v2',
+            'title'       => 'Finans v2 — tanımlar ve öğrenci kartında taksit planı (v25)',
+            'description' => 'payment_methods (Nakit, Kart, Havale/EFT sabit + özel yöntemler), cash_accounts (kasa/banka hesapları), contract_price_history (anlaşılan fiyat geçmişi) ve contract_documents (imzalı sözleşme dosyaları) tablolarını; contracts tablosuna anlaşılan fiyat, plan durumu ve e-Arşiv, installments tablosuna peşinat/sabit satır kolonlarını ekler. ' . count(FinanceV2::NEW_PERMS) . ' yeni finans yetkisini (fiyat değiştirme, ödeme silme, iade, kasa kapatma/açma, finans ayarları) ekleyip önerilen rollere verir. Mevcut kayıtları değiştirmez. Tekrar çalıştırılabilir.',
+            'applied'     => $applied,
+            'detail'      => $detail,
+        ];
+        if ($applied) {
+            $card['finance_wipe'] = [
+                'counts'    => FinanceV2::wipeCounts($db),
+                'labels'    => FinanceV2::WIPE_TABLES,
+                'backup_at' => FinanceV2::recentBackupAt($db),
+            ];
+        }
+        return $card;
+    }
+
+    /**
+     * Eski finans test kayıtlarını boşaltır (finance_v2 kartındaki ayrı, onaylı düğme).
+     * Koşullar: Süper Admin, CSRF, son 24 saatte ana veritabanı yedeği indirilmiş, onay kutusu ve «BOŞALT» yazısı.
+     */
+    public function wipeFinanceRecords(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+        $back = '/panel/super-admin/migrasyon/uygulanan#finance_v2';
+        $db   = Database::getInstance()->getConnection();
+
+        if (!FinanceV2::ready($db)) {
+            $this->flash('error', 'Önce «finance_v2» kartını çalıştırın.');
+            $this->redirect('/panel/super-admin/migrasyon');
+        }
+        if (FinanceV2::recentBackupAt($db) === null) {
+            $this->flash('error', 'Boşaltmadan önce Yedek ekranından ana veritabanı yedeğini indirin (son 24 saat içinde).');
+            $this->redirect($back);
+        }
+        $confirmText = mb_strtoupper(trim((string) ($_POST['confirm_text'] ?? '')), 'UTF-8');
+        if (empty($_POST['confirm_backup']) || $confirmText !== 'BOŞALT') {
+            $this->flash('error', 'Onay kutusunu işaretleyip kutuya BOŞALT yazın.');
+            $this->redirect($back);
+        }
+        $before = FinanceV2::wipeCounts($db);
+        try {
+            $deleted = FinanceV2::wipe($db);
+        } catch (\Throwable $e) {
+            error_log('Finance wipe failed: ' . $e->getMessage());
+            $this->flash('error', 'Kayıtlar boşaltılamadı, hiçbir şey silinmedi: ' . $e->getMessage());
+            $this->redirect($back);
+        }
+        $this->audit('FINANCE_RECORDS_WIPE', 'super_admin', 'finance', null, ['counts' => $before], ['deleted' => $deleted]);
+        $parts = [];
+        foreach ($deleted as $t => $n) {
+            $parts[] = (FinanceV2::WIPE_TABLES[$t] ?? $t) . ': ' . $n;
+        }
+        $this->flash('success', 'Eski finans kayıtları boşaltıldı (' . ($parts ? implode(', ', $parts) : 'tablo yok') . ').');
+        $this->redirect($back);
     }
 
     /** Giriş bot koruması + masaüstü PIN kilidi yapıları (idempotent). */

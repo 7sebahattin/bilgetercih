@@ -82,6 +82,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Giderler',          'url' => '/panel/giderler',                 'icon' => 'expense'],
                     ['label' => 'Maaşlar',           'url' => '/panel/maaslar',                  'icon' => 'salary'],
                     ['label' => 'Raporlar',          'url' => '/panel/raporlar',                 'icon' => 'report'],
+                    ['label' => 'Finans Ayarları',   'url' => '/panel/finans/ayarlar',           'icon' => 'settings'],
                 ],
             ],
             [
@@ -164,6 +165,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Taksitler',   'url' => '/panel/taksitler',   'icon' => 'installment', 'perm' => 'finance_read'],
                     ['label' => 'Giderler',    'url' => '/panel/giderler',    'icon' => 'expense',     'perm' => 'expenses_read'],
                     ['label' => 'Raporlar',    'url' => '/panel/raporlar',    'icon' => 'report',      'perm' => 'reports_read'],
+                    ['label' => 'Finans Ayarları', 'url' => '/panel/finans/ayarlar', 'icon' => 'settings', 'perm' => 'finance_settings'],
                 ],
             ],
             [
@@ -210,6 +212,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Giderler',        'url' => '/panel/giderler',       'icon' => 'expense',     'perm' => 'expenses_read'],
                     ['label' => 'Maaşlar',         'url' => '/panel/maaslar',        'icon' => 'salary',      'perm' => 'salaries_read'],
                     ['label' => 'Raporlar',        'url' => '/panel/raporlar',       'icon' => 'report',      'perm' => 'reports_read'],
+                    ['label' => 'Finans Ayarları', 'url' => '/panel/finans/ayarlar', 'icon' => 'settings',    'perm' => 'finance_settings'],
                 ],
             ],
             [

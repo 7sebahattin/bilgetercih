@@ -1,12 +1,12 @@
 <?php /* Öğrenci Profili — 6 Sekme (v22: renkler CSS sınıflarında, satır içi renk yok) */ ?>
 <?php
-$tabLabels = [
-    'genel'       => 'Genel Bilgiler',
-    'devamsizlik' => 'Devamsızlık',
-    'odevler'     => 'Ödevler',
-    'sinavlar'    => 'Sınav Sonuçları',
-    'rehberlik'   => 'Rehberlik',
-    'finans'      => 'Finans',
+// Sekmeler kullanıcının yetkisine göre controller'dan gelir: anahtar => [etiket, adres eki]
+$cardTabs = $cardTabs ?? [
+    'genel'       => ['Genel Bilgiler', '?sekme=genel'],
+    'devamsizlik' => ['Devamsızlık', '?sekme=devamsizlik'],
+    'odevler'     => ['Ödevler', '?sekme=odevler'],
+    'sinavlar'    => ['Sınav Sonuçları', '?sekme=sinavlar'],
+    'rehberlik'   => ['Rehberlik', '?sekme=rehberlik'],
 ];
 $statusMap = ['active' => ['Aktif','green'], 'passive' => ['Pasif','gray'], 'inactive' => ['Pasif','gray'], 'suspended' => ['Askıda','amber']];
 [$sl, $sc] = $statusMap[$student['status']] ?? ['—','gray'];
@@ -95,8 +95,8 @@ $initials  = strtoupper(mb_substr($student['first_name'], 0, 1) . mb_substr($stu
 
 <!-- Sekme Navigasyonu (mobilde yatay kaydırılır) -->
 <nav class="sp-tabs" aria-label="Öğrenci sekmeleri" id="spTabs">
-    <?php foreach ($tabLabels as $tk => $tl): ?>
-    <a href="<?= $base ?>/panel/ogrenci/<?= $student['id'] ?>?sekme=<?= $tk ?>"
+    <?php foreach ($cardTabs as $tk => [$tl, $tSuffix]): ?>
+    <a href="<?= $base ?>/panel/ogrenci/<?= (int) $student['id'] ?><?= htmlspecialchars($tSuffix) ?>"
        class="sp-tab<?= $tab === $tk ? ' active' : '' ?>"<?= $tab === $tk ? ' aria-current="page"' : '' ?>>
         <span class="sp-tab-dot" aria-hidden="true"></span><?= $tl ?>
     </a>
@@ -523,9 +523,23 @@ if (photoInput) {
 <!-- ═══════════════════════════════════════════════════════
      SEKME: FİNANS
 ═══════════════════════════════════════════════════════ -->
+<?php elseif ($tab === 'finans' && !empty($financeV2)): ?>
+
+<?php include __DIR__ . '/_finance_v2.php'; ?>
+
+<?php elseif ($tab === 'sozlesme'): ?>
+
+<?php if (!empty($financeV2)): ?>
+<?php include __DIR__ . '/_contract_v2.php'; ?>
+<?php else: ?>
+<div class="card"><div class="card-body text-muted">
+    Sözleşme sekmesi, Süper Admin → Migrasyon Merkezi'nde «Finans v2» kartı çalıştırıldıktan sonra açılır.
+</div></div>
+<?php endif; ?>
+
 <?php elseif ($tab === 'finans'): ?>
 
-<!-- Özet -->
+<!-- Özet (eski görünüm: Finans v2 kartı çalıştırılmadan önce) -->
 <div class="stats-grid stats-grid-3" style="margin-bottom:1rem">
     <div class="stat-card green"><div class="stat-card-label">Ödenen</div><div class="stat-card-value">₺<?= number_format($financeTotals['paid'], 0, ',', '.') ?></div></div>
     <div class="stat-card amber"><div class="stat-card-label">Bekleyen</div><div class="stat-card-value">₺<?= number_format($financeTotals['pending'], 0, ',', '.') ?></div></div>

@@ -38,10 +38,13 @@ class StudentController extends PanelController
      */
     public function quickSearch(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']);
-        if (!Auth::can('students_read')) {
+        Auth::requireRole(self::CARD_ROLES);
+        // Öğrenci kartı (students_read) ya da yalnızca Finans sekmesi (finance_read) açabilenler arar
+        $studentAccess = Auth::hasRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']) && Auth::can('students_read');
+        if (!$studentAccess && !$this->canSeeFinance()) {
             $this->jsonError('Bu işlem için yetkiniz bulunmuyor.', 403);
         }
+        $urlSuffix = $studentAccess ? '' : '/finans';
 
         $q = self::normalizeQuickSearch((string) $this->query('q', ''));
         if (mb_strlen($q) < 2) {
@@ -79,7 +82,7 @@ class StudentController extends PanelController
                 'meta'     => implode(' · ', $meta),
                 'passive'  => ($r['status'] ?? 'active') !== 'active',
                 'photo'    => !empty($r['photo_path']) ? $base . '/' . ltrim((string) $r['photo_path'], '/') : null,
-                'url'      => $base . '/panel/ogrenci/' . (int) $r['id'],
+                'url'      => $base . '/panel/ogrenci/' . (int) $r['id'] . $urlSuffix,
             ];
         }
         $this->json(['success' => true, 'results' => $results]);
@@ -482,35 +485,146 @@ class StudentController extends PanelController
     // PROFİL GÖRÜNÜMÜ (SHOW)
     // ----------------------------------------------------------------
 
+    /** Öğrenci kartını açabilen roller (finans rolleri yalnızca Finans/Sözleşme sekmelerini görür). */
+    private const CARD_ROLES    = ['admin', 'yonetici', 'rehberlik', 'ogretmen', 'muhasebe', 'kurucu'];
+    private const FINANCE_ROLES = ['admin', 'yonetici', 'muhasebe', 'kurucu'];
+
     public function show(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']);
-        Auth::requirePermission('students_read');
-        $id = (int) ($params['id'] ?? 0);
-        $db = Database::getInstance()->getConnection();
+        Auth::requireRole(self::CARD_ROLES);
+        $id  = (int) ($params['id'] ?? 0);
+        $tab = (string) $this->query('sekme', 'genel');
 
+        // Finans ve Sözleşme kendi adreslerinde (masaüstünde finans PIN'i bu adreslere bağlı)
+        if ($tab === 'finans' || $tab === 'sozlesme') {
+            $this->redirect('/panel/ogrenci/' . $id . '/' . $tab);
+        }
+        if (!Auth::can('students_read')) {
+            if ($this->canSeeFinance()) {
+                $this->redirect('/panel/ogrenci/' . $id . '/finans');
+            }
+            Auth::requirePermission('students_read');
+        }
+
+        $db = Database::getInstance()->getConnection();
         $student = $this->fetchStudentFull($db, $id);
         if (!$student) {
             $this->redirect('/panel/ogrenciler');
         }
-
-        $tab = $this->query('sekme', 'genel');
 
         $tabData = match ($tab) {
             'devamsizlik' => $this->fetchAttendance($db, $id),
             'odevler'     => $this->fetchAssignments($db, $id),
             'sinavlar'    => $this->fetchExamResults($db, $id),
             'rehberlik'   => $this->fetchGuidanceNotes($db, $id),
-            'finans'      => $this->fetchFinance($db, $id),
             default       => $this->fetchGeneralData($db, $id),
         };
+        if (!in_array($tab, ['devamsizlik', 'odevler', 'sinavlar', 'rehberlik'], true)) {
+            $tab = 'genel';
+        }
 
         $this->view('students/show', array_merge([
             'page_title' => $student['first_name'] . ' ' . $student['last_name'],
             'student'    => $student,
             'tab'        => $tab,
             'canUpdate'  => Auth::can('students_update'),
+            'cardTabs'   => $this->cardTabs(),
         ], $tabData));
+    }
+
+    /** GET /panel/ogrenci/{id}/finans — Finans sekmesi (v2: anlaşılan fiyat + peşinat/taksit planı) */
+    public function finance(array $params = []): void
+    {
+        $this->financeTab($params, 'finans');
+    }
+
+    /** GET /panel/ogrenci/{id}/sozlesme — Sözleşme sekmesi (imzalı sözleşme yükleme) */
+    public function contract(array $params = []): void
+    {
+        $this->financeTab($params, 'sozlesme');
+    }
+
+    private function financeTab(array $params, string $tab): void
+    {
+        Auth::requireRole(self::FINANCE_ROLES);
+        Auth::requirePermission('finance_read');
+        $id = (int) ($params['id'] ?? 0);
+        $db = Database::getInstance()->getConnection();
+
+        $student = $this->fetchStudentFull($db, $id);
+        if (!$student) {
+            $this->redirect(Auth::can('students_read') ? '/panel/ogrenciler' : '/panel');
+        }
+
+        $data = FinanceV2::ready($db)
+            ? $this->fetchFinanceV2($db, $id, $tab)
+            : array_merge(['financeV2' => false], $tab === 'finans' ? $this->fetchFinance($db, $id) : []);
+
+        $this->view('students/show', array_merge([
+            'page_title' => $student['first_name'] . ' ' . $student['last_name'],
+            'student'    => $student,
+            'tab'        => $tab,
+            'canUpdate'  => Auth::can('students_update'),
+            'cardTabs'   => $this->cardTabs(),
+        ], $data));
+    }
+
+    private function canSeeFinance(): bool
+    {
+        return Auth::hasRole(self::FINANCE_ROLES) && Auth::can('finance_read');
+    }
+
+    /** Kullanıcının görebileceği sekmeler: anahtar => [etiket, adres eki] */
+    private function cardTabs(): array
+    {
+        $tabs = [];
+        if (Auth::hasRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']) && Auth::can('students_read')) {
+            $tabs = [
+                'genel'       => ['Genel Bilgiler', '?sekme=genel'],
+                'devamsizlik' => ['Devamsızlık', '?sekme=devamsizlik'],
+                'odevler'     => ['Ödevler', '?sekme=odevler'],
+                'sinavlar'    => ['Sınav Sonuçları', '?sekme=sinavlar'],
+                'rehberlik'   => ['Rehberlik', '?sekme=rehberlik'],
+            ];
+        }
+        if ($this->canSeeFinance()) {
+            $tabs['finans']   = ['Finans', '/finans'];
+            $tabs['sozlesme'] = ['Sözleşme', '/sozlesme'];
+        }
+        return $tabs;
+    }
+
+    /** Finans v2 verisi: bu dönemin ücret planı, satırlar, özet, geçmiş, dosyalar. */
+    private function fetchFinanceV2(\PDO $db, int $id, string $tab): array
+    {
+        $termId   = TermController::activeTermId();
+        $termName = null;
+        if ($termId) {
+            $st = $db->prepare("SELECT name FROM terms WHERE id = ?");
+            $st->execute([$termId]);
+            $termName = $st->fetchColumn() ?: null;
+        }
+        $contract = FinanceV2::contractFor($db, $id, $termId);
+        $rows     = $contract ? FinanceV2::rowsFor($db, (int) $contract['id']) : [];
+
+        return [
+            'financeV2'      => true,
+            'fin'            => [
+                'termId'      => $termId,
+                'termName'    => $termName,
+                'contract'    => $contract,
+                'rows'        => $rows,
+                'summary'     => FinanceV2::summary($contract, $rows),
+                'history'     => $contract ? FinanceV2::priceHistory($db, (int) $contract['id']) : [],
+                'legacyCount' => FinanceV2::legacyContractCount($db, $id),
+                'documents'   => $tab === 'sozlesme' ? FinanceV2::documents($db, $id) : [],
+                'can'         => [
+                    'create'     => Auth::hasRole(['admin', 'yonetici', 'muhasebe']) && Auth::can('finance_create'),
+                    'update'     => Auth::hasRole(['admin', 'yonetici', 'muhasebe']) && Auth::can('finance_update'),
+                    'price_edit' => Auth::hasRole(['admin', 'yonetici', 'muhasebe']) && Auth::can('finance_price_edit'),
+                ],
+            ],
+        ];
     }
 
     // ----------------------------------------------------------------
