@@ -80,7 +80,7 @@ $title = $mode === 'setup' ? 'PIN Belirleyin' : ($finance ? 'Finans Ekranı' : '
     <?php endif; ?>
 
     <?php if ($mode === 'setup'): ?>
-        <form method="POST" action="<?= $base ?>/panel/pin-belirle" autocomplete="off">
+        <form data-buyuk-harf="hayir" method="POST" action="<?= $base ?>/panel/pin-belirle" autocomplete="off">
             <?= $csrf_field ?>
             <label for="pin">Yeni PIN (4-6 rakam)</label>
             <input class="pin-input" type="password" id="pin" name="pin" inputmode="numeric" pattern="[0-9]{4,6}"
@@ -95,7 +95,7 @@ $title = $mode === 'setup' ? 'PIN Belirleyin' : ($finance ? 'Finans Ekranı' : '
             <a class="link-btn" href="<?= $base ?>/panel/cikis">Çıkış yap</a>
         </div>
     <?php else: ?>
-        <form method="POST" action="<?= $base ?>/panel/kilit/ac" autocomplete="off">
+        <form data-buyuk-harf="hayir" method="POST" action="<?= $base ?>/panel/kilit/ac" autocomplete="off">
             <?= $csrf_field ?>
             <?php if ($finance): ?><input type="hidden" name="neden" value="finans"><?php endif; ?>
             <label for="pin">PIN</label>
@@ -107,7 +107,7 @@ $title = $mode === 'setup' ? 'PIN Belirleyin' : ($finance ? 'Finans Ekranı' : '
             <p class="hint">Kalan deneme: <?= (int) $left ?>. 5 hatalı denemede oturum kapanır.</p>
         <?php endif; ?>
         <div class="links">
-            <form method="POST" action="<?= $base ?>/panel/kilit/unuttum"
+            <form data-buyuk-harf="hayir" method="POST" action="<?= $base ?>/panel/kilit/unuttum"
                   onsubmit="return confirm('PIN sıfırlanacak ve oturum kapanacak. Şifrenizle girip yeni PIN belirleyeceksiniz. Devam edilsin mi?');">
                 <?= $csrf_field ?>
                 <button type="submit" class="link-btn">PIN'imi unuttum</button>

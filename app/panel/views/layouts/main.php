@@ -522,7 +522,7 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
             </svg>
         </button>
     </div>
-    <form id="feedbackForm">
+    <form id="feedbackForm" data-buyuk-harf="hayir">
         <div class="modal-body" style="display:flex;flex-direction:column;gap:1rem">
             <div>
                 <label class="form-label">Tür</label>
@@ -580,6 +580,7 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
 <div class="toast-container" id="toastContainer"></div>
 
 <!-- Panel JS & PWA Kurulum -->
+<script src="<?= $base ?>/assets/panel/js/tr-upper.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/tr-upper.js') ?>"></script>
 <script src="<?= $base ?>/assets/panel/js/panel.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/panel.js') ?>"></script>
 <script src="<?= $base ?>/assets/panel/js/pwa-install.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/pwa-install.js') ?>"></script>
 <script>
@@ -655,7 +656,7 @@ function btAccordion(titleEl, secId) {
         </div>
         <h2 id="pinOverlayTitle">Panel Kilitli</h2>
         <p>5 dakika boşta kaldığınız için panel kilitlendi. Devam etmek için PIN'inizi girin.</p>
-        <form id="pinOverlayForm" autocomplete="off">
+        <form id="pinOverlayForm" autocomplete="off" data-buyuk-harf="hayir">
             <input type="password" id="pinOverlayInput" class="pin-overlay-input" inputmode="numeric"
                    pattern="[0-9]{4,6}" minlength="4" maxlength="6" aria-label="PIN" autocomplete="off" required>
             <div class="pin-overlay-error" id="pinOverlayError" role="alert"></div>

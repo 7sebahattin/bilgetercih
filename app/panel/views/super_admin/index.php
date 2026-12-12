@@ -161,7 +161,7 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
                 </div>
 
                 <div class="d-flex gap-2" style="flex-wrap:wrap">
-                    <form method="POST" action="<?= $e($base) ?>/panel/super-admin/bakim-modu" class="sa-inline-form"
+                    <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/bakim-modu" class="sa-inline-form"
                           onsubmit="return confirm('Bakım modunu <?= !empty($maintenance['enabled']) ? 'kapatmak' : 'açmak' ?> istediğinize emin misiniz?')">
                         <?= CSRF::field() ?>
                         <input type="hidden" name="return_to" value="/panel/super-admin">
@@ -170,7 +170,7 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
                         </button>
                     </form>
 
-                    <form method="POST" action="<?= $e($base) ?>/panel/super-admin/opcache-temizle" class="sa-inline-form">
+                    <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/opcache-temizle" class="sa-inline-form">
                         <?= CSRF::field() ?>
                         <input type="hidden" name="return_to" value="/panel/super-admin">
                         <button type="submit" class="btn btn-secondary btn-sm">OPcache Temizle</button>

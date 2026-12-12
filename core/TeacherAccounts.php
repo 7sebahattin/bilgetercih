@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/SchemaCache.php';
+require_once __DIR__ . '/TrUpper.php';
 /**
  * TeacherAccounts — Toplu öğretmen ekleme, branş bağı ve «Şifre paylaş» yardımcıları (v23)
  *
@@ -352,6 +353,8 @@ class TeacherAccounts
         foreach (array_slice(array_values($rows), 0, self::MAX_ROWS) as $r) {
             $errors = [];
             [$first, $last] = self::splitName($r['name'] ?? '');
+            $first = TrUpper::text($first); // Türkçe BÜYÜK HARF kuralı (Excel + ekran tablosu)
+            $last  = TrUpper::text($last);
             if ($first === '' || $last === '') {
                 $errors[] = 'Ad ve soyad birlikte yazılmalı.';
             } elseif (mb_strlen($first . ' ' . $last) > 100) {

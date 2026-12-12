@@ -75,7 +75,7 @@ $maintActive = !empty($maintenance['enabled']);
             <?= htmlspecialchars($maintenance['message'] ?? 'Bakım çalışması devam ediyor.', ENT_QUOTES, 'UTF-8') ?>
         </div>
     </div>
-    <form method="POST" action="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/panel/super-admin/bakim-modu" class="sa-inline-form">
+    <form data-buyuk-harf="hayir" method="POST" action="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/panel/super-admin/bakim-modu" class="sa-inline-form">
         <?= CSRF::field() ?>
         <input type="hidden" name="mode" value="disable">
         <input type="hidden" name="return_to" value="<?= htmlspecialchars('/panel/super-admin' . ($activeTab === 'health' ? '/saglik' : ''), ENT_QUOTES, 'UTF-8') ?>">

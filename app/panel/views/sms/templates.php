@@ -18,7 +18,7 @@
 
 <?php foreach ($templates as $t): ?>
 <div class="card" style="margin-bottom:1rem">
-    <form method="post" action="<?= $base ?>/panel/sms/sablon/kaydet">
+    <form data-buyuk-harf="hayir" method="post" action="<?= $base ?>/panel/sms/sablon/kaydet">
         <input type="hidden" name="_csrf_token" value="<?= CSRF::token() ?>">
         <input type="hidden" name="id" value="<?= $t['id'] ?>">
 

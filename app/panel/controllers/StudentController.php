@@ -78,7 +78,7 @@ class StudentController extends PanelController
             $results[] = [
                 'id'       => (int) $r['id'],
                 'name'     => trim($r['first_name'] . ' ' . $r['last_name']),
-                'initials' => mb_strtoupper(mb_substr((string) $r['first_name'], 0, 1) . mb_substr((string) $r['last_name'], 0, 1)),
+                'initials' => TrUpper::text(mb_substr((string) $r['first_name'], 0, 1) . mb_substr((string) $r['last_name'], 0, 1)),
                 'meta'     => implode(' · ', $meta),
                 'passive'  => ($r['status'] ?? 'active') !== 'active',
                 'photo'    => !empty($r['photo_path']) ? $base . '/' . ltrim((string) $r['photo_path'], '/') : null,
@@ -1146,8 +1146,8 @@ class StudentController extends PanelController
                 continue;
             }
 
-            $firstName = strtoupper(trim($row[$col['first_name']] ?? ''));
-            $lastName  = strtoupper(trim($row[$col['last_name']]  ?? ''));
+            $firstName = TrUpper::text(trim($row[$col['first_name']] ?? ''));
+            $lastName  = TrUpper::text(trim($row[$col['last_name']]  ?? ''));
             $name = $firstName . ' ' . $lastName;
 
             try {
@@ -1173,11 +1173,11 @@ class StudentController extends PanelController
                     'blood_type'   => $this->normalizeBloodType(trim($row[$col['blood_type']] ?? '')),
                     'school_grade' => $this->normalizeSchoolGrade(trim($row[$col['school_grade']] ?? '')),
                     'sube'         => $this->normalizeSube(trim($row[$col['sube']] ?? '')),
-                    'school_name'  => trim($row[$col['school_name']] ?? '') ?: null,
-                    'city'         => trim($row[$col['city']] ?? '') ?: null,
-                    'district'     => trim($row[$col['district']] ?? '') ?: null,
-                    'address'      => trim($row[$col['address']] ?? '') ?: null,
-                    'health_notes' => trim($row[$col['health_notes']] ?? '') ?: null,
+                    'school_name'  => TrUpper::text($row[$col['school_name']] ?? '') ?: null,
+                    'city'         => TrUpper::text($row[$col['city']] ?? '') ?: null,
+                    'district'     => TrUpper::text($row[$col['district']] ?? '') ?: null,
+                    'address'      => TrUpper::text($row[$col['address']] ?? '', true) ?: null,
+                    'health_notes' => TrUpper::text($row[$col['health_notes']] ?? '', true) ?: null,
                 ];
 
                 $userId = $this->createStudentFromExcel($db, $data);
@@ -1185,8 +1185,8 @@ class StudentController extends PanelController
                 for ($v = 1; $v <= 3; $v++) {
                     $vPhone = preg_replace('/\D/', '', trim($row[$col["veli{$v}_phone"]] ?? ''));
                     if (!$vPhone) continue;
-                    $vFirst = strtoupper(trim($row[$col["veli{$v}_first"]] ?? '') ?: 'Veli');
-                    $vLast  = strtoupper(trim($row[$col["veli{$v}_last"]]  ?? ''));
+                    $vFirst = TrUpper::text(trim($row[$col["veli{$v}_first"]] ?? '') ?: 'Veli');
+                    $vLast  = TrUpper::text(trim($row[$col["veli{$v}_last"]]  ?? ''));
                     $vRel   = $this->normalizeRelationship(trim($row[$col["veli{$v}_rel"]] ?? ''));
                     $this->upsertGuardianLink($db, $userId, $vPhone, $vFirst, $vLast, $vRel, $v === 1);
                 }
@@ -1314,8 +1314,8 @@ class StudentController extends PanelController
                 continue;
             }
 
-            $firstName = strtoupper(trim($row[$col['first_name']] ?? ''));
-            $lastName  = strtoupper(trim($row[$col['last_name']]  ?? ''));
+            $firstName = TrUpper::text(trim($row[$col['first_name']] ?? ''));
+            $lastName  = TrUpper::text(trim($row[$col['last_name']]  ?? ''));
             $name = $firstName . ' ' . $lastName;
 
             try {
@@ -1352,14 +1352,14 @@ class StudentController extends PanelController
                     WHERE user_id=?
                 ")->execute([
                     $this->normalizeSchoolGrade(trim($row[$col['school_grade']] ?? '')),
-                    trim($row[$col['school_name']] ?? ''),
+                    TrUpper::text($row[$col['school_name']] ?? ''),
                     trim($row[$col['birth_date']] ?? ''),
                     $this->normalizeGender(trim($row[$col['gender']] ?? '')),
                     $this->normalizeBloodType(trim($row[$col['blood_type']] ?? '')),
-                    trim($row[$col['city']] ?? ''),
-                    trim($row[$col['district']] ?? ''),
-                    trim($row[$col['address']] ?? ''),
-                    trim($row[$col['health_notes']] ?? ''),
+                    TrUpper::text($row[$col['city']] ?? ''),
+                    TrUpper::text($row[$col['district']] ?? ''),
+                    TrUpper::text($row[$col['address']] ?? '', true),
+                    TrUpper::text($row[$col['health_notes']] ?? '', true),
                     $userId,
                 ]);
 
@@ -1550,8 +1550,8 @@ class StudentController extends PanelController
             if (!$tc) continue;
 
             $excelData = [
-                'first_name'   => strtoupper(trim($row[$col['first_name']] ?? '')),
-                'last_name'    => strtoupper(trim($row[$col['last_name']]  ?? '')),
+                'first_name'   => TrUpper::text(trim($row[$col['first_name']] ?? '')),
+                'last_name'    => TrUpper::text(trim($row[$col['last_name']]  ?? '')),
                 'phone'        => preg_replace('/\D/', '', trim($row[$col['phone']] ?? '')),
                 'birth_date'   => trim($row[$col['birth_date']] ?? ''),
                 'email'        => trim($row[$col['email']] ?? ''),
@@ -1559,11 +1559,11 @@ class StudentController extends PanelController
                 'blood_type'   => $this->normalizeBloodType(trim($row[$col['blood_type']] ?? '')),
                 'school_grade' => $this->normalizeSchoolGrade(trim($row[$col['school_grade']] ?? '')),
                 'sube'         => $this->normalizeSube(trim($row[$col['sube']] ?? '')),
-                'school_name'  => trim($row[$col['school_name']] ?? ''),
-                'city'         => trim($row[$col['city']] ?? ''),
-                'district'     => trim($row[$col['district']] ?? ''),
-                'address'      => trim($row[$col['address']] ?? ''),
-                'health_notes' => trim($row[$col['health_notes']] ?? ''),
+                'school_name'  => TrUpper::text($row[$col['school_name']] ?? ''),
+                'city'         => TrUpper::text($row[$col['city']] ?? ''),
+                'district'     => TrUpper::text($row[$col['district']] ?? ''),
+                'address'      => TrUpper::text($row[$col['address']] ?? '', true),
+                'health_notes' => TrUpper::text($row[$col['health_notes']] ?? '', true),
             ];
 
             $stmt = $db->prepare("
@@ -1605,15 +1605,15 @@ class StudentController extends PanelController
             } else {
                 // Mevcut kayıt — karşılaştır
                 $dbData = [
-                    'first_name'   => strtoupper($existing['first_name'] ?? ''),
-                    'last_name'    => strtoupper($existing['last_name']  ?? ''),
+                    'first_name'   => TrUpper::text($existing['first_name'] ?? ''),
+                    'last_name'    => TrUpper::text($existing['last_name']  ?? ''),
                     'phone'        => $existing['phone']        ?? '',
                     'birth_date'   => $existing['birth_date']   ?? '',
                     'email'        => $existing['email']        ?? '',
                     'gender'       => $existing['gender']       ?? '',
                     'blood_type'   => $existing['blood_type']   ?? '',
                     'school_grade' => $existing['school_grade'] ?? '',
-                    'sube'         => strtoupper($existing['class_name'] ?? $existing['sube'] ?? ''),
+                    'sube'         => TrUpper::text($existing['class_name'] ?? $existing['sube'] ?? ''),
                     'school_name'  => $existing['school_name']  ?? '',
                     'city'         => $existing['city']         ?? '',
                     'district'     => $existing['district']     ?? '',
@@ -1687,8 +1687,10 @@ class StudentController extends PanelController
             $tc     = preg_replace('/\D/', '', $row['tc'] ?? '');
             $type   = $row['type'] ?? '';
             $userId = (int)($row['user_id'] ?? 0);
-            $data   = $row['data'] ?? [];
-            $name   = strtoupper(trim(($data['first_name'] ?? '') . ' ' . ($data['last_name'] ?? '')));
+            $data   = TrUpper::fields((array) ($row['data'] ?? []),
+                ['first_name', 'last_name', 'school_name', 'city', 'district', 'sube'],
+                ['address', 'health_notes', 'notes']);
+            $name   = TrUpper::text(trim(($data['first_name'] ?? '') . ' ' . ($data['last_name'] ?? '')));
 
             if (!$tc) {
                 $log[] = ['name' => $name, 'status' => 'error', 'msg' => 'TC No eksik'];
@@ -1716,8 +1718,8 @@ class StudentController extends PanelController
                         VALUES (7, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
                     ")->execute([
                         $tc, $tc,
-                        strtoupper($data['first_name'] ?? ''),
-                        strtoupper($data['last_name']  ?? ''),
+                        TrUpper::text($data['first_name'] ?? ''),
+                        TrUpper::text($data['last_name']  ?? ''),
                         $emailVal !== '' ? $emailVal : null,
                         $phone ?: null, $passHash,
                     ]);
@@ -1750,8 +1752,8 @@ class StudentController extends PanelController
                         $phone = preg_replace('/\D/', '', $data['phone'] ?? '');
                         $db->prepare("UPDATE users SET first_name=?, last_name=?, phone=COALESCE(NULLIF(?,''),phone), email=COALESCE(NULLIF(?,''),email) WHERE id=?")
                            ->execute([
-                               strtoupper($data['first_name']),
-                               strtoupper($data['last_name'] ?? ''),
+                               TrUpper::text($data['first_name']),
+                               TrUpper::text($data['last_name'] ?? ''),
                                $phone ?: null,
                                $data['email'] ?? null,
                                $userId,
@@ -2012,8 +2014,8 @@ class StudentController extends PanelController
             $phone = preg_replace('/\D/', '', $rawPhone);
             if (!$phone) continue;
 
-            $firstName = strtoupper(trim($fnames[$i] ?? ''));
-            $lastName  = strtoupper(trim($lnames[$i] ?? ''));
+            $firstName = TrUpper::text(trim($fnames[$i] ?? ''));
+            $lastName  = TrUpper::text(trim($lnames[$i] ?? ''));
             $rel       = $rels[$i] ?? 'diger';
             $isPrimary = (int)($primArr[$i] ?? 0);
             if ($isPrimary) $hasPrimary = true;
@@ -2207,7 +2209,7 @@ class StudentController extends PanelController
 
     private function normalizeBloodType(string $v): string
     {
-        return strtoupper(trim($v));
+        return strtoupper(trim($v)); // kan grubu (ASCII sabit değer)
     }
 
     private function normalizeSchoolGrade(string $v): string
@@ -2217,7 +2219,7 @@ class StudentController extends PanelController
 
     private function normalizeSube(string $v): string
     {
-        return strtoupper(trim($v));
+        return TrUpper::text(trim($v));
     }
 
     /**
@@ -2254,7 +2256,7 @@ class StudentController extends PanelController
         $db->prepare("
             INSERT INTO classes (name, academic_year, capacity, is_active, created_at)
             VALUES (?, ?, 30, 1, NOW())
-        ")->execute([strtoupper($className), $academicYear]);
+        ")->execute([TrUpper::text($className), $academicYear]);
         TermIsolation::stamp($db, 'classes', (int) $db->lastInsertId(), TermController::activeTermId());
 
         return (int)$db->lastInsertId();

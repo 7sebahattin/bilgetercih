@@ -47,7 +47,7 @@ $isApplied = !empty($card['applied']);
                             Son 24 saatte indirilmiş bir yedek olmadan bu düğme çalışmaz.
                         </div>
                     <?php else: ?>
-                        <form method="POST" action="<?= $e($base) ?>/panel/super-admin/migrasyon/finans-temizle"
+                        <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/migrasyon/finans-temizle"
                               style="display:flex;flex-direction:column;gap:.5rem"
                               onsubmit="return confirm('<?= (int) $fwTotal ?> eski finans kaydı kalıcı olarak silinecek. Emin misiniz?')">
                             <?= CSRF::field() ?>
@@ -66,7 +66,7 @@ $isApplied = !empty($card['applied']);
 
             <div class="card-footer d-flex justify-between align-center" style="flex-wrap:wrap;gap:.5rem">
                 <span class="text-xs text-muted">Idempotent (tekrar çalıştırılabilir)</span>
-                <form method="POST" action="<?= $e($base) ?>/panel/super-admin/migrasyon/calistir" class="sa-inline-form"
+                <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/migrasyon/calistir" class="sa-inline-form"
                       onsubmit="return confirm('<?= $e($card['title']) ?> (<?= $e($card['key']) ?>) migrasyon kartını çalıştırmak istediğinize emin misiniz?')">
                     <?= CSRF::field() ?>
                     <input type="hidden" name="card" value="<?= $e($card['key']) ?>">

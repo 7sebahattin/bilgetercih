@@ -279,7 +279,7 @@
     <?php endif; ?>
 
     <!-- Giriş formu -->
-    <form method="POST" action="<?= ($base ?? '') ?>/panel/giris" id="loginForm" novalidate>
+    <form data-buyuk-harf="hayir" method="POST" action="<?= ($base ?? '') ?>/panel/giris" id="loginForm" novalidate>
         <?= $csrf_field ?>
         <input type="hidden" name="bt_touch" id="btTouch" value="0">
 
