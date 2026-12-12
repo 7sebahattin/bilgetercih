@@ -1514,8 +1514,8 @@ class SuperAdminController extends PanelController
         }
         $card = [
             'key'         => 'finance_v2',
-            'title'       => 'Finans v2 — tanımlar ve öğrenci kartında taksit planı (v25)',
-            'description' => 'payment_methods (Nakit, Kart, Havale/EFT sabit + özel yöntemler), cash_accounts (kasa/banka hesapları), contract_price_history (anlaşılan fiyat geçmişi) ve contract_documents (imzalı sözleşme dosyaları) tablolarını; contracts tablosuna anlaşılan fiyat, plan durumu ve e-Arşiv, installments tablosuna peşinat/sabit satır kolonlarını ekler. ' . count(FinanceV2::NEW_PERMS) . ' yeni finans yetkisini (fiyat değiştirme, ödeme silme, iade, kasa kapatma/açma, finans ayarları) ekleyip önerilen rollere verir. Mevcut kayıtları değiştirmez. Tekrar çalıştırılabilir.',
+            'title'       => 'Finans v2 — tanımlar, taksit planı ve ödemeler (v25–v26)',
+            'description' => 'payment_methods (Nakit, Kart, Havale/EFT sabit + özel yöntemler), cash_accounts (kasa/banka hesapları), contract_price_history (anlaşılan fiyat geçmişi) ve contract_documents (imzalı sözleşme dosyaları) tablolarını; contracts tablosuna anlaşılan fiyat, plan durumu ve e-Arşiv, installments tablosuna peşinat/sabit satır kolonlarını ekler. ' . count(FinanceV2::NEW_PERMS) . ' yeni finans yetkisini (fiyat değiştirme, ödeme silme, iade, kasa kapatma/açma, finans ayarları) ekleyip önerilen rollere verir. v26 ile ödeme bölümünü kurar: payment_allocations (bir ödemenin birden çok satıra dağıtımı), refunds (geri ödemeler), cash_movements (kasa/banka hareketleri), finance_share_logs (makbuz paylaşım kaydı); payments tablosuna öğrenci, plan, yöntem, hesap, iptal kolonlarını ekler, installment_id kolonunu boş bırakılabilir yapar (yöntem ENUM ise VARCHAR\'a çevirir); contracts tablosuna kayıt kapatma kolonlarını ekler. Hiçbir kaydı silmez. Tekrar çalıştırılabilir.',
             'applied'     => $applied,
             'detail'      => $detail,
         ];

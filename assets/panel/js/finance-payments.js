@@ -1,0 +1,399 @@
+/**
+ * Öğrenci kartı → Finans → Ödemeler (Finans v2, Aşama 5b)
+ * - Ödeme al: otomatik (en eski vadeden) veya elle dağıtım önizlemesi, fazlası avans
+ * - İptal / Kaydı kapat pencereleri, çift gönderim koruması
+ * - Makbuzu resim olarak hazırlayıp WhatsApp'ta elle gönderme (wa.me / WhatsApp Web).
+ *   Resim tarayıcıda çizilir; sunucuya gönderilmez ve saklanmaz.
+ */
+(function () {
+  'use strict';
+
+  const dataEl = document.getElementById('finPayData');
+  if (!dataEl) return;
+  let D;
+  try { D = JSON.parse(dataEl.textContent || '{}'); } catch (e) { return; }
+
+  // Serbest metin alanları Türkçe BÜYÜK HARF (i→İ); imleç yeri korunur.
+  document.addEventListener('input', (ev) => {
+    const el = ev.target;
+    if (!el || !el.matches || !el.matches('input[data-upper], textarea[data-upper]')) return;
+    const up = el.value.toLocaleUpperCase('tr-TR');
+    if (up === el.value) return;
+    const pos = el.selectionStart;
+    el.value = up;
+    if (pos != null) { try { el.setSelectionRange(pos, pos); } catch (e) { /* yoksay */ } }
+  });
+
+  const fmt = (n) => Number(n || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 }) + ' ₺';
+  const parseLira = (v) => {
+    // "85.000" · "85000" · "85.000,00" · "85000.4" → tam lira
+    const s = String(v == null ? '' : v).trim().replace(/[,.]\d{1,2}$/, '').replace(/\D+/g, '');
+    const n = parseInt(s, 10);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const csrfToken = () => (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+
+  // ── Yöntem seçilince varsayılan hesabı getir ─────────────────────
+  document.querySelectorAll('select[data-fin-method]').forEach((sel) => {
+    const target = document.getElementById(sel.dataset.finMethod);
+    const apply = () => {
+      const acc = sel.selectedOptions[0] && sel.selectedOptions[0].dataset.account;
+      if (target && acc && acc !== '0' && target.querySelector('option[value="' + acc + '"]')) target.value = acc;
+    };
+    sel.addEventListener('change', apply);
+    apply();
+  });
+
+  // ── Onay + çift gönderim koruması ────────────────────────────────
+  document.querySelectorAll('#odemeler ~ .modal-backdrop form, #finPayForm').forEach((form) => {
+    form.addEventListener('submit', (e) => {
+      if (form.dataset.finConfirm && !window.confirm(form.dataset.finConfirm)) { e.preventDefault(); return; }
+      if (form.dataset.sending === '1') { e.preventDefault(); return; }
+      form.dataset.sending = '1';
+      form.querySelectorAll('button[type="submit"]').forEach((b) => { b.disabled = true; });
+    });
+  });
+
+  // ── Ödeme al: dağıtım önizlemesi ────────────────────────────────
+  const payForm = document.getElementById('finPayForm');
+  if (payForm) {
+    const amountEl = document.getElementById('finPayAmount');
+    const body = document.getElementById('finAllocRows');
+    const info = document.getElementById('finAllocInfo');
+    const submit = document.getElementById('finPaySubmit');
+    const open = D.open || [];
+
+    const auto = (amount) => {
+      const out = {};
+      let left = amount;
+      open.forEach((r) => {
+        if (left <= 0) return;
+        const take = Math.min(left, r.rem);
+        if (take > 0) { out[r.id] = take; left -= take; }
+      });
+      return out;
+    };
+    const mode = () => (payForm.querySelector('input[name="dagitim"]:checked') || {}).value || 'oto';
+
+    const renderRows = () => {
+      if (!body) return;
+      const amount = parseLira(amountEl.value);
+      const a = auto(amount);
+      const manual = mode() === 'elle';
+      body.innerHTML = open.map((r) => {
+        const v = a[r.id] || 0;
+        return '<tr><td class="fw-600">' + esc(r.label) + '</td><td class="nowrap">' + esc(r.due) + '</td>'
+          + '<td class="text-right nowrap">' + fmt(r.rem) + '</td>'
+          + '<td class="text-right"><input type="text" inputmode="numeric" class="form-control fin-alloc-in" data-id="' + r.id + '" data-rem="' + r.rem + '"'
+          + (manual ? ' name="alloc[' + r.id + ']"' : ' readonly tabindex="-1"')
+          + ' value="' + (v ? v.toLocaleString('tr-TR') : '') + '" aria-label="' + esc(r.label) + ' için tutar"></td></tr>';
+      }).join('');
+      update();
+    };
+
+    const update = () => {
+      const amount = parseLira(amountEl.value);
+      let sum = 0;
+      let bad = '';
+      payForm.querySelectorAll('.fin-alloc-in').forEach((inp) => {
+        const v = parseLira(inp.value);
+        if (v < 0) bad = 'Tutarlar eksi olamaz.';
+        if (v > Number(inp.dataset.rem)) bad = 'Bir satıra kalan tutarından fazla dağıtılamaz.';
+        sum += v;
+      });
+      if (!bad && sum > amount) bad = 'Dağıtılan toplam ödeme tutarını aşıyor.';
+      info.classList.remove('ok', 'bad');
+      if (amount <= 0) {
+        info.textContent = 'Tutarı yazın.';
+        submit.disabled = true;
+        return;
+      }
+      if (bad) {
+        info.textContent = bad;
+        info.classList.add('bad');
+        submit.disabled = true;
+        return;
+      }
+      const credit = amount - sum;
+      let txt = fmt(amount) + ' ödeme';
+      if (open.length) txt += ' · taksitlere ' + fmt(sum);
+      if (credit > 0) txt += ' · avans ' + fmt(credit) + (D.isFinal ? ' (sonraki taksitlere düşülür)' : ' (plan kesinleşince taksitlere düşülür)');
+      info.textContent = txt;
+      info.classList.add('ok');
+      submit.disabled = false;
+    };
+
+    amountEl.addEventListener('input', () => { if (mode() === 'oto') renderRows(); else update(); });
+    payForm.querySelectorAll('input[name="dagitim"]').forEach((r) => r.addEventListener('change', renderRows));
+    if (body) body.addEventListener('input', update);
+    renderRows();
+  }
+
+  // ── İptal penceresi ──────────────────────────────────────────────
+  const voidForm = document.getElementById('finVoidForm');
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-fin-void]');
+    if (!b || !voidForm) return;
+    voidForm.action = b.dataset.finVoid;
+    voidForm.dataset.sending = '';
+    voidForm.querySelectorAll('button[type="submit"]').forEach((x) => { x.disabled = false; });
+    document.getElementById('finVoidLabel').textContent = b.dataset.label || '';
+    document.getElementById('finVoidReason').value = '';
+    window.btModal.open('finVoidModal');
+  });
+
+  // ── Kaydı kapat: iade seçimi ─────────────────────────────────────
+  const closeForm = document.getElementById('finCloseForm');
+  if (closeForm) {
+    const box = document.getElementById('finCloseRefund');
+    const sync = () => {
+      const on = (closeForm.querySelector('input[name="iade_var"]:checked') || {}).value === '1';
+      if (box) {
+        box.hidden = !on;
+        const amt = document.getElementById('finCloseRAmount');
+        if (amt) amt.required = on;
+      }
+    };
+    closeForm.querySelectorAll('input[name="iade_var"]').forEach((r) => r.addEventListener('change', sync));
+    sync();
+  }
+
+  // ── Makbuz resmi + WhatsApp ──────────────────────────────────────
+  const shareModal = document.getElementById('finShareModal');
+  if (!shareModal) return;
+  const q = (sel) => shareModal.querySelector(sel);
+  let current = null; // {kind, id, blob, url, data}
+
+  const logo = new Image();
+  logo.src = D.logo;
+
+  const waPhone = (raw) => {
+    let d = String(raw || '').replace(/\D+/g, '');
+    if (d.length === 10 && d[0] === '5') d = '90' + d;
+    else if (d.length === 11 && d.startsWith('05')) d = '9' + d;
+    else if (d.length === 13 && d.startsWith('0090')) d = d.slice(2);
+    return /^905\d{9}$/.test(d) ? d : '';
+  };
+
+  const wrap = (ctx, text, maxW) => {
+    const words = String(text || '').split(/\s+/);
+    const lines = [];
+    let line = '';
+    words.forEach((w) => {
+      const t = line ? line + ' ' + w : w;
+      if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; } else { line = t; }
+    });
+    if (line) lines.push(line);
+    return lines;
+  };
+
+  function draw(r) {
+    const W = 720;
+    const pad = 44;
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    const isRefund = r.kind === 'iade';
+    const accent = isRefund ? '#7c2d12' : '#0f2d5c';
+
+    // Satırlar (yüksekliği önceden hesaplamak için)
+    const rows = [
+      ['Öğrenci', r.student],
+      r.class ? ['Şube', r.class] : null,
+      r.term ? ['Dönem', r.term] : null,
+      [isRefund ? 'İade tarihi' : 'Ödeme tarihi', r.date + (r.time ? ' ' + r.time : '')],
+      ['Yöntem', r.method + (r.account ? ' · ' + r.account : '')],
+      r.rows ? ['Karşılığı', r.rows] : null,
+      r.avans > 0 ? ['Avans', fmt(r.avans)] : null,
+      r.reason ? ['Gerekçe', r.reason] : null,
+      r.balance !== null && r.balance !== undefined ? ['Kalan borç', fmt(r.balance)] : null,
+    ].filter(Boolean);
+
+    ctx.font = '22px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    let rowsH = 0;
+    const wrapped = rows.map(([k, v]) => {
+      const lines = wrap(ctx, v, W - pad * 2 - 170);
+      rowsH += Math.max(1, lines.length) * 30 + 14;
+      return [k, lines];
+    });
+    const H = 150 + 170 + rowsH + 120 + (r.void ? 60 : 0);
+    const scale = 2;
+    canvas.width = W * scale;
+    canvas.height = H * scale;
+    ctx.scale(scale, scale);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = accent;
+    ctx.fillRect(0, 0, W, 10);
+
+    // Başlık
+    let y = 40;
+    if (logo.complete && logo.naturalWidth) {
+      const lh = 64;
+      const lw = Math.min(200, logo.naturalWidth * lh / logo.naturalHeight);
+      ctx.drawImage(logo, pad, y, lw, lh);
+    }
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '700 24px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillText(r.institution.name || '', W - pad, y + 24);
+    ctx.font = '18px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillStyle = '#64748b';
+    ctx.fillText([r.institution.phone, r.institution.web].filter(Boolean).join(' · '), W - pad, y + 52);
+    y = 150;
+
+    // Tutar kutusu
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillRect(pad, y - 20, W - pad * 2, 150);
+    ctx.fillStyle = accent;
+    ctx.font = '700 20px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillText(r.title, pad + 22, y + 14);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#475569';
+    ctx.font = '18px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillText(r.number, W - pad - 22, y + 14);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '800 54px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillText((isRefund ? '−' : '') + r.amount_text, pad + 22, y + 78);
+    ctx.fillStyle = '#475569';
+    ctx.font = 'italic 17px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillText(r.words, pad + 22, y + 112);
+    y += 170;
+
+    // Satırlar
+    wrapped.forEach(([k, lines]) => {
+      ctx.fillStyle = '#64748b';
+      ctx.font = '20px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+      ctx.fillText(k, pad, y + 22);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '600 22px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+      lines.forEach((ln, i) => ctx.fillText(ln, pad + 170, y + 22 + i * 30));
+      y += Math.max(1, lines.length) * 30 + 14;
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.beginPath(); ctx.moveTo(pad, y - 6); ctx.lineTo(W - pad, y - 6); ctx.stroke();
+    });
+
+    if (r.void) {
+      ctx.fillStyle = '#b91c1c';
+      ctx.font = '800 30px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+      ctx.fillText('İPTAL EDİLDİ', pad, y + 40);
+      y += 60;
+    }
+
+    // Alt bilgi
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '16px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillText('Bu belge ' + (r.collector ? r.collector + ' tarafından ' : '') + 'düzenlenmiştir.', pad, H - 60);
+    ctx.fillText('Teşekkür ederiz.', pad, H - 34);
+    return canvas;
+  }
+
+  const message = (r) => {
+    const name = r.student;
+    if (r.kind === 'iade') return name + ' için ' + r.amount_text + ' geri ödeme makbuzu (' + r.number + ') ektedir. ' + (r.institution.name || '');
+    let t = name + ' için ' + r.date + ' tarihli ' + r.amount_text + ' ödemeniz alınmıştır. Makbuz no: ' + r.number + '.';
+    if (r.balance !== null && r.balance !== undefined) t += ' Kalan borç: ' + fmt(r.balance) + '.';
+    return t + ' Teşekkür ederiz. ' + (r.institution.name || '');
+  };
+
+  const log = (channel) => {
+    if (!current) return;
+    const body = new FormData();
+    body.append('_csrf_token', csrfToken());
+    body.append('kind', current.kind);
+    body.append('ref_id', String(current.id));
+    body.append('channel', channel);
+    body.append('phone', q('[data-share-phone]').value || '');
+    fetch(D.base + '/paylas-kayit', {
+      method: 'POST', body, credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+    }).catch(() => {});
+  };
+
+  const setStep = (step, err) => {
+    q('[data-share-loading]').hidden = step !== 'loading';
+    q('[data-share-error]').hidden = step !== 'error';
+    q('[data-share-ready]').hidden = step !== 'ready';
+    if (err) q('[data-share-error]').textContent = err;
+    ['[data-share-copy]', '[data-share-download]', '[data-share-wa]', '[data-share-web]'].forEach((s) => { q(s).hidden = step !== 'ready'; });
+    q('[data-share-native]').hidden = true;
+  };
+
+  async function openShare(kind, id) {
+    if (current && current.url) URL.revokeObjectURL(current.url);
+    current = null;
+    setStep('loading');
+    window.btModal.open('finShareModal');
+    try {
+      const path = kind === 'iade' ? '/iade-makbuz/' : '/makbuz/';
+      const res = await fetch(D.base + path + encodeURIComponent(id) + '/veri', {
+        credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || !json.success) throw new Error((json && json.error) || 'Makbuz okunamadı.');
+      const r = json.receipt;
+      if (!logo.complete) await new Promise((ok) => { logo.onload = ok; logo.onerror = ok; setTimeout(ok, 1500); });
+      const canvas = draw(r);
+      const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/png'));
+      if (!blob) throw new Error('Resim oluşturulamadı.');
+      const url = URL.createObjectURL(blob);
+      current = { kind, id, blob, url, data: r, file: new File([blob], (r.number || 'makbuz') + '.png', { type: 'image/png' }) };
+      q('[data-share-img]').src = url;
+      q('[data-share-phone]').value = r.phone || D.phone || '';
+      setStep('ready');
+      const canNative = navigator.canShare && navigator.canShare({ files: [current.file] });
+      q('[data-share-native]').hidden = !canNative;
+      q('[data-share-copy]').hidden = !(navigator.clipboard && window.ClipboardItem);
+    } catch (err) {
+      setStep('error', err.message || 'Makbuz hazırlanamadı.');
+    }
+  }
+
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-fin-share]');
+    if (b) { openShare(b.dataset.finShare, b.dataset.id); }
+  });
+
+  q('[data-share-native]').addEventListener('click', async () => {
+    if (!current) return;
+    try {
+      await navigator.share({ files: [current.file], text: message(current.data) });
+      log('paylas');
+    } catch (e) { /* kullanıcı vazgeçti */ }
+  });
+  q('[data-share-copy]').addEventListener('click', async () => {
+    if (!current) return;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': current.blob })]);
+      if (window.showToast) window.showToast('Resim kopyalandı. WhatsApp sohbetine yapıştırın.', 'success');
+      log('kopyala');
+    } catch (e) {
+      if (window.showToast) window.showToast('Tarayıcı resmi kopyalamaya izin vermedi; «Resmi indir»i kullanın.', 'error');
+    }
+  });
+  q('[data-share-download]').addEventListener('click', () => {
+    if (!current) return;
+    const a = document.createElement('a');
+    a.href = current.url;
+    a.download = current.file.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    log('indir');
+  });
+  const openWa = (web) => {
+    if (!current) return;
+    const phone = waPhone(q('[data-share-phone]').value);
+    const text = encodeURIComponent(message(current.data));
+    const url = web
+      ? 'https://web.whatsapp.com/send?' + (phone ? 'phone=' + phone + '&' : '') + 'text=' + text
+      : 'https://wa.me/' + phone + '?text=' + text;
+    window.open(url, '_blank', 'noopener');
+    log(web ? 'whatsapp_web' : 'whatsapp');
+  };
+  q('[data-share-wa]').addEventListener('click', () => openWa(false));
+  q('[data-share-web]').addEventListener('click', () => openWa(true));
+})();

@@ -2423,3 +2423,37 @@ img.sp-avatar { display: block; cursor: pointer; }
 .fin-inline-edit[open] { padding-bottom: .5rem; }
 .fin-inline-edit form { margin-top: .5rem; display: grid; gap: .5rem; }
 .fin-editor[hidden], #finPlanView[hidden], #finAddDown[hidden] { display: none !important; }
+
+/* Finans v2 — 5b: ödemeler, makbuz paylaşımı */
+.fin-extra { display: flex; gap: .5rem; flex-wrap: wrap; margin: -.4rem 0 1rem; }
+.fin-closed-note { margin-bottom: 1rem; }
+#odemeler { margin-bottom: 1rem; scroll-margin-top: 80px; }
+.fin-pay-head { flex-wrap: wrap; gap: .5rem; }
+.fin-pay-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
+.fin-close-btn { color: var(--danger); border-color: var(--danger); }
+.fin-ledger td { vertical-align: middle; }
+.fin-ledger-btns { white-space: nowrap; text-align: right; }
+.fin-ledger tr.fin-void td { color: var(--text-muted); }
+.fin-ledger tr.fin-void td:nth-child(3) { text-decoration: line-through; }
+.fin-ledger tr.fin-refund td:nth-child(3) { color: var(--danger); }
+.fin-ledger tr.fin-new td { background: rgba(22, 163, 74, .08); }
+.fin-row-cancelled td { color: var(--text-muted); text-decoration: line-through; }
+.fin-row-cancelled td:last-child { text-decoration: none; }
+.fin-receipt-ready { display: flex; gap: .75rem; align-items: center; justify-content: space-between; flex-wrap: wrap;
+    padding: .65rem .85rem; border: 1px solid var(--success); border-radius: var(--r-sm); background: rgba(22, 163, 74, .06); }
+.fin-receipt-ready-btns { display: flex; gap: .4rem; flex-wrap: wrap; }
+.fin-alloc { margin-top: .5rem; border-top: 1px solid var(--border); padding-top: .65rem; }
+.fin-alloc-mode { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; margin-bottom: .5rem; font-size: .875rem; }
+.fin-alloc-mode label { display: inline-flex; gap: .35rem; align-items: center; cursor: pointer; }
+.fin-alloc-table td { vertical-align: middle; padding-top: .35rem; padding-bottom: .35rem; }
+.fin-alloc-table input.form-control { max-width: 130px; margin-left: auto; text-align: right; padding: .3rem .5rem; font-weight: 600; }
+.fin-alloc-table input[readonly] { background: var(--surface-2); }
+.fin-share-img { display: block; max-width: 100%; max-height: 52vh; margin: 0 auto .75rem; border: 1px solid var(--border); border-radius: var(--r-sm); }
+.fin-share-steps { margin: 0 0 .75rem; padding-left: 1.2rem; color: var(--text-secondary); }
+.fin-share-actions { flex-wrap: wrap; gap: .4rem; }
+#finCloseRefund[hidden] { display: none !important; }
+@media (max-width: 640px) {
+    .fin-pay-actions { width: 100%; }
+    .fin-pay-actions .btn { flex: 1 1 auto; }
+    .fin-ledger-btns { text-align: left; white-space: normal; }
+}

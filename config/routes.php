@@ -133,6 +133,18 @@ Router::get( '/panel/ogrenci/{id}/finans',      'StudentController@finance',    
 Router::post('/panel/ogrenci/{id}/finans/fiyat', 'FinanceCardController@savePrice',  ['auth', 'role:admin,yonetici,muhasebe']);
 Router::post('/panel/ogrenci/{id}/finans/plan',  'FinanceCardController@savePlan',   ['auth', 'role:admin,yonetici,muhasebe']);
 Router::post('/panel/ogrenci/{id}/finans/earsiv','FinanceCardController@toggleEarsiv',['auth', 'role:admin,yonetici,muhasebe']);
+// Finans v2, Aşama 5b — ödeme, makbuz, geri ödeme, kaydı kapat, ekstre
+Router::post('/panel/ogrenci/{id}/finans/odeme',                 'FinancePaymentController@storePayment',  ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/ogrenci/{id}/finans/odeme/{pid}/iptal',     'FinancePaymentController@voidPayment',   ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/ogrenci/{id}/finans/iade',                  'FinancePaymentController@storeRefund',   ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/ogrenci/{id}/finans/iade/{rid}/iptal',      'FinancePaymentController@voidRefund',    ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/ogrenci/{id}/finans/kapat',                 'FinancePaymentController@close',         ['auth', 'role:admin,yonetici,muhasebe']);
+Router::get( '/panel/ogrenci/{id}/finans/makbuz/{pid}',          'FinancePaymentController@receipt',       ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::get( '/panel/ogrenci/{id}/finans/makbuz/{pid}/veri',     'FinancePaymentController@receiptData',   ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::get( '/panel/ogrenci/{id}/finans/iade-makbuz/{rid}',     'FinancePaymentController@refundReceipt', ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::get( '/panel/ogrenci/{id}/finans/iade-makbuz/{rid}/veri','FinancePaymentController@refundData',    ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::post('/panel/ogrenci/{id}/finans/paylas-kayit',          'FinancePaymentController@logShare',      ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::get( '/panel/ogrenci/{id}/finans/ekstre',                'FinancePaymentController@statement',     ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 Router::get( '/panel/ogrenci/{id}/sozlesme',    'StudentController@contract',       ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 Router::post('/panel/ogrenci/{id}/sozlesme/yukle', 'FinanceCardController@uploadDocument', ['auth', 'role:admin,yonetici,muhasebe']);
 Router::get( '/panel/ogrenci/{id}/sozlesme/dosya/{doc}', 'FinanceCardController@document', ['auth', 'role:admin,yonetici,muhasebe,kurucu']);

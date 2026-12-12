@@ -49,6 +49,7 @@ require_once APP_ROOT . '/core/TeacherAccounts.php';
 require_once APP_ROOT . '/core/SchemaCache.php';
 require_once APP_ROOT . '/core/PerfIndexes.php';
 require_once APP_ROOT . '/core/FinanceV2.php';
+require_once APP_ROOT . '/core/FinancePayments.php';
 require_once APP_ROOT . '/core/RateLimit.php';
 require_once APP_ROOT . '/core/LoginGuard.php';
 require_once APP_ROOT . '/core/Auth.php';
@@ -2669,6 +2670,165 @@ $runSection(19, 'Finans v2 — Tanımlar & Öğrenci Kartında Taksit Planı (v2
     }
 
     return ['errors' => $errors, 'note' => 'Tam lira bölme, peşinat, sabit satır, plan doğrulama, rozetler, özet, rotalar/PIN, migrasyon kartı ve onaylı boşaltma doğrulandı'];
+});
+
+$runSection(20, 'Finans v2 — 5b: Ödemeler, Makbuz, İade & Kaydı Kapat (v26)', function (): array {
+    $errors = [];
+    $read = static fn(string $rel): string => (string) @file_get_contents(APP_ROOT . '/' . $rel);
+
+    // 20.1 Otomatik dağıtım: sıra korunur, fazlası avans
+    $open = [['id' => 11, 'remaining' => 30000], ['id' => 12, 'remaining' => 13750], ['id' => 13, 'remaining' => 13750]];
+    $a = FinancePayments::allocate(40000, $open);
+    if (!$a['ok'] || $a['allocs'] !== [11 => 30000, 12 => 10000] || $a['credit'] !== 0) {
+        $errors[] = 'allocate otomatik: en eski satırdan başlayıp sırayla kapatmalı.';
+    }
+    $a = FinancePayments::allocate(60000, $open);
+    if (!$a['ok'] || array_sum($a['allocs']) !== 57500 || $a['credit'] !== 2500) {
+        $errors[] = 'allocate otomatik: kalan borçtan fazlası avans olmalı.';
+    }
+    $a = FinancePayments::allocate(5000, []);
+    if (!$a['ok'] || $a['allocs'] !== [] || $a['credit'] !== 5000) {
+        $errors[] = 'allocate: açık satır yoksa tamamı avans olmalı.';
+    }
+    if (FinancePayments::allocate(0, $open)['ok'] || FinancePayments::allocate(-5, $open)['ok']) {
+        $errors[] = 'allocate: sıfır/eksi tutar reddedilmeli.';
+    }
+
+    // 20.2 Elle dağıtım: satır kalanını, toplam tutarı aşamaz; yabancı satır yok
+    $m = FinancePayments::allocate(20000, $open, [13 => '5.000', 11 => '10000', 12 => '']);
+    if (!$m['ok'] || $m['allocs'] !== [11 => 10000, 13 => 5000] || $m['credit'] !== 5000) {
+        $errors[] = 'allocate elle: plan sırasını korumalı, boşları atlamalı, artanı avans yapmalı.';
+    }
+    foreach ([[20000, [12 => 14000]], [10000, [11 => 6000, 12 => 6000]], [10000, [99 => 1000]], [10000, [11 => '-5']]] as [$amt, $man]) {
+        if (FinancePayments::allocate($amt, $open, $man)['ok']) {
+            $errors[] = 'allocate elle: geçersiz dağıtım reddedilmeli (' . json_encode($man) . ').';
+        }
+    }
+
+    // 20.3 Tutar yazısı, iade no, telefon, dağıtım özeti
+    foreach ([12500 => 'On iki bin beş yüz Türk Lirası', 1000 => 'Bin Türk Lirası', 0 => 'Sıfır Türk Lirası', 1001 => 'Bin bir Türk Lirası', 2300000 => 'İki milyon üç yüz bin Türk Lirası', 85000 => 'Seksen beş bin Türk Lirası'] as $n => $w) {
+        $got = FinancePayments::amountToWords($n);
+        if ($got !== $w) {
+            $errors[] = "amountToWords({$n}) = {$got}, beklenen {$w}";
+        }
+    }
+    if (FinancePayments::upper('ilk ödeme ışık') !== 'İLK ÖDEME IŞIK') {
+        $errors[] = 'upper Türkçe büyük harf yapmalı (i→İ, ı→I).';
+    }
+    if (FinancePayments::refundNumber('MKB-202612-00012') !== 'IAD-202612-00012') {
+        $errors[] = 'refundNumber MKB- önekini IAD- yapmalı.';
+    }
+    foreach (['0532 123 45 67' => '905321234567', '5321234567' => '905321234567', '+90 532 123 45 67' => '905321234567', '00905321234567' => '905321234567', '0212 123 45 67' => null, '' => null] as $in => $want) {
+        if (FinancePayments::waPhone((string) $in) !== $want) {
+            $errors[] = "waPhone('{$in}') beklenen " . var_export($want, true);
+        }
+    }
+    $txt = FinancePayments::allocationText('pesinat:0:30000|taksit:1:1000');
+    if (!str_contains($txt, 'Peşinat') || !str_contains($txt, '1. Taksit') || substr_count($txt, '₺') !== 2) {
+        $errors[] = 'allocationText satır adlarını ve tutarları yazmalı: ' . $txt;
+    }
+
+    // 20.4 Ekstre: aynı gün borç→ödeme→iade, yürüyen bakiye, avans eksi
+    $st = FinancePayments::buildStatement([
+        ['date' => '2026-12-12', 'type' => 'odeme', 'label' => 'Ödeme', 'debit' => 0, 'credit' => 35000],
+        ['date' => '2026-12-12', 'type' => 'borc', 'label' => 'Peşinat', 'debit' => 30000, 'credit' => 0],
+        ['date' => '2027-01-31', 'type' => 'borc', 'label' => '1. Taksit', 'debit' => 13750, 'credit' => 0],
+        ['date' => '2026-12-20', 'type' => 'iade', 'label' => 'Geri ödeme', 'debit' => 1000, 'credit' => 0],
+    ]);
+    if (array_column($st['rows'], 'balance') !== [30000.0, -5000.0, -4000.0, 9750.0] || $st['balance'] !== 9750.0 || $st['debit'] !== 44750.0 || $st['credit'] !== 35000.0) {
+        $errors[] = 'buildStatement sıralama/yürüyen bakiye hatalı: ' . json_encode(array_column($st['rows'], 'balance'));
+    }
+
+    // 20.5 Defter: iptal, avans, iade etiketi, en yeni önce
+    $lg = FinancePayments::ledger(
+        [['id' => 1, 'payment_date' => '2026-12-10', 'created_at' => '', 'receipt_number' => 'MKB-1', 'receipt_no' => '', 'amount_paid' => 5000, 'allocated' => 4000, 'is_void' => 1, 'void_reason' => 'yanlış']],
+        [['id' => 2, 'refund_date' => '2026-12-11', 'created_at' => '', 'receipt_number' => 'IAD-1', 'amount' => 500, 'is_close' => 1, 'is_void' => 0, 'void_reason' => '', 'reason' => 'ayrıldı']]
+    );
+    if (count($lg) !== 2 || $lg[0]['kind'] !== 'iade' || $lg[0]['rows'] !== 'Kayıt kapatma iadesi' || !$lg[1]['void'] || $lg[1]['avans'] !== 1000.0) {
+        $errors[] = 'ledger ödeme/iade birleşimi, iptal ve avans alanları hatalı.';
+    }
+
+    // 20.6 Rotalar + yetkiler + CSRF
+    $routes = $read('config/routes.php');
+    foreach ([
+        "post('/panel/ogrenci/{id}/finans/odeme'", "post('/panel/ogrenci/{id}/finans/odeme/{pid}/iptal'", "post('/panel/ogrenci/{id}/finans/iade'",
+        "post('/panel/ogrenci/{id}/finans/iade/{rid}/iptal'", "post('/panel/ogrenci/{id}/finans/kapat'", "get( '/panel/ogrenci/{id}/finans/makbuz/{pid}'",
+        "get( '/panel/ogrenci/{id}/finans/iade-makbuz/{rid}'", "post('/panel/ogrenci/{id}/finans/paylas-kayit'", "get( '/panel/ogrenci/{id}/finans/ekstre'",
+    ] as $r) {
+        if (!str_contains($routes, $r)) {
+            $errors[] = "Rota eksik: {$r}";
+        }
+    }
+    $pc = $read('app/panel/controllers/FinancePaymentController.php');
+    foreach (['storePayment' => 'finance_create', 'voidPayment' => 'finance_payment_void', 'storeRefund' => 'finance_refund', 'voidRefund' => 'finance_payment_void', 'close' => 'finance_update'] as $fn => $perm) {
+        if (!preg_match('/function ' . $fn . '\(.*?\n    \}/s', $pc, $mm) || !str_contains($mm[0], 'CSRF::verifyOrFail()') || !str_contains($mm[0], $perm)) {
+            $errors[] = "FinancePaymentController::{$fn} CSRF + {$perm} denetlemeli.";
+        }
+    }
+    foreach (['FINANCE_PAYMENT', 'FINANCE_PAYMENT_VOID', 'FINANCE_REFUND', 'FINANCE_CLOSE', 'FINANCE_SHARE'] as $ev) {
+        if (!str_contains($pc, "'{$ev}'")) {
+            $errors[] = "Denetim günlüğü olayı eksik: {$ev}";
+        }
+    }
+    foreach (['/panel/ogrenci/7/finans/odeme', '/panel/ogrenci/7/finans/makbuz/3', '/panel/ogrenci/7/finans/ekstre', '/panel/ogrenci/7/finans/kapat'] as $fp) {
+        if (!PinLock::isFinancePath($fp)) {
+            $errors[] = "Finans PIN'i bu yolu korumalı: {$fp}";
+        }
+    }
+
+    // 20.7 Migrasyon: 5b eksikleri kartı «uygulanmadı» gösterir; veri silmez; boşaltma sırası
+    $fp5 = $read('core/FinancePayments.php');
+    if (!preg_match('/function applySchema\(.*?\n    \}/s', $fp5, $ma) || preg_match('/\b(DELETE|TRUNCATE|DROP)\b/', $ma[0])) {
+        $errors[] = 'FinancePayments::applySchema veri silmemeli.';
+    }
+    foreach (['payment_allocations', 'refunds', 'cash_movements', 'finance_share_logs', 'is_void', 'balance_after', 'closed_at'] as $needle) {
+        if (!str_contains($fp5, $needle)) {
+            $errors[] = "5b şeması eksik: {$needle}";
+        }
+    }
+    $f2 = $read('core/FinanceV2.php');
+    if (!str_contains($f2, 'missing_5b') || !str_contains($f2, 'FinancePayments::applySchema')) {
+        $errors[] = 'finance_v2 kartı 5b tablolarını da kurmalı ve eksiklerini göstermeli.';
+    }
+    $wt = array_keys(FinanceV2::WIPE_TABLES);
+    foreach (['payment_allocations', 'refunds', 'cash_movements'] as $t) {
+        $pi = array_search('payments', $wt, true);
+        $ti = array_search($t, $wt, true);
+        if ($ti === false || $pi === false || $ti > $pi) {
+            $errors[] = "Boşaltma listesinde {$t}, payments'tan önce olmalı.";
+        }
+    }
+    if (!str_contains($read('panel/index.php'), 'core/FinancePayments.php')) {
+        $errors[] = 'panel/index.php FinancePayments dosyasını yüklemeli.';
+    }
+    if (!str_contains($fp5, 'FOR UPDATE') || !str_contains($fp5, 'beginTransaction')) {
+        $errors[] = 'Ödeme kaydı işlem + satır kilidiyle yazılmalı.';
+    }
+    if (str_contains($read('app/panel/controllers/PaymentController.php'), 'FinancePayments::ready') === false) {
+        $errors[] = 'Eski ödeme ekranı v2 planlarına ödeme almamalı.';
+    }
+
+    // 20.8 Görünümler
+    $v = $read('app/panel/views/students/_finance_payments.php');
+    foreach (['Ödeme al', 'Geri ödeme', 'Kaydı kapat', 'Hesap ekstresi', 'finPayModal', 'finCloseModal', 'finVoidModal', 'WhatsApp', 'CSRF::field()'] as $needle) {
+        if (!str_contains($v, $needle)) {
+            $errors[] = "Ödemeler bölümünde eksik: {$needle}";
+        }
+    }
+    foreach (['app/panel/views/finance/receipt_v2.php', 'app/panel/views/finance/statement.php', 'app/panel/views/students/_finance_refund_fields.php'] as $f) {
+        if (!is_file(APP_ROOT . '/' . $f)) {
+            $errors[] = "Görünüm eksik: {$f}";
+        }
+    }
+    $js = $read('assets/panel/js/finance-payments.js');
+    if (!str_contains($js, 'wa.me') || !str_contains($js, 'toBlob') || !str_contains($js, 'paylas-kayit')) {
+        $errors[] = 'finance-payments.js makbuz resmini üretip WhatsApp ile paylaşmalı ve paylaşımı kaydetmeli.';
+    }
+    if (preg_match('/sms_logs|password/i', $pc . $fp5)) {
+        $errors[] = 'Ödeme kodu sms_logs veya şifre alanlarına dokunmamalı.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Otomatik/elle dağıtım, avans, tutar yazısı, ekstre bakiyesi, defter, rotalar/yetki/CSRF/PIN, migrasyon ve görünümler doğrulandı'];
 });
 
 // =========================================================================
