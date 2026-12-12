@@ -5,7 +5,7 @@
     <a href="<?= $base ?>/panel/sms/loglar" class="btn btn-secondary btn-sm">Loglar</a>
 </div>
 
-<form method="post" action="<?= $base ?>/panel/sms/gonder" id="smsForm">
+<form data-buyuk-harf="hayir" method="post" action="<?= $base ?>/panel/sms/gonder" id="smsForm">
     <input type="hidden" name="_csrf_token" value="<?= CSRF::token() ?>">
 
     <div class="card-row">

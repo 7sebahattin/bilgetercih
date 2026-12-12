@@ -22,7 +22,7 @@ $classesJson = json_encode(array_map(fn($c) => [
 
 <div class="card" style="max-width:720px">
     <div class="card-body">
-        <form method="POST" action="<?= $base ?>/panel/mesaj/gonder" id="composeForm">
+        <form data-buyuk-harf="hayir" method="POST" action="<?= $base ?>/panel/mesaj/gonder" id="composeForm">
             <?= CSRF::field() ?>
             <?php if ($replyTo): ?>
             <input type="hidden" name="parent_id" value="<?= $replyTo['id'] ?>">

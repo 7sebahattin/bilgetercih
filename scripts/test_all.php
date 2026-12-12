@@ -1481,7 +1481,7 @@ $runSection(13, 'Bursluluk Kurum İçi Öğrenci Atama', function (): array {
         $zip->close();
         try {
             $x = BurslulukInternal::parseRows(BurslulukInternal::readXlsxFirstSheet($tmp));
-            if (count($x['records']) !== 1 || $x['records'][0]['ad_soyad'] !== 'Mert Aslan' || $x['records'][0]['sinif'] !== '10.SINIF' || $x['records'][0]['veli_telefon'] !== '0532 111 22 33') {
+            if (count($x['records']) !== 1 || $x['records'][0]['ad_soyad'] !== 'MERT ASLAN' || $x['records'][0]['sinif'] !== '10.SINIF' || $x['records'][0]['veli_telefon'] !== '0532 111 22 33') {
                 $errors[] = '.xlsx okuma/aktarım beklenen kaydı üretmedi: ' . json_encode($x, JSON_UNESCAPED_UNICODE);
             }
         } catch (Throwable $e) {
@@ -2829,6 +2829,115 @@ $runSection(20, 'Finans v2 — 5b: Ödemeler, Makbuz, İade & Kaydı Kapat (v26)
     }
 
     return ['errors' => $errors, 'note' => 'Otomatik/elle dağıtım, avans, tutar yazısı, ekstre bakiyesi, defter, rotalar/yetki/CSRF/PIN, migrasyon ve görünümler doğrulandı'];
+});
+
+// =========================================================================
+// 21. Türkçe BÜYÜK HARF veri girişi (v27): TrUpper, istek normalizasyonu, istemci betiği, migrasyon kartı
+// =========================================================================
+$runSection(21, 'Türkçe BÜYÜK HARF Veri Girişi (v27)', function (): array {
+    $errors = [];
+    $read = static fn(string $rel): string => (string) @file_get_contents(APP_ROOT . '/' . $rel);
+    require_once APP_ROOT . '/core/TrUpper.php';
+
+    // 20.1 Türkçe dönüşüm
+    $cases = [
+        ['istanbul ılgaz', false, 'İSTANBUL ILGAZ'],
+        ['şeyma çağrı öğün ülkü', false, 'ŞEYMA ÇAĞRI ÖĞÜN ÜLKÜ'],
+        ['  ali   veli  ', false, 'ALİ VELİ'],
+        ["satır bir\nsatır  iki ", true, "SATIR BİR\nSATIR İKİ"],
+        ["i\u{0307}lk", false, 'İLK'],
+        ['İZMİR', false, 'İZMİR'],
+    ];
+    foreach ($cases as [$in, $multi, $want]) {
+        $got = TrUpper::text($in, $multi);
+        if ($got !== $want) {
+            $errors[] = 'TrUpper::text(' . var_export($in, true) . ') = ' . var_export($got, true) . " (beklenen {$want})";
+        }
+    }
+    if (TrUpper::text(null) !== '' || TrUpper::text(12) !== '12' || TrUpper::nullable(null) !== null || TrUpper::nullable(' ali ') !== 'ALİ') {
+        $errors[] = 'TrUpper::text/nullable boş ve sayı değerlerini doğru işlemeli.';
+    }
+
+    // 20.2 POST normalizasyonu: yalnız serbest metin anahtarları
+    $post = [
+        'first_name' => 'ılayda', 'last_name' => 'işık', 'email' => 'ali@ornek.com', 'password' => 'gizliSifre',
+        'username' => 'ali.veli', 'phone' => '0532', 'seans' => 'cumartesi 10:00', 'school_grade' => 'lise',
+        'notes' => "not bir\nnot iki", 'pin' => 'abcd', 'teacher_note' => 'iyi',
+        'rows' => [['first_name' => 'mehmet', 'email' => 'x@y.com'], ['first_name' => 'ayşe']],
+    ];
+    $n = TrUpper::normalizePost($post, '/panel/ogrenci/kaydet');
+    $want = ['first_name' => 'ILAYDA', 'last_name' => 'İŞIK', 'email' => 'ali@ornek.com', 'password' => 'gizliSifre',
+             'username' => 'ali.veli', 'seans' => 'cumartesi 10:00', 'school_grade' => 'lise',
+             'notes' => "NOT BİR\nNOT İKİ", 'pin' => 'abcd', 'teacher_note' => 'İYİ'];
+    foreach ($want as $k => $v) {
+        if (($n[$k] ?? null) !== $v) {
+            $errors[] = "normalizePost[{$k}] = " . var_export($n[$k] ?? null, true) . ' (beklenen ' . var_export($v, true) . ')';
+        }
+    }
+    if (($n['rows'][0]['first_name'] ?? '') !== 'MEHMET' || ($n['rows'][1]['first_name'] ?? '') !== 'AYŞE' || ($n['rows'][0]['email'] ?? '') !== 'x@y.com') {
+        $errors[] = 'İç içe dizilerde (rows[0][first_name]) büyütme yapılmalı, e-posta korunmalı.';
+    }
+    foreach (['/panel/giris', '/panel/sifre-degistir', '/panel/profil/sifre', '/panel/mesaj/gonder', '/panel/duyuru/kaydet',
+              '/panel/website/kaydet', '/panel/sms/gonder', '/panel/super-admin/rol/ekle', '/panel/feedback'] as $skip) {
+        if (TrUpper::normalizePost(['name' => 'deneme', 'content' => 'metin'], $skip) !== ['name' => 'deneme', 'content' => 'metin']) {
+            $errors[] = "Muaf yol büyütülmemeli: {$skip}";
+        }
+    }
+    foreach (['/panel/ogrenci/5/guncelle', '/panel/ogretmenler/toplu', '/panel/kayit'] as $p) {
+        if (TrUpper::pathSkipped($p)) {
+            $errors[] = "Veri giriş yolu muaf olmamalı: {$p}";
+        }
+    }
+
+    // 20.3 Mevcut veri hedefleri kritik kolon içermemeli
+    foreach ([TrUpper::DB_TARGETS, TrUpper::BURS_TARGETS] as $targets) {
+        foreach ($targets as $table => $cols) {
+            foreach (array_keys($cols) as $col) {
+                if (preg_match('/(pass|sifre|pin|email|username|token|phone|telefon|tc_no|seans|sinif|url)/i', $col)) {
+                    $errors[] = "Dönüşüm hedefinde kritik kolon: {$table}.{$col}";
+                }
+            }
+        }
+    }
+    if (isset(TrUpper::DB_TARGETS['users']['username']) || isset(TrUpper::DB_TARGETS['announcements']) || isset(TrUpper::DB_TARGETS['messages'])) {
+        $errors[] = 'Kullanıcı adı, duyuru ve mesajlar dönüştürülmemeli.';
+    }
+
+    // 20.4 Kablolama: ön denetleyici, istemci betiği, muaf formlar
+    if (!str_contains($read('panel/index.php'), 'TrUpper::normalizeRequest(')) {
+        $errors[] = 'panel/index.php POST verisini TrUpper::normalizeRequest ile büyütmeli.';
+    }
+    $js = $read('assets/panel/js/tr-upper.js');
+    if (!str_contains($js, "toLocaleUpperCase('tr-TR')") || !str_contains($js, 'data-buyuk-harf') || !str_contains($js, "'formdata'")) {
+        $errors[] = 'tr-upper.js Türkçe büyütme, data-buyuk-harf istisnası ve formdata yakalaması içermeli.';
+    }
+    foreach (['app/panel/views/layouts/main.php', 'app/views/bursluluk.php', 'app/panel/views/auth/register.php'] as $v) {
+        if (!str_contains($read($v), 'tr-upper.js')) {
+            $errors[] = "{$v} tr-upper.js yüklemeli.";
+        }
+    }
+    foreach (['app/panel/views/auth/login.php', 'app/panel/views/website/index.php', 'app/panel/views/messages/compose.php',
+              'app/panel/views/sms/compose.php', 'app/panel/views/admin/roles.php', 'app/panel/views/announcements/form.php'] as $v) {
+        if (!str_contains($read($v), 'data-buyuk-harf="hayir"')) {
+            $errors[] = "{$v} formu büyük harf kuralından muaf olmalı (data-buyuk-harf=\"hayir\").";
+        }
+    }
+    $stu = $read('app/panel/controllers/StudentController.php');
+    if (preg_match_all('/(?<![_\w])strtoupper\(/', $stu) > 1) {
+        $errors[] = 'StudentController: Türkçe metinde strtoupper yerine TrUpper::text kullanılmalı (yalnız kan grubu istisna).';
+    }
+
+    // 20.5 Migrasyon kartı: yedek şartı
+    $sa = $read('app/panel/controllers/SuperAdminController.php');
+    if (!str_contains($sa, "'uppercase_data'         => \$this->applyUppercaseDataMigration(\$db)") || !str_contains($sa, 'uppercaseDataCard(')) {
+        $errors[] = 'Migrasyon Merkezi uppercase_data kartını içermeli.';
+    }
+    if (!preg_match('/function applyUppercaseDataMigration\(.*?\n    \}/s', $sa, $m)
+        || substr_count($m[0], 'recentBackupAt') < 2) {
+        $errors[] = 'uppercase_data yalnızca son 24 saatte indirilmiş yedekle çalışmalı (ana + bursluluk).';
+    }
+
+    return ['errors' => $errors, 'note' => 'Türkçe dönüşüm, anahtar beyaz listesi, muaf yollar, istemci betiği, muaf formlar ve yedek şartlı migrasyon kartı doğrulandı'];
 });
 
 // =========================================================================

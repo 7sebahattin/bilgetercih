@@ -116,6 +116,7 @@ require_once APP_ROOT . '/core/TeacherAccounts.php';
 require_once APP_ROOT . '/core/PerfIndexes.php';
 require_once APP_ROOT . '/core/FinanceV2.php';
 require_once APP_ROOT . '/core/FinancePayments.php';
+require_once APP_ROOT . '/core/TrUpper.php';
 
 // ── Ortak Controller'lar (diğer controller'lar tarafından kullanılır) ──
 require_once APP_ROOT . '/app/panel/controllers/TermController.php';
@@ -211,6 +212,9 @@ if ($method === 'POST' && !empty($_POST['_method'])) {
         $method = $override;
     }
 }
+
+// Türkçe BÜYÜK HARF kuralı: serbest metin alanları kaydedilmeden önce büyütülür (core/TrUpper.php)
+TrUpper::normalizeRequest('/panel/' . $rawUrl, $method);
 
 // Router'a gönder — prefix olarak 'panel/' ekle
 Router::dispatch('panel/' . $rawUrl, $method);

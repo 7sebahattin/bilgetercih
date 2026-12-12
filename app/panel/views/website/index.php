@@ -39,7 +39,7 @@ if ($activeTab === 'anasayfa'): ?>
 <div class="card mb-4">
     <div class="card-header"><h3 class="card-title">Derece Öğrencisi Ekle</h3></div>
     <div class="card-body">
-        <form id="addForm" enctype="multipart/form-data">
+        <form data-buyuk-harf="hayir" id="addForm" enctype="multipart/form-data">
             <input type="hidden" name="_csrf_token" value="<?= $csrf ?>">
             <input type="hidden" name="section" value="anasayfa">
             <div class="form-row cols-3">
@@ -110,7 +110,7 @@ if ($activeTab === 'anasayfa'): ?>
             <h3 style="margin:0">Düzenle</h3>
             <button onclick="closeEdit()" style="border:none;background:none;font-size:1.5rem;cursor:pointer;color:#6b7280">&times;</button>
         </div>
-        <form id="editForm" enctype="multipart/form-data">
+        <form data-buyuk-harf="hayir" id="editForm" enctype="multipart/form-data">
             <input type="hidden" name="_csrf_token" value="<?= $csrf ?>">
             <input type="hidden" name="section" value="anasayfa">
             <input type="hidden" name="_id" id="editId">
@@ -210,7 +210,7 @@ elseif ($activeTab === 'yks'): ?>
 <div class="card mb-4">
     <div class="card-header"><h3 class="card-title">İçerik Bloğu Ekle</h3></div>
     <div class="card-body">
-        <form id="addForm">
+        <form data-buyuk-harf="hayir" id="addForm">
             <input type="hidden" name="_csrf_token" value="<?= $csrf ?>">
             <input type="hidden" name="section" value="yks">
             <div class="form-row cols-2">
@@ -276,7 +276,7 @@ elseif ($activeTab === 'yks'): ?>
             <h3 style="margin:0">Düzenle</h3>
             <button onclick="closeEdit()" style="border:none;background:none;font-size:1.5rem;cursor:pointer;color:#6b7280">&times;</button>
         </div>
-        <form id="editForm">
+        <form data-buyuk-harf="hayir" id="editForm">
             <input type="hidden" name="_csrf_token" value="<?= $csrf ?>">
             <input type="hidden" name="section" value="yks">
             <input type="hidden" name="_id" id="editId">
@@ -375,7 +375,7 @@ elseif ($activeTab === 'yorumlar'): ?>
 <div class="card mb-4">
     <div class="card-header"><h3 class="card-title">Yorum Ekle</h3></div>
     <div class="card-body">
-        <form id="addForm">
+        <form data-buyuk-harf="hayir" id="addForm">
             <input type="hidden" name="_csrf_token" value="<?= $csrf ?>">
             <input type="hidden" name="section" value="yorumlar">
             <div class="form-group">
@@ -426,7 +426,7 @@ elseif ($activeTab === 'yorumlar'): ?>
             <h3 style="margin:0">Yorum Düzenle</h3>
             <button onclick="closeEdit()" style="border:none;background:none;font-size:1.5rem;cursor:pointer;color:#6b7280">&times;</button>
         </div>
-        <form id="editForm">
+        <form data-buyuk-harf="hayir" id="editForm">
             <input type="hidden" name="_csrf_token" value="<?= $csrf ?>">
             <input type="hidden" name="section" value="yorumlar">
             <input type="hidden" name="_id" id="editId">
@@ -510,7 +510,7 @@ elseif ($activeTab === 'galeri'): ?>
 <div class="card mb-4">
     <div class="card-header"><h3 class="card-title">Fotoğraf Yükle</h3></div>
     <div class="card-body">
-        <form id="addForm" enctype="multipart/form-data">
+        <form data-buyuk-harf="hayir" id="addForm" enctype="multipart/form-data">
             <input type="hidden" name="_csrf_token" value="<?= $csrf ?>">
             <input type="hidden" name="section" value="galeri">
             <div class="form-row cols-3">
@@ -571,7 +571,7 @@ elseif ($activeTab === 'galeri'): ?>
             <h3 style="margin:0">Fotoğraf Düzenle</h3>
             <button onclick="closeEdit()" style="border:none;background:none;font-size:1.5rem;cursor:pointer;color:#6b7280">&times;</button>
         </div>
-        <form id="editForm" enctype="multipart/form-data">
+        <form data-buyuk-harf="hayir" id="editForm" enctype="multipart/form-data">
             <input type="hidden" name="_csrf_token" value="<?= $csrf ?>">
             <input type="hidden" name="section" value="galeri">
             <input type="hidden" name="_id" id="editId">

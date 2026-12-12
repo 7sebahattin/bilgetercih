@@ -1216,9 +1216,10 @@ class BurslulukController extends PanelController
                 $row     = $sheetRows[$ri];
                 $adIdx   = $colMap['AD VE SOYAD'] ?? null;
                 $adSoyad = trim((string) ($row[$adIdx] ?? ''));
-                if ($adSoyad === '' || strtoupper($adSoyad) === 'AD VE SOYAD') {
+                if ($adSoyad === '' || TrUpper::text($adSoyad) === 'AD VE SOYAD') {
                     continue;
                 }
+                $adSoyad = TrUpper::text($adSoyad); // Türkçe BÜYÜK HARF kuralı
                 $siraNo++;
 
                 $sira    = $siraNo;
@@ -1266,8 +1267,8 @@ class BurslulukController extends PanelController
 
                 $teklifIdx = $colMap['TEKLIF'] ?? null;
                 $detayIdx  = $colMap['DETAY'] ?? null;
-                $teklif    = $teklifIdx !== null ? (string) ($row[$teklifIdx] ?? '') : '';
-                $detay     = $detayIdx !== null ? (string) ($row[$detayIdx] ?? '') : '';
+                $teklif    = $teklifIdx !== null ? TrUpper::text($row[$teklifIdx] ?? '', true) : '';
+                $detay     = $detayIdx !== null ? TrUpper::text($row[$detayIdx] ?? '', true) : '';
 
                 $goruldu = 0;
                 $aVal    = $row[0] ?? '';

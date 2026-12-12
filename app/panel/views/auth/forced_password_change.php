@@ -22,7 +22,7 @@
             </div>
             <?php endif; ?>
 
-            <form method="POST" action="<?= $base ?>/panel/sifre-degistir">
+            <form data-buyuk-harf="hayir" method="POST" action="<?= $base ?>/panel/sifre-degistir">
                 <?= CSRF::field() ?>
                 <div class="form-group">
                     <label class="form-label">Yeni Şifre <span class="req">*</span></label>

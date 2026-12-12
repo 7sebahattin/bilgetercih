@@ -9,7 +9,7 @@
     </div>
 </div>
 
-<form method="post" action="<?= $base ?>/panel/sms/ayarlar">
+<form data-buyuk-harf="hayir" method="post" action="<?= $base ?>/panel/sms/ayarlar">
     <input type="hidden" name="_csrf_token" value="<?= CSRF::token() ?>">
 
     <div class="card-row">

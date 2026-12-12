@@ -498,7 +498,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -527,6 +527,7 @@ class SuperAdminController extends PanelController
                 'teacher_bulk'           => $this->applyTeacherBulkMigration($db),
                 'performance_indexes'    => PerfIndexes::apply($db),
                 'finance_v2'             => FinanceV2::apply($db),
+                'uppercase_data'         => $this->applyUppercaseDataMigration($db),
             };
 
             SchemaCache::forget(); // yeni tablo/kolonlar bir sonraki istekte hemen görülsün
@@ -1498,7 +1499,89 @@ class SuperAdminController extends PanelController
                 'detail'      => $perfDetail,
             ],
             $this->financeV2Card($db),
+            $this->uppercaseDataCard($db),
         ];
+    }
+
+    /** Bursluluk veritabanı bağlantısı (yoksa null). */
+    private function uppercaseBursDb(): ?PDO
+    {
+        try {
+            return class_exists('BurslulukDatabase') ? BurslulukDatabase::getInstance()->getConnection() : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /** Türkçe BÜYÜK HARF dönüşümü kartı (core/TrUpper.php — DB_TARGETS + BURS_TARGETS). */
+    private function uppercaseDataCard(PDO $db): array
+    {
+        $applied = false;
+        try {
+            $main = TrUpper::inspect($db, TrUpper::DB_TARGETS);
+            $burs = ['pending' => 0, 'tables' => []];
+            $bursDb = $this->uppercaseBursDb();
+            if ($bursDb) {
+                $burs = TrUpper::inspect($bursDb, TrUpper::BURS_TARGETS);
+            }
+            $total   = $main['pending'] + $burs['pending'];
+            $applied = $total === 0;
+            if ($applied) {
+                $detail = 'Tüm uygun metin alanları büyük harf. Dönüştürülecek kayıt yok.';
+            } else {
+                $parts = [];
+                foreach ($main['tables'] as $t => $n) {
+                    $parts[] = "{$t}: {$n}";
+                }
+                foreach ($burs['tables'] as $t => $n) {
+                    $parts[] = "bursluluk.{$t}: {$n}";
+                }
+                $detail = "{$total} kayıt dönüştürülecek (" . implode(', ', $parts) . ').';
+                if ($main['pending'] > 0 && TrUpper::recentBackupAt($db, 'main') === null) {
+                    $detail .= ' Önce Yedek ekranından ana veritabanı yedeğini indirin.';
+                }
+                if ($burs['pending'] > 0 && TrUpper::recentBackupAt($db, 'bursluluk') === null) {
+                    $detail .= ' Önce Yedek ekranından bursluluk veritabanı yedeğini indirin.';
+                }
+            }
+        } catch (\Throwable $e) {
+            $detail = 'Durum okunamadı: ' . $e->getMessage();
+        }
+        return [
+            'key'         => 'uppercase_data',
+            'title'       => 'Mevcut Verileri Türkçe BÜYÜK HARFE Çevir (v27)',
+            'description' => 'Kayıtlı ad, soyad, okul, adres, şube/sınıf adı, ders adı, not, açıklama gibi serbest metin alanlarını Türkçe kurala göre (i→İ, ı→I) büyük harfe çevirir; fazla boşlukları temizler. Kullanıcı adı, şifre, PIN, e-posta, telefon, TC, seans/sınıf gibi seçim değerleri, duyuru, mesaj, SMS ve web sitesi metinleri değişmez. Çalıştırmadan önce Yedek ekranından ana veritabanı (bursluluk kaydı da dönüşecekse bursluluk veritabanı) yedeğini indirin; son 24 saatte indirilmiş yedek yoksa çalışmaz. Geri alınamaz, yalnızca yedekten dönülebilir. Tekrar çalıştırılabilir.',
+            'applied'     => $applied,
+            'detail'      => $detail,
+        ];
+    }
+
+    /** uppercase_data kartı: yedek koşulu sağlanmışsa ana + bursluluk verisini büyük harfe çevirir. */
+    private function applyUppercaseDataMigration(PDO $db): string
+    {
+        $bursDb   = $this->uppercaseBursDb();
+        $mainPend = TrUpper::inspect($db, TrUpper::DB_TARGETS)['pending'];
+        $bursPend = $bursDb ? TrUpper::inspect($bursDb, TrUpper::BURS_TARGETS)['pending'] : 0;
+
+        if ($mainPend === 0 && $bursPend === 0) {
+            return 'Dönüştürülecek kayıt yok.';
+        }
+        if ($mainPend > 0 && TrUpper::recentBackupAt($db, 'main') === null) {
+            throw new \RuntimeException('Önce Yedek ekranından ana veritabanı yedeğini indirin (son 24 saat içinde).');
+        }
+        if ($bursPend > 0 && TrUpper::recentBackupAt($db, 'bursluluk') === null) {
+            throw new \RuntimeException('Önce Yedek ekranından bursluluk veritabanı yedeğini indirin (son 24 saat içinde).');
+        }
+
+        $main = TrUpper::convert($db, TrUpper::DB_TARGETS);
+        $burs = $bursDb ? TrUpper::convert($bursDb, TrUpper::BURS_TARGETS) : ['updated' => 0, 'conflicts' => 0, 'tables' => []];
+
+        $msg = ($main['updated'] + $burs['updated']) . ' kayıt büyük harfe çevrildi';
+        $conf = $main['conflicts'] + $burs['conflicts'];
+        if ($conf > 0) {
+            $msg .= ", {$conf} kayıt çevrilemedi (benzersizlik çakışması)";
+        }
+        return $msg . '.';
     }
 
     /** Finans v2 (Aşama 5a) kartı + eski finans kayıtlarını boşaltma bilgisi. */

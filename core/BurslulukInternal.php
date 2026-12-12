@@ -15,6 +15,8 @@
  * Kolonlar yokken (migrasyon uygulanmadıysa) özellik devre dışıdır ve eski davranış korunur.
  * Bu dosya saf mantık içerir (başlık eşleme, satır doğrulama, dağıtım) — DB gerektirmeden test edilir.
  */
+
+require_once __DIR__ . '/TrUpper.php';
 require_once __DIR__ . '/../app/models/BurslulukPublicModel.php';
 
 final class BurslulukInternal
@@ -30,7 +32,7 @@ final class BurslulukInternal
         '11TM'     => '11. Sınıf — Eşit Ağırlık',
     ];
 
-    public const DEFAULT_SCHOOL = 'Bilge Tercih Eğitim Kurumu';
+    public const DEFAULT_SCHOOL = 'BİLGE TERCİH EĞİTİM KURUMU';
 
     /** Halka açık sayfada seansı henüz atanmamış kurum öğrencisine gösterilen mesaj. */
     public const PENDING_NOTICE = 'Bilge Tercih öğrencisi olduğunuz için kaydınız zaten var. Gün ve Seans bilgileri kurum tarafından size verilecek. Gün ve Seanslar belli olunca buradan giriş kartınızı alabilirsiniz.';
@@ -101,8 +103,7 @@ final class BurslulukInternal
 
     public static function normalizeSube(string $raw): string
     {
-        $s = trim((string) preg_replace('/\s+/u', ' ', $raw));
-        return mb_substr(mb_strtoupper($s, 'UTF-8'), 0, 80, 'UTF-8');
+        return mb_substr(\TrUpper::text($raw), 0, 80, 'UTF-8');
     }
 
     // ------------------------------------------------------------------
@@ -242,13 +243,13 @@ final class BurslulukInternal
         $okul = trim((string) ($in['okul_adi'] ?? ''));
 
         return [[
-            'ad_soyad'        => mb_substr($ad, 0, 150, 'UTF-8'),
+            'ad_soyad'        => mb_substr(\TrUpper::text($ad), 0, 150, 'UTF-8'),
             'tc_no'           => $tc,
             'sinif'           => $sinif,
             'sube'            => self::normalizeSube((string) ($in['sube'] ?? '')),
-            'okul_adi'        => $okul !== '' ? mb_substr($okul, 0, 150, 'UTF-8') : self::DEFAULT_SCHOOL,
+            'okul_adi'        => \TrUpper::text($okul !== '' ? mb_substr($okul, 0, 150, 'UTF-8') : self::DEFAULT_SCHOOL),
             'ogrenci_telefon' => $ogrOk ? \BurslulukPublicModel::formatPhone($ogr) : '',
-            'veli_ad_soyad'   => mb_substr(trim((string) preg_replace('/\s+/u', ' ', (string) ($in['veli_ad_soyad'] ?? ''))), 0, 150, 'UTF-8'),
+            'veli_ad_soyad'   => mb_substr(\TrUpper::text($in['veli_ad_soyad'] ?? ''), 0, 150, 'UTF-8'),
             'veli_telefon'    => $vOk ? \BurslulukPublicModel::formatPhone($veli) : '',
         ], null];
     }

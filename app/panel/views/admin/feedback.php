@@ -66,7 +66,7 @@ $statusColors = ['new' => '#dc2626', 'read' => '#d97706', 'resolved' => '#16a34a
             </div>
             <?php endif; ?>
 
-            <form method="post" action="<?= $base ?>/panel/super-admin/geribildirim/<?= $fb['id'] ?>" class="d-flex align-center" style="gap:.5rem;margin-top:.75rem;flex-wrap:wrap">
+            <form data-buyuk-harf="hayir" method="post" action="<?= $base ?>/panel/super-admin/geribildirim/<?= $fb['id'] ?>" class="d-flex align-center" style="gap:.5rem;margin-top:.75rem;flex-wrap:wrap">
                 <input type="hidden" name="_csrf_token" value="<?= CSRF::token() ?>">
                 <select name="status" class="form-control" style="width:auto;font-size:.8rem;padding:.3rem .5rem">
                     <option value="new" <?= $fb['status']==='new'?'selected':'' ?>>Yeni</option>

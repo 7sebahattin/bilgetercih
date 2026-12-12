@@ -27,7 +27,7 @@ $groupLabels = [
 <div class="card"><div class="card-body text-sm text-muted">Düzenlenebilir ayar bulunamadı.</div></div>
 <?php else: ?>
 
-<form method="post" action="<?= $base ?>/panel/super-admin/ayarlar">
+<form data-buyuk-harf="hayir" method="post" action="<?= $base ?>/panel/super-admin/ayarlar">
     <input type="hidden" name="_csrf_token" value="<?= CSRF::token() ?>">
 
     <?php $groupKeys = array_keys($grouped); $chunks = array_chunk($groupKeys, 2); ?>

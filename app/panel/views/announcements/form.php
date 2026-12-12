@@ -11,7 +11,7 @@
     <a href="<?= $isEdit ? $base.'/panel/duyuru/'.$announcement['id'] : $base.'/panel/duyurular' ?>" class="btn btn-secondary btn-sm">← Geri</a>
 </div>
 
-<form method="POST"
+<form data-buyuk-harf="hayir" method="POST"
       action="<?= $isEdit ? $base.'/panel/duyuru/'.$announcement['id'].'/guncelle' : $base.'/panel/duyuru/kaydet' ?>"
       id="annForm" style="max-width:760px">
     <?= CSRF::field() ?>
@@ -95,7 +95,7 @@
 </form>
 
 <?php if ($isEdit): ?>
-<form method="POST" action="<?= $base ?>/panel/duyuru/<?= $announcement['id'] ?>/sil" id="deleteAnnForm" style="margin:0"
+<form data-buyuk-harf="hayir" method="POST" action="<?= $base ?>/panel/duyuru/<?= $announcement['id'] ?>/sil" id="deleteAnnForm" style="margin:0"
       onsubmit="return confirm('Bu duyuruyu silmek istediğinize emin misiniz?')">
     <?= CSRF::field() ?>
 </form>

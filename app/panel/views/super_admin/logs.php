@@ -27,7 +27,7 @@ $qs   = static function (array $extra = []) use ($filters, $tab): string {
     </div>
 
 <?php if ($tab === 'audit'): ?>
-    <form method="GET" action="<?= $e($base) ?>/panel/super-admin/loglar" class="card" style="padding:.875rem 1rem">
+    <form data-buyuk-harf="hayir" method="GET" action="<?= $e($base) ?>/panel/super-admin/loglar" class="card" style="padding:.875rem 1rem">
         <input type="hidden" name="sekme" value="audit">
         <div class="d-flex" style="gap:.625rem;flex-wrap:wrap;align-items:flex-end">
             <div style="min-width:170px"><label class="text-xs text-muted">Kullanıcı</label>
