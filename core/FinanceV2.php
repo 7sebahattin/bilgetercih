@@ -607,7 +607,7 @@ class FinanceV2
     public static function validatePlan(int $agreed, array $rows, array $paidById = []): array
     {
         if ($agreed <= 0) {
-            return ['ok' => false, 'error' => 'Önce anlaşılan fiyatı girin.'];
+            return ['ok' => false, 'error' => 'Önce ücreti girin.'];
         }
         if (!$rows) {
             return ['ok' => false, 'error' => 'Plan en az bir satır içermeli.'];
@@ -660,7 +660,7 @@ class FinanceV2
             }
         }
         if ($sum !== $agreed) {
-            return ['ok' => false, 'error' => 'Plan toplamı (' . self::money($sum) . ') anlaşılan fiyata (' . self::money($agreed) . ') eşit olmalı.'];
+            return ['ok' => false, 'error' => 'Plan toplamı (' . self::money($sum) . ') ücrete (' . self::money($agreed) . ') eşit olmalı.'];
         }
         return ['ok' => true, 'rows' => self::sortRows($out)];
     }

@@ -36,7 +36,7 @@ $amountWords  = amountToWords((float)$p['amount_paid']);
         &nbsp;&middot;&nbsp; Taksit Tutarı: <strong>₺<?= number_format((float)$p['inst_amount'],2,',','.') ?></strong>
     </div>
     <div class="k">Ödeme Tarihi</div>
-    <div class="v"><?= date('d.m.Y', strtotime($p['payment_date'])) ?></div>
+    <div class="v"><?= htmlspecialchars(op_stamp((string) $p['payment_date'], (string) ($p['created_at'] ?? '')), ENT_QUOTES, 'UTF-8') ?></div>
     <div class="k">Ödeme Yöntemi</div>
     <div class="v"><?= htmlspecialchars($methodLabel) ?></div>
     <div class="k">Tahsil Eden</div>

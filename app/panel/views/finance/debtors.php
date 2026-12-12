@@ -72,7 +72,7 @@ $qs = http_build_query(array_filter([
         <table class="table bt-responsive-table">
             <thead><tr>
                 <?php if ($canSms): ?><th style="width:36px"><input type="checkbox" id="debtPickAll" class="debt-pick-all" aria-label="Tümünü seç" value="" style="width:18px;height:18px"></th><?php endif; ?>
-                <th>Öğrenci</th><th>Şube</th><th class="text-right">Anlaşılan</th><th class="text-right">Ödenen</th>
+                <th>Öğrenci</th><th>Şube</th><th class="text-right">Ücret</th><th class="text-right">Ödenen</th>
                 <th class="text-right">Kalan</th><th class="text-right">Geciken</th><th>Gecikme</th><th>Son ödeme</th>
             </tr></thead>
             <tbody>
@@ -82,7 +82,7 @@ $qs = http_build_query(array_filter([
                 <td data-label="Öğrenci"><a class="fw-600" href="<?= $base ?>/panel/ogrenci/<?= (int) $r['student_id'] ?>/finans"><?= $h($r['student_name']) ?></a>
                     <?php if (!empty($r['phone'])): ?><div class="text-sm text-muted"><?= $h(Phone::display($r['phone'])) ?></div><?php endif; ?></td>
                 <td data-label="Şube"><?= $h($r['class_name'] ?? '—') ?></td>
-                <td data-label="Anlaşılan" class="text-right"><?= $h($money($r['agreed'])) ?></td>
+                <td data-label="Ücret" class="text-right"><?= $h($money($r['agreed'])) ?></td>
                 <td data-label="Ödenen" class="text-right"><?= $h($money($r['paid'])) ?></td>
                 <td data-label="Kalan" class="text-right fw-600"><?= $h($money($r['remaining'])) ?></td>
                 <td data-label="Geciken" class="text-right<?= $late ? ' kasa-out fw-600' : '' ?>"><?= $late ? $h($money($r['overdue'])) : '—' ?></td>

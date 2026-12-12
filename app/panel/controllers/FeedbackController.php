@@ -27,6 +27,19 @@ class FeedbackController extends PanelController
         ");
         $stmt->execute([Auth::id(), $type, $pageUrl ?: null, $message]);
 
+        // Sistem Ayarları › E-posta › «Yeni geri bildirimi e-postayla bildir» (v32)
+        if (class_exists('Mailer')) {
+            $u     = Auth::user() ?? [];
+            $types = ['bug' => 'Hata', 'suggestion' => 'Öneri', 'request' => 'İstek'];
+            Mailer::notifyLater(
+                'mail_notify_feedback',
+                'Yeni geri bildirim (' . ($types[$type] ?? $type) . ')',
+                'Gönderen: ' . trim(($u['full_name'] ?? '') . ' (' . ($u['role_name'] ?? '') . ')') . "\n"
+                . 'Sayfa: ' . ($pageUrl !== '' ? $pageUrl : '-') . "\n\n"
+                . mb_substr($message, 0, 3000) . "\n\n"
+                . 'Panelde: Süper Admin › Geri Bildirimler.'
+            );
+        }
         $this->json(['success' => true, 'message' => 'Geri bildirim kaydedildi.']);
     }
 

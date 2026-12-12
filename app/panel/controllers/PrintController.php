@@ -29,6 +29,9 @@ class PrintController extends PanelController
                 $settings[$row['setting_key']] = $row['setting_value'];
             }
         }
+        // Kurum bilgisi Sistem Ayarları › Genel'den (eski adlı kayıtlar dahil, v32)
+        require_once APP_ROOT . '/core/SystemSettings.php';
+        $settings = SystemSettings::withInstitution($settings);
 
         $data = compact('settings', 'base');
 
@@ -336,7 +339,7 @@ class PrintController extends PanelController
 
         // Bireysel ödeme satırları
         $stmtP = $db->prepare("
-            SELECT p.id, p.payment_date, p.amount_paid, p.payment_method,
+            SELECT p.id, p.payment_date, p.created_at, p.amount_paid, p.payment_method,
                    COALESCE(p.receipt_number, p.receipt_no, '—') AS makbuz_no,
                    CONCAT(u.first_name,' ',u.last_name) AS ogrenci_adi,
                    sp.student_number,

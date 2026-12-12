@@ -8,7 +8,7 @@
  */
 $withSignature = $withSignature ?? false;
 $sigLabels     = $sigLabels ?? ['Hazırlayan', 'Onaylayan / Yetkili'];
-$instName      = $settings['institution_name'] ?? 'Bilge Tercih Eğitim';
+$instName      = $settings['institution_name'] ?? (class_exists('SystemSettings') ? SystemSettings::get('institution_name') : 'Bilge Tercih Eğitim Kurumu');
 ?>
 
 <?php if ($withSignature): ?>

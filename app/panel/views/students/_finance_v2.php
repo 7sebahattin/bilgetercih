@@ -2,7 +2,8 @@
 /**
  * Öğrenci kartı → Finans sekmesi (Finans v2, Aşama 5a)
  * Beklenen: $fin (StudentController::fetchFinanceV2), $student, $base
- * Özet şerit · Anlaşılan fiyat (kilitli, özel yetkiyle değişir) · Peşinat + taksit planı (taslak tarayıcıda, Kesinleştir ile kaydedilir)
+ * Özet şerit (Ücret kartı tıklanınca ücret giriş/değiştir/geçmiş penceresi) · Peşinat + taksit planı (taslak tarayıcıda, Kesinleştir ile kaydedilir)
+ * v32: masaüstünde Taksitler ve Ödemeler yan yana (.fin-cols); e-Arşiv aç-kapa öğrenci başlığında (show.php).
  */
 $h        = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $money    = static fn($v): string => FinanceV2::money((float) $v);
@@ -50,9 +51,21 @@ $editorData = [
 <div class="alert alert-warning">Aktif dönem yok. Finans kaydı için önce Dönem Yönetimi'nden bir dönem seçin.</div>
 <?php endif; ?>
 
-<!-- Özet şerit: Anlaşılan · Ödenen · Kalan · Geciken -->
+<!-- Özet şerit: Ücret (tıklanınca ücret penceresi) · Ödenen · Kalan · Geciken -->
+<?php $feeClickable = $contract || ($can['create'] && $fin['termId']); ?>
 <div class="stats-grid stats-grid-4 fin-summary">
-    <div class="stat-card blue"><div class="stat-card-label">Anlaşılan</div><div class="stat-card-value"><?= $money($sum['agreed']) ?></div></div>
+    <?php if ($feeClickable): ?>
+    <button type="button" class="stat-card blue fin-fee-card" data-modal-open="finFeeModal" aria-haspopup="dialog"
+            title="<?= $contract ? 'Ücreti görüntüle / değiştir' : 'Ücret gir' ?>">
+        <div class="stat-card-label">Ücret<?= $fin['termName'] ? ' · ' . $h($fin['termName']) : '' ?></div>
+        <div class="stat-card-value"><?= $contract ? $money($sum['agreed']) : '—' ?></div>
+        <div class="fin-fee-hint"><?= $contract
+            ? (($can['price_edit'] && !$isClosed) ? 'Ücret değiştir · geçmiş ›' : 'Ücret geçmişi ›')
+            : 'Ücret gir ›' ?></div>
+    </button>
+    <?php else: ?>
+    <div class="stat-card blue"><div class="stat-card-label">Ücret</div><div class="stat-card-value"><?= $contract ? $money($sum['agreed']) : '—' ?></div></div>
+    <?php endif; ?>
     <div class="stat-card green"><div class="stat-card-label">Ödenen</div><div class="stat-card-value"><?= $money($sum['paid']) ?></div></div>
     <div class="stat-card amber"><div class="stat-card-label">Kalan</div><div class="stat-card-value"><?= $money($sum['remaining']) ?></div></div>
     <div class="stat-card red"><div class="stat-card-label">Geciken</div><div class="stat-card-value"><?= $money($sum['overdue']) ?></div></div>
@@ -67,7 +80,7 @@ $editorData = [
 <?php if ($isClosed): ?>
 <div class="alert alert-info fin-closed-note">
     <strong>Kayıt kapatıldı</strong>
-    <?php if (!empty($contract['closed_at'])): ?> · <?= $h(date('d.m.Y H:i', strtotime((string) $contract['closed_at']))) ?><?php endif; ?>
+    <?php if (!empty($contract['closed_at'])): ?> · <?= $h(dt_tr((string) $contract['closed_at'])) ?><?php endif; ?>
     <?php if (!empty($contract['close_reason'])): ?> · <?= $h($contract['close_reason']) ?><?php endif; ?>.
     Ödenmemiş satırlar iptal edildi; kayıt yalnızca görüntülenebilir.
 </div>
@@ -80,65 +93,57 @@ $editorData = [
 </div>
 <?php endif; ?>
 
-<!-- ANLAŞILAN FİYAT -->
-<div class="card card-head-color head-navy fin-price-card">
-    <div class="card-header">
-        <h2 class="card-title">Anlaşılan fiyat<?= $fin['termName'] ? ' · ' . $h($fin['termName']) : '' ?></h2>
-        <?php if ($contract): ?>
-            <?php $ea = (int) $contract['earsiv_enabled'] === 1; ?>
-            <?php if ($can['create']): ?>
-            <form method="POST" action="<?= $base ?>/panel/ogrenci/<?= $sid ?>/finans/earsiv" class="fin-earsiv-form">
-                <?= CSRF::field() ?>
-                <input type="hidden" name="enabled" value="<?= $ea ? 0 : 1 ?>">
-                <button type="submit" class="fin-earsiv-btn<?= $ea ? ' on' : '' ?>"
-                        title="<?= $ea ? 'e-Arşiv açık: kapatmak için tıklayın' : 'e-Arşiv kapalı: açmak için tıklayın' ?>"
-                        aria-pressed="<?= $ea ? 'true' : 'false' ?>">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/></svg>
-                    e-Arşiv <?= $ea ? 'açık' : 'kapalı' ?>
-                </button>
-            </form>
-            <?php else: ?>
-            <span class="badge badge-<?= $ea ? 'green' : 'gray' ?> no-dot">e-Arşiv <?= $ea ? 'açık' : 'kapalı' ?></span>
-            <?php endif; ?>
-        <?php endif; ?>
-    </div>
-    <div class="card-body">
+<?php if (!$contract && $can['create'] && $fin['termId']): ?>
+<div class="alert alert-info fin-fee-empty">
+    Bu dönem için henüz ücret girilmemiş. <button type="button" class="btn btn-primary btn-sm" data-modal-open="finFeeModal">Ücret gir</button>
+</div>
+<?php elseif (!$contract): ?>
+<div class="alert alert-info">Bu dönem için henüz ücret girilmemiş.</div>
+<?php endif; ?>
+
+<?php if ($contract && $isFinal && $planSum !== $agreed): ?>
+<div class="alert alert-warning">
+    Taksit toplamı (<?= $money($planSum) ?>) ücrete eşit değil. «Taksitleri düzenle» ile planı <?= $money($agreed) ?> olacak şekilde güncelleyin.
+</div>
+<?php endif; ?>
+
+<?php if ($feeClickable): ?>
+<!-- ÜCRET PENCERESİ: giriş · değiştir · geçmiş -->
+<div id="finFeeModal" class="modal-backdrop">
+    <div class="modal" style="max-width:560px">
+        <div class="modal-header">
+            <h3 class="modal-title">Ücret<?= $fin['termName'] ? ' · ' . $h($fin['termName']) : '' ?></h3>
+            <button type="button" class="modal-close" data-modal-close aria-label="Kapat">×</button>
+        </div>
+        <div class="modal-body">
         <?php if (!$contract): ?>
-            <?php if ($can['create'] && $fin['termId']): ?>
-            <form method="POST" action="<?= $base ?>/panel/ogrenci/<?= $sid ?>/finans/fiyat" class="fin-price-form">
+            <form method="POST" action="<?= $base ?>/panel/ogrenci/<?= $sid ?>/finans/fiyat" class="fin-price-form" data-fin-once>
                 <?= CSRF::field() ?>
-                <label class="form-label" for="finAgreed">Bu dönem için anlaşılan toplam ücret (₺)</label>
+                <label class="form-label" for="finAgreed">Bu dönem için toplam ücret (₺)</label>
                 <div class="fin-price-row">
                     <input type="text" inputmode="numeric" id="finAgreed" name="agreed_amount" class="form-control fin-price-input"
                            placeholder="ör. 85.000" required autocomplete="off">
                     <button type="submit" class="btn btn-primary">Kaydet</button>
                 </div>
-                <p class="form-hint">Kaydedildikten sonra fiyat kilitlenir; değiştirmek özel yetki ve gerekçe ister. Tutarlar tam lira olarak tutulur.</p>
+                <p class="form-hint">Kaydedildikten sonra ücret kilitlenir; değiştirmek özel yetki ve gerekçe ister. Tutarlar tam lira olarak tutulur.</p>
             </form>
-            <?php else: ?>
-            <p class="text-muted" style="margin:0">Bu dönem için henüz anlaşılan fiyat girilmemiş.</p>
-            <?php endif; ?>
         <?php else: ?>
             <div class="fin-price-big"><?= $money($agreed) ?></div>
             <div class="text-xs text-muted">
-                <?= $isClosed ? 'Kayıt kapatıldı' : ($isFinal ? 'Plan kesinleşti' : 'Plan henüz kesinleşmedi') ?>
-                · <?= $h(date('d.m.Y', strtotime((string) $contract['created_at']))) ?> tarihinde girildi
+                <?= $isClosed ? 'Kayıt kapatıldı' : ($isFinal ? 'Plan kesinleşti' : 'Plan henüz kesinleşmedi') ?><?php
+                    $fStamp = $isClosed ? dt_tr((string) ($contract['closed_at'] ?? '')) : ($isFinal ? dt_tr((string) ($contract['finalized_at'] ?? '')) : '');
+                    if ($fStamp !== '') { echo ' ' . $h($fStamp); } ?>
+                · <?= $h(dt_tr((string) $contract['created_at'])) ?> tarihinde girildi
             </div>
-
-            <?php if ($isFinal && $planSum !== $agreed): ?>
-            <div class="alert alert-warning" style="margin:.75rem 0 0">
-                Taksit toplamı (<?= $money($planSum) ?>) anlaşılan fiyata eşit değil. «Taksitleri düzenle» ile planı <?= $money($agreed) ?> olacak şekilde güncelleyin.
-            </div>
-            <?php endif; ?>
 
             <?php if ($can['price_edit'] && !$isClosed): ?>
-            <details class="fin-details">
-                <summary>Fiyatı değiştir</summary>
-                <form method="POST" action="<?= $base ?>/panel/ogrenci/<?= $sid ?>/finans/fiyat" class="fin-change-form">
+            <div class="fin-details fin-fee-section">
+                <h4 class="fin-fee-sub">Ücret değiştir</h4>
+                <form method="POST" action="<?= $base ?>/panel/ogrenci/<?= $sid ?>/finans/fiyat" class="fin-change-form" data-fin-once>
                     <?= CSRF::field() ?>
                     <div class="form-row cols-2">
                         <div class="form-group">
-                            <label class="form-label" for="finNewAmount">Yeni anlaşılan fiyat (₺)</label>
+                            <label class="form-label" for="finNewAmount">Yeni ücret (₺)</label>
                             <input type="text" inputmode="numeric" id="finNewAmount" name="agreed_amount" class="form-control" required autocomplete="off">
                         </div>
                         <div class="form-group">
@@ -146,30 +151,55 @@ $editorData = [
                             <input type="text" id="finReason" name="reason" class="form-control" maxlength="500" required placeholder="ör. kardeş indirimi">
                         </div>
                     </div>
-                    <button type="submit" class="btn btn-secondary btn-sm">Fiyatı değiştir</button>
+                    <button type="submit" class="btn btn-primary btn-sm">Ücreti değiştir</button>
                 </form>
-            </details>
+            </div>
+            <?php elseif (!$isClosed): ?>
+            <p class="text-xs text-muted" style="margin:.75rem 0 0">Ücreti değiştirme yetkiniz yok.</p>
             <?php endif; ?>
 
-            <?php if (count($fin['history']) > 0): ?>
-            <details class="fin-details">
-                <summary>Fiyat geçmişi (<?= count($fin['history']) ?>)</summary>
+            <div class="fin-details fin-fee-section">
+                <h4 class="fin-fee-sub">Ücret geçmişi (<?= count($fin['history']) ?>)</h4>
+                <?php if (count($fin['history']) > 0): ?>
                 <ul class="fin-history">
                     <?php foreach ($fin['history'] as $hrow): ?>
                     <li>
-                        <span class="nowrap"><?= $h(date('d.m.Y H:i', strtotime((string) $hrow['changed_at']))) ?></span>
+                        <span class="nowrap"><?= $h(dt_tr((string) $hrow['changed_at'])) ?></span>
                         · <?= $hrow['old_amount'] !== null ? $money($hrow['old_amount']) . ' → ' : '' ?><strong><?= $money($hrow['new_amount']) ?></strong>
                         · <?= $h(trim(($hrow['first_name'] ?? '') . ' ' . ($hrow['last_name'] ?? '')) ?: '—') ?>
                         <?php if (!empty($hrow['reason'])): ?><span class="text-muted">· <?= $h($hrow['reason']) ?></span><?php endif; ?>
                     </li>
                     <?php endforeach; ?>
                 </ul>
-            </details>
-            <?php endif; ?>
+                <?php else: ?>
+                <p class="text-sm text-muted" style="margin:.4rem 0 0">Kayıt yok.</p>
+                <?php endif; ?>
+            </div>
         <?php endif; ?>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-modal-close>Kapat</button>
+        </div>
     </div>
 </div>
+<script>
+/* Ücret penceresi: çift gönderim koruması; hata sonrası pencere ilk girişte kendiliğinden açılır */
+(function () {
+    document.querySelectorAll('#finFeeModal form[data-fin-once]').forEach(function (f) {
+        f.addEventListener('submit', function (e) {
+            if (f.dataset.sending === '1') { e.preventDefault(); return; }
+            f.dataset.sending = '1';
+            f.querySelectorAll('button[type="submit"]').forEach(function (b) { b.disabled = true; });
+        });
+    });
+    if (location.hash === '#ucret') {
+        window.addEventListener('load', function () { if (window.btModal) window.btModal.open('finFeeModal'); });
+    }
+})();
+</script>
+<?php endif; ?>
 
+<div class="fin-cols">
 <?php if ($contract): ?>
 <!-- PEŞİNAT + TAKSİT PLANI -->
 <div class="card card-head-color head-teal" id="finPlanCard">
@@ -269,3 +299,4 @@ $editorData = [
     Ödeme almak için Süper Admin → Migrasyon Merkezi'nde «Finans v2» kartını yeniden çalıştırın (v26 ödeme tabloları).
 </div>
 <?php endif; ?>
+</div><!-- /.fin-cols -->

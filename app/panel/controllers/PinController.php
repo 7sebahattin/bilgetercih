@@ -134,7 +134,7 @@ class PinController extends PanelController
             $this->redirect('/panel/pin-belirle');
         }
         AuditService::log('PIN_SET', 'auth', 'user', (int) Auth::id());
-        $this->flash('success', 'PIN belirlendi. Bilgisayar 5 dakika boşta kalınca panel bu PIN ile açılacak.');
+        $this->flash('success', 'PIN belirlendi. Bilgisayar ' . (int) (PinLock::clientIdleSeconds() / 60) . ' dakika boşta kalınca panel bu PIN ile açılacak.');
         $this->redirect(PinLock::takeIntended(Auth::user()['dashboard'] ?? '/panel'));
     }
 

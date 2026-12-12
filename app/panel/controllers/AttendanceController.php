@@ -297,6 +297,7 @@ class AttendanceController extends PanelController
                         try {
                             $notifStmt->execute([(int) $g['id'], $title, $body, $actionUrl]);
                             $notifCount++;
+                            if (class_exists('WebPush')) WebPush::queue([(int) $g['id']], $title, $body, $actionUrl);
                         } catch (\Throwable $e) {
                             error_log('AttendanceController::store notification error: ' . $e->getMessage());
                         }
@@ -575,6 +576,7 @@ class AttendanceController extends PanelController
             try {
                 $notifStmt->execute([(int) $g['id'], $title, $body, $actionUrl]);
                 $notifCount++;
+                if (class_exists('WebPush')) WebPush::queue([(int) $g['id']], $title, $body, $actionUrl);
             } catch (\Throwable $e) {
                 error_log('AttendanceController::notifyParent notification error: ' . $e->getMessage());
             }

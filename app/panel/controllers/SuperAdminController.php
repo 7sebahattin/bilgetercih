@@ -498,7 +498,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'phone_format'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -528,6 +528,7 @@ class SuperAdminController extends PanelController
                 'performance_indexes'    => PerfIndexes::apply($db),
                 'finance_v2'             => FinanceV2::apply($db),
                 'uppercase_data'         => $this->applyUppercaseDataMigration($db),
+                'web_push'               => WebPush::applySchema($db),
                 'phone_format'           => $this->applyPhoneFormatMigration($db),
             };
 
@@ -1501,7 +1502,21 @@ class SuperAdminController extends PanelController
             ],
             $this->financeV2Card($db),
             $this->uppercaseDataCard($db),
+            $this->webPushCard($db),
             $this->phoneFormatCard($db),
+        ];
+    }
+
+    /** Anlık bildirim (Web Push) abonelik tablosu kartı (v32, core/WebPush.php). */
+    private function webPushCard(PDO $db): array
+    {
+        $applied = WebPush::tableReady($db);
+        return [
+            'key'         => 'web_push',
+            'title'       => 'Anlık Bildirim (Web Push) Cihaz Tablosu (v32)',
+            'description' => 'push_subscriptions tablosunu oluşturur: kullanıcıların «bu cihazda bildirimlere izin ver» dediği tarayıcılar burada tutulur. Tablo varsa yalnız eksik kolonları ekler, veriye dokunmaz. Sonra Sistem Ayarları › Anlık Bildirim\'den anahtar üretip bildirimleri açın. Tekrar çalıştırılabilir.',
+            'applied'     => $applied,
+            'detail'      => $applied ? 'Cihaz abonelik tablosu hazır.' : 'push_subscriptions tablosu yok; anlık bildirimler çalışmaz.',
         ];
     }
 
@@ -1586,7 +1601,7 @@ class SuperAdminController extends PanelController
         return $msg . '.';
     }
 
-    /** Telefonları «5XXXXXXXXX» biçimine çevirme kartı (core/Phone.php, v33). */
+    /** Telefonları «5XXXXXXXXX» biçimine çevirme kartı (core/Phone.php, v35). */
     private function phoneFormatCard(PDO $db): array
     {
         $applied = false;
@@ -1618,7 +1633,7 @@ class SuperAdminController extends PanelController
         }
         return [
             'key'         => 'phone_format',
-            'title'       => 'Telefonları 5xx xxx xx xx Biçimine Çevir (v33)',
+            'title'       => 'Telefonları 5xx xxx xx xx Biçimine Çevir (v35)',
             'description' => 'Kayıtlı cep telefonlarını baştaki 0 (ya da +90) olmadan 10 rakam olarak saklar: kullanıcı/öğrenci/veli/personel telefonları, bursluluk başvuru ve sonuç kayıtlarındaki öğrenci ve veli telefonları. Kullanıcı adı telefon olan hesaplarda (öğretmenler) kullanıcı adı da 0 olmadan yazılır; aynı adı kullanan başka hesap varsa o hesaba dokunulmaz. Girişte numara hâlâ 0 ile de yazılabilir. Cep numarası olarak okunamayan değerler (sabit hat, eksik numara) değişmez. Çalıştırmadan önce Yedek ekranından ana veritabanı (bursluluk kaydı da çevrilecekse bursluluk veritabanı) yedeğini indirin; son 24 saatte indirilmiş yedek yoksa çalışmaz. Tekrar çalıştırılabilir.',
             'applied'     => $applied,
             'detail'      => $detail,

@@ -59,7 +59,7 @@
                         <td class="fw-600" style="color:var(--success)">₺<?= number_format($p['amount_paid'], 2, ',', '.') ?></td>
                         <td><span class="badge badge-blue no-dot"><?= htmlspecialchars($p['payment_method'] ?? '—') ?></span></td>
                         <td class="text-muted"><?= date('d.m.Y', strtotime($p['due_date'])) ?></td>
-                        <td class="text-muted nowrap"><?= date('d.m.Y', strtotime($p['payment_date'])) ?></td>
+                        <td class="text-muted nowrap"><?= htmlspecialchars(op_stamp((string) $p['payment_date'], (string) ($p['created_at'] ?? '')), ENT_QUOTES, 'UTF-8') ?></td>
                     </tr>
                 <?php endforeach; endif; ?>
                 </tbody>

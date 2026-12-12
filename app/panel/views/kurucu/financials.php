@@ -330,7 +330,7 @@ $fmtTl = static fn(float $v, int $dec = 0): string => '₺' . number_format($v, 
                             <td data-label="Öğrenci" class="text-sm" style="font-weight:600"><?= htmlspecialchars($p['student_name']) ?></td>
                             <td data-label="Tutar" style="font-weight:600;color:#10b981"><?= number_format((float) $p['amount_paid'], 2, ',', '.') ?> ₺</td>
                             <td data-label="Yöntem" class="text-xs text-muted"><?= htmlspecialchars($p['payment_method_label'] ?? '—') ?></td>
-                            <td data-label="Tarih" class="text-xs text-muted nowrap"><?= !empty($p['payment_date']) ? date('d.m.Y', strtotime($p['payment_date'])) : '—' ?></td>
+                            <td data-label="Tarih" class="text-xs text-muted nowrap"><?= !empty($p['payment_date']) ? htmlspecialchars(op_stamp((string) $p['payment_date'], (string) ($p['created_at'] ?? '')), ENT_QUOTES, 'UTF-8') : '—' ?></td>
                         </tr>
                     <?php endforeach; ?>
                     </tbody>
@@ -358,7 +358,7 @@ $fmtTl = static fn(float $v, int $dec = 0): string => '₺' . number_format($v, 
                                 <?php endif; ?>
                             </td>
                             <td data-label="Tutar" style="font-weight:600;color:#ef4444"><?= number_format((float) $e['amount'], 2, ',', '.') ?> ₺</td>
-                            <td data-label="Tarih" class="text-xs text-muted nowrap"><?= !empty($e['expense_date']) ? date('d.m.Y', strtotime($e['expense_date'])) : '—' ?></td>
+                            <td data-label="Tarih" class="text-xs text-muted nowrap"><?= !empty($e['expense_date']) ? htmlspecialchars(op_stamp((string) $e['expense_date'], (string) ($e['created_at'] ?? '')), ENT_QUOTES, 'UTF-8') : '—' ?></td>
                         </tr>
                     <?php endforeach; ?>
                     </tbody>

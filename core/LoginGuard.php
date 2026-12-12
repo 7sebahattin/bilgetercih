@@ -22,6 +22,28 @@ class LoginGuard
     public const CHALLENGE_TTL        = 300;
 
     private const SESSION_CHALLENGE = '_login_challenge';
+
+    /** Sistem Ayarları › Güvenlik (v32); ayar yoksa yukarıdaki sabitler. */
+    public static function windowMinutes(): int
+    {
+        return class_exists('SystemSettings')
+            ? SystemSettings::int('security_login_window_minutes', self::WINDOW_MINUTES)
+            : self::WINDOW_MINUTES;
+    }
+
+    public static function maxIpFails(): int
+    {
+        return class_exists('SystemSettings')
+            ? SystemSettings::int('security_login_max_ip_fails', self::MAX_IP_FAILS)
+            : self::MAX_IP_FAILS;
+    }
+
+    public static function maxIdentifierFails(): int
+    {
+        return class_exists('SystemSettings')
+            ? SystemSettings::int('security_login_max_user_fails', self::MAX_IDENTIFIER_FAILS)
+            : self::MAX_IDENTIFIER_FAILS;
+    }
     private const SESSION_REQUIRED  = '_login_challenge_required';
 
     private static ?bool $tableReady = null;
@@ -104,7 +126,7 @@ class LoginGuard
     public static function challengeRequired(string $ip, ?string $identifier = null): bool
     {
         $mark = (int) ($_SESSION[self::SESSION_REQUIRED] ?? 0);
-        if ($mark > 0 && time() - $mark < self::WINDOW_MINUTES * 60) {
+        if ($mark > 0 && time() - $mark < self::windowMinutes() * 60) {
             return true;
         }
         if (!self::tableReady()) {
@@ -126,8 +148,8 @@ class LoginGuard
         if (!self::tableReady()) {
             return RateLimit::isBlocked($ip);
         }
-        return self::countFails('ip_address', $ip) >= self::MAX_IP_FAILS
-            || ($identifier !== '' && self::countFails('identifier_hash', self::identifierHash($identifier)) >= self::MAX_IDENTIFIER_FAILS);
+        return self::countFails('ip_address', $ip) >= self::maxIpFails()
+            || ($identifier !== '' && self::countFails('identifier_hash', self::identifierHash($identifier)) >= self::maxIdentifierFails());
     }
 
     public static function recordFail(string $ip, string $identifier): void
@@ -218,7 +240,7 @@ class LoginGuard
         if (!self::tableReady()) {
             return RateLimit::remaining($ip);
         }
-        return max(0, self::MAX_IP_FAILS - self::countFails('ip_address', $ip));
+        return max(0, self::maxIpFails() - self::countFails('ip_address', $ip));
     }
 
     /** Engelin kalkmasına kalan saniye (IP veya kullanıcı adı). */
@@ -230,16 +252,16 @@ class LoginGuard
         $wait = 0;
         try {
             $db = Database::getInstance()->getConnection();
-            $checks = [['ip_address', $ip, self::MAX_IP_FAILS]];
+            $checks = [['ip_address', $ip, self::maxIpFails()]];
             if ($identifier !== '') {
-                $checks[] = ['identifier_hash', self::identifierHash($identifier), self::MAX_IDENTIFIER_FAILS];
+                $checks[] = ['identifier_hash', self::identifierHash($identifier), self::maxIdentifierFails()];
             }
             foreach ($checks as [$col, $val, $max]) {
                 // Penceredeki en yeni $max kaydın en eskisi düşünce engel kalkar
                 $st = $db->prepare("
-                    SELECT TIMESTAMPDIFF(SECOND, NOW(), attempted_at + INTERVAL " . self::WINDOW_MINUTES . " MINUTE)
+                    SELECT TIMESTAMPDIFF(SECOND, NOW(), attempted_at + INTERVAL " . self::windowMinutes() . " MINUTE)
                     FROM login_attempts
-                    WHERE {$col} = ? AND attempted_at > (NOW() - INTERVAL " . self::WINDOW_MINUTES . " MINUTE)
+                    WHERE {$col} = ? AND attempted_at > (NOW() - INTERVAL " . self::windowMinutes() . " MINUTE)
                     ORDER BY attempted_at DESC
                     LIMIT 1 OFFSET " . ((int) $max - 1)
                 );
@@ -250,7 +272,7 @@ class LoginGuard
                 }
             }
         } catch (\Throwable $e) {
-            return self::WINDOW_MINUTES * 60;
+            return self::windowMinutes() * 60;
         }
         return max(60, $wait);
     }
@@ -265,7 +287,7 @@ class LoginGuard
         try {
             $st = Database::getInstance()->getConnection()->prepare("
                 SELECT COUNT(*) FROM login_attempts
-                WHERE {$column} = ? AND attempted_at > (NOW() - INTERVAL " . self::WINDOW_MINUTES . " MINUTE)
+                WHERE {$column} = ? AND attempted_at > (NOW() - INTERVAL " . self::windowMinutes() . " MINUTE)
             ");
             $st->execute([$column === 'ip_address' ? mb_substr($value, 0, 64) : $value]);
             return (int) $st->fetchColumn();

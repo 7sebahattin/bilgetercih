@@ -81,13 +81,61 @@ $initials  = strtoupper(mb_substr($student['first_name'], 0, 1) . mb_substr($stu
                 <?php endif; ?>
             </div>
         </div>
-        <div class="d-flex" style="gap:.625rem;align-items:center">
-            <span class="badge badge-<?= $sc ?> no-dot"><?= $sl ?></span>
-            <?php if ($canUpdate): ?>
-            <a href="<?= $base ?>/panel/ogrenci/<?= $student['id'] ?>/duzenle" class="btn btn-sm sp-hero-btn">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                Düzenle
-            </a>
+        <div class="sp-hero-actions">
+            <div class="sp-hero-actions-row">
+                <span class="badge badge-<?= $sc ?> no-dot"><?= $sl ?></span>
+                <?php if ($canUpdate): ?>
+                <a href="<?= $base ?>/panel/ogrenci/<?= $student['id'] ?>/duzenle" class="btn btn-sm sp-hero-btn">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                    Düzenle
+                </a>
+                <?php endif; ?>
+            </div>
+            <?php
+            // v32: e-Arşiv aç-kapa (Finans v2; bu dönemin ücret kaydı varsa, Finans/Sözleşme sekmelerinde)
+            $heroFin = (!empty($financeV2) && isset($fin) && is_array($fin) && !empty($fin['contract'])) ? $fin : null;
+            if ($heroFin):
+                $heroEa  = (int) ($heroFin['contract']['earsiv_enabled'] ?? 0) === 1;
+                $heroCan = !empty($heroFin['can']['create']);
+            ?>
+            <form method="POST" action="<?= $base ?>/panel/ogrenci/<?= (int) $student['id'] ?>/finans/earsiv" class="sp-earsiv-form" id="spEarsivForm">
+                <?= CSRF::field() ?>
+                <input type="hidden" name="enabled" value="0">
+                <label class="bt-switch" title="<?= $heroCan ? 'e-Arşiv listesine alınsın mı?' : 'e-Arşiv durumunu değiştirme yetkiniz yok' ?>">
+                    <input type="checkbox" name="enabled" value="1" id="spEarsiv"<?= $heroEa ? ' checked' : '' ?><?= $heroCan ? '' : ' disabled' ?>>
+                    <span class="bt-switch-track" aria-hidden="true"></span>
+                    <span>e-Arşiv</span>
+                </label>
+            </form>
+            <?php if ($heroCan): ?>
+            <script>
+            /* e-Arşiv aç-kapa: sayfayı yenilemeden kaydeder; hata olursa düğme eski haline döner */
+            (function () {
+                var form = document.getElementById('spEarsivForm');
+                var box  = document.getElementById('spEarsiv');
+                if (!form || !box || !window.fetch) return;
+                box.addEventListener('change', function () {
+                    var want = box.checked;
+                    var label = box.closest('.bt-switch');
+                    label.classList.add('is-busy');
+                    fetch(form.action, {
+                        method: 'POST', body: new FormData(form), credentials: 'same-origin',
+                        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+                    }).then(function (r) { return r.json().catch(function () { return null; }); })
+                      .then(function (j) {
+                        if (!j || !j.success) throw new Error((j && (j.error || j.message)) || 'e-Arşiv kaydedilemedi.');
+                        box.checked = !!j.enabled;
+                        if (window.showToast) window.showToast(j.message || 'Kaydedildi.', 'success');
+                      })
+                      .catch(function (e) {
+                        box.checked = !want;
+                        if (window.showToast) window.showToast(e.message || 'e-Arşiv kaydedilemedi.', 'error');
+                      })
+                      .then(function () { label.classList.remove('is-busy'); });
+                });
+            })();
+            </script>
+            <?php endif; ?>
             <?php endif; ?>
         </div>
     </div>

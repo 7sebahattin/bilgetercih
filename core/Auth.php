@@ -664,7 +664,10 @@ class Auth
     {
         try {
             $token   = bin2hex(random_bytes(32));
-            $expires = date('Y-m-d H:i:s', strtotime('+30 days'));
+            // Sistem Ayarları › Güvenlik › «Beni hatırla» süresi (v32)
+            $days    = class_exists('SystemSettings') ? SystemSettings::int('security_remember_days', 30) : 30;
+            $until   = strtotime('+' . $days . ' days');
+            $expires = date('Y-m-d H:i:s', $until);
 
             $db = Database::getInstance()->getConnection();
             $db->prepare("
@@ -679,7 +682,7 @@ class Auth
             ]);
 
             setcookie('bt_remember', $token, [
-                'expires'  => strtotime('+30 days'),
+                'expires'  => $until,
                 'path'     => '/',
                 'httponly' => true,
                 'samesite' => 'Lax',

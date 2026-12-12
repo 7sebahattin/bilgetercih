@@ -71,6 +71,9 @@ Router::post('/panel/super-admin/rol/{id}/sil',          'AdminController@delete
 // Sistem ayarları
 Router::get( '/panel/super-admin/ayarlar',               'AdminController@settings',               ['auth', 'role:admin']);
 Router::post('/panel/super-admin/ayarlar',               'AdminController@updateSettings',         ['auth', 'role:admin']);
+Router::post('/panel/super-admin/ayarlar/test-eposta',   'AdminController@testMail',               ['auth', 'role:admin']);
+Router::post('/panel/super-admin/ayarlar/push-anahtar',  'AdminController@generatePushKeys',       ['auth', 'role:admin']);
+Router::post('/panel/super-admin/ayarlar/push-test',     'AdminController@testPush',               ['auth', 'role:admin']);
 // Geri bildirimler (tüm kullanıcılar gönderir, Süper Admin yönetir)
 Router::get( '/panel/super-admin/geribildirimler',       'FeedbackController@index',               ['auth', 'role:admin']);
 Router::post('/panel/super-admin/geribildirim/{id}',     'FeedbackController@update',              ['auth', 'role:admin']);

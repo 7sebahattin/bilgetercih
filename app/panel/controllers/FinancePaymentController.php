@@ -359,7 +359,7 @@ class FinancePaymentController extends PanelController
         $termId = TermController::activeTermId();
         $contract = FinanceV2::contractFor($db, $studentId, $termId);
         if (!$contract) {
-            $this->fail($back, 'Önce bu dönem için anlaşılan fiyatı girin.');
+            $this->fail($back, 'Önce bu dönem için ücreti girin.');
         }
         return [$db, $studentId, $student, $contract, $back];
     }

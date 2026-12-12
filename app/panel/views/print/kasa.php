@@ -142,7 +142,7 @@ $methodLabels = ['nakit'=>'Nakit','kart'=>'Kart','havale'=>'Havale/EFT','diger'=
     <?php foreach ($payments as $idx => $p): ?>
     <tr>
         <td class="c sm"><?= $idx + 1 ?></td>
-        <td><?= date('d.m.Y', strtotime($p['payment_date'])) ?></td>
+        <td><?= htmlspecialchars(op_stamp((string) $p['payment_date'], (string) ($p['created_at'] ?? '')), ENT_QUOTES, 'UTF-8') ?></td>
         <td>
             <?= htmlspecialchars($p['ogrenci_adi']) ?>
             <?php if ($p['student_number']): ?>

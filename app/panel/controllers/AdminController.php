@@ -76,156 +76,254 @@ class AdminController extends PanelController
         ]);
     }
 
-    private function managedSettings(): array
-    {
-        return [
-            'attendance_auto_sms' => [
-                'setting_key'   => 'attendance_auto_sms',
-                'setting_value' => '0',
-                'setting_group' => 'yoklama',
-                'label'         => 'Yoklamada Devamsız Veliye Otomatik SMS',
-                'description'   => 'Yoklamada gelmedi olarak işaretlenen öğrencilerin velilerine otomatik SMS gönderir.',
-                'input_type'    => 'checkbox',
-                'is_secret'     => 0,
-            ],
-        ];
-    }
+    // ────────────────────────────────────────────────────────────────
+    // SİSTEM AYARLARI (v32) — katalog core/SystemSettings.php
+    // ────────────────────────────────────────────────────────────────
 
     public function settings(array $params = []): void
     {
         Auth::requireRole('admin');
+        require_once APP_ROOT . '/core/SystemSettings.php';
+        require_once APP_ROOT . '/core/Mailer.php';
+        require_once APP_ROOT . '/core/WebPush.php';
         $db = Database::getInstance()->getConnection();
-        $settings = $db->query(
-            "SELECT * FROM system_settings WHERE is_secret = 0 ORDER BY setting_group, setting_key"
-        )->fetchAll();
+        SystemSettings::forget();
+        SystemSettings::rows($db);
 
-        $managed = $this->managedSettings();
-        $found   = [];
-        $grouped = [];
-
-        foreach ($settings as $s) {
-            $key = (string) ($s['setting_key'] ?? '');
-            if (isset($managed[$key])) {
-                $found[$key] = true;
-                $s['input_type'] = $managed[$key]['input_type'];
-                if (empty($s['label']) || $s['label'] === $key) {
-                    $s['label'] = $managed[$key]['label'];
-                }
-                if (empty($s['description'])) {
-                    $s['description'] = $managed[$key]['description'];
-                }
+        // Değerler (gizliler yalnız «kayıtlı mı» olarak)
+        $values = [];
+        $secretSet = [];
+        foreach (SystemSettings::catalog() as $key => $meta) {
+            $v = SystemSettings::get($key, '');
+            if (!empty($meta['secret'])) {
+                $secretSet[$key] = $v !== '';
+                $v = '';
+            } elseif ($v === '' && ($meta['type'] ?? '') !== 'toggle') {
+                $v = (string) ($meta['default'] ?? '');
+            } elseif ($v === '') {
+                $v = (string) ($meta['default'] ?? '0');
             }
-            $group = (string) ($s['setting_group'] ?? 'general');
-            $grouped[$group][] = $s;
+            $values[$key] = $v;
         }
 
-        foreach ($managed as $key => $meta) {
-            if (empty($found[$key])) {
-                $grouped[$meta['setting_group']][] = $meta;
+        // Saat karşılaştırması (PHP ↔ MySQL)
+        $clock = ['php' => date('d.m.Y H:i:s'), 'db' => '', 'diff' => 0];
+        try {
+            $dbNow = (string) $db->query('SELECT NOW()')->fetchColumn();
+            $clock['db']   = $dbNow !== '' ? date('d.m.Y H:i:s', strtotime($dbNow)) : '';
+            $clock['diff'] = $dbNow !== '' ? (int) round((strtotime($dbNow) - time()) / 60) : 0;
+        } catch (\Throwable $e) {
+        }
+
+        // Başka ekranda yönetilen ayarların özeti
+        $rows = SystemSettings::rows();
+        $sms = [
+            'enabled' => (($rows['sms_enabled']['value'] ?? '0') === '1'),
+            'title'   => (string) ($rows['sms_sender_title']['value'] ?? ''),
+            'user'    => (($rows['sms_api_username']['value'] ?? '') !== ''),
+        ];
+        $burs = [
+            'open'  => (($rows['bursluluk_applications_open']['value'] ?? '0') === '1'),
+            'title' => (string) ($rows['bursluluk_exam_title']['value'] ?? ''),
+            'rooms' => (($rows['bursluluk_rooms_published']['value'] ?? '0') === '1'),
+        ];
+
+        $pushSubs = 0;
+        $mySubs   = 0;
+        if (WebPush::tableReady($db)) {
+            try {
+                $pushSubs = (int) $db->query('SELECT COUNT(*) FROM push_subscriptions')->fetchColumn();
+                $st = $db->prepare('SELECT COUNT(*) FROM push_subscriptions WHERE user_id = ?');
+                $st->execute([Auth::id()]);
+                $mySubs = (int) $st->fetchColumn();
+            } catch (\Throwable $e) {
             }
         }
 
-        $this->view('admin/settings', ['page_title' => 'Sistem Ayarları', 'grouped' => $grouped]);
+        $this->view('admin/settings', [
+            'page_title' => 'Sistem Ayarları',
+            'catalog'    => SystemSettings::catalog(),
+            'groups'     => SystemSettings::GROUPS,
+            'values'     => $values,
+            'secretSet'  => $secretSet,
+            'clock'      => $clock,
+            'sms'        => $sms,
+            'burs'       => $burs,
+            'academicYear' => (string) ($rows['academic_year']['value'] ?? ''),
+            'unknown'    => SystemSettings::unknownRows(),
+            'mail'       => ['configured' => Mailer::configured(), 'missing' => Mailer::missing()],
+            'push'       => [
+                'supported' => WebPush::supported(),
+                'hasKeys'   => WebPush::hasKeys(),
+                'table'     => WebPush::tableReady($db),
+                'active'    => WebPush::active(),
+                'publicKey' => WebPush::hasKeys() ? SystemSettings::get('web_push_public_key', '') : '',
+                'subs'      => $pushSubs,
+                'mySubs'    => $mySubs,
+            ],
+        ]);
     }
 
     public function updateSettings(array $params = []): void
     {
         Auth::requireRole('admin');
         CSRF::verifyOrFail();
+        require_once APP_ROOT . '/core/SystemSettings.php';
         $db = Database::getInstance()->getConnection();
+        SystemSettings::forget();
+        SystemSettings::rows($db);
 
-        $oldSettingsRows = $db->query("SELECT setting_key, setting_value, is_secret FROM system_settings")->fetchAll();
-        $oldMap    = [];
-        $secretMap = [];
-        foreach ($oldSettingsRows as $sr) {
-            $oldMap[$sr['setting_key']]    = (string) ($sr['setting_value'] ?? '');
-            $secretMap[$sr['setting_key']] = !empty($sr['is_secret']);
+        [$clean, $errors] = SystemSettings::validate($_POST);
+        if (!empty($errors)) {
+            $this->flash('error', 'Ayarlar kaydedilmedi: ' . implode(' ', $errors));
+            $this->redirect('/panel/super-admin/ayarlar');
+            return;
         }
 
         try {
-            $tableCols = $db->query("SHOW COLUMNS FROM system_settings")->fetchAll(\PDO::FETCH_COLUMN);
-            if (!is_array($tableCols)) {
-                $tableCols = ['setting_key', 'setting_value', 'setting_group', 'label'];
-            }
+            [$old, $new] = SystemSettings::save($db, $clean, Auth::id());
         } catch (\Throwable $e) {
-            $tableCols = ['setting_key', 'setting_value', 'setting_group', 'label'];
+            $this->flash('error', 'Ayarlar kaydedilemedi. ' . $this->errorDetail($e, 'settings_save'));
+            $this->redirect('/panel/super-admin/ayarlar');
+            return;
         }
-        $hasUpdatedBy = in_array('updated_by', $tableCols, true);
 
-        $managed    = $this->managedSettings();
-        $oldChanged = [];
-        $newChanged = [];
+        if (class_exists('AuditService') && !empty($new)) {
+            AuditService::log('SETTINGS_UPDATE', 'settings', 'system_settings', null, $old, $new);
+        }
+        $this->flash('success', empty($new) ? 'Değişiklik yoktu.' : 'Ayarlar kaydedildi (' . count($new) . ' alan).');
+        $this->redirect('/panel/super-admin/ayarlar');
+    }
 
-        foreach ($_POST as $key => $value) {
-            if (str_starts_with((string) $key, '_')) continue;
+    /** POST /panel/super-admin/ayarlar/test-eposta — kayıtlı SMTP ile deneme e-postası (JSON). */
+    public function testMail(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+        require_once APP_ROOT . '/core/Mailer.php';
 
-            $isManaged = isset($managed[$key]);
-            $exists    = array_key_exists($key, $oldMap);
-            if (!$exists && !$isManaged) {
-                continue;
-            }
+        $last = (int) ($_SESSION['_settings_test_mail_at'] ?? 0);
+        if (time() - $last < 15) {
+            $this->jsonError('Lütfen birkaç saniye sonra tekrar deneyin.', 429);
+            return;
+        }
+        $_SESSION['_settings_test_mail_at'] = time();
 
-            $val = trim((string) $value);
-            if ($key === 'attendance_auto_sms') {
-                $val = in_array(strtolower($val), ['1', 'on', 'true'], true) ? '1' : '0';
-            }
+        $to = trim((string) ($_POST['to'] ?? ''));
+        if ($to === '') {
+            $to = SystemSettings::get('contact_email', '');
+        }
+        $inst = SystemSettings::get('institution_name');
+        $r = Mailer::send(
+            $to,
+            $inst . ' — deneme e-postası',
+            "Bu bir deneme e-postasıdır.\n\n{$inst} paneli e-posta ayarları çalışıyor.\nGönderim zamanı: " . date('d.m.Y H:i') . "\n"
+        );
+        if (class_exists('AuditService')) {
+            AuditService::log('SETTINGS_TEST_MAIL', 'settings', 'system_settings', null, null, ['ok' => $r['ok'] ? 1 : 0]);
+        }
+        if ($r['ok']) {
+            $this->jsonSuccess("Deneme e-postası gönderildi: {$to}");
+            return;
+        }
+        $this->jsonError($r['error'], 422);
+    }
 
-            if ($isManaged) {
-                $meta = $managed[$key];
-                $row  = [
-                    'setting_key'   => $key,
-                    'setting_value' => $val,
-                    'setting_group' => $meta['setting_group'],
-                    'label'         => $meta['label'],
-                    'description'   => $meta['description'],
-                    'input_type'    => $meta['input_type'],
-                    'is_secret'     => $meta['is_secret'],
-                    'updated_by'    => Auth::id(),
-                ];
+    /** POST /panel/super-admin/ayarlar/push-anahtar — VAPID anahtar çifti üretir. */
+    public function generatePushKeys(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+        require_once APP_ROOT . '/core/WebPush.php';
+        $db = Database::getInstance()->getConnection();
 
-                $insertCols = [];
-                $insertVals = [];
-                foreach ($row as $col => $colVal) {
-                    if (in_array($col, $tableCols, true)) {
-                        $insertCols[] = "`{$col}`";
-                        $insertVals[] = $colVal;
+        if (!WebPush::supported()) {
+            $this->flash('error', 'Sunucuda OpenSSL / cURL eksik; anlık bildirim kullanılamaz.');
+            $this->redirect('/panel/super-admin/ayarlar#push');
+            return;
+        }
+        $hadKeys = WebPush::hasKeys();
+        if ($hadKeys && empty($_POST['confirm_replace'])) {
+            $this->flash('error', 'Anahtar zaten var. Yenilemek için onay kutusunu işaretleyin.');
+            $this->redirect('/panel/super-admin/ayarlar#push');
+            return;
+        }
+        try {
+            $k = WebPush::generateKeys();
+            $cat = SystemSettings::catalog();
+            SystemSettings::writeRow($db, 'web_push_public_key', $k['public'], $cat['web_push_public_key'], null, Auth::id());
+            SystemSettings::writeRow($db, 'web_push_private_key', $k['private'], $cat['web_push_private_key'], null, Auth::id());
+            foreach (['web_push_public_key', 'web_push_private_key'] as $kk) {
+                foreach (SystemSettings::linkedRows($kk) as $rk) {
+                    if ($rk !== $kk) {
+                        $db->prepare('UPDATE system_settings SET setting_value = ? WHERE setting_key = ?')
+                           ->execute([$kk === 'web_push_public_key' ? $k['public'] : $k['private'], $rk]);
                     }
                 }
-                $placeholders = implode(', ', array_fill(0, count($insertCols), '?'));
-                $updateParts  = ['setting_value = VALUES(setting_value)'];
-                if ($hasUpdatedBy) {
-                    $updateParts[] = 'updated_by = VALUES(updated_by)';
-                }
-                $sql = 'INSERT INTO system_settings (' . implode(', ', $insertCols) . ") VALUES ({$placeholders}) ON DUPLICATE KEY UPDATE " . implode(', ', $updateParts);
-                $db->prepare($sql)->execute($insertVals);
+            }
+            $removed = 0;
+            if ($hadKeys && WebPush::tableReady($db)) {
+                // eski anahtarla yapılmış abonelikler artık çalışmaz
+                $removed = (int) $db->exec('DELETE FROM push_subscriptions');
+            }
+            SystemSettings::forget();
+        } catch (\Throwable $e) {
+            $this->flash('error', 'Anahtar üretilemedi. ' . $this->errorDetail($e, 'push_keys'));
+            $this->redirect('/panel/super-admin/ayarlar#push');
+            return;
+        }
+        if (class_exists('AuditService')) {
+            AuditService::log('SETTINGS_PUSH_KEYS', 'settings', 'system_settings', null, null, [
+                'replaced' => $hadKeys ? 1 : 0, 'removed_subscriptions' => $removed,
+            ]);
+        }
+        $this->flash('success', $hadKeys
+            ? "Yeni anahtar üretildi; eski {$removed} cihaz aboneliği silindi, kullanıcıların bildirime yeniden izin vermesi gerekir."
+            : 'Anahtar üretildi. Şimdi «Anlık bildirimleri aç» kutusunu işaretleyip kaydedin.');
+        $this->redirect('/panel/super-admin/ayarlar#push');
+    }
+
+    /** POST /panel/super-admin/ayarlar/push-test — bu kullanıcının cihazlarına deneme bildirimi (JSON). */
+    public function testPush(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+        require_once APP_ROOT . '/core/WebPush.php';
+        $db = Database::getInstance()->getConnection();
+
+        if (!WebPush::hasKeys() || !WebPush::supported() || !WebPush::tableReady($db)) {
+            $this->jsonError('Anlık bildirim hazır değil (anahtar ya da abonelik tablosu eksik).', 422);
+            return;
+        }
+        $st = $db->prepare('SELECT id, endpoint, p256dh_key, auth_key FROM push_subscriptions WHERE user_id = ?');
+        $st->execute([Auth::id()]);
+        $subs = $st->fetchAll(\PDO::FETCH_ASSOC);
+        if (!$subs) {
+            $this->jsonError('Bu hesapla izin verilmiş cihaz yok. Önce «Bu cihazda bildirimlere izin ver» düğmesine basın.', 422);
+            return;
+        }
+        $ok = 0;
+        $last = '';
+        foreach ($subs as $sub) {
+            $r = WebPush::send($sub, [
+                'title' => SystemSettings::get('institution_name'),
+                'body'  => 'Deneme bildirimi — anlık bildirimler çalışıyor.',
+                'url'   => (defined('APP_BASE') ? APP_BASE : '') . '/panel/bildirimler',
+            ]);
+            if ($r['ok']) {
+                $ok++;
             } else {
-                if ($hasUpdatedBy) {
-                    $db->prepare("UPDATE system_settings SET setting_value = ?, updated_by = ? WHERE setting_key = ?")
-                       ->execute([$val, Auth::id(), $key]);
-                } else {
-                    $db->prepare("UPDATE system_settings SET setting_value = ? WHERE setting_key = ?")
-                       ->execute([$val, $key]);
-                }
-            }
-
-            $prevVal = $exists ? $oldMap[$key] : null;
-            if ($prevVal !== $val) {
-                if (!empty($secretMap[$key])) {
-                    $oldChanged[$key] = '***';
-                    $newChanged[$key] = '***';
-                } else {
-                    $oldChanged[$key] = $prevVal;
-                    $newChanged[$key] = $val;
+                $last = $r['error'];
+                if (!empty($r['gone'])) {
+                    $db->prepare('DELETE FROM push_subscriptions WHERE id = ?')->execute([(int) $sub['id']]);
                 }
             }
         }
-
-        if (class_exists('AuditService') && !empty($newChanged)) {
-            AuditService::log('SETTINGS_UPDATE', 'settings', 'system_settings', null, $oldChanged, $newChanged);
+        if ($ok > 0) {
+            $this->jsonSuccess("Deneme bildirimi {$ok} cihaza gönderildi.");
+            return;
         }
-
-        $this->flash('success', 'Ayarlar kaydedildi.');
-        $this->redirect('/panel/super-admin/ayarlar');
+        $this->jsonError('Bildirim gönderilemedi. ' . $last, 422);
     }
 
     public function createUser(array $p = []): void

@@ -20,6 +20,21 @@ class PinLock
 {
     public const CLIENT_IDLE_SECONDS = 300;
     public const SERVER_IDLE_SECONDS = 360;
+
+    /** Sistem Ayarları › Güvenlik › PIN kilidi süresi (v32, dakika); yoksa sabit. */
+    public static function clientIdleSeconds(): int
+    {
+        if (!class_exists('SystemSettings')) {
+            return self::CLIENT_IDLE_SECONDS;
+        }
+        return SystemSettings::int('security_pin_idle_minutes', (int) (self::CLIENT_IDLE_SECONDS / 60)) * 60;
+    }
+
+    /** Sunucu kilidi istemciden 1 dk sonra düşer (sekme kapalı/uyuyorsa). */
+    public static function serverIdleSeconds(): int
+    {
+        return self::clientIdleSeconds() + (self::SERVER_IDLE_SECONDS - self::CLIENT_IDLE_SECONDS);
+    }
     public const MAX_FAILS           = 5;
 
     private const KEY = 'bt_pin';
@@ -176,7 +191,7 @@ class PinLock
         if (!empty($st['locked'])) {
             return true;
         }
-        if (time() - (int) ($st['last'] ?? 0) > self::SERVER_IDLE_SECONDS) {
+        if (time() - (int) ($st['last'] ?? 0) > self::serverIdleSeconds()) {
             $_SESSION[self::KEY]['locked'] = true;
             return true;
         }

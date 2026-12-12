@@ -1,6 +1,6 @@
 <?php
 /**
- * Telefon numarası kuralı (v33, kullanıcı kararı)
+ * Telefon numarası kuralı (v35, kullanıcı kararı)
  * ─────────────────────────────────────────────────────────────
  * Sistemdeki tüm telefonlar baştaki 0 OLMADAN girilir, saklanır ve listelenir:
  *   Saklama : 5321234567      (10 rakam, 5 ile başlar)
@@ -32,7 +32,7 @@ final class Phone
     public const ARRAY_KEYS = ['phone', 'veli_phone'];
 
     /** Kural dışı yollar (giriş, şifre/PIN; telefon alanı taşımaz ama emniyet için) */
-    public const SKIP_PATHS = ['#^/panel/(giris|cikis|kilit)#'];
+    public const SKIP_PATHS = ['#^/panel/(giris|cikis|kilit)#', '#^/panel/super-admin/ayarlar#'];
 
     /** Normalleştirilir ama geçersiz değer reddedilmez: bu ekranlar kendi satır/alan hatasını gösterir. */
     public const NO_REJECT_PATHS = [
@@ -296,8 +296,13 @@ final class Phone
             foreach ($rows as $r) {
                 $new = self::migratedValue((string) $r['v']);
                 if ($new !== null) {
-                    $upd->execute([$new, (int) $r['id']]);
-                    $n++;
+                    try {
+                        $upd->execute([$new, (int) $r['id']]);
+                        $n++;
+                    } catch (\PDOException $e) {
+                        // Benzersiz index çakışması vb.: o satır eski hâliyle kalır.
+                        $out['invalid']++;
+                    }
                 } elseif (self::normalize((string) $r['v']) === null) {
                     $out['invalid']++;
                 }

@@ -1461,7 +1461,7 @@ $runSection(13, 'Bursluluk Kurum İçi Öğrenci Atama', function (): array {
         $errors[] = 'parseRows 5 hata ve 1 boş satır bildirmeli, bildirilen: ' . count($p['errors']) . ' hata / ' . $p['skipped'] . ' boş. ' . json_encode($p['errors'], JSON_UNESCAPED_UNICODE);
     }
     if (($p['records'][1]['veli_telefon'] ?? '') !== '5320000004') {
-        $errors[] = 'Telefon 0 olmadan 10 rakam (5320000004) saklanmalı (v33).';
+        $errors[] = 'Telefon 0 olmadan 10 rakam (5320000004) saklanmalı (v35).';
     }
     $none = BurslulukInternal::parseRows([['Foo', 'Bar'], ['1', '2']]);
     if (!empty($none['records']) || empty($none['errors'])) {
@@ -2707,7 +2707,7 @@ $runSection(19, 'Finans v2 — Tanımlar & Öğrenci Kartında Taksit Planı (v2
         $errors[] = 'Öğrenci kartı Finans v2 ve Sözleşme sekmelerini göstermeli.';
     }
     $fv = $read('app/panel/views/students/_finance_v2.php');
-    foreach (['Anlaşılan', 'Ödenen', 'Kalan', 'Geciken', 'Taksitlendir', 'Tekrar hesapla', 'Kesinleştir', 'Taksitleri düzenle', 'e-Arşiv'] as $needle) {
+    foreach (['Ücret', 'Ödenen', 'Kalan', 'Geciken', 'Taksitlendir', 'Tekrar hesapla', 'Kesinleştir', 'Taksitleri düzenle', 'e-Arşiv'] as $needle) {
         if (!str_contains($fv, $needle)) {
             $errors[] = "Finans sekmesinde eksik: {$needle}";
         }
@@ -3414,9 +3414,289 @@ $runSection(24, 'Çekirdek Sınıf Yükleme, İade ve Gün Sonu Düzeltmeleri (v
 });
 
 // =========================================================================
-// 25. Telefon biçimi: 0 olmadan 10 rakam, «5xx xxx xx xx» (v33)
+// 25. Öğrenci kartı finans düzeni (v32)
 // =========================================================================
-$runSection(25, 'Telefon Biçimi 5xx xxx xx xx (v33)', function (): array {
+$runSection(25, 'Öğrenci Kartı Finans Düzeni, Makbuz Paylaşımı & Belirgin Kapat Düğmesi (v33)', function (): array {
+    $errors = [];
+    $fv   = (string) @file_get_contents(APP_ROOT . '/app/panel/views/students/_finance_v2.php');
+    $fp   = (string) @file_get_contents(APP_ROOT . '/app/panel/views/students/_finance_payments.php');
+    $show = (string) @file_get_contents(APP_ROOT . '/app/panel/views/students/show.php');
+    $js   = (string) @file_get_contents(APP_ROOT . '/assets/panel/js/finance-payments.js');
+    $css  = (string) @file_get_contents(APP_ROOT . '/assets/panel/css/panel.css');
+    $cc   = (string) @file_get_contents(APP_ROOT . '/app/panel/controllers/FinanceCardController.php');
+
+    // Ücret kartı pencere açar; ayrı «Anlaşılan fiyat» kartı yok
+    if (!str_contains($fv, 'data-modal-open="finFeeModal"') || !str_contains($fv, 'id="finFeeModal"')) {
+        $errors[] = 'Özet şeritteki Ücret kartı tıklanınca ücret penceresini (finFeeModal) açmalı.';
+    }
+    foreach (['Ücret değiştir', 'Ücret geçmişi', '/finans/fiyat'] as $n) {
+        if (!str_contains($fv, $n)) {
+            $errors[] = "Ücret penceresinde eksik: {$n}";
+        }
+    }
+    if (str_contains($fv, 'fin-price-card') || str_contains($fv, 'Anlaşılan fiyat')) {
+        $errors[] = 'Ayrı «Anlaşılan fiyat · dönem» kartı kaldırılmalı.';
+    }
+    if (!str_contains($fv, '$can[\'price_edit\']')) {
+        $errors[] = 'Ücret değiştirme yine finance_price_edit yetkisine bağlı olmalı.';
+    }
+    // Taksitler + Ödemeler yan yana
+    if (!str_contains($fv, '<div class="fin-cols">') || !preg_match('/@media \(min-width: 1200px\) \{\s*\.fin-cols \{ display: grid;/', $css)) {
+        $errors[] = 'Masaüstünde Taksitler ve Ödemeler .fin-cols ızgarasında yan yana olmalı.';
+    }
+    // e-Arşiv aç-kapa başlıkta, Düzenle'nin altında
+    $pe = strpos($show, 'Düzenle');
+    $ps = strpos($show, 'class="bt-switch"');
+    if ($ps === false || $pe === false || $ps < $pe || !str_contains($show, '/finans/earsiv')) {
+        $errors[] = 'e-Arşiv aç-kapa düğmesi öğrenci başlığında Düzenle düğmesinin altında olmalı.';
+    }
+    if (str_contains($fv, 'fin-earsiv-btn')) {
+        $errors[] = 'Eski «e-Arşiv açık/kapalı» düğmesi kaldırılmalı.';
+    }
+    if (!str_contains($cc, "jsonSuccess(\$msg, ['enabled' => \$new])")) {
+        $errors[] = 'e-Arşiv uç noktası sayfa yenilemeden çalışmak için JSON yanıt vermeli.';
+    }
+    // Makbuz: 80 mm yok, «Makbuz yazdır»
+    if (str_contains($fp, 'bicim=80') || str_contains($fp, '80mm') || str_contains($fp, '80 mm yazdır')) {
+        $errors[] = 'Ödemelerde 80 mm makbuz seçeneği kaldırılmalı.';
+    }
+    if (substr_count($fp, 'Makbuz yazdır') < 2 || str_contains($fp, '>A5<') || str_contains($fp, 'A5 yazdır')) {
+        $errors[] = 'A5 makbuz düğmesinin adı «Makbuz yazdır» olmalı.';
+    }
+    // WhatsApp penceresi: yalnız Paylaş · Resmi kopyala · Kapat
+    foreach (['data-share-send', 'data-share-copy'] as $n) {
+        if (!str_contains($fp, $n)) {
+            $errors[] = "Paylaşım penceresinde eksik düğme: {$n}";
+        }
+    }
+    foreach (['data-share-native', 'data-share-download', 'data-share-web', 'data-share-wa'] as $n) {
+        if (str_contains($fp, $n . ' ') || str_contains($fp, $n . '>')) {
+            $errors[] = "Paylaşım penceresinde kaldırılması gereken düğme var: {$n}";
+        }
+    }
+    if (!str_contains($js, "toDataURL('image/png')") || str_contains($js, 'data-share-img]\').src = url')) {
+        $errors[] = 'Makbuz önizlemesi data: adresiyle gösterilmeli (CSP blob: resimlere izin vermiyor).';
+    }
+    if (!str_contains($js, 'https://web.whatsapp.com/send?') || !str_contains($js, 'navigator.share({ files: [current.file]')
+        || !str_contains($js, 'navigator.clipboard.write')) {
+        $errors[] = 'Paylaş: telefonda paylaş menüsü, bilgisayarda pano + WhatsApp Web akışı olmalı.';
+    }
+    // Kapat (×) düğmesi her pencerede belirgin
+    if (!preg_match('/\.modal-close \{[^}]*background: #dc2626;[^}]*color: #fff;[^}]*width: 36px;/s', $css)
+        || !str_contains($css, '[data-theme="dark"] .modal-close')) {
+        $errors[] = 'Pencerelerin kapat (×) düğmesi kırmızı zeminli, beyaz ve en az 36px olmalı (açık/koyu tema).';
+    }
+    // Kurum adı Sistem Ayarları › Genel'den (anahtar adı farklı olsa da etiketten bulunur)
+    if (extension_loaded('pdo_sqlite')) {
+        $db = new \PDO('sqlite::memory:');
+        $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        $db->setAttribute(\PDO::ATTR_DEFAULT_FETCH_MODE, \PDO::FETCH_ASSOC);
+        $db->exec("CREATE TABLE system_settings (setting_key TEXT, setting_value TEXT, label TEXT, is_secret INT)");
+        $db->exec("INSERT INTO system_settings VALUES ('kurum_ismi_x', 'Bilge Tercih Eğitim Kurumu', 'Kurum Adı', 0), ('kurum_tel_x', '0242 000 00 00', 'Kurum Telefonu', 0)");
+        $inst = FinancePayments::institution($db);
+        if ($inst['name'] !== 'Bilge Tercih Eğitim Kurumu' || $inst['phone'] !== '0242 000 00 00') {
+            $errors[] = 'Makbuzdaki kurum adı/telefonu Sistem Ayarları › Genel etiketinden okunmalı: ' . $inst['name'];
+        }
+        $db->exec("INSERT INTO system_settings VALUES ('institution_name', 'Anahtarlı Ad', '', 0)");
+        if (FinancePayments::institution($db)['name'] !== 'Anahtarlı Ad') {
+            $errors[] = 'institution_name anahtarı varsa önce o kullanılmalı.';
+        }
+    }
+    $fb = (string) @file_get_contents(APP_ROOT . '/core/FinancePayments.php');
+    if (str_contains($fb, "'Bilge Tercih Eğitim'")) {
+        $errors[] = 'Kurum adı varsayılanı «Bilge Tercih Eğitim Kurumu» olmalı.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Ücret penceresi, yan yana kartlar, e-Arşiv aç-kapa, makbuz yazdır, WhatsApp paylaşımı, kurum adı, kırmızı kapat düğmesi'];
+});
+
+$runSection(26, 'İşlem Tarih + Saati «12.12.2026 17:28» (v33)', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/core/helpers.php';
+    if (!function_exists('dt_tr') || !function_exists('op_stamp')) {
+        return ['errors' => ['core/helpers.php içinde dt_tr() / op_stamp() yok.'], 'note' => ''];
+    }
+    $cases = [
+        [dt_tr('2026-12-12 17:28:41'), '12.12.2026 17:28'],
+        [dt_tr(''), ''],
+        [dt_tr('0000-00-00 00:00:00'), ''],
+        [op_stamp('2026-12-12', '2026-12-12 17:28:05'), '12.12.2026 17:28'],
+        [op_stamp('2026-12-10', '2026-12-12 17:28:05'), '10.12.2026 (kayıt 12.12.2026 17:28)'],
+        [op_stamp('2026-12-12', ''), '12.12.2026'],
+        [op_stamp('', '2026-12-12 09:05:00'), '12.12.2026 09:05'],
+        [op_stamp('2026-12-12 08:15:00', '2026-12-12 17:28:00'), '12.12.2026 08:15'],
+    ];
+    foreach ($cases as $i => [$got, $want]) {
+        if ($got !== $want) {
+            $errors[] = "Biçim #{$i}: «{$got}» yerine «{$want}» bekleniyordu.";
+        }
+    }
+    $need = [
+        'app/panel/views/students/_finance_payments.php' => "op_stamp(\$l['date'], \$l['created'])",
+        'app/panel/views/finance/cash.php'               => "op_stamp((string) \$m['movement_date'], (string) \$m['created_at'])",
+        'app/panel/views/finance/collections.php'        => 'op_stamp(',
+        'app/panel/views/finance/statement.php'          => 'op_stamp(',
+        'app/panel/views/finance/receipt_v2.php'         => "\$r['stamp']",
+        'app/panel/controllers/FinanceCashController.php' => 'op_stamp(',
+        'assets/panel/js/finance-payments.js'            => 'r.stamp',
+        'panel/index.php'                                => 'SET time_zone',
+        'scripts/finance_reminders_cron.php'             => 'SET time_zone',
+    ];
+    foreach ($need as $f => $n) {
+        if (!str_contains((string) @file_get_contents(APP_ROOT . '/' . $f), $n)) {
+            $errors[] = "{$f}: işlem saati gösterimi eksik ({$n}).";
+        }
+    }
+    $fp = (string) @file_get_contents(APP_ROOT . '/core/FinancePayments.php');
+    if (!str_contains($fp, "'stamp'") || !str_contains($fp, "'voided'")) {
+        $errors[] = 'FinancePayments: makbuz «stamp» ve ödeme listesi «voided» alanları eksik.';
+    }
+    // Vade tarihleri yalnız tarih kalır
+    $fv = (string) @file_get_contents(APP_ROOT . '/app/panel/views/students/_finance_v2.php');
+    if (!str_contains($fv, "date('d.m.Y', strtotime((string) \$r['due_date']))")) {
+        $errors[] = 'Taksit vadesi yalnız tarih (gg.aa.yyyy) gösterilmeli.';
+    }
+    return ['errors' => $errors, 'note' => count($cases) . ' biçim örneği, ' . count($need) . ' ekran denetlendi'];
+});
+
+$runSection(27, 'Sistem Ayarları: çalışan alanlar, e-posta & anlık bildirim (v34)', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/core/SystemSettings.php';
+    require_once APP_ROOT . '/core/Mailer.php';
+    require_once APP_ROOT . '/core/WebPush.php';
+    $row = static fn(string $v, string $label = '', string $group = '', bool $secret = false): array
+        => ['value' => $v, 'label' => $label, 'group' => $group, 'secret' => $secret];
+
+    // 1) Eski adlı / etiketli kayıtlar aynı ayara bağlanır; boşsa varsayılan
+    SystemSettings::forget([
+        'site_name'     => $row('Eski Ad Kurumu'),
+        'kurum_tel_x'   => $row('0242 111 22 33', 'Kurum Telefonu', 'genel'),
+        'sms_api_key'   => $row('gizli', 'SMS API', 'sms', true),
+        'para_birimi'   => $row('TRY', 'Para Birimi', 'finans'),
+        'eski_alan'     => $row('x', 'Eski Alan', 'genel'),
+    ]);
+    if (SystemSettings::get('institution_name') !== 'Eski Ad Kurumu') $errors[] = 'Takma ad (site_name) kurum adına bağlanmalı.';
+    if (SystemSettings::get('institution_phone') !== '0242 111 22 33') $errors[] = 'Etiketi «Kurum Telefonu» olan kayıt telefona bağlanmalı.';
+    $unknown = SystemSettings::unknownRows();
+    if (!isset($unknown['eski_alan']) || isset($unknown['sms_api_key']) || isset($unknown['para_birimi']) || isset($unknown['site_name'])) {
+        $errors[] = 'Tanınmayan kayıt listesi: SMS/para birimi/bağlı kayıtlar hariç, yalnız gerçekten kullanılmayanlar olmalı.';
+    }
+    SystemSettings::forget([]);
+    if (SystemSettings::get('institution_name') !== 'Bilge Tercih Eğitim Kurumu') $errors[] = 'Kurum adı varsayılanı «Bilge Tercih Eğitim Kurumu» olmalı.';
+    if (SystemSettings::timezone() !== 'Europe/Istanbul') $errors[] = 'Saat dilimi varsayılanı Europe/Istanbul olmalı.';
+    if (LoginGuard::windowMinutes() !== LoginGuard::WINDOW_MINUTES || LoginGuard::maxIpFails() !== LoginGuard::MAX_IP_FAILS
+        || LoginGuard::maxIdentifierFails() !== LoginGuard::MAX_IDENTIFIER_FAILS) {
+        $errors[] = 'Ayar yokken giriş sınırları eski sabitlerle aynı kalmalı.';
+    }
+    if (PinLock::clientIdleSeconds() !== PinLock::CLIENT_IDLE_SECONDS || PinLock::serverIdleSeconds() !== PinLock::SERVER_IDLE_SECONDS) {
+        $errors[] = 'Ayar yokken PIN kilidi süreleri eski sabitlerle aynı kalmalı.';
+    }
+    SystemSettings::forget(['security_pin_idle_minutes' => $row('10'), 'security_login_max_ip_fails' => $row('999')]);
+    if (PinLock::clientIdleSeconds() !== 600 || PinLock::serverIdleSeconds() !== 660) $errors[] = 'PIN kilidi süresi ayardan okunmalı (10 dk → 600/660 sn).';
+    if (LoginGuard::maxIpFails() !== LoginGuard::MAX_IP_FAILS) $errors[] = 'Sınır dışı ayar değeri yok sayılmalı.';
+
+    // 2) Doğrulama
+    SystemSettings::forget([]);
+    [$clean, $errs] = SystemSettings::validate([
+        'institution_name' => '', 'institution_email' => 'bozuk', 'smtp_port' => '70000',
+        'timezone' => 'Mars/Olympus', 'smtp_secure' => 'xyz', 'smtp_pass' => '',
+    ]);
+    if (count($errs) < 5) $errors[] = 'Boş kurum adı, bozuk e-posta, port sınırı, saat dilimi ve seçim hataları yakalanmalı.';
+    [$clean] = SystemSettings::validate(['institution_name' => 'Kurum', 'smtp_pass' => '', 'timezone' => 'Europe/Istanbul']);
+    if (array_key_exists('smtp_pass', $clean)) $errors[] = 'Boş gönderilen SMTP şifresi eski değeri silmemeli.';
+    if (($clean['mail_notify_feedback'] ?? null) !== '0') $errors[] = 'İşaretsiz açma/kapama «0» kaydedilmeli.';
+    if (array_key_exists('web_push_private_key', $clean)) $errors[] = 'Gizli push anahtarı formdan alınmamalı.';
+
+    // 3) E-posta başlık enjeksiyonu
+    if (str_contains(Mailer::oneLine("a\r\nBcc: x@y.z"), "\n") || str_contains(Mailer::encodeHeader("Konu\r\nBcc: x@y.z"), "\n")) {
+        $errors[] = 'E-posta başlıkları satır sonu içermemeli.';
+    }
+    $msg = Mailer::buildMessage('a@b.co', 'Kurum', 'c@d.co', 'Deneme ğüş', "Merhaba\n.nokta");
+    if (!str_contains($msg, 'Content-Type: text/plain; charset=UTF-8') || !str_contains($msg, 'To: <c@d.co>')) {
+        $errors[] = 'E-posta iletisi UTF-8 düz metin olmalı.';
+    }
+
+    // 4) Web Push: VAPID imzası ve şifreleme gidiş-dönüş
+    if (WebPush::supported()) {
+        $k = WebPush::generateKeys();
+        SystemSettings::forget([
+            'web_push_public_key'  => $row($k['public']),
+            'web_push_private_key' => $row($k['private'], '', 'push', true),
+            'contact_email'        => $row('a@b.co'),
+        ]);
+        [$h, $c, $sig] = explode('.', WebPush::vapidJwt('https://fcm.googleapis.com'));
+        $raw = WebPush::b64d($sig);
+        $int = static function (string $i): string { $i = ltrim($i, "\0"); if (ord($i[0]) & 0x80) $i = "\0" . $i; return "\x02" . chr(strlen($i)) . $i; };
+        $der = $int(substr($raw, 0, 32)) . $int(substr($raw, 32));
+        $der = "\x30" . chr(strlen($der)) . $der;
+        $pub = openssl_pkey_get_public(WebPush::publicPem(WebPush::b64d($k['public'])));
+        if (openssl_verify("{$h}.{$c}", $der, $pub, OPENSSL_ALGO_SHA256) !== 1) $errors[] = 'VAPID imzası doğrulanamadı.';
+        $ua  = openssl_pkey_new(['curve_name' => 'prime256v1', 'private_key_type' => OPENSSL_KEYTYPE_EC]);
+        $d   = openssl_pkey_get_details($ua);
+        $uaPub = "\x04" . str_pad($d['ec']['x'], 32, "\0", STR_PAD_LEFT) . str_pad($d['ec']['y'], 32, "\0", STR_PAD_LEFT);
+        $auth  = random_bytes(16);
+        $body  = WebPush::encrypt('{"title":"Deneme ğüş"}', $uaPub, $auth);
+        $salt  = substr($body, 0, 16);
+        $idLen = ord($body[20]);
+        $asPub = substr($body, 21, $idLen);
+        $ct    = substr($body, 21 + $idLen);
+        $shared = openssl_pkey_derive(openssl_pkey_get_public(WebPush::publicPem($asPub)), $ua, 32);
+        $ikm   = hash_hkdf('sha256', $shared, 32, "WebPush: info\0" . $uaPub . $asPub, $auth);
+        $cek   = hash_hkdf('sha256', $ikm, 16, "Content-Encoding: aes128gcm\0", $salt);
+        $nonce = hash_hkdf('sha256', $ikm, 12, "Content-Encoding: nonce\0", $salt);
+        $plain = openssl_decrypt(substr($ct, 0, -16), 'aes-128-gcm', $cek, OPENSSL_RAW_DATA, $nonce, substr($ct, -16));
+        if (!is_string($plain) || !str_starts_with($plain, '{"title":"Deneme ğüş"}')) $errors[] = 'Bildirim şifrelemesi (aes128gcm) çözülemedi.';
+    }
+    SystemSettings::forget(null);
+
+    // 5) Rotalar, yükleme, ekran
+    $routes = (string) file_get_contents(APP_ROOT . '/config/routes.php');
+    foreach (['ayarlar/test-eposta' => 'testMail', 'ayarlar/push-anahtar' => 'generatePushKeys', 'ayarlar/push-test' => 'testPush'] as $path => $m) {
+        if (!preg_match("#'/panel/super-admin/" . preg_quote($path, '#') . "',\\s*'AdminController@{$m}',\\s*\\['auth', 'role:admin'\\]#", $routes)) {
+            $errors[] = "Rota eksik ya da yetkisiz: {$path}";
+        }
+    }
+    $idx = (string) file_get_contents(APP_ROOT . '/panel/index.php');
+    foreach (['SystemSettings', 'Mailer', 'WebPush'] as $c) {
+        if (!str_contains($idx, "core/{$c}.php")) $errors[] = "panel/index.php {$c} sınıfını yüklemeli.";
+    }
+    if (strpos($idx, 'SystemSettings::applyTimezone()') > strpos($idx, "SET time_zone")) {
+        $errors[] = 'Saat dilimi, MySQL eşitlemesinden önce uygulanmalı.';
+    }
+    $view = (string) file_get_contents(APP_ROOT . '/app/panel/views/admin/settings.php');
+    if (!str_contains($view, 'type="password"') || !preg_match('/type="password".{0,200}value=""/s', $view) || !str_contains($view, 'data-buyuk-harf="hayir"')) {
+        $errors[] = 'Şifre alanı değer basmamalı; form büyük harf kuralından muaf olmalı.';
+    }
+    $sa = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/SuperAdminController.php');
+    if (!str_contains($sa, "'web_push'") || !str_contains($sa, 'WebPush::applySchema($db)')) $errors[] = 'web_push migrasyon kartı eksik.';
+    $layout = (string) file_get_contents(APP_ROOT . '/app/panel/views/layouts/main.php');
+    if (!str_contains($layout, 'bt-push-key') || !str_contains($layout, 'push.js') || !str_contains($layout, 'PinLock::clientIdleSeconds()')) {
+        $errors[] = 'Layout push anahtarı/betiği ve ayarlı PIN süresini kullanmalı.';
+    }
+    $notifySites = ['AnnouncementController', 'MessageController', 'AssignmentController', 'AttendanceController', 'EtutController', 'TermController'];
+    foreach ($notifySites as $c) {
+        if (!str_contains((string) file_get_contents(APP_ROOT . "/app/panel/controllers/{$c}.php"), 'WebPush::queue(')) {
+            $errors[] = "{$c}: uygulama içi bildirim anlık bildirime de gitmeli.";
+        }
+    }
+    if (!str_contains((string) file_get_contents(APP_ROOT . '/app/panel/controllers/FeedbackController.php'), "Mailer::notifyLater(\n                'mail_notify_feedback'")) {
+        $errors[] = 'Geri bildirim e-posta bildirimi eksik.';
+    }
+    $burs = (string) file_get_contents(APP_ROOT . '/app/models/BurslulukPublicModel.php');
+    if (!str_contains($burs, "'mail_notify_bursluluk'") || preg_match('/notifyStaff\([^)]*tc_no/', $burs)) {
+        $errors[] = 'Bursluluk e-posta bildirimi TC yazmadan gönderilmeli.';
+    }
+    foreach (['core/Mailer.php', 'core/WebPush.php', 'app/panel/controllers/AdminController.php'] as $f) {
+        $src = (string) file_get_contents(APP_ROOT . '/' . $f);
+        if (preg_match('/error_log\([^;]*(smtp_pass|private_key|\$pass\b)/', $src)) $errors[] = "{$f}: gizli değer log'a yazılmamalı.";
+    }
+    return ['errors' => $errors, 'note' => 'Takma ad/etiket eşleşmesi, doğrulama, gizli alan koruması, güvenlik süreleri, e-posta başlıkları, VAPID imzası + şifreleme, rotalar, kart, bildirim bağlantıları'];
+});
+
+// =========================================================================
+// 28. Telefon biçimi: 0 olmadan 10 rakam, «5xx xxx xx xx» (v35)
+// =========================================================================
+$runSection(28, 'Telefon Biçimi 5xx xxx xx xx (v35)', function (): array {
     require_once APP_ROOT . '/core/Phone.php';
     $errors = [];
     $eq = function ($got, $want, string $label) use (&$errors): void {
