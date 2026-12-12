@@ -17,13 +17,21 @@ $typeIcons = [
         <div class="text-sm" style="color:var(--primary)"><?= $unread ?> okunmamış</div>
         <?php endif; ?>
     </div>
+    <div class="d-flex align-center" style="gap:.5rem;flex-wrap:wrap;justify-content:flex-end">
+    <?php if (class_exists('WebPush') && WebPush::publicKeyForClient() !== ''): ?>
+        <button type="button" class="btn btn-secondary btn-sm" data-push-toggle hidden>Bu cihazda bildirimlere izin ver</button>
+    <?php endif; ?>
     <?php if ($unread > 0): ?>
     <form method="POST" action="<?= $base ?>/panel/bildirimler/tumunu-oku">
         <?= CSRF::field() ?>
         <button type="submit" class="btn btn-secondary btn-sm">Tümünü Okundu İşaretle</button>
     </form>
     <?php endif; ?>
+    </div>
 </div>
+<?php if (class_exists('WebPush') && WebPush::publicKeyForClient() !== ''): ?>
+<p class="text-xs text-muted" data-push-status style="margin:-.75rem 0 1rem"></p>
+<?php endif; ?>
 
 <!-- Filtre -->
 <div class="d-flex" style="gap:0;border-bottom:2px solid var(--border);margin-bottom:1.25rem">

@@ -408,6 +408,7 @@ class AssignmentController extends PanelController
                 INSERT INTO notifications (user_id, type, title, body, action_url)
                 VALUES (?, 'assignment', ?, ?, ?)
             ")->execute([$studentId, $notifTitle, $notifBody, '/panel/odev/' . $id]);
+            if (class_exists('WebPush')) WebPush::queue([(int) $studentId], $notifTitle, $notifBody, '/panel/odev/' . $id);
         } catch (\Throwable $e) {
             error_log('AssignmentController::gradeSubmission notification error: ' . $e->getMessage());
         }

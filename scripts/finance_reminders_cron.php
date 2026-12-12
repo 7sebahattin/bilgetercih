@@ -36,6 +36,8 @@ require_once APP_ROOT . '/core/Auth.php';
 require_once APP_ROOT . '/core/SmsService.php';
 require_once APP_ROOT . '/core/FinanceV2.php';
 require_once APP_ROOT . '/core/FinanceReminders.php';
+require_once APP_ROOT . '/core/SystemSettings.php';
+SystemSettings::applyTimezone();
 
 try {
     $db = Database::getInstance()->getConnection();

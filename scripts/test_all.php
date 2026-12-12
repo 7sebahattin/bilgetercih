@@ -3559,6 +3559,140 @@ $runSection(26, 'İşlem Tarih + Saati «12.12.2026 17:28» (v33)', function ():
     return ['errors' => $errors, 'note' => count($cases) . ' biçim örneği, ' . count($need) . ' ekran denetlendi'];
 });
 
+$runSection(27, 'Sistem Ayarları: çalışan alanlar, e-posta & anlık bildirim (v34)', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/core/SystemSettings.php';
+    require_once APP_ROOT . '/core/Mailer.php';
+    require_once APP_ROOT . '/core/WebPush.php';
+    $row = static fn(string $v, string $label = '', string $group = '', bool $secret = false): array
+        => ['value' => $v, 'label' => $label, 'group' => $group, 'secret' => $secret];
+
+    // 1) Eski adlı / etiketli kayıtlar aynı ayara bağlanır; boşsa varsayılan
+    SystemSettings::forget([
+        'site_name'     => $row('Eski Ad Kurumu'),
+        'kurum_tel_x'   => $row('0242 111 22 33', 'Kurum Telefonu', 'genel'),
+        'sms_api_key'   => $row('gizli', 'SMS API', 'sms', true),
+        'para_birimi'   => $row('TRY', 'Para Birimi', 'finans'),
+        'eski_alan'     => $row('x', 'Eski Alan', 'genel'),
+    ]);
+    if (SystemSettings::get('institution_name') !== 'Eski Ad Kurumu') $errors[] = 'Takma ad (site_name) kurum adına bağlanmalı.';
+    if (SystemSettings::get('institution_phone') !== '0242 111 22 33') $errors[] = 'Etiketi «Kurum Telefonu» olan kayıt telefona bağlanmalı.';
+    $unknown = SystemSettings::unknownRows();
+    if (!isset($unknown['eski_alan']) || isset($unknown['sms_api_key']) || isset($unknown['para_birimi']) || isset($unknown['site_name'])) {
+        $errors[] = 'Tanınmayan kayıt listesi: SMS/para birimi/bağlı kayıtlar hariç, yalnız gerçekten kullanılmayanlar olmalı.';
+    }
+    SystemSettings::forget([]);
+    if (SystemSettings::get('institution_name') !== 'Bilge Tercih Eğitim Kurumu') $errors[] = 'Kurum adı varsayılanı «Bilge Tercih Eğitim Kurumu» olmalı.';
+    if (SystemSettings::timezone() !== 'Europe/Istanbul') $errors[] = 'Saat dilimi varsayılanı Europe/Istanbul olmalı.';
+    if (LoginGuard::windowMinutes() !== LoginGuard::WINDOW_MINUTES || LoginGuard::maxIpFails() !== LoginGuard::MAX_IP_FAILS
+        || LoginGuard::maxIdentifierFails() !== LoginGuard::MAX_IDENTIFIER_FAILS) {
+        $errors[] = 'Ayar yokken giriş sınırları eski sabitlerle aynı kalmalı.';
+    }
+    if (PinLock::clientIdleSeconds() !== PinLock::CLIENT_IDLE_SECONDS || PinLock::serverIdleSeconds() !== PinLock::SERVER_IDLE_SECONDS) {
+        $errors[] = 'Ayar yokken PIN kilidi süreleri eski sabitlerle aynı kalmalı.';
+    }
+    SystemSettings::forget(['security_pin_idle_minutes' => $row('10'), 'security_login_max_ip_fails' => $row('999')]);
+    if (PinLock::clientIdleSeconds() !== 600 || PinLock::serverIdleSeconds() !== 660) $errors[] = 'PIN kilidi süresi ayardan okunmalı (10 dk → 600/660 sn).';
+    if (LoginGuard::maxIpFails() !== LoginGuard::MAX_IP_FAILS) $errors[] = 'Sınır dışı ayar değeri yok sayılmalı.';
+
+    // 2) Doğrulama
+    SystemSettings::forget([]);
+    [$clean, $errs] = SystemSettings::validate([
+        'institution_name' => '', 'institution_email' => 'bozuk', 'smtp_port' => '70000',
+        'timezone' => 'Mars/Olympus', 'smtp_secure' => 'xyz', 'smtp_pass' => '',
+    ]);
+    if (count($errs) < 5) $errors[] = 'Boş kurum adı, bozuk e-posta, port sınırı, saat dilimi ve seçim hataları yakalanmalı.';
+    [$clean] = SystemSettings::validate(['institution_name' => 'Kurum', 'smtp_pass' => '', 'timezone' => 'Europe/Istanbul']);
+    if (array_key_exists('smtp_pass', $clean)) $errors[] = 'Boş gönderilen SMTP şifresi eski değeri silmemeli.';
+    if (($clean['mail_notify_feedback'] ?? null) !== '0') $errors[] = 'İşaretsiz açma/kapama «0» kaydedilmeli.';
+    if (array_key_exists('web_push_private_key', $clean)) $errors[] = 'Gizli push anahtarı formdan alınmamalı.';
+
+    // 3) E-posta başlık enjeksiyonu
+    if (str_contains(Mailer::oneLine("a\r\nBcc: x@y.z"), "\n") || str_contains(Mailer::encodeHeader("Konu\r\nBcc: x@y.z"), "\n")) {
+        $errors[] = 'E-posta başlıkları satır sonu içermemeli.';
+    }
+    $msg = Mailer::buildMessage('a@b.co', 'Kurum', 'c@d.co', 'Deneme ğüş', "Merhaba\n.nokta");
+    if (!str_contains($msg, 'Content-Type: text/plain; charset=UTF-8') || !str_contains($msg, 'To: <c@d.co>')) {
+        $errors[] = 'E-posta iletisi UTF-8 düz metin olmalı.';
+    }
+
+    // 4) Web Push: VAPID imzası ve şifreleme gidiş-dönüş
+    if (WebPush::supported()) {
+        $k = WebPush::generateKeys();
+        SystemSettings::forget([
+            'web_push_public_key'  => $row($k['public']),
+            'web_push_private_key' => $row($k['private'], '', 'push', true),
+            'contact_email'        => $row('a@b.co'),
+        ]);
+        [$h, $c, $sig] = explode('.', WebPush::vapidJwt('https://fcm.googleapis.com'));
+        $raw = WebPush::b64d($sig);
+        $int = static function (string $i): string { $i = ltrim($i, "\0"); if (ord($i[0]) & 0x80) $i = "\0" . $i; return "\x02" . chr(strlen($i)) . $i; };
+        $der = $int(substr($raw, 0, 32)) . $int(substr($raw, 32));
+        $der = "\x30" . chr(strlen($der)) . $der;
+        $pub = openssl_pkey_get_public(WebPush::publicPem(WebPush::b64d($k['public'])));
+        if (openssl_verify("{$h}.{$c}", $der, $pub, OPENSSL_ALGO_SHA256) !== 1) $errors[] = 'VAPID imzası doğrulanamadı.';
+        $ua  = openssl_pkey_new(['curve_name' => 'prime256v1', 'private_key_type' => OPENSSL_KEYTYPE_EC]);
+        $d   = openssl_pkey_get_details($ua);
+        $uaPub = "\x04" . str_pad($d['ec']['x'], 32, "\0", STR_PAD_LEFT) . str_pad($d['ec']['y'], 32, "\0", STR_PAD_LEFT);
+        $auth  = random_bytes(16);
+        $body  = WebPush::encrypt('{"title":"Deneme ğüş"}', $uaPub, $auth);
+        $salt  = substr($body, 0, 16);
+        $idLen = ord($body[20]);
+        $asPub = substr($body, 21, $idLen);
+        $ct    = substr($body, 21 + $idLen);
+        $shared = openssl_pkey_derive(openssl_pkey_get_public(WebPush::publicPem($asPub)), $ua, 32);
+        $ikm   = hash_hkdf('sha256', $shared, 32, "WebPush: info\0" . $uaPub . $asPub, $auth);
+        $cek   = hash_hkdf('sha256', $ikm, 16, "Content-Encoding: aes128gcm\0", $salt);
+        $nonce = hash_hkdf('sha256', $ikm, 12, "Content-Encoding: nonce\0", $salt);
+        $plain = openssl_decrypt(substr($ct, 0, -16), 'aes-128-gcm', $cek, OPENSSL_RAW_DATA, $nonce, substr($ct, -16));
+        if (!is_string($plain) || !str_starts_with($plain, '{"title":"Deneme ğüş"}')) $errors[] = 'Bildirim şifrelemesi (aes128gcm) çözülemedi.';
+    }
+    SystemSettings::forget(null);
+
+    // 5) Rotalar, yükleme, ekran
+    $routes = (string) file_get_contents(APP_ROOT . '/config/routes.php');
+    foreach (['ayarlar/test-eposta' => 'testMail', 'ayarlar/push-anahtar' => 'generatePushKeys', 'ayarlar/push-test' => 'testPush'] as $path => $m) {
+        if (!preg_match("#'/panel/super-admin/" . preg_quote($path, '#') . "',\\s*'AdminController@{$m}',\\s*\\['auth', 'role:admin'\\]#", $routes)) {
+            $errors[] = "Rota eksik ya da yetkisiz: {$path}";
+        }
+    }
+    $idx = (string) file_get_contents(APP_ROOT . '/panel/index.php');
+    foreach (['SystemSettings', 'Mailer', 'WebPush'] as $c) {
+        if (!str_contains($idx, "core/{$c}.php")) $errors[] = "panel/index.php {$c} sınıfını yüklemeli.";
+    }
+    if (strpos($idx, 'SystemSettings::applyTimezone()') > strpos($idx, "SET time_zone")) {
+        $errors[] = 'Saat dilimi, MySQL eşitlemesinden önce uygulanmalı.';
+    }
+    $view = (string) file_get_contents(APP_ROOT . '/app/panel/views/admin/settings.php');
+    if (!str_contains($view, 'type="password"') || !preg_match('/type="password".{0,200}value=""/s', $view) || !str_contains($view, 'data-buyuk-harf="hayir"')) {
+        $errors[] = 'Şifre alanı değer basmamalı; form büyük harf kuralından muaf olmalı.';
+    }
+    $sa = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/SuperAdminController.php');
+    if (!str_contains($sa, "'web_push'") || !str_contains($sa, 'WebPush::applySchema($db)')) $errors[] = 'web_push migrasyon kartı eksik.';
+    $layout = (string) file_get_contents(APP_ROOT . '/app/panel/views/layouts/main.php');
+    if (!str_contains($layout, 'bt-push-key') || !str_contains($layout, 'push.js') || !str_contains($layout, 'PinLock::clientIdleSeconds()')) {
+        $errors[] = 'Layout push anahtarı/betiği ve ayarlı PIN süresini kullanmalı.';
+    }
+    $notifySites = ['AnnouncementController', 'MessageController', 'AssignmentController', 'AttendanceController', 'EtutController', 'TermController'];
+    foreach ($notifySites as $c) {
+        if (!str_contains((string) file_get_contents(APP_ROOT . "/app/panel/controllers/{$c}.php"), 'WebPush::queue(')) {
+            $errors[] = "{$c}: uygulama içi bildirim anlık bildirime de gitmeli.";
+        }
+    }
+    if (!str_contains((string) file_get_contents(APP_ROOT . '/app/panel/controllers/FeedbackController.php'), "Mailer::notifyLater(\n                'mail_notify_feedback'")) {
+        $errors[] = 'Geri bildirim e-posta bildirimi eksik.';
+    }
+    $burs = (string) file_get_contents(APP_ROOT . '/app/models/BurslulukPublicModel.php');
+    if (!str_contains($burs, "'mail_notify_bursluluk'") || preg_match('/notifyStaff\([^)]*tc_no/', $burs)) {
+        $errors[] = 'Bursluluk e-posta bildirimi TC yazmadan gönderilmeli.';
+    }
+    foreach (['core/Mailer.php', 'core/WebPush.php', 'app/panel/controllers/AdminController.php'] as $f) {
+        $src = (string) file_get_contents(APP_ROOT . '/' . $f);
+        if (preg_match('/error_log\([^;]*(smtp_pass|private_key|\$pass\b)/', $src)) $errors[] = "{$f}: gizli değer log'a yazılmamalı.";
+    }
+    return ['errors' => $errors, 'note' => 'Takma ad/etiket eşleşmesi, doğrulama, gizli alan koruması, güvenlik süreleri, e-posta başlıkları, VAPID imzası + şifreleme, rotalar, kart, bildirim bağlantıları'];
+});
+
 // =========================================================================
 // ÖZET
 // =========================================================================

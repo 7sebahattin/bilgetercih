@@ -13,7 +13,7 @@
 
 $printOrient = $printOrient ?? 'portrait';
 
-$instName    = $settings['institution_name']    ?? 'Bilge Tercih Eğitim Kurumu';
+$instName    = $settings['institution_name']    ?? (class_exists('SystemSettings') ? SystemSettings::get('institution_name') : 'Bilge Tercih Eğitim Kurumu');
 $instPhone   = $settings['institution_phone']   ?? '';
 $instEmail   = $settings['institution_email']   ?? '';
 $instAddress = $settings['institution_address'] ?? '';

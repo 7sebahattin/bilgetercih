@@ -61,12 +61,12 @@ $title = $mode === 'setup' ? 'PIN Belirleyin' : ($finance ? 'Finans Ekranı' : '
     <h1><?= $e($title) ?></h1>
 
     <?php if ($mode === 'setup'): ?>
-        <p class="sub">Bilgisayarda panel 5 dakika boşta kalınca kilitlenir ve finans ekranları bu PIN ile açılır.
+        <p class="sub">Bilgisayarda panel <?= (int) (PinLock::clientIdleSeconds() / 60) ?> dakika boşta kalınca kilitlenir ve finans ekranları bu PIN ile açılır.
             Telefon ve tablette PIN sorulmaz.</p>
     <?php elseif ($finance): ?>
         <p class="sub">Finans ekranlarını açmak için PIN'inizi girin. Panel kilitlenene kadar tekrar sorulmaz.</p>
     <?php else: ?>
-        <p class="sub">Panel 5 dakika boşta kaldığı için kilitlendi. Devam etmek için PIN'inizi girin.</p>
+        <p class="sub">Panel <?= (int) (PinLock::clientIdleSeconds() / 60) ?> dakika boşta kaldığı için kilitlendi. Devam etmek için PIN'inizi girin.</p>
     <?php endif; ?>
 
     <?php if (!empty($full_name)): ?>

@@ -29,6 +29,9 @@ class PrintController extends PanelController
                 $settings[$row['setting_key']] = $row['setting_value'];
             }
         }
+        // Kurum bilgisi Sistem Ayarları › Genel'den (eski adlı kayıtlar dahil, v32)
+        require_once APP_ROOT . '/core/SystemSettings.php';
+        $settings = SystemSettings::withInstitution($settings);
 
         $data = compact('settings', 'base');
 

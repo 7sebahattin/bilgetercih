@@ -1242,6 +1242,7 @@ class EtutController extends PanelController
                 INSERT INTO notifications (user_id, type, title, body, action_url)
                 VALUES (?, 'etut', ?, ?, ?)
             ")->execute([$userId, mb_substr($title, 0, 200), mb_substr($body, 0, 1000), $actionUrl]);
+            if (class_exists('WebPush')) WebPush::queue([$userId], $title, $body, $actionUrl);
         } catch (\Throwable $e) {
             error_log('EtutController::notifyUser error: ' . $e->getMessage());
         }
