@@ -677,6 +677,31 @@ function btAccordion(titleEl, secId) {
 <!-- Sayfa özel JS varsa -->
 <?php if (!empty($extra_js)): echo $extra_js; endif; ?>
 
+<?php
+// Finans 5d — SMS hatırlatma yedek yolu: cron çalışmadıysa gönderim saatinden 1 saat sonra finans ekibinin
+// panel ziyaretinde arka planda bir kez tetiklenir (oturumda 15 dakikada en çok bir denetim, taklit oturumunda yok).
+$__finRemDue = false;
+if (class_exists('FinanceReminders') && in_array($role, ['admin', 'yonetici', 'muhasebe', 'kurucu'], true)
+    && !Auth::isImpersonating() && !PinLock::isLocked()) {
+    try {
+        $__finRemDue = FinanceReminders::fallbackDue(Database::getInstance()->getConnection());
+    } catch (\Throwable $e) {
+        $__finRemDue = false;
+    }
+}
+if ($__finRemDue): ?>
+<script>
+(function(){
+    var fd = new FormData();
+    fd.append('_csrf_token', document.querySelector('meta[name="csrf-token"]').content);
+    setTimeout(function(){
+        fetch('<?= $base ?>/panel/hatirlatma/yedek', {method:'POST', body:fd, credentials:'same-origin', keepalive:true,
+            headers:{'X-Requested-With':'XMLHttpRequest','Accept':'application/json'}}).catch(function(){});
+    }, 1500);
+})();
+</script>
+<?php endif; ?>
+
 <!-- PWA Service Worker -->
 <script>
 if ('serviceWorker' in navigator) {

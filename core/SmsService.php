@@ -443,6 +443,8 @@ class SmsService
     // ----------------------------------------------------------------
 
     public function isEnabled(): bool     { return $this->smsEnabled; }
+    /** SMS açık ve API bilgileri tam mı? (Finans 5d hatırlatma ön denetimi) */
+    public function isReady(): bool       { return $this->smsEnabled && $this->hasCredentials(); }
     public function isWpEnabled(): bool   { return $this->wpEnabled; }
     public function getSenderTitle(): string { return $this->senderTitle; }
 

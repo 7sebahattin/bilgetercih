@@ -226,6 +226,17 @@ Router::post('/panel/finans/ayarlar/yontem/kaydet',     'FinanceSettingsControll
 Router::post('/panel/finans/ayarlar/yontem/{id}/durum', 'FinanceSettingsController@toggleMethod',  ['auth', 'role:admin,yonetici,muhasebe']);
 Router::post('/panel/finans/ayarlar/hesap/kaydet',      'FinanceSettingsController@saveAccount',   ['auth', 'role:admin,yonetici,muhasebe']);
 Router::post('/panel/finans/ayarlar/hesap/{id}/durum',  'FinanceSettingsController@toggleAccount', ['auth', 'role:admin,yonetici,muhasebe']);
+// Finans v2 — 5d: SMS ödeme hatırlatmaları (ayar ekranı finance_settings; elle SMS finance_sms; yedek yol /panel/finans dışında, PIN istemez)
+Router::get( '/panel/finans/sms-hatirlatma',                  'FinanceReminderController@index',        ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/finans/sms-hatirlatma/ayarlar',          'FinanceReminderController@saveSettings', ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/finans/sms-hatirlatma/kural/kaydet',     'FinanceReminderController@saveRule',     ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/finans/sms-hatirlatma/kural/{id}/durum', 'FinanceReminderController@toggleRule',   ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/finans/sms-hatirlatma/kural/{id}/sil',   'FinanceReminderController@deleteRule',   ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/finans/sms-hatirlatma/test',             'FinanceReminderController@testSend',     ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/finans/sms-hatirlatma/calistir',         'FinanceReminderController@runNow',       ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/finans/sms/hazirla',                     'FinanceReminderController@manualPreview', ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::post('/panel/finans/sms/gonder',                      'FinanceReminderController@manualSend',   ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::post('/panel/hatirlatma/yedek',                       'FinanceReminderController@fallback',     ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 // Kasa, gün sonu, borçlular, tahsilatlar (Finans v2, Aşama 5c)
 Router::get( '/panel/kasa',                        'FinanceCashController@index',          ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 Router::post('/panel/kasa/hareket',                'FinanceCashController@storeManual',    ['auth', 'role:admin,yonetici,muhasebe']);

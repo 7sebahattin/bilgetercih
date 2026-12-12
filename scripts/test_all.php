@@ -51,6 +51,7 @@ require_once APP_ROOT . '/core/PerfIndexes.php';
 require_once APP_ROOT . '/core/FinanceV2.php';
 require_once APP_ROOT . '/core/FinancePayments.php';
 require_once APP_ROOT . '/core/FinanceCash.php';
+require_once APP_ROOT . '/core/FinanceReminders.php';
 require_once APP_ROOT . '/core/RateLimit.php';
 require_once APP_ROOT . '/core/LoginGuard.php';
 require_once APP_ROOT . '/core/Auth.php';
@@ -791,6 +792,7 @@ $runSection(7, 'JS Sözdizimi Kontrolü (Node)', function (): array {
         'assets/panel/js/pwa-install.js',
         'assets/panel/js/bursluluk-print.js',
         'assets/panel/js/pin-lock.js',
+        'assets/panel/js/finance-sms.js',
     ];
 
     foreach ($jsFiles as $rel) {
@@ -3093,6 +3095,195 @@ $runSection(22, 'Finans v2 — 5c: Kasa, Gün Sonu, Borçlular & Tahsilatlar (v2
     }
 
     return ['errors' => $errors, 'note' => 'gün özeti, kapanış farkı, tahsilat/borçlu toplamları, rotalar, yetkiler, menü'];
+});
+
+// =========================================================================
+// 23. Finans v2 — 5d: SMS ödeme hatırlatmaları (kurallar, plan, cron, yedek yol, elle SMS)
+// =========================================================================
+$runSection(23, 'Finans v2 — 5d: SMS Ödeme Hatırlatmaları (v29)', function (): array {
+    $errors = [];
+    $read = static fn(string $rel): string => (string) @file_get_contents(APP_ROOT . '/' . $rel);
+
+    // 23.1 Varsayılanlar: otomatik gönderim kapalı, örnek kurallar kapalı eklenir
+    if (FinanceReminders::DEFAULTS['auto_enabled'] !== '0') {
+        $errors[] = 'Otomatik SMS gönderimi varsayılan olarak KAPALI olmalı.';
+    }
+    if (!preg_match('/INSERT INTO finance_reminder_rules[^;]*VALUES \(\?, \?, \?, \?, 0,/', $read('core/FinanceReminders.php'))) {
+        $errors[] = 'Örnek hatırlatma kuralları kapalı (is_active=0) eklenmeli.';
+    }
+
+    // 23.2 Saf yardımcılar
+    if (FinanceReminders::normalizePhone('+90 532 111 22 33') !== '05321112233'
+        || FinanceReminders::normalizePhone('5321112233') !== '05321112233'
+        || FinanceReminders::normalizePhone('0212 111 22 33') !== '') {
+        $errors[] = 'normalizePhone: yalnız Türk cep numarası 05XXXXXXXXX biçimine çevrilmeli.';
+    }
+    if (FinanceReminders::smsMoney(1250.4) !== '1.250 TL') {
+        $errors[] = 'smsMoney: «1.250 TL» biçiminde tam lira olmalı.';
+    }
+    if (FinanceReminders::render('Sayın {veli}, {tutar} {bilinmeyen}', ['veli' => 'AYŞE', 'tutar' => '5 TL']) !== 'Sayın AYŞE, 5 TL {bilinmeyen}') {
+        $errors[] = 'render: değişkenler doldurulmalı, bilinmeyen değişken olduğu gibi kalmalı.';
+    }
+    $p1 = FinanceReminders::smsParts(str_repeat('a', 160));
+    $p2 = FinanceReminders::smsParts(str_repeat('ş', 156));
+    if ($p1['parts'] !== 1 || $p2['parts'] !== 2 || !$p2['turkish']) {
+        $errors[] = 'smsParts: 160 Latin karakter tek SMS, 156 Türkçe karakter iki SMS sayılmalı.';
+    }
+
+    // 23.3 Kural eşleşmesi ve telafi penceresi
+    $due = '2027-01-10';
+    $m = [
+        ['once', 3, '2027-01-07', true], ['once', 3, '2027-01-09', true], ['once', 3, '2027-01-10', false], ['once', 3, '2027-01-06', false],
+        ['gun', 0, '2027-01-10', true], ['gun', 0, '2027-01-11', false],
+        ['sonra', 3, '2027-01-13', true], ['sonra', 3, '2027-01-15', true], ['sonra', 3, '2027-01-16', false],
+    ];
+    foreach ($m as [$t, $d, $today, $want]) {
+        if (FinanceReminders::ruleMatches($t, $d, $due, $today) !== $want) {
+            $errors[] = "ruleMatches({$t}, {$d}) {$today}: " . ($want ? 'uymalı' : 'uymamalı') . '.';
+        }
+    }
+
+    // 23.4 Plan: tek kural seçimi, birleştirme, günlük sınır, telefonsuz satır
+    $rules = [
+        ['id' => 1, 'trigger_type' => 'once', 'days' => 3, 'template' => 'Sayın {veli}, {ogrenci} {taksit} {tutar} {vade} {kurum}'],
+        ['id' => 2, 'trigger_type' => 'sonra', 'days' => 3, 'template' => 'GECİKME {veli} {ogrenci} {tutar} {gecikme_gun} {kalan_borc}'],
+    ];
+    $g = [['name' => 'AYŞE YILMAZ', 'phone' => '0532 111 22 33'], ['name' => 'ALİ YILMAZ', 'phone' => '05441112233']];
+    $cands = [
+        ['installment_id' => 10, 'contract_id' => 1, 'student_id' => 1, 'student_name' => 'ECE YILMAZ', 'due_date' => '2027-01-10',
+         'remaining' => 1000, 'kind' => 'taksit', 'installment_no' => 2, 'contract_remaining' => 5000, 'guardians' => $g, 'rules' => [$rules[0]]],
+        ['installment_id' => 20, 'contract_id' => 2, 'student_id' => 2, 'student_name' => 'CAN YILMAZ', 'due_date' => '2027-01-04',
+         'remaining' => 500, 'kind' => 'taksit', 'installment_no' => 1, 'contract_remaining' => 2000, 'guardians' => $g, 'rules' => [$rules[1], $rules[0]]],
+        ['installment_id' => 30, 'contract_id' => 3, 'student_id' => 3, 'student_name' => 'TELEFONSUZ', 'due_date' => '2027-01-10',
+         'remaining' => 100, 'kind' => 'taksit', 'installment_no' => 1, 'contract_remaining' => 100, 'guardians' => [], 'rules' => [$rules[0]]],
+    ];
+    $s = FinanceReminders::DEFAULTS;
+    $pl = FinanceReminders::plan($cands, $s, '2027-01-07');
+    if (count($pl['messages']) !== 1 || ($pl['messages'][0]['phone'] ?? '') !== '05321112233' || $pl['deferred'] !== 1) {
+        $errors[] = 'plan: birincil veliye günde 1 mesaj gitmeli, en geç hedefli (gecikme) kuralı önce gelmeli, diğeri ertelenmeli.';
+    } else {
+        $msg = $pl['messages'][0]['message'];
+        if (!str_starts_with($msg, 'GECİKME AYŞE YILMAZ CAN YILMAZ 500 TL 3 2.000 TL') || str_contains($msg, 'ECE YILMAZ')) {
+            $errors[] = 'plan: farklı kuralların satırları tek mesajda karışmamalı.';
+        }
+    }
+    $same = $cands;
+    $same[1]['rules'] = [$rules[0]];
+    $same[1]['due_date'] = '2027-01-09';
+    $pl2 = FinanceReminders::plan($same, $s, '2027-01-07');
+    $msg2 = $pl2['messages'][0]['message'] ?? '';
+    if (count($pl2['messages']) !== 1 || !str_contains($msg2, 'ECE YILMAZ, CAN YILMAZ') && !str_contains($msg2, 'CAN YILMAZ, ECE YILMAZ') || !str_contains($msg2, '1.500 TL') || !str_contains($msg2, '09.01.2027')) {
+        $errors[] = 'plan: aynı kuralın aynı numaraya giden satırları tek mesajda birleşmeli (toplam tutar, en yakın vade).';
+    }
+    if (count($pl['skipped']) !== 1 || ($pl['skipped'][0]['reason'] ?? '') !== 'veli telefonu yok') {
+        $errors[] = 'plan: telefonu olmayan satır «veli telefonu yok» ile atlanmalı.';
+    }
+    if (count($pl['superseded']) !== 1 || (int) $pl['superseded'][0]['rule_id'] !== 1) {
+        $errors[] = 'plan: aynı satıra aynı gün uyan ikinci kural tekrar gönderilmemeli (superseded).';
+    }
+    $pl = FinanceReminders::plan($cands, ['merge' => '0', 'recipients' => 'tum', 'max_per_day' => '1'] + $s, '2027-01-07');
+    if (count($pl['messages']) !== 2 || $pl['deferred'] !== 2) {
+        $errors[] = 'plan: günlük sınır (1) aşan mesajlar ertelenmeli, «tüm veliler» seçiliyken iki veliye de gitmeli.';
+    }
+    $pl = FinanceReminders::plan($cands, $s, '2027-01-07', ['05321112233' => 1]);
+    if ($pl['messages'] !== [] || $pl['deferred'] !== 2) {
+        $errors[] = 'plan: bugün sınıra ulaşmış numaraya yeni mesaj gitmemeli.';
+    }
+
+    // 23.5 Çalışma zamanı ve doğrulama
+    $now = new DateTimeImmutable('2027-01-07 10:30:00');
+    $on = ['auto_enabled' => '1', 'send_hour' => '10'] + $s;
+    if (FinanceReminders::isDue($s, $now) || !FinanceReminders::isDue($on, $now) || FinanceReminders::isDue($on, $now, 60)
+        || FinanceReminders::isDue(['last_run_date' => '2027-01-07'] + $on, $now)) {
+        $errors[] = 'isDue: kapalıyken, yedek payı dolmadan ve o gün çalıştıysa false olmalı.';
+    }
+    if (FinanceReminders::validateRule(['name' => 'X', 'trigger_type' => 'once', 'days' => 3, 'template' => str_repeat('a', 20)])[1] === null
+        || FinanceReminders::validateRule(['name' => 'KURAL', 'trigger_type' => 'once', 'days' => 0, 'template' => str_repeat('a', 20)])[1] === null
+        || FinanceReminders::validateRule(['name' => 'KURAL', 'trigger_type' => 'gun', 'days' => 0, 'template' => str_repeat('a', 20)])[1] !== null) {
+        $errors[] = 'validateRule: kısa ad ve 0 günlük «önce» reddedilmeli, vade günü kuralı kabul edilmeli.';
+    }
+    if (FinanceReminders::validateSettings(['send_hour' => 3])[1] === null || FinanceReminders::validateSettings(['send_hour' => 10, 'max_per_day' => 9])[1] === null
+        || FinanceReminders::validateSettings(['send_hour' => 10, 'max_per_day' => 1, 'recipients' => 'birincil'])[0]['auto_enabled'] !== '0') {
+        $errors[] = 'validateSettings: saat 07–21, sınır 1–5 olmalı; kutu işaretlenmezse otomatik kapalı kalmalı.';
+    }
+    $st = FinanceReminders::statusLines(['auto_enabled' => '1', 'cron_seen_at' => '2027-01-05 10:00:00'], strtotime('2027-01-07 10:00:00'));
+    if ($st['warn'] === null || FinanceReminders::statusLines(['auto_enabled' => '1'], time())['warn'] === null) {
+        $errors[] = 'statusLines: cron 26 saattir çalışmadıysa ya da hiç görülmediyse uyarı vermeli.';
+    }
+    if (FinanceReminders::maskPhone('05321112233') === '05321112233') {
+        $errors[] = 'maskPhone: telefon numarası maskelenmeli.';
+    }
+    $cmd = FinanceReminders::cronCommand();
+    if (!str_starts_with($cmd, '0 * * * * php ') || !str_contains($cmd, 'scripts/finance_reminders_cron.php') || preg_match('/token|secret|key=/i', $cmd)) {
+        $errors[] = 'cronCommand: saatlik, anahtar/şifre içermeyen komut olmalı.';
+    }
+
+    // 23.6 Cron betiği: yalnız komut satırı, gizli bilgi yok
+    $cron = $read('scripts/finance_reminders_cron.php');
+    if (!str_contains($cron, "PHP_SAPI !== 'cli'") || !str_contains($cron, 'runScheduled($db, \'cron\')') || !str_contains($cron, 'heartbeat(')) {
+        $errors[] = 'Cron betiği yalnız CLI çalışmalı, damga atmalı ve runScheduled(cron) çağırmalı.';
+    }
+
+    // 23.7 Şema: Finans v2 kartı 5d'yi kurar, veri silmez
+    $src = $read('core/FinanceReminders.php');
+    if (preg_match('/function applySchema.*?\n    }\n/s', $src, $mm) && preg_match('/\b(DELETE|TRUNCATE|DROP)\b/i', $mm[0])) {
+        $errors[] = 'FinanceReminders::applySchema veri silen/tablo düşüren komut içermemeli.';
+    }
+    if (!str_contains($read('core/FinanceV2.php'), 'FinanceReminders::applySchema') || !str_contains($read('core/FinanceV2.php'), 'missing_5d')) {
+        $errors[] = 'Finans v2 kartı FinanceReminders::applySchema çağırmalı ve eksik 5d tablolarını göstermeli.';
+    }
+    if (!str_contains($src, 'UNIQUE KEY') || !str_contains($src, 'GET_LOCK')) {
+        $errors[] = 'Hatırlatma günlüğü kural+satır başına tekil olmalı ve çalışma kilitle korunmalı.';
+    }
+
+    // 23.8 Rotalar, yetkiler, CSRF, BÜYÜK HARF muafiyeti
+    $routes = $read('config/routes.php');
+    foreach (["'/panel/finans/sms-hatirlatma'", "'/panel/finans/sms-hatirlatma/kural/kaydet'", "'/panel/finans/sms-hatirlatma/calistir'",
+              "'/panel/finans/sms/hazirla'", "'/panel/finans/sms/gonder'", "'/panel/hatirlatma/yedek'"] as $r) {
+        if (!str_contains($routes, $r)) {
+            $errors[] = "Rota eksik: {$r}";
+        }
+    }
+    $ctl = $read('app/panel/controllers/FinanceReminderController.php');
+    foreach (['saveSettings', 'saveRule', 'toggleRule', 'deleteRule', 'testSend', 'runNow', 'manualPreview', 'manualSend', 'fallback'] as $fn) {
+        if (!preg_match('/function ' . $fn . '\(.*?(?=\n    (?:public|private|protected) function|\z)/s', $ctl, $mm) || !str_contains($mm[0], 'CSRF::verifyOrFail()')) {
+            $errors[] = "FinanceReminderController::{$fn} CSRF denetlemeli.";
+        }
+    }
+    if (substr_count($ctl, "requirePermission('finance_settings')") < 2 || !str_contains($ctl, "requirePermission('finance_sms')")) {
+        $errors[] = 'SMS ayarları finance_settings, elle SMS finance_sms yetkisi istemeli.';
+    }
+    if (preg_match('/AuditService::log\([^;]*\$phone/s', $ctl)) {
+        $errors[] = 'Denetim günlüğüne telefon numarası yazılmamalı.';
+    }
+    if (!TrUpper::pathSkipped('/panel/finans/sms-hatirlatma/kural/kaydet') || !TrUpper::pathSkipped('/panel/finans/sms/gonder')) {
+        $errors[] = 'SMS metinleri BÜYÜK HARF kuralından muaf olmalı.';
+    }
+    if (!PinLock::isFinancePath('/panel/finans/sms-hatirlatma')) {
+        $errors[] = 'SMS hatırlatma ekranı finans PIN kalıbında olmalı.';
+    }
+    if (!str_contains($read('middleware/RoleMiddleware.php'), "'/panel/hatirlatma'")) {
+        $errors[] = "RoleMiddleware::modulePermission '/panel/hatirlatma' içermeli.";
+    }
+    if (!str_contains($read('app/panel/views/layouts/main.php'), 'FinanceReminders::fallbackDue')) {
+        $errors[] = 'Yedek yol: panel düzeni FinanceReminders::fallbackDue ile tetiklemeli.';
+    }
+
+    // 23.9 Görünümler ve istemci
+    foreach (['finance/sms_reminders.php', 'finance/_sms_modal.php'] as $v) {
+        if (!is_file(APP_ROOT . '/app/panel/views/' . $v)) {
+            $errors[] = "Görünüm eksik: {$v}";
+        }
+    }
+    $js = $read('assets/panel/js/finance-sms.js');
+    if (!str_contains($js, '/panel/finans/sms/hazirla') || !str_contains($js, 'expected') || !str_contains($js, 'confirm(')) {
+        $errors[] = 'finance-sms.js önizleme, sayı doğrulaması ve onayla göndermeli.';
+    }
+    if (!str_contains($read('app/panel/views/finance/debtors.php'), 'debt-pick') || !str_contains($read('app/panel/views/students/_finance_payments.php'), '_sms_modal.php')) {
+        $errors[] = 'Borçlular listesi ve öğrenci kartı elle SMS seçeneği sunmalı.';
+    }
+
+    return ['errors' => $errors, 'note' => 'kural eşleşmesi, birleştirme/günlük sınır, varsayılan kapalı, cron/yedek yol, rotalar, CSRF/yetki, BÜYÜK HARF muafiyeti'];
 });
 
 // =========================================================================

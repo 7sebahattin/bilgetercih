@@ -17,6 +17,14 @@ $newRefund  = (int) ($_GET['iade'] ?? 0);
 $canPay     = $can['pay'] && !$isClosed;
 $canRefund  = $can['refund'] && !$isClosed && $refundable > 0;
 $canClose   = $can['close'] && !$isClosed;
+// 5d: veliye elle SMS (kart çalışmışsa ve finance_sms yetkisi varsa)
+$canSms     = false;
+try {
+    $canSms = class_exists('FinanceReminders') && FinanceReminders::ready(Database::getInstance()->getConnection())
+        && Auth::roleGate(['admin', 'yonetici', 'muhasebe', 'kurucu']) && Auth::can('finance_sms');
+} catch (\Throwable $e) {
+    $canSms = false;
+}
 
 $payData = [
     'open'     => array_map(static fn(array $o): array => [
@@ -59,6 +67,9 @@ $accountOptions = static function (array $accounts) use ($h): string {
             <button type="button" class="btn btn-secondary btn-sm" data-modal-open="finRefundModal">Geri ödeme</button>
             <?php endif; ?>
             <a class="btn btn-secondary btn-sm" href="<?= $h($finBase) ?>/ekstre" target="_blank" rel="noopener">Hesap ekstresi</a>
+            <?php if ($canSms): ?>
+            <button type="button" class="btn btn-secondary btn-sm" data-fin-sms-open data-contracts="<?= (int) $contract['id'] ?>">Veliye SMS</button>
+            <?php endif; ?>
             <?php if ($canClose): ?>
             <button type="button" class="btn btn-secondary btn-sm fin-close-btn" data-modal-open="finCloseModal">Kaydı kapat</button>
             <?php endif; ?>
@@ -336,3 +347,8 @@ $accountOptions = static function (array $accounts) use ($h): string {
 
 <script type="application/json" id="finPayData"><?= json_encode($payData, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
 <script src="<?= $base ?>/assets/panel/js/finance-payments.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/finance-payments.js') ?>" defer></script>
+<?php if ($canSms):
+    $smsText = FinanceReminders::settings(Database::getInstance()->getConnection())['manual_text'];
+    include APP_ROOT . '/app/panel/views/finance/_sms_modal.php'; ?>
+<script src="<?= $base ?>/assets/panel/js/finance-sms.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/finance-sms.js') ?>" defer></script>
+<?php endif; ?>

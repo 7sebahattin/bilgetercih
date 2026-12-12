@@ -21,6 +21,11 @@ $accountOptions = static function (?int $selected) use ($activeAccounts, $h): st
 </div>
 <?php else: ?>
 
+<div class="alert alert-info d-flex align-center justify-between" style="gap:.75rem;flex-wrap:wrap">
+    <span>Velilere otomatik ödeme hatırlatma SMS'leri, kurallar ve gönderim saati ayrı ekranda.</span>
+    <a href="<?= $base ?>/panel/finans/sms-hatirlatma" class="btn btn-primary btn-sm">SMS Hatırlatma</a>
+</div>
+
 <div class="fin-set-grid">
 
 <!-- ÖDEME YÖNTEMLERİ -->

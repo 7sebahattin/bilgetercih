@@ -50,7 +50,7 @@ final class TrUpper
         '/panel/super-admin/migrasyon', '/panel/super-admin/yedek', '/panel/super-admin/geribildirim',
         '/panel/feedback', '/panel/website', '/panel/duyuru', '/panel/mesaj', '/panel/sms',
         '/panel/push', '/panel/bildirim', '/panel/bursluluk/basvurular/ayarlar',
-        '/panel/odeme/hatirlatma', '/panel/devamsizlik/veli-bildir',
+        '/panel/odeme/hatirlatma', '/panel/devamsizlik/veli-bildir', '/panel/finans/sms', '/panel/hatirlatma',
     ];
 
     /** Bu adı taşıyan alan, listede olsa bile asla büyütülmez (güvenlik ağı). */
