@@ -27,52 +27,7 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
 }
 ?>
 
-<style>
-/* ── Form sayfası renk şeması ─────────────────────────────────── */
-#sfp {
-    background: #ffffff;
-    margin: -1.5rem -1.25rem;
-    padding: 1.5rem 1.25rem;
-    min-height: 100%;
-}
-@media (min-width: 1024px) {
-    #sfp { margin: -1.75rem -2rem; padding: 1.75rem 2rem; }
-}
-/* Kartlar: beyazın bir ton koyusu */
-#sfp .card {
-    background: #f3f4f6;
-    border-color: #dde1e7;
-}
-#sfp .card-header {
-    background: #f3f4f6;
-    border-bottom-color: #dde1e7;
-}
-#sfp .card-footer {
-    background: #ebedf0;
-    border-top-color: #dde1e7;
-}
-/* Input / select / textarea: beyaz */
-#sfp .form-control {
-    background: #ffffff;
-    border-color: #d1d5db;
-}
-#sfp .form-control:focus {
-    background: #ffffff;
-    border-color: var(--primary);
-}
-#sfp .form-control:disabled {
-    background: #ebedf0;
-}
-/* Veli kartları */
-#sfp .guardian-card {
-    background: #ffffff;
-    border-color: #d1d5db !important;
-}
-/* Alert renklerini koruyalım */
-#sfp .alert { background: revert; }
-</style>
-
-<div id="sfp">
+<div id="sfp" class="sf-page">
 
 <?php if (!empty($errors['general'])): ?>
 <div class="alert alert-danger mb-3">
@@ -84,34 +39,50 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
 <form method="POST" action="<?= $action ?>" id="studentForm" enctype="multipart/form-data" novalidate>
     <?= CSRF::field() ?>
 
-    <!-- ─── KİŞİSEL + OKUL (yan yana) ─── -->
-    <div class="card-row">
+    <!-- v37: «Yeni ekle» penceresi gibi sade renkli kartlar; ≥1280px 3 sütun, ≥900px 2 sütun -->
+    <div class="sf-grid">
 
-    <!-- ─── KİŞİSEL BİLGİLER ─── -->
-    <div class="card">
-        <div class="card-header"><h2 class="card-title">Kişisel Bilgiler</h2></div>
-        <div class="card-body">
-            <div class="form-row cols-2">
-                <div class="form-group">
-                    <label class="form-label">Ad <?= $req ?></label>
-                    <input type="text" name="first_name" class="form-control cap-name <?= isset($errors['first_name']) ? 'is-error' : '' ?>"
-                           value="<?= $val('first_name') ?>" required autocomplete="given-name" style="text-transform:uppercase">
-                    <?= $err('first_name') ?>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">Soyad <?= $req ?></label>
-                    <input type="text" name="last_name" class="form-control cap-name <?= isset($errors['last_name']) ? 'is-error' : '' ?>"
-                           value="<?= $val('last_name') ?>" required autocomplete="family-name" style="text-transform:uppercase">
-                    <?= $err('last_name') ?>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">TC Kimlik No <?= $req ?></label>
-                    <input type="text" name="tc_no" class="form-control <?= isset($errors['tc_no']) ? 'is-error' : '' ?>"
-                           value="<?= $val('tc_no') ?>" maxlength="11" pattern="\d{11}" inputmode="numeric" required>
-                    <?= $err('tc_no') ?>
+    <!-- ─── SÜTUN 1: KİŞİSEL ─── -->
+    <div class="sf-col">
+        <div class="ns-card">
+            <div class="ns-card-head blue">
+                <span class="ns-card-head-title">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                    Kişisel Bilgiler
+                </span>
+                <?php if (!empty($o['photo_path'])): ?>
+                <img src="<?= $base ?>/<?= htmlspecialchars($o['photo_path']) ?>" alt="Fotoğraf" class="sf-photo-thumb">
+                <?php endif; ?>
+            </div>
+            <div class="ns-card-body">
+                <div class="form-row cols-2">
+                    <div class="form-group">
+                        <label class="form-label">Ad <?= $req ?></label>
+                        <input type="text" name="first_name" class="form-control cap-name <?= isset($errors['first_name']) ? 'is-error' : '' ?>"
+                               value="<?= $val('first_name') ?>" required autocomplete="given-name">
+                        <?= $err('first_name') ?>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Soyad <?= $req ?></label>
+                        <input type="text" name="last_name" class="form-control cap-name <?= isset($errors['last_name']) ? 'is-error' : '' ?>"
+                               value="<?= $val('last_name') ?>" required autocomplete="family-name">
+                        <?= $err('last_name') ?>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">TC Kimlik No <?= $req ?></label>
+                        <input type="text" name="tc_no" class="form-control <?= isset($errors['tc_no']) ? 'is-error' : '' ?>"
+                               value="<?= $val('tc_no') ?>" maxlength="11" pattern="\d{11}" inputmode="numeric" required>
+                        <?= $err('tc_no') ?>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Telefon <?= $req ?></label>
+                        <input type="tel" name="phone" class="form-control <?= isset($errors['phone']) ? 'is-error' : '' ?>"
+                               value="<?= $val('phone') ?>" required autocomplete="tel">
+                        <?= $err('phone') ?>
+                    </div>
                     <?php if (!$isEdit): ?>
                     <!-- TC ile kayıt yenileme: kayıtlı öğrenci bulunursa kimlik/veli bilgisi yeniden yazılmadan yeni döneme bağlanır -->
-                    <div id="tcRenewBox" style="display:none;margin-top:.5rem;padding:.75rem;border:1px solid #bfdbfe;background:#eff6ff;border-radius:8px;font-size:.85rem">
+                    <div id="tcRenewBox" class="sf-renew" style="display:none;grid-column:1/-1">
                         <div id="tcRenewMsg" style="margin-bottom:.5rem"></div>
                         <div class="d-flex" style="gap:.5rem;flex-wrap:wrap;align-items:center">
                             <select name="class_id" form="tcRenewForm" class="form-control form-control-sm" style="max-width:200px">
@@ -127,219 +98,195 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
                         </div>
                     </div>
                     <?php endif; ?>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">Telefon <?= $req ?></label>
-                    <input type="tel" name="phone" class="form-control <?= isset($errors['phone']) ? 'is-error' : '' ?>"
-                           value="<?= $val('phone') ?>" required autocomplete="tel">
-                    <?= $err('phone') ?>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">E-posta</label>
-                    <input type="email" name="email" class="form-control"
-                           value="<?= $val('email') ?>" autocomplete="email">
-                </div>
-                <div class="form-group">
-                    <label class="form-label">Doğum Tarihi <?= $req ?></label>
-                    <input type="date" name="birth_date" class="form-control <?= isset($errors['birth_date']) ? 'is-error' : '' ?>"
-                           value="<?= $val('birth_date') ?>" required>
-                    <?= $err('birth_date') ?>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">Cinsiyet</label>
-                    <select name="gender" class="form-control">
-                        <option value="">— Seçiniz —</option>
-                        <option value="male"   <?= ($o['gender'] ?? '') === 'male'   ? 'selected' : '' ?>>Erkek</option>
-                        <option value="female" <?= ($o['gender'] ?? '') === 'female' ? 'selected' : '' ?>>Kız</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">Kan Grubu</label>
-                    <select name="blood_type" class="form-control">
-                        <option value="">— Seçiniz —</option>
-                        <?php foreach (['A+','A-','B+','B-','AB+','AB-','0+','0-'] as $bt): ?>
-                        <option value="<?= $bt ?>" <?= ($o['blood_type'] ?? '') === $bt ? 'selected' : '' ?>><?= $bt ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div class="form-group" style="grid-column:1/-1">
-                    <label class="form-label">Fotoğraf</label>
-                    <?php if (!empty($o['photo_path'])): ?>
-                    <div style="margin-bottom:.5rem">
-                        <img src="<?= $base ?>/<?= htmlspecialchars($o['photo_path']) ?>" alt="Fotoğraf"
-                             style="width:80px;height:80px;object-fit:cover;border-radius:8px;border:2px solid var(--border,#e2e8f0)">
+                    <div class="form-group">
+                        <label class="form-label">Doğum Tarihi <?= $req ?></label>
+                        <input type="date" name="birth_date" class="form-control <?= isset($errors['birth_date']) ? 'is-error' : '' ?>"
+                               value="<?= $val('birth_date') ?>" required>
+                        <?= $err('birth_date') ?>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">E-posta</label>
+                        <input type="email" name="email" class="form-control"
+                               value="<?= $val('email') ?>" autocomplete="email">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Cinsiyet</label>
+                        <select name="gender" class="form-control">
+                            <option value="">— Seçiniz —</option>
+                            <option value="male"   <?= ($o['gender'] ?? '') === 'male'   ? 'selected' : '' ?>>Erkek</option>
+                            <option value="female" <?= ($o['gender'] ?? '') === 'female' ? 'selected' : '' ?>>Kız</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Kan Grubu</label>
+                        <select name="blood_type" class="form-control">
+                            <option value="">— Seçiniz —</option>
+                            <?php foreach (['A+','A-','B+','B-','AB+','AB-','0+','0-'] as $bt): ?>
+                            <option value="<?= $bt ?>" <?= ($o['blood_type'] ?? '') === $bt ? 'selected' : '' ?>><?= $bt ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="form-group"<?= $isEdit ? '' : ' style="grid-column:1/-1"' ?>>
+                        <label class="form-label">Fotoğraf <small class="text-muted">(JPG/PNG/WebP, en çok 2 MB)</small></label>
+                        <input type="file" name="photo" class="form-control" accept="image/jpeg,image/png,image/webp">
+                    </div>
+                    <?php if ($isEdit): ?>
+                    <div class="form-group">
+                        <label class="form-label">Hesap Durumu</label>
+                        <select name="status" class="form-control">
+                            <option value="active"    <?= ($o['status'] ?? '') === 'active'    ? 'selected' : '' ?>>Aktif</option>
+                            <option value="passive"   <?= in_array($o['status'] ?? '', ['passive', 'inactive'], true) ? 'selected' : '' ?>>Pasif</option>
+                            <option value="suspended" <?= ($o['status'] ?? '') === 'suspended' ? 'selected' : '' ?>>Askıya Alındı</option>
+                        </select>
                     </div>
                     <?php endif; ?>
-                    <input type="file" name="photo" class="form-control" accept="image/jpeg,image/png,image/webp">
-                    <small class="text-muted" style="font-size:.75rem">JPG, PNG veya WebP. Maks. 2MB.</small>
-                </div>
-                <?php if ($isEdit): ?>
-                <div class="form-group">
-                    <label class="form-label">Hesap Durumu</label>
-                    <select name="status" class="form-control">
-                        <option value="active"    <?= ($o['status'] ?? '') === 'active'    ? 'selected' : '' ?>>Aktif</option>
-                        <option value="passive"   <?= in_array($o['status'] ?? '', ['passive', 'inactive'], true) ? 'selected' : '' ?>>Pasif</option>
-                        <option value="suspended" <?= ($o['status'] ?? '') === 'suspended' ? 'selected' : '' ?>>Askıya Alındı</option>
-                    </select>
-                </div>
-                <?php endif; ?>
-            </div>
-        </div>
-    </div>
-
-    <!-- ─── OKUL BİLGİLERİ ─── -->
-    <div class="card">
-        <div class="card-header"><h2 class="card-title">Okul Bilgileri</h2></div>
-        <div class="card-body">
-            <div class="form-row cols-2">
-
-                <!-- Kurum No — düzenlenebilir, otomatik üretilir -->
-                <?php if ($isEdit): ?>
-                <div class="form-group" style="grid-column:1/-1">
-                    <label class="form-label">Kurum No
-                        <span class="badge badge-blue no-dot" style="font-size:.65rem;margin-left:.35rem">Benzersiz</span>
-                    </label>
-                    <input type="text" name="student_number" class="form-control <?= isset($errors['student_number']) ? 'is-error' : '' ?>"
-                           value="<?= $val('student_number') ?>"
-                           placeholder="Otomatik atanmış (değiştirebilirsiniz)">
-                    <?= $err('student_number') ?>
-                    <small class="text-muted" style="font-size:.75rem">Boş bırakılırsa değişmez.</small>
-                </div>
-                <?php endif; ?>
-
-                <!-- Dönem: aktif dönem otomatik seçili -->
-                <div class="form-group">
-                    <label class="form-label">Dönem</label>
-                    <select name="term_id" class="form-control">
-                        <option value="0">— Otomatik Belirle —</option>
-                        <?php foreach ($terms ?? [] as $term): ?>
-                        <option value="<?= $term['id'] ?>"
-                            <?= $selTermId === (int)$term['id'] ? 'selected' : '' ?>>
-                            <?= htmlspecialchars($term['name']) ?><?= $term['is_active'] ? ' ✓' : '' ?>
-                        </option>
-                        <?php endforeach; ?>
-                    </select>
-                    <small class="text-muted" style="font-size:.75rem">Boş bırakılırsa tarihe göre otomatik atanır.</small>
-                </div>
-
-                <!-- Okul Sınıfı ve Şube (yan yana) -->
-                <div class="form-group">
-                    <label class="form-label">Okul Sınıfı</label>
-                    <select name="school_grade" class="form-control">
-                        <option value="">— Seçiniz —</option>
-                        <?php
-                        $grades = ['5. Sınıf','6. Sınıf','7. Sınıf','8. Sınıf',
-                                   '9. Sınıf','10. Sınıf','11. Sınıf','12. Sınıf','Mezun'];
-                        foreach ($grades as $g):
-                        ?>
-                        <option value="<?= $g ?>" <?= ($o['school_grade'] ?? '') === $g ? 'selected' : '' ?>><?= $g ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-
-                <div class="form-group">
-                    <label class="form-label">Şube</label>
-                    <select name="class_id" class="form-control">
-                        <option value="0">— Atanmamış —</option>
-                        <?php foreach ($classes as $c): ?>
-                        <option value="<?= $c['id'] ?>" <?= (int)($o['class_id'] ?? $enrolled0) === (int)$c['id'] ? 'selected' : '' ?>>
-                            <?= htmlspecialchars($c['name']) ?>
-                        </option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-
-                <!-- Okul Adı -->
-                <div class="form-group" style="grid-column:1/-1">
-                    <label class="form-label">Okul Adı</label>
-                    <input type="text" name="school_name" class="form-control" value="<?= $val('school_name') ?>">
-                </div>
-
-            </div>
-        </div>
-    </div>
-    </div><!-- /kisisel+okul card-row -->
-
-    <!-- ─── ADRES + VELİ (yan yana) ─── -->
-    <div class="card-row">
-
-    <!-- ─── ADRES ─── -->
-    <div class="card">
-        <div class="card-header"><h2 class="card-title">Adres &amp; Sağlık</h2></div>
-        <div class="card-body">
-            <div class="form-row cols-2">
-                <div class="form-group">
-                    <label class="form-label">İl</label>
-                    <input type="text" name="city" class="form-control" value="<?= $val('city') ?>">
-                </div>
-                <div class="form-group">
-                    <label class="form-label">İlçe</label>
-                    <input type="text" name="district" class="form-control" value="<?= $val('district') ?>">
-                </div>
-                <div class="form-group" style="grid-column:1/-1">
-                    <label class="form-label">Açık Adres</label>
-                    <textarea name="address" class="form-control" rows="2"><?= $val('address') ?></textarea>
-                </div>
-                <div class="form-group" style="grid-column:1/-1">
-                    <label class="form-label">Sağlık Notları</label>
-                    <textarea name="health_notes" class="form-control" rows="2"
-                              placeholder="Alerji, kronik hastalık vb."><?= $val('health_notes') ?></textarea>
-                </div>
-                <div class="form-group" style="grid-column:1/-1">
-                    <label class="form-label">Not</label>
-                    <textarea name="notes" class="form-control" rows="3"
-                              placeholder="Öğrenciye ait genel notlar..."><?= $val('notes') ?></textarea>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- ─── VELİ BİLGİLERİ ─── -->
-    <div class="card">
-        <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem">
-            <h2 class="card-title" style="margin:0">Veli / Vasi Bilgileri</h2>
-            <button type="button" class="btn btn-sm btn-secondary" id="addGuardianBtn" onclick="addGuardianCard()">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
-                </svg>
-                Veli Ekle
-            </button>
-        </div>
-        <div class="card-body" style="padding-bottom:.5rem">
-            <div id="guardianContainer">
-                <!-- Veli kartları JS ile oluşturulur -->
+    <!-- ─── SÜTUN 2: OKUL + ADRES & SAĞLIK ─── -->
+    <div class="sf-col">
+        <div class="ns-card">
+            <div class="ns-card-head teal">
+                <span class="ns-card-head-title">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+                    Okul Bilgileri
+                </span>
             </div>
-            <p class="text-muted" style="font-size:.75rem;margin-top:.5rem;margin-bottom:0">
-                En fazla 3 veli. &nbsp;★ Öncelikli veli SMS ve bildirimler için kullanılır.
-                Telefon girildiğinde sistemde kayıtlı veli bilgileri otomatik doldurulur.
-            </p>
+            <div class="ns-card-body">
+                <div class="form-row cols-2">
+                    <?php if ($isEdit): ?>
+                    <div class="form-group">
+                        <label class="form-label">Kurum No <small class="text-muted">(boşsa değişmez)</small></label>
+                        <input type="text" name="student_number" class="form-control <?= isset($errors['student_number']) ? 'is-error' : '' ?>"
+                               value="<?= $val('student_number') ?>" placeholder="Otomatik">
+                        <?= $err('student_number') ?>
+                    </div>
+                    <?php endif; ?>
+                    <div class="form-group">
+                        <label class="form-label">Dönem</label>
+                        <select name="term_id" class="form-control" title="Boş bırakılırsa tarihe göre atanır">
+                            <option value="0">— Otomatik Belirle —</option>
+                            <?php foreach ($terms ?? [] as $term): ?>
+                            <option value="<?= (int) $term['id'] ?>" <?= $selTermId === (int) $term['id'] ? 'selected' : '' ?>>
+                                <?= htmlspecialchars($term['name']) ?><?= !empty($term['is_active']) ? ' ✓' : '' ?>
+                            </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Okul Sınıfı</label>
+                        <select name="school_grade" class="form-control">
+                            <option value="">— Seçiniz —</option>
+                            <?php foreach (['5. Sınıf','6. Sınıf','7. Sınıf','8. Sınıf','9. Sınıf','10. Sınıf','11. Sınıf','12. Sınıf','Mezun'] as $g): ?>
+                            <option value="<?= $g ?>" <?= ($o['school_grade'] ?? '') === $g ? 'selected' : '' ?>><?= $g ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Kurum Şubesi</label>
+                        <select name="class_id" class="form-control">
+                            <option value="0">— Atanmamış —</option>
+                            <?php foreach ($classes as $c): ?>
+                            <option value="<?= (int) $c['id'] ?>" <?= (int) ($o['class_id'] ?? $enrolled0) === (int) $c['id'] ? 'selected' : '' ?>>
+                                <?= htmlspecialchars($c['name']) ?>
+                            </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Okul Şubesi</label>
+                        <input type="text" name="sube" class="form-control" value="<?= $val('sube') ?>" placeholder="Örn: A, B, 11-C">
+                    </div>
+                    <div class="form-group" style="grid-column:1/-1">
+                        <label class="form-label">Okul Adı</label>
+                        <input type="text" name="school_name" class="form-control" value="<?= $val('school_name') ?>">
+                    </div>
+                </div>
+            </div>
         </div>
-    </div>
-    </div><!-- /adres+veli card-row -->
 
-    <!-- ─── GİRİŞ BİLGİLERİ (sadece yeni kayıtta göster) ─── -->
-    <?php if (!$isEdit): ?>
-    <div class="card mb-4">
-        <div class="card-header">
-            <h2 class="card-title">Giriş Bilgileri</h2>
-            <span class="badge badge-blue no-dot">Otomatik</span>
-        </div>
-        <div class="card-body">
-            <div class="alert alert-info" style="margin:0">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                <div style="line-height:1.6">
-                    <strong>Kullanıcı adı:</strong> TC kimlik numarası<br>
-                    <strong>Şifre:</strong> Telefon numarasının <strong>son 4 hanesi</strong><br>
-                    <span style="font-size:.8rem;color:var(--text-muted)">Öğrenci ilk girişte şifresini değiştirebilir.</span>
+        <div class="ns-card">
+            <div class="ns-card-head orange">
+                <span class="ns-card-head-title">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                    Adres &amp; Sağlık
+                </span>
+            </div>
+            <div class="ns-card-body">
+                <div class="form-row cols-2">
+                    <div class="form-group">
+                        <label class="form-label">İl</label>
+                        <input type="text" name="city" class="form-control" value="<?= $val('city') ?>">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">İlçe</label>
+                        <input type="text" name="district" class="form-control" value="<?= $val('district') ?>">
+                    </div>
+                    <div class="form-group" style="grid-column:1/-1">
+                        <label class="form-label">Açık Adres</label>
+                        <textarea name="address" class="form-control" rows="2"><?= $val('address') ?></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Sağlık Notları</label>
+                        <textarea name="health_notes" class="form-control" rows="2" placeholder="Alerji, kronik hastalık vb."><?= $val('health_notes') ?></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Not</label>
+                        <textarea name="notes" class="form-control" rows="2" placeholder="Genel notlar"><?= $val('notes') ?></textarea>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
-    <?php endif; ?>
 
-    <!-- ─── BUTONLAR ─── (v35: solda kırmızı «Kaydı kapat», sağda İptal + yeşil Kaydet) -->
+    <!-- ─── SÜTUN 3: VELİ + GİRİŞ ─── -->
+    <div class="sf-col">
+        <div class="ns-card">
+            <div class="ns-card-head purple">
+                <span class="ns-card-head-title">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                    Veli / Vasi Bilgileri
+                </span>
+                <button type="button" class="btn btn-xs sf-head-btn" id="addGuardianBtn" onclick="addGuardianCard()">+ Veli Ekle</button>
+            </div>
+            <div class="ns-card-body">
+                <div id="guardianContainer"><!-- Veli kartları JS ile oluşturulur --></div>
+                <p class="text-muted" style="font-size:.72rem;margin:.35rem 0 0">
+                    En fazla 3 veli. ★ Öncelikli veli SMS ve bildirimler için kullanılır. Telefon girilince kayıtlı veli bilgisi doldurulur.
+                </p>
+            </div>
+        </div>
+
+        <?php if (!$isEdit): ?>
+        <div class="ns-card">
+            <div class="ns-card-head slate">
+                <span class="ns-card-head-title">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                    Giriş Bilgileri
+                </span>
+                <span class="sf-head-pill">Otomatik</span>
+            </div>
+            <div class="ns-card-body">
+                <div class="alert alert-info" style="margin:0;padding:.65rem .85rem;font-size:.82rem">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                    <div style="line-height:1.5">
+                        <strong>Kullanıcı adı:</strong> TC kimlik numarası<br>
+                        <strong>Şifre:</strong> Telefon numarasının <strong>son 4 hanesi</strong><br>
+                        <span style="font-size:.75rem;color:var(--text-muted)">Öğrenci ilk girişte şifresini değiştirebilir.</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <?php endif; ?>
+    </div>
+
+    </div><!-- /.sf-grid -->
+
+    <!-- ─── BUTONLAR ─── (solda kırmızı «Kaydı kapat», sağda İptal + yeşil Kaydet; alta yapışık) -->
     <?php $finCloseOk = $isEdit && !empty($finClose); ?>
-    <div class="sf-actions">
+    <div class="sf-actions sf-actions-sticky">
         <div class="sf-actions-left">
             <?php if ($finCloseOk): ?>
             <button type="button" class="btn btn-danger" data-modal-open="finCloseModal">
@@ -361,27 +308,19 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
 
 <!-- Veli Kart Şablonu (hidden) -->
 <template id="guardianCardTpl">
-    <div class="guardian-card" style="border:1px solid var(--border,#e2e8f0);border-radius:8px;padding:1rem;margin-bottom:.75rem;position:relative">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.75rem">
-            <span class="guardian-label" style="font-weight:600;font-size:.875rem;color:var(--text-muted)">Veli</span>
-            <div style="display:flex;gap:.5rem;align-items:center">
-                <button type="button" class="btn btn-xs priority-btn"
-                        onclick="setPrimary(this)"
-                        title="Öncelikli veli olarak işaretle"
-                        style="padding:.2rem .5rem;font-size:.75rem">
-                    ☆ Öncelikli
-                </button>
+    <div class="guardian-card sf-guardian">
+        <div class="sf-guardian-head">
+            <span class="guardian-label">Veli</span>
+            <div style="display:flex;gap:.35rem;align-items:center">
+                <button type="button" class="btn btn-xs priority-btn" onclick="setPrimary(this)"
+                        title="Öncelikli veli olarak işaretle">☆ Öncelikli</button>
                 <input type="hidden" name="veli_is_primary[]" class="is-primary-input" value="0">
-                <button type="button" class="btn btn-xs btn-danger remove-guardian-btn"
-                        onclick="removeGuardianCard(this)"
-                        style="padding:.2rem .5rem;font-size:.75rem">
-                    ✕ Kaldır
-                </button>
+                <button type="button" class="btn btn-xs btn-danger remove-guardian-btn" onclick="removeGuardianCard(this)">✕ Kaldır</button>
             </div>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem">
-            <div class="form-group" style="margin:0">
-                <label class="form-label" style="font-size:.8rem">Yakınlık</label>
+        <div class="sf-guardian-grid">
+            <div class="form-group">
+                <label class="form-label">Yakınlık</label>
                 <select name="veli_relationship[]" class="form-control form-control-sm">
                     <option value="anne">Anne</option>
                     <option value="baba">Baba</option>
@@ -391,13 +330,12 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
                     <option value="diger">Diğer</option>
                 </select>
             </div>
-            <div class="form-group" style="margin:0">
-                <label class="form-label" style="font-size:.8rem">Telefon</label>
-                <div style="display:flex;gap:.35rem">
+            <div class="form-group">
+                <label class="form-label">Telefon</label>
+                <div style="display:flex;gap:.3rem">
                     <input type="tel" name="veli_phone[]" class="form-control form-control-sm veli-phone-input"
-                           placeholder="5xx xxx xx xx" autocomplete="tel"
-                           onblur="lookupGuardian(this)">
-                    <button type="button" class="btn btn-sm btn-secondary" style="flex-shrink:0;padding:.35rem .6rem"
+                           placeholder="5xx xxx xx xx" autocomplete="tel" onblur="lookupGuardian(this)">
+                    <button type="button" class="btn btn-sm btn-secondary" style="flex-shrink:0;padding:.3rem .5rem"
                             onclick="lookupGuardian(this.previousElementSibling)" title="Telefona göre ara">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
@@ -405,15 +343,13 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
                     </button>
                 </div>
             </div>
-            <div class="form-group" style="margin:0">
-                <label class="form-label" style="font-size:.8rem">Ad</label>
-                <input type="text" name="veli_first_name[]" class="form-control form-control-sm cap-name"
-                       placeholder="Ad" style="text-transform:uppercase">
+            <div class="form-group">
+                <label class="form-label">Ad</label>
+                <input type="text" name="veli_first_name[]" class="form-control form-control-sm cap-name" placeholder="Ad">
             </div>
-            <div class="form-group" style="margin:0">
-                <label class="form-label" style="font-size:.8rem">Soyad</label>
-                <input type="text" name="veli_last_name[]" class="form-control form-control-sm cap-name"
-                       placeholder="Soyad" style="text-transform:uppercase">
+            <div class="form-group">
+                <label class="form-label">Soyad</label>
+                <input type="text" name="veli_last_name[]" class="form-control form-control-sm cap-name" placeholder="Soyad">
             </div>
         </div>
     </div>
@@ -463,6 +399,7 @@ const BASE     = '<?= $base ?>';
 const CSRF_TOK = document.querySelector('meta[name="csrf-token"]')?.content || '';
 
 // Mevcut veliler (edit modunda PHP'den gelir)
+const trUp = s => (window.btTrUpper ? window.btTrUpper(String(s || '')) : String(s || '').toLocaleUpperCase('tr-TR'));
 const EXISTING_GUARDIANS = <?= json_encode(array_values($formGuardians)) ?>;
 
 let guardianCount = 0;
@@ -496,9 +433,9 @@ function addGuardianCard(data = null) {
         const phoneIn = card.querySelector('[name="veli_phone[]"]');
         if (phoneIn) phoneIn.value = data.phone || '';
         const fnIn = card.querySelector('[name="veli_first_name[]"]');
-        if (fnIn) fnIn.value = (data.first_name || '').toUpperCase();
+        if (fnIn) fnIn.value = trUp(data.first_name);
         const lnIn = card.querySelector('[name="veli_last_name[]"]');
-        if (lnIn) lnIn.value = (data.last_name || '').toUpperCase();
+        if (lnIn) lnIn.value = trUp(data.last_name);
     }
 
     document.getElementById('guardianContainer').appendChild(card);
@@ -564,8 +501,8 @@ async function lookupGuardian(phoneInput) {
         });
         const data = await r.json();
         if (data.found) {
-            if (fnInput && !fnInput.value) fnInput.value = data.first_name.toUpperCase();
-            if (lnInput && !lnInput.value) lnInput.value = data.last_name.toUpperCase();
+            if (fnInput && !fnInput.value) fnInput.value = trUp(data.first_name);
+            if (lnInput && !lnInput.value) lnInput.value = trUp(data.last_name);
             // Küçük bilgi göster
             phoneInput.style.borderColor = 'var(--success, #16a34a)';
             phoneInput.title = 'Kayıtlı veli: ' + data.first_name + ' ' + data.last_name;
