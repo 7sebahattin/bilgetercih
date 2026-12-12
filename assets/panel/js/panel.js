@@ -275,10 +275,11 @@ function updateNotifBadge(count) {
         link.appendChild(b);
       }
     });
-    document.querySelectorAll('a.sb-qa-btn[href$="/panel/bildirimler"] .sb-qa-icon-wrap').forEach(wrap => {
+    // Profil resmi baloncuğu (sol menü altı; v42'de Bildirimler düğmesinin yerini aldı)
+    document.querySelectorAll('#sbUserTrigger .sb-avatar-wrap').forEach(wrap => {
       if (!wrap.querySelector('.notif-count')) {
         const b = document.createElement('span');
-        b.className = 'sb-qa-badge notif-count';
+        b.className = 'sb-avatar-badge notif-count';
         wrap.appendChild(b);
       }
     });
@@ -325,7 +326,7 @@ function updateNotifBadge(count) {
 
 /* ── OKUNMADI BİLDİRİMLERİ YÜKLE (60 saniyede bir) ────────────── */
 (function pollNotifications() {
-  const notifLink = document.querySelector('a.tb-btn[href$="/panel/bildirimler"], a.nav-item[href$="/panel/bildirimler"]');
+  const notifLink = document.querySelector('a.tb-btn[href$="/panel/bildirimler"], a.nav-item[href$="/panel/bildirimler"], a.sb-popover-item[href$="/panel/bildirimler"]');
   const badge = document.querySelector('.notif-count');
   if (!notifLink && !badge) return;
 

@@ -264,35 +264,6 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
             </div>
             <?php endif; ?>
 
-            <!-- Bildirimler & Hata Bildir (isim alanının hemen üstünde) -->
-            <div class="sb-quick-actions">
-                <a href="<?= $base ?>/panel/bildirimler" class="sb-qa-btn" title="Bildirimler">
-                    <span class="sb-qa-icon-wrap">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
-                            <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
-                        </svg>
-                        <?php if ($unreadNotif > 0): ?>
-                            <span class="sb-qa-badge notif-count"><?= min($unreadNotif, 99) ?></span>
-                        <?php endif; ?>
-                    </span>
-                    <span class="sb-qa-label">Bildirimler</span>
-                </a>
-                <button type="button" class="sb-qa-btn" title="Hata / Öneri Bildir"
-                        onclick="document.getElementById('feedbackModal').classList.add('open')">
-                    <span class="sb-qa-icon-wrap">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-                            <line x1="12" y1="8" x2="12" y2="12"/>
-                            <line x1="12" y1="16" x2="12.01" y2="16"/>
-                        </svg>
-                    </span>
-                    <span class="sb-qa-label">Hata Bildir</span>
-                </button>
-            </div>
-
             <!-- Kullanıcı (tıklanınca açılan balon menü) -->
             <div class="sb-user-wrap" id="sbUserWrap">
                 <div class="sb-user-popover" id="sbUserPopover" role="menu" aria-hidden="true">
@@ -334,13 +305,17 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
 
                 <button type="button" class="sb-user sb-user-trigger" id="sbUserTrigger"
                         aria-expanded="false" aria-haspopup="menu" title="<?= htmlspecialchars($fullName) ?>">
-                    <div class="sb-avatar" style="background:<?= $avatarColor ?>;overflow:hidden;padding:0">
-                        <?php if ($userPhotoPath): ?>
-                            <img src="<?= $base . '/' . htmlspecialchars($userPhotoPath) ?>" alt="" style="width:100%;height:100%;object-fit:cover">
-                        <?php else: ?>
-                            <?= htmlspecialchars($initials) ?>
-                        <?php endif; ?>
-                    </div>
+                    <span class="sb-avatar-wrap">
+                        <span class="sb-avatar" style="background:<?= $avatarColor ?>;overflow:hidden;padding:0">
+                            <?php if ($userPhotoPath): ?>
+                                <img src="<?= $base . '/' . htmlspecialchars($userPhotoPath) ?>" alt="" style="width:100%;height:100%;object-fit:cover">
+                            <?php else: ?>
+                                <?= htmlspecialchars($initials) ?>
+                            <?php endif; ?>
+                        </span>
+                        <!-- Okunmamış bildirim sayısı: profil resminin üstünde baloncuk (0 iken gizli; panel.js 60 sn'de bir günceller) -->
+                        <span class="sb-avatar-badge notif-count" aria-label="Okunmamış bildirim"<?= $unreadNotif > 0 ? '' : ' style="display:none"' ?>><?= $unreadNotif > 99 ? '99+' : ($unreadNotif > 0 ? $unreadNotif : '') ?></span>
+                    </span>
                     <div class="sb-user-info">
                         <div class="sb-user-name"><?= htmlspecialchars($fullName) ?></div>
                         <div class="sb-user-role">

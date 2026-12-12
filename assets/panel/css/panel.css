@@ -173,7 +173,6 @@ input, select, textarea { font-family: var(--font); }
 .sidebar.collapsed .sb-section-title span,
 .sidebar.collapsed .sb-section-arrow,
 .sidebar.collapsed .sb-brand-name,
-.sidebar.collapsed .sb-qa-label,
 .sidebar.collapsed .sb-user-info,
 .sidebar.collapsed .sb-user-chevron,
 .sidebar.collapsed .sb-term-name {
@@ -187,8 +186,6 @@ input, select, textarea { font-family: var(--font); }
 .sidebar.collapsed .nav-item { justify-content: center; padding: .75rem; }
 .sidebar.collapsed .nav-item .sb-icon { margin: 0; }
 .sidebar.collapsed .sb-footer { padding: .75rem .5rem; }
-.sidebar.collapsed .sb-quick-actions { flex-direction: column; gap: .35rem; }
-.sidebar.collapsed .sb-qa-btn { justify-content: center; padding: .45rem; }
 .sidebar.collapsed .sb-user-trigger { justify-content: center; padding: .35rem; }
 .sidebar.collapsed .sb-user-popover {
   left: calc(100% + 12px);
@@ -442,67 +439,6 @@ input, select, textarea { font-family: var(--font); }
   flex-shrink: 0;
   position:   relative;
 }
-.sb-quick-actions {
-  display: flex;
-  align-items: center;
-  gap: .45rem;
-  margin-bottom: .625rem;
-}
-.sb-qa-btn {
-  flex: 1;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: .4rem;
-  padding: .45rem .5rem;
-  border-radius: var(--r-sm);
-  border: 1px solid rgba(255,255,255,.1);
-  background: rgba(255,255,255,.06);
-  color: rgba(255,255,255,.82);
-  font-size: .75rem;
-  font-weight: 500;
-  text-decoration: none;
-  cursor: pointer;
-  transition: background var(--tr-fast), color var(--tr-fast), border-color var(--tr-fast);
-  white-space: nowrap;
-}
-.sb-qa-btn:hover {
-  background: rgba(255,255,255,.14);
-  border-color: rgba(255,255,255,.22);
-  color: #ffffff;
-  text-decoration: none;
-}
-.sb-qa-icon-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.sb-qa-badge {
-  position: absolute;
-  top: -6px;
-  right: -7px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--danger);
-  color: #fff;
-  font-size: .625rem;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1.5px solid var(--sb-bg);
-  line-height: 1;
-}
-.sb-qa-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .sb-user-wrap {
   position: relative;
 }
@@ -631,6 +567,32 @@ input, select, textarea { font-family: var(--font); }
   font-size:     .875rem;
   font-weight:   700;
   flex-shrink:   0;
+}
+/* Profil resmi + okunmamış bildirim baloncuğu (v42) */
+.sb-avatar-wrap {
+  position:    relative;
+  display:     inline-flex;
+  flex-shrink: 0;
+}
+.sb-avatar-badge {
+  position:        absolute;
+  top:             -5px;
+  right:           -6px;
+  min-width:       18px;
+  height:          18px;
+  padding:         0 4px;
+  border-radius:   999px;
+  background:      var(--danger);
+  color:           #fff;
+  font-size:       .625rem;
+  font-weight:     700;
+  line-height:     1;
+  display:         inline-flex;
+  align-items:     center;
+  justify-content: center;
+  border:          2px solid var(--sb-bg);
+  box-sizing:      border-box;
+  pointer-events:  none;
 }
 .sb-avatar img {
   width:         100%;
