@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bilgetercih-v26';
+const CACHE_NAME = 'bilgetercih-v27';
 const STATIC_ASSETS = [
   './offline.html',
   './assets/panel/css/panel.css',

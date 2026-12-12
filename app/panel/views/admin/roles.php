@@ -256,7 +256,7 @@ $csrfToken = \CSRF::token();
 <?php $isSystemRole = in_array($currentRole['name'] ?? '', Auth::SYSTEM_ROLES, true); ?>
 <div class="card mb-3">
   <div class="card-body" style="display:flex;gap:.75rem;flex-wrap:wrap;align-items:flex-end">
-    <form method="POST" action="<?= $base ?>/panel/super-admin/rol/<?= (int) $activeRole ?>/guncelle"
+    <form data-buyuk-harf="hayir" method="POST" action="<?= $base ?>/panel/super-admin/rol/<?= (int) $activeRole ?>/guncelle"
           style="display:flex;gap:.625rem;flex-wrap:wrap;align-items:flex-end;flex:1">
       <?= CSRF::field() ?>
       <div style="min-width:220px;flex:1">
@@ -272,7 +272,7 @@ $csrfToken = \CSRF::token();
       <button type="submit" class="btn btn-secondary btn-sm">Bilgileri Kaydet</button>
     </form>
     <?php if (!$isSystemRole): ?>
-    <form method="POST" action="<?= $base ?>/panel/super-admin/rol/<?= (int) $activeRole ?>/sil"
+    <form data-buyuk-harf="hayir" method="POST" action="<?= $base ?>/panel/super-admin/rol/<?= (int) $activeRole ?>/sil"
           onsubmit="return confirm('Bu özel rol kalıcı olarak silinsin mi? (Kullanıcısı olan roller silinemez)')">
       <?= CSRF::field() ?>
       <button type="submit" class="btn btn-sm" style="background:#fef2f2;color:#dc2626;border:1px solid #fecaca">Rolü Sil</button>
@@ -286,7 +286,7 @@ $csrfToken = \CSRF::token();
 <!-- Yetki matrisi formu -->
 <div class="card">
   <div class="card-body" style="padding:0;overflow-x:auto">
-  <form method="POST"
+  <form data-buyuk-harf="hayir" method="POST"
         action="<?= $base ?>/panel/super-admin/rol/<?= $activeRole ?>/yetkiler"
         id="rolePermForm">
     <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
@@ -461,7 +461,7 @@ $csrfToken = \CSRF::token();
         </svg>
       </button>
     </div>
-    <form method="POST" action="<?= $base ?>/panel/super-admin/rol/olustur" id="createRoleForm">
+    <form data-buyuk-harf="hayir" method="POST" action="<?= $base ?>/panel/super-admin/rol/olustur" id="createRoleForm">
       <?= CSRF::field() ?>
       <div class="modal-body" style="display:flex;flex-direction:column;gap:.9rem">
         <div class="form-row cols-2">

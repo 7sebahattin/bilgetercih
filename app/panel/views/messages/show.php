@@ -4,7 +4,7 @@
 <div class="d-flex align-center justify-between mb-4">
     <div class="text-sm text-muted"><a href="<?= $base ?>/panel/mesajlar">← Mesajlar</a></div>
     <?php if (Auth::can('messages_delete')): ?>
-    <form method="POST" action="<?= $base ?>/panel/mesaj/<?= $message['id'] ?>/sil"
+    <form data-buyuk-harf="hayir" method="POST" action="<?= $base ?>/panel/mesaj/<?= $message['id'] ?>/sil"
           onsubmit="return confirm('Bu mesajı silmek istediğinize emin misiniz?')">
         <?= CSRF::field() ?>
         <button type="submit" class="btn btn-secondary btn-sm" style="color:#ef4444">Sil</button>
@@ -73,7 +73,7 @@
 <div class="card mt-4" style="max-width:760px">
     <div class="card-header"><h3 class="card-title">Yanıtla</h3></div>
     <div class="card-body">
-        <form method="POST" action="<?= $base ?>/panel/mesaj/<?= $message['id'] ?>/yanitla" id="replyForm">
+        <form data-buyuk-harf="hayir" method="POST" action="<?= $base ?>/panel/mesaj/<?= $message['id'] ?>/yanitla" id="replyForm">
             <?= CSRF::field() ?>
             <div class="form-group mb-3">
                 <textarea name="body" class="form-control" rows="4" required

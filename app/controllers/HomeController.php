@@ -224,15 +224,15 @@ class HomeController extends Controller {
                     }
 
                     $old = [
-                        'ad_soyad'        => trim((string) ($_POST['ad_soyad'] ?? '')),
+                        'ad_soyad'        => TrUpper::text($_POST['ad_soyad'] ?? ''),
                         'tc_no'           => preg_replace('/\D+/', '', (string) ($_POST['tc_no'] ?? '')),
                         'sinif'           => trim((string) ($_POST['sinif'] ?? '')),
-                        'okul_adi'        => trim((string) ($_POST['okul_adi'] ?? '')),
+                        'okul_adi'        => TrUpper::text($_POST['okul_adi'] ?? ''),
                         'ogrenci_telefon' => trim((string) ($_POST['ogrenci_telefon'] ?? '')),
-                        'veli_ad_soyad'   => trim((string) ($_POST['veli_ad_soyad'] ?? '')),
+                        'veli_ad_soyad'   => TrUpper::text($_POST['veli_ad_soyad'] ?? ''),
                         'veli_telefon'    => trim((string) ($_POST['veli_telefon'] ?? '')),
                         'seans'           => trim((string) ($_POST['seans'] ?? '')),
-                        'notlar'          => trim((string) ($_POST['notlar'] ?? '')),
+                        'notlar'          => TrUpper::text($_POST['notlar'] ?? '', true),
                         'kvkk_onay'       => !empty($_POST['kvkk_onay']),
                     ];
 

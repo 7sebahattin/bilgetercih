@@ -1181,6 +1181,7 @@ $statusBadge = static function (string $status): array {
     <?php endif; ?>
 </main>
 
+<script src="<?= htmlspecialchars($b) ?>/assets/panel/js/tr-upper.js?v=<?= (int) @filemtime(__DIR__ . '/../../assets/panel/js/tr-upper.js') ?>"></script>
 <script>
 function btbSwitchTab(tab) {
     var pBas = document.getElementById('paneBasvuru');

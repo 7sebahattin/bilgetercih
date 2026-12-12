@@ -51,7 +51,7 @@ $bursTotalRows  = array_sum(array_map(static fn($t) => (int) ($t['table_rows'] ?
                     </p>
                 <?php endif; ?>
 
-                <form method="POST" action="<?= $e($base) ?>/panel/super-admin/bakim-modu">
+                <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/bakim-modu">
                     <?= CSRF::field() ?>
                     <input type="hidden" name="return_to" value="/panel/super-admin/saglik">
                     <input type="hidden" name="mode" value="<?= !empty($maintenance['enabled']) ? 'disable' : 'enable' ?>">
@@ -82,7 +82,7 @@ $bursTotalRows  = array_sum(array_map(static fn($t) => (int) ($t['table_rows'] ?
         <div class="card">
             <div class="card-header">
                 <h2 class="card-title">PHP, OPcache &amp; Depolama</h2>
-                <form method="POST" action="<?= $e($base) ?>/panel/super-admin/opcache-temizle" class="sa-inline-form">
+                <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/opcache-temizle" class="sa-inline-form">
                     <?= CSRF::field() ?>
                     <input type="hidden" name="return_to" value="/panel/super-admin/saglik">
                     <button type="submit" class="btn btn-secondary btn-sm">OPcache Temizle</button>
@@ -273,7 +273,7 @@ $bursTotalRows  = array_sum(array_map(static fn($t) => (int) ($t['table_rows'] ?
                         <?= $errorLog['exists'] ? $e(SuperAdminController::formatBytes($errorLog['size'])) . ($errorLog['mtime'] ? ' · ' . date('d.m.Y H:i', $errorLog['mtime']) : '') : 'Dosya henüz oluşturulmamış' ?>
                     </span>
                 </div>
-                <form method="POST" action="<?= $e($base) ?>/panel/super-admin/error-log-temizle" class="sa-inline-form"
+                <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/error-log-temizle" class="sa-inline-form"
                       onsubmit="return confirm('storage/error.log dosyasını tamamen sıfırlamak istediğinize emin misiniz?')">
                     <?= CSRF::field() ?>
                     <button type="submit" class="btn btn-danger btn-sm">Logu Sıfırla</button>

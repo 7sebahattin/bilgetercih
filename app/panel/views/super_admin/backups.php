@@ -71,7 +71,7 @@ $extLabel = !empty($gzipSupported) ? '.sql.gz (Gzip Sıkıştırmalı)' : '.sql 
                     </div>
                 </div>
 
-                <form method="POST" action="<?= $e($base) ?>/panel/super-admin/yedek/indir">
+                <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/yedek/indir">
                     <?= CSRF::field() ?>
                     <input type="hidden" name="target" value="main">
                     <button type="submit" class="btn btn-primary w-100" <?= !$mainDb['ok'] ? 'disabled' : '' ?>>
@@ -122,7 +122,7 @@ $extLabel = !empty($gzipSupported) ? '.sql.gz (Gzip Sıkıştırmalı)' : '.sql 
                     </div>
                 </div>
 
-                <form method="POST" action="<?= $e($base) ?>/panel/super-admin/yedek/indir">
+                <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/yedek/indir">
                     <?= CSRF::field() ?>
                     <input type="hidden" name="target" value="bursluluk">
                     <button type="submit" class="btn btn-success w-100" <?= !$bursDb['ok'] ? 'disabled' : '' ?>>

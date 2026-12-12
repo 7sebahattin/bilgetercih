@@ -104,7 +104,7 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                 <button type="button" onclick="btbToggleSettings()" class="burs-btn burs-btn-outline burs-btn-sm">Kapat</button>
             </div>
             <div class="burs-card-body">
-                <form method="POST" action="<?= $base ?>/panel/bursluluk/basvurular/ayarlar">
+                <form method="POST" action="<?= $base ?>/panel/bursluluk/basvurular/ayarlar" data-buyuk-harf="hayir">
                     <?= CSRF::field() ?>
                     <div class="burs-form-grid" style="margin-bottom:14px">
                         <div class="burs-fg">

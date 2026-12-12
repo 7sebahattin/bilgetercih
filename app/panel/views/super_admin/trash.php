@@ -73,7 +73,7 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
                         <td><span class="badge badge-gray"><?= $e($u['status']) ?></span></td>
                         <td class="text-xs text-muted nowrap"><?= !empty($u['updated_at']) ? date('d.m.Y H:i', strtotime($u['updated_at'])) : '—' ?></td>
                         <td class="text-right nowrap">
-                            <form method="POST" action="<?= $e($base) ?>/panel/super-admin/cop/geri-yukle" class="sa-inline-form"
+                            <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/cop/geri-yukle" class="sa-inline-form"
                                   onsubmit="return confirm('Bu kullanıcıyı tekrar aktif duruma getirmek istediğinize emin misiniz?')">
                                 <?= CSRF::field() ?>
                                 <input type="hidden" name="table" value="users">
@@ -131,14 +131,14 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
                         <td class="text-xs text-muted"><?= $item['deleted_by_name'] !== '' ? $e($item['deleted_by_name']) : '—' ?></td>
                         <td class="text-right nowrap">
                             <div class="d-flex gap-1" style="justify-content:flex-end;flex-wrap:wrap">
-                                <form method="POST" action="<?= $e($base) ?>/panel/super-admin/cop/geri-yukle" class="sa-inline-form">
+                                <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/cop/geri-yukle" class="sa-inline-form">
                                     <?= CSRF::field() ?>
                                     <input type="hidden" name="table" value="<?= $e($item['table']) ?>">
                                     <input type="hidden" name="id" value="<?= (int) $item['id'] ?>">
                                     <button type="submit" class="btn btn-success btn-sm sa-btn-xs">Geri Yükle</button>
                                 </form>
 
-                                <form method="POST" action="<?= $e($base) ?>/panel/super-admin/cop/kalici-sil" class="sa-inline-form"
+                                <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/cop/kalici-sil" class="sa-inline-form"
                                       onsubmit="return confirm('UYARI: Bu kayıt veritabanından KALICI olarak silinecektir ve geri alınamaz. Devam etmek istiyor musunuz?')">
                                     <?= CSRF::field() ?>
                                     <input type="hidden" name="table" value="<?= $e($item['table']) ?>">

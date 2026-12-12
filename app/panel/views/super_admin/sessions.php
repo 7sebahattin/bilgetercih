@@ -35,7 +35,7 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
             <?php if (empty($impersonateCandidates)): ?>
                 <div class="text-sm text-muted">Geçiş yapılabilecek aktif kullanıcı bulunamadı.</div>
             <?php else: ?>
-                <form method="POST" id="quickImpersonateForm"
+                <form data-buyuk-harf="hayir" method="POST" id="quickImpersonateForm"
                       action="<?= $e($base) ?>/panel/super-admin/impersonate/<?= (int) $impersonateCandidates[0]['id'] ?>"
                       onsubmit="return submitImpersonateForm(this)">
                     <?= CSRF::field() ?>
@@ -94,7 +94,7 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
                         <td class="text-xs text-muted nowrap"><?= date('d.m.Y H:i', strtotime($ls['last_seen_at'])) ?></td>
                         <td class="text-right nowrap">
                             <?php if ((int) $ls['user_id'] !== (int) $currentAdminId): ?>
-                            <form method="POST" action="<?= $e($base) ?>/panel/super-admin/oturum/iptal" class="sa-inline-form" onsubmit="return confirm('Bu canlı oturum sonlandırılsın mı?')">
+                            <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/oturum/iptal" class="sa-inline-form" onsubmit="return confirm('Bu canlı oturum sonlandırılsın mı?')">
                                 <?= CSRF::field() ?>
                                 <input type="hidden" name="auth_session_id" value="<?= (int) $ls['id'] ?>">
                                 <button type="submit" class="btn btn-danger btn-sm sa-btn-xs">Sonlandır</button>
@@ -116,7 +116,7 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
                 <span class="text-xs text-muted">Güvenlik gereği token değerleri maskelenmiş olarak gösterilir</span>
             </div>
             <?php if (!empty($sessions)): ?>
-            <form method="POST" action="<?= $e($base) ?>/panel/super-admin/oturum/tumunu-iptal" class="sa-inline-form"
+            <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/oturum/tumunu-iptal" class="sa-inline-form"
                   onsubmit="return confirm('Mevcut admin hesabınız dışındaki TÜM aktif Remember-Me oturumlarını iptal etmek istediğinize emin misiniz?')">
                 <?= CSRF::field() ?>
                 <button type="submit" class="btn btn-danger btn-sm">Diğer Tüm Oturumları İptal Et</button>
@@ -170,7 +170,7 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
                             <?= !empty($s['expires_at']) ? date('d.m.Y H:i', strtotime($s['expires_at'])) : '—' ?>
                         </td>
                         <td class="text-right nowrap">
-                            <form method="POST" action="<?= $e($base) ?>/panel/super-admin/oturum/iptal" class="sa-inline-form"
+                            <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/oturum/iptal" class="sa-inline-form"
                                   onsubmit="return confirm('Bu oturum tokenını iptal etmek istiyor musunuz?')">
                                 <?= CSRF::field() ?>
                                 <?php if (!empty($s['id'])): ?>
@@ -230,7 +230,7 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
                         </td>
                         <td class="text-right nowrap">
                             <?php if ((int) $ru['id'] !== (int) $currentAdminId && ($ru['role_name'] ?? '') !== 'admin' && ($ru['status'] ?? '') === 'active'): ?>
-                                <form method="POST" action="<?= $e($base) ?>/panel/super-admin/impersonate/<?= (int) $ru['id'] ?>" class="sa-inline-form"
+                                <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/impersonate/<?= (int) $ru['id'] ?>" class="sa-inline-form"
                                       onsubmit="return confirm('<?= $e($ru['first_name'] . ' ' . $ru['last_name']) ?> olarak panele geçmek istiyor musunuz?')">
                                     <?= CSRF::field() ?>
                                     <input type="hidden" name="reason" value="Süper Admin hızlı görünüm">

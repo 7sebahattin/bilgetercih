@@ -278,6 +278,7 @@
 
 </div>
 
+<script src="<?= $base ?>/assets/panel/js/tr-upper.js?v=<?= (int) @filemtime(APP_ROOT . '/assets/panel/js/tr-upper.js') ?>"></script>
 <script>
 document.getElementById('regForm').addEventListener('submit', function() {
     const btn = document.getElementById('submitBtn');
