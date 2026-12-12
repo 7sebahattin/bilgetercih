@@ -61,7 +61,8 @@
     el.setAttribute('inputmode', 'numeric');
     el.setAttribute('maxlength', '13');
     el.setAttribute('autocomplete', el.getAttribute('autocomplete') || 'tel-national');
-    if (!el.getAttribute('placeholder') || /0\s*5|05/i.test(el.getAttribute('placeholder'))) {
+    // data-ornek="hayir": kutuya örnek yazı konmaz (v43, finans pencereleri)
+    if (el.getAttribute('data-ornek') !== 'hayir' && (!el.getAttribute('placeholder') || /0\s*5|05/i.test(el.getAttribute('placeholder')))) {
       el.setAttribute('placeholder', PLACEHOLDER);
     }
     // Birden çok numara yazılan alanlarda (data-telefon="coklu") desen konmaz.

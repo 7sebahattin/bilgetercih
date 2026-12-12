@@ -1443,7 +1443,11 @@ textarea.form-control { resize: vertical; min-height: 100px; }
 .modal-close:focus-visible { outline: 3px solid rgba(220, 38, 38, .45); outline-offset: 2px; }
 [data-theme="dark"] .modal-close { background: #ef4444; color: #fff; }
 [data-theme="dark"] .modal-close:hover { background: #dc2626; }
-.modal-body { padding: 1.25rem; overflow-y: auto; flex: 1; }
+.modal-body { padding: 1.25rem; overflow-y: auto; flex: 1; min-height: 0; }
+/* v43: pencere içindeki <form> başlık/gövde/alt çubuğu sarınca esnek zincir kopmasın: gövde kayar,
+   alt çubuk (Kaydet/Vazgeç) telefonda da ekranda kalır. SİLMEYİN. */
+.modal > form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.modal-header, .modal-footer { flex-shrink: 0; }
 .modal-footer {
   display:   flex;
   gap:       .625rem;
@@ -2450,6 +2454,26 @@ img.sp-avatar { display: block; cursor: pointer; }
 .fin-share-next { margin: 0 0 .75rem; padding: .55rem .75rem; border: 1px solid var(--success, #16a34a); border-radius: var(--r-sm);
     background: rgba(22, 163, 74, .08); color: var(--text-primary); font-size: .875rem; }
 .fin-share-next[hidden] { display: none !important; }
+/* v43: ödeme yöntemi düğmeleri (Nakit seçili gelir), ödeme penceresinde e-Arşiv, «Toplam borç göster» tiki */
+.fin-method-group { grid-column: 1 / -1; }
+.fin-method-btns { display: flex; flex-wrap: wrap; gap: .4rem; }
+.fin-method-btn { position: relative; margin: 0; cursor: pointer; flex: 1 1 auto; }
+.fin-method-btn input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.fin-method-btn span { display: flex; align-items: center; justify-content: center; gap: .35rem; min-height: 42px; padding: .45rem .85rem;
+    border: 2px solid var(--border); border-radius: var(--r-sm); background: var(--card-bg); color: var(--text-primary);
+    font-weight: 600; font-size: .9rem; white-space: nowrap; transition: border-color var(--tr-fast), background var(--tr-fast); }
+.fin-method-btn:hover span { border-color: var(--primary, #2563eb); }
+.fin-method-btn input:checked + span { border-color: var(--primary, #2563eb); background: var(--primary, #2563eb); color: #fff; }
+.fin-method-btn input:checked + span::before { content: '✓'; font-weight: 800; }
+.fin-method-btn input:focus-visible + span { outline: 3px solid rgba(37, 99, 235, .35); outline-offset: 2px; }
+.fin-pay-earsiv { display: flex; align-items: center; gap: .6rem; margin-top: .6rem; }
+.fin-pay-earsiv[hidden] { display: none !important; }
+.fin-pay-earsiv .bt-switch { color: var(--text-primary); }
+.fin-pay-earsiv .bt-switch-track { background: #cbd5e1; border-color: #94a3b8; }
+.fin-pay-earsiv .bt-switch input:focus-visible + .bt-switch-track { outline-color: var(--primary, #2563eb); }
+.fin-share-debt { display: inline-flex; align-items: center; gap: .45rem; margin: 0 0 .6rem; font-weight: 600; cursor: pointer; }
+.fin-share-debt input { width: 18px; height: 18px; }
+.fin-share-debt[hidden] { display: none !important; }
 .fin-share-voided { margin: 0 0 .75rem; padding: .55rem .75rem; border: 1px solid var(--danger); border-radius: var(--r-sm);
     background: rgba(220, 38, 38, .07); color: var(--danger); font-weight: 600; font-size: .875rem; }
 /* v38: düğmeler masaüstünde tek satır (Ödemeyi iptal et en solda); pencere 740px */

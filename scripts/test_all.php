@@ -4127,6 +4127,103 @@ $runSection(32, 'Telefon Kartı id Olmayan Tablolarda (v40)', function (): array
 });
 
 // =========================================================================
+// 33. Ödeme al penceresi mobil, yöntem düğmeleri, e-Arşiv & «Toplam borç göster» (v43)
+// =========================================================================
+$runSection(33, 'Ödeme Al Mobil, Yöntem Düğmeleri, e-Arşiv & Toplam Borç Tiki (v43)', function (): array {
+    $errors = [];
+    $css  = (string) file_get_contents(APP_ROOT . '/assets/panel/css/panel.css');
+    $view = (string) file_get_contents(APP_ROOT . '/app/panel/views/students/_finance_payments.php');
+    $js   = (string) file_get_contents(APP_ROOT . '/assets/panel/js/finance-payments.js');
+    $rcpt = (string) file_get_contents(APP_ROOT . '/app/panel/views/finance/receipt_v2.php');
+    $fp   = (string) file_get_contents(APP_ROOT . '/core/FinancePayments.php');
+
+    // 1) Pencere içindeki <form> esnek: gövde kayar, alt çubuk telefonda erişilir
+    if (!preg_match('/\.modal\s*>\s*form\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*min-height:\s*0/', $css)) {
+        $errors[] = '.modal > form esnek sütun (min-height:0) kuralı yok: telefonda Ödemeyi kaydet görünmez.';
+    }
+    if (!preg_match('/\.modal-body\s*\{[^}]*overflow-y:\s*auto;[^}]*min-height:\s*0/', $css)) {
+        $errors[] = '.modal-body min-height:0 almalı.';
+    }
+    // 2) Finans kutularında örnek yazı yok
+    foreach (glob(APP_ROOT . '/app/panel/views/students/_finance*.php') as $f) {
+        if (strpos((string) file_get_contents($f), 'placeholder=') !== false) {
+            $errors[] = basename($f) . ' içinde kutu örnek yazısı (placeholder) kaldı.';
+        }
+    }
+    if (strpos($view, 'data-share-phone data-ornek="hayir"') === false
+        || strpos((string) file_get_contents(APP_ROOT . '/assets/panel/js/phone-input.js'), "getAttribute('data-ornek') !== 'hayir'") === false) {
+        $errors[] = 'Veli telefonu kutusuna telefon betiği örnek yazı koymamalı.';
+    }
+    // 3) Ödeme yöntemi düğmeler, Nakit seçili, kart/havalede e-Arşiv
+    if (preg_match('/<select[^>]*name="payment_method_id"/', $view)) {
+        $errors[] = 'Ödeme yöntemi hâlâ seçmeli kutu.';
+    }
+    if (strpos($view, 'type="radio" name="payment_method_id"') === false || strpos($view, "=== 'nakit'") === false || strpos($view, "' checked'") === false) {
+        $errors[] = 'Ödeme yöntemi radyo düğmeleri / Nakit varsayılanı yok.';
+    }
+    if (strpos($view, 'data-fin-earsiv-box hidden') === false || strpos($view, '/earsiv"') === false || strpos($view, "\$can['create']") === false) {
+        $errors[] = 'Ödeme penceresinde yetkili e-Arşiv düğmesi yok.';
+    }
+    if (strpos($js, "code === 'kart' || code === 'havale'") === false || strpos($js, "getElementById('spEarsiv')") === false) {
+        $errors[] = 'e-Arşiv yalnız kart/havalede görünmeli ve başlıktaki düğmeyle eşlenmeli.';
+    }
+    if (strpos($css, '.fin-method-btn input:checked + span') === false) {
+        $errors[] = 'Seçili yöntem düğmesi belirgin değil.';
+    }
+    // İade alanları seçmeli kutuyu kullanmaya devam eder
+    if (strpos($view, '$selectOptions = static function') === false) {
+        $errors[] = '$selectOptions (iade/kapat alanları) kaldırılmamalı.';
+    }
+    // 4) Pencere adı
+    if (strpos($view, '<h3 class="modal-title">Makbuzu gönder</h3>') === false || strpos($view, "WhatsApp'ta gönder") !== false) {
+        $errors[] = 'Makbuz penceresinin adı «Makbuzu gönder» olmalı.';
+    }
+    // 5) Makbuz resmi: Karşılığı / Kalan borç / hesap adı yok, makbuz no Öğrenci'den önce, tutar ortalı
+    $draw = substr($js, (int) strpos($js, 'function draw('), 6000);
+    if (strpos($draw, "'Karşılığı'") !== false || strpos($draw, "'Kalan borç'") !== false || strpos($draw, 'r.account') !== false) {
+        $errors[] = 'Makbuz resminde Karşılığı / Kalan borç / kasa adı kalmamalı.';
+    }
+    $pNo = strpos($draw, "['Makbuz no', r.number]");
+    $pSt = strpos($draw, "['Öğrenci', r.student]");
+    if ($pNo === false || $pSt === false || $pNo > $pSt) {
+        $errors[] = 'Makbuz no satırı Öğrenci satırının üstünde olmalı.';
+    }
+    if (strpos($draw, "ctx.textAlign = 'center'") === false || strpos($draw, 'r.amount_text, W / 2') === false) {
+        $errors[] = 'Tutar kutusundaki yazılar ortalı değil.';
+    }
+    // 6) «Toplam borç göster» tiki: resim, mesaj ve yazdırma
+    $pDebt = strpos($view, 'data-share-debt');
+    $pPh   = strpos($view, 'for="finSharePhone"');
+    if ($pDebt === false || $pPh === false || $pDebt > $pPh || strpos($view, 'Toplam borç göster') === false) {
+        $errors[] = '«Toplam borç göster» tiki telefon kutusunun üstünde olmalı.';
+    }
+    if (substr_count($js, 'showDebt(r)') < 3 || strpos($js, "'borc=1'") === false || strpos($js, 'r.total_debt') === false) {
+        $errors[] = 'Toplam borç resim, mesaj ve yazdırma bağlantısına tikle eklenmeli.';
+    }
+    if (preg_match('/Kalan borç: \' \+ fmt\(r\.balance\)/', $js)) {
+        $errors[] = 'Mesaj artık her zaman Kalan borç yazmamalı.';
+    }
+    if (strpos($rcpt, "(\$_GET['borc'] ?? '') === '1'") === false || strpos($rcpt, 'Karşılığı') !== false
+        || strpos($rcpt, "\$r['account']") !== false || strpos($rcpt, "'balance'") !== false) {
+        $errors[] = 'Yazdırılan makbuz: borç yalnız tikliyse, Karşılığı ve hesap adı yok.';
+    }
+    if (strpos($fp, "'total_debt'  => \$totalDebt") === false || strpos($fp, "FinanceV2::summary(\$contract, \$ist->fetchAll())['remaining']") === false) {
+        $errors[] = 'receiptData total_debt Finans özetindeki Kalan ile aynı hesaplanmalı.';
+    }
+    // Kalan hesabı: iptal satırları sayılmaz, kapalı kayıtta 0
+    $sumRows = [
+        ['status' => 'paid', 'paid_amount' => 3000, 'due_date' => '2026-01-01', 'amount' => 3000],
+        ['status' => 'cancelled', 'paid_amount' => 500, 'due_date' => '2026-02-01', 'amount' => 3000],
+        ['status' => 'partial', 'paid_amount' => 1000, 'due_date' => '2099-01-01', 'amount' => 4000],
+    ];
+    if (FinanceV2::summary(['agreed_amount' => 10000, 'plan_status' => 'kesin'], $sumRows)['remaining'] !== 6000.0
+        || FinanceV2::summary(['agreed_amount' => 10000, 'plan_status' => 'kapali'], $sumRows)['remaining'] !== 0.0) {
+        $errors[] = 'Toplam borç (kalan) hesabı beklenmedik.';
+    }
+    return ['errors' => $errors, 'note' => 'Pencere formu esnek, örnek yazı yok, yöntem düğmeleri + e-Arşiv, «Makbuzu gönder», makbuz resmi alanları ve toplam borç tiki denetlendi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

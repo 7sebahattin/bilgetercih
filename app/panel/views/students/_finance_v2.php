@@ -138,7 +138,7 @@ $editorData = [
                 <label class="form-label" for="finAgreed">Bu dönem için toplam ücret (₺)</label>
                 <div class="fin-price-row">
                     <input type="text" inputmode="decimal" data-money="lira" id="finAgreed" name="agreed_amount" class="form-control fin-price-input"
-                           placeholder="ör. 85.000,00" required autocomplete="off">
+ required autocomplete="off">
                     <button type="submit" class="btn btn-primary">Kaydet</button>
                 </div>
                 <p class="form-hint">Kaydedildikten sonra ücret kilitlenir; değiştirmek özel yetki ve gerekçe ister. Tutarlar tam lira olarak tutulur.</p>
@@ -164,7 +164,7 @@ $editorData = [
                         </div>
                         <div class="form-group">
                             <label class="form-label" for="finReason">Gerekçe</label>
-                            <input type="text" id="finReason" name="reason" class="form-control" maxlength="500" required placeholder="ör. kardeş indirimi">
+                            <input type="text" id="finReason" name="reason" class="form-control" maxlength="500" required>
                         </div>
                     </div>
                     <button type="submit" class="btn btn-primary btn-sm">Ücreti değiştir</button>
@@ -257,7 +257,7 @@ $editorData = [
         <div class="form-row fin-build-grid">
             <div class="form-group">
                 <label class="form-label" for="finDown">Peşinat tutarı (₺)</label>
-                <input type="text" inputmode="decimal" data-money="lira" id="finDown" class="form-control" placeholder="0,00" autocomplete="off">
+                <input type="text" inputmode="decimal" data-money="lira" id="finDown" class="form-control" autocomplete="off">
             </div>
             <div class="form-group">
                 <label class="form-label" for="finDownDate">Peşinat vadesi</label>
@@ -273,7 +273,7 @@ $editorData = [
             </div>
             <div class="form-group">
                 <label class="form-label" for="finDay">Ödeme günü</label>
-                <input type="number" id="finDay" class="form-control" min="1" max="31" placeholder="ilk tarihin günü">
+                <input type="number" id="finDay" class="form-control" min="1" max="31">
             </div>
         </div>
         <button type="button" class="btn btn-primary" id="finBuildBtn">Taksitlendir</button>

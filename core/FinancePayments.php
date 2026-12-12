@@ -1149,6 +1149,13 @@ class FinancePayments
         $contract = $cst->fetch() ?: null;
         $party = self::party($db, $studentId, $contract);
         $amount = (float) ($kind === 'odeme' ? $r['amount_paid'] : $r['amount']);
+        // v43: «Toplam borç göster» için sözleşmenin ŞU ANKİ kalan borcu (Finans özet kartındaki Kalan ile aynı hesap)
+        $totalDebt = null;
+        if ($contract) {
+            $ist = $db->prepare("SELECT status, paid_amount, due_date, amount FROM installments WHERE contract_id = ?");
+            $ist->execute([(int) $contract['id']]);
+            $totalDebt = (float) FinanceV2::summary($contract, $ist->fetchAll())['remaining'];
+        }
         $avans  = $kind === 'odeme' ? max(0.0, $amount - (float) $r['allocated']) : 0.0;
 
         return [
@@ -1168,6 +1175,7 @@ class FinancePayments
             'rows'        => $kind === 'odeme' ? self::allocationText((string) ($r['alloc_packed'] ?? '')) : '',
             'avans'       => $avans,
             'balance'     => $kind === 'odeme' && $r['balance_after'] !== null ? (float) $r['balance_after'] : null,
+            'total_debt'  => $totalDebt,
             'collector'   => trim((string) $r['collector_name']),
             'payer'       => (string) ($kind === 'odeme' ? ($r['payer_name'] ?? '') : ''),
             'reason'      => (string) ($kind === 'iade' ? ($r['reason'] ?? '') : ''),
