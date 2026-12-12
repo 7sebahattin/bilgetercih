@@ -447,13 +447,23 @@ class FinancePayments
         if ($packed === '') {
             return '';
         }
-        $out = [];
+        // Aynı satıra düşen parçalar (ödeme, avans, iade geri alımı) tek tutarda toplanır; sıfırlanan satır yazılmaz.
+        $sums = [];
         foreach (explode('|', $packed) as $item) {
             $p = explode(':', $item);
             if (count($p) < 3) {
                 continue;
             }
-            $out[] = FinanceV2::rowLabel($p[0], (int) $p[1]) . ' (' . FinanceV2::money((float) $p[2]) . ')';
+            $key = $p[0] . ':' . (int) $p[1];
+            $sums[$key] = ($sums[$key] ?? 0.0) + (float) $p[2];
+        }
+        $out = [];
+        foreach ($sums as $key => $amt) {
+            if ($amt <= 0.004) {
+                continue;
+            }
+            [$kind, $no] = explode(':', $key);
+            $out[] = FinanceV2::rowLabel($kind, (int) $no) . ' (' . FinanceV2::money($amt) . ')';
         }
         return implode(', ', $out);
     }
@@ -591,10 +601,17 @@ class FinancePayments
      * Ödemeler + iadeler tek listede (en yeni önce).
      * @return array<int,array<string,mixed>>
      */
-    public static function ledger(array $payments, array $refunds): array
+    public static function ledger(array $payments, array $refunds, ?float $credit = null): array
     {
         $out = [];
+        // v30: ödeme başına avans rozeti planın gerçek avansını (alınan − dağıtılan − iade) aşamaz
+        $creditLeft = $credit;
         foreach ($payments as $p) {
+            $free = max(0.0, (float) $p['amount_paid'] - (float) ($p['allocated'] ?? 0));
+            if ($creditLeft !== null && (int) ($p['is_void'] ?? 0) !== 1) {
+                $free = min($free, max(0.0, $creditLeft));
+                $creditLeft -= $free;
+            }
             $out[] = [
                 'kind'      => 'odeme',
                 'id'        => (int) $p['id'],
@@ -606,7 +623,7 @@ class FinancePayments
                 'account'   => (string) ($p['account_name'] ?? ''),
                 'by'        => trim((string) ($p['collector_name'] ?? '')),
                 'rows'      => self::allocationText((string) ($p['alloc_packed'] ?? '')),
-                'avans'     => max(0.0, (float) $p['amount_paid'] - (float) ($p['allocated'] ?? 0)),
+                'avans'     => $free,
                 'void'      => (int) ($p['is_void'] ?? 0) === 1,
                 'reason'    => (string) ($p['void_reason'] ?? ''),
                 'note'      => (string) ($p['notes'] ?? ''),
@@ -715,7 +732,51 @@ class FinancePayments
     public static function refresh(\PDO $db, int $contractId): void
     {
         self::syncInstallments($db, $contractId);
+        self::releaseForRefunds($db, $contractId);
         self::applyCredit($db, $contractId);
+    }
+
+    /**
+     * v30: Aktif iadeler avanstan (dağıtılmamış ödeme) fazlaysa fark, en son vadeli ödenmiş satırlardan
+     * geri alınır; satır yeniden borç olur. Kayıt silinmez: ödemeye bağlı eksi tutarlı «iade» dağıtım satırı
+     * yazılır (makbuz ilk dağıtımı göstermeye devam eder). İade iptal edilirse applyCredit tutarı yeniden düşer.
+     * @return int geri alınan tutar
+     */
+    public static function releaseForRefunds(\PDO $db, int $contractId): int
+    {
+        $t = self::totals($db, $contractId);
+        $deficit = (int) round($t['allocated'] + $t['refunded'] - $t['received']);
+        if ($deficit <= 0) {
+            return 0;
+        }
+        $st = $db->prepare("
+            SELECT a.payment_id, a.installment_id, SUM(a.amount) AS s
+            FROM payment_allocations a
+            JOIN payments p ON p.id = a.payment_id AND p.is_void = 0
+            JOIN installments i ON i.id = a.installment_id
+            WHERE p.contract_id = ?
+            GROUP BY a.payment_id, a.installment_id, i.due_date, i.installment_no
+            HAVING SUM(a.amount) > 0.004
+            ORDER BY i.due_date DESC, i.installment_no DESC, a.payment_id DESC
+        ");
+        $st->execute([$contractId]);
+        $ins = $db->prepare("INSERT INTO payment_allocations (payment_id, installment_id, amount, source, created_at) VALUES (?, ?, ?, 'iade', NOW())");
+        $released = 0;
+        foreach ($st->fetchAll() as $r) {
+            $take = min($deficit - $released, (int) floor((float) $r['s'] + 0.004));
+            if ($take <= 0) {
+                continue;
+            }
+            $ins->execute([(int) $r['payment_id'], (int) $r['installment_id'], -$take]);
+            $released += $take;
+            if ($released >= $deficit) {
+                break;
+            }
+        }
+        if ($released > 0) {
+            self::syncInstallments($db, $contractId);
+        }
+        return $released;
     }
 
     private static function lockContract(\PDO $db, int $contractId): array
@@ -821,6 +882,10 @@ class FinancePayments
             if (($c['plan_status'] ?? '') === 'kapali') {
                 throw new \DomainException('Kayıt kapatılmış; ödemeleri iptal edilemez.');
             }
+            $t = self::totals($db, $cid);
+            if ($t['received'] - (float) $payment['amount_paid'] < $t['refunded'] - 0.004) {
+                throw new \DomainException('Bu ödeme iptal edilirse yapılan geri ödemeler alınan ödemeleri aşar. Önce ilgili geri ödemeyi iptal edin.');
+            }
             $st = $db->prepare("UPDATE payments SET is_void = 1, void_reason = ?, voided_by = ?, voided_at = NOW() WHERE id = ? AND is_void = 0");
             $st->execute([mb_substr($reason, 0, 500), $userId, (int) $payment['id']]);
             if ($st->rowCount() === 0) {
@@ -883,6 +948,7 @@ class FinancePayments
             $rid = (int) $db->lastInsertId();
             self::cashMove($db, $in['account_id'], $in['date'], 'cikis', (float) $in['amount'], 'iade', $rid, $studentId,
                 'Geri ödeme ' . $receipt . ' · ' . $in['student_name'], $userId);
+            self::releaseForRefunds($db, $contractId);
             if ($own) {
                 $db->commit();
             }
