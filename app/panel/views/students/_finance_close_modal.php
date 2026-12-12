@@ -38,7 +38,7 @@
                 <?php endif; ?>
                 <div class="form-group">
                     <label class="form-label" for="finCloseReason">Gerekçe</label>
-                    <input type="text" id="finCloseReason" name="reason" data-upper class="form-control" maxlength="500" required minlength="3" placeholder="ÖR. KAYDINI SİLDİRDİ">
+                    <input type="text" id="finCloseReason" name="reason" data-upper class="form-control" maxlength="500" required minlength="3">
                 </div>
             </div>
             <div class="modal-footer">

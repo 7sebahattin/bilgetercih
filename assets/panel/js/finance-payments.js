@@ -36,14 +36,54 @@
   const csrfToken = () => (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
 
   // ── Yöntem seçilince varsayılan hesabı getir ─────────────────────
-  document.querySelectorAll('select[data-fin-method]').forEach((sel) => {
-    const target = document.getElementById(sel.dataset.finMethod);
+  // v43: yöntem düğmelerle (radyo) seçilir; kredi kartı / havalede e-Arşiv aç-kapa görünür.
+  document.querySelectorAll('[data-fin-method]').forEach((group) => {
+    const target = document.getElementById(group.dataset.finMethod);
+    const form = group.closest('form');
+    const eaBox = form ? form.querySelector('[data-fin-earsiv-box]') : null;
     const apply = () => {
-      const acc = sel.selectedOptions[0] && sel.selectedOptions[0].dataset.account;
+      const picked = group.matches('select')
+        ? group.selectedOptions[0]
+        : group.querySelector('input[type="radio"]:checked');
+      const acc = picked && picked.dataset.account;
       if (target && acc && acc !== '0' && target.querySelector('option[value="' + acc + '"]')) target.value = acc;
+      if (eaBox) {
+        const code = (picked && picked.dataset.code) || '';
+        eaBox.hidden = !(code === 'kart' || code === 'havale');
+      }
     };
-    sel.addEventListener('change', apply);
+    group.addEventListener('change', apply);
     apply();
+  });
+
+  // e-Arşiv düğmesi (ödeme penceresi): başlıktaki düğmeyle aynı kayıt; sayfa yenilenmez.
+  document.querySelectorAll('input[data-fin-earsiv]').forEach((box) => {
+    const msg = box.closest('[data-fin-earsiv-box]') ? box.closest('[data-fin-earsiv-box]').querySelector('[data-fin-earsiv-msg]') : null;
+    const hero = document.getElementById('spEarsiv');
+    if (hero) hero.addEventListener('change', () => { box.checked = hero.checked; });
+    box.addEventListener('change', () => {
+      const want = box.checked;
+      const label = box.closest('.bt-switch');
+      if (label) label.classList.add('is-busy');
+      const body = new FormData();
+      body.append('_csrf_token', csrfToken());
+      body.append('enabled', want ? '1' : '0');
+      fetch(box.dataset.url, {
+        method: 'POST', body, credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+      }).then((r) => r.json().catch(() => null))
+        .then((j) => {
+          if (!j || !j.success) throw new Error((j && (j.error || j.message)) || 'e-Arşiv kaydedilemedi.');
+          box.checked = !!j.enabled;
+          if (hero) hero.checked = box.checked;
+          if (msg) msg.textContent = box.checked ? 'Açık' : 'Kapalı';
+        })
+        .catch((e) => {
+          box.checked = !want;
+          if (msg) msg.textContent = e.message || 'e-Arşiv kaydedilemedi.';
+        })
+        .then(() => { if (label) label.classList.remove('is-busy'); });
+    });
   });
 
   // ── Onay + çift gönderim koruması ────────────────────────────────
@@ -173,6 +213,10 @@
     return lines;
   };
 
+  // v43: «Toplam borç göster» tikli mi (resim, mesaj ve yazdırma birlikte)
+  const debtBox = q('[data-share-debt]');
+  const showDebt = (r) => !!(debtBox && debtBox.checked && r && r.total_debt !== null && r.total_debt !== undefined);
+
   function draw(r) {
     const W = 720;
     const pad = 44;
@@ -182,16 +226,17 @@
     const accent = isRefund ? '#7c2d12' : '#0f2d5c';
 
     // Satırlar (yüksekliği önceden hesaplamak için)
+    // v43: Makbuz no en üstte; Karşılığı ve kasa/banka adı resimde yok; borç yalnız tikliyse.
     const rows = [
+      r.number ? ['Makbuz no', r.number] : null,
       ['Öğrenci', r.student],
       r.class ? ['Şube', r.class] : null,
       r.term ? ['Dönem', r.term] : null,
       [isRefund ? 'İade tarihi' : 'Ödeme tarihi', r.stamp || (r.date + (r.time ? ' ' + r.time : ''))],
-      ['Yöntem', r.method + (r.account ? ' · ' + r.account : '')],
-      r.rows ? ['Karşılığı', r.rows] : null,
+      r.method ? ['Yöntem', r.method] : null,
       r.avans > 0 ? ['Avans', fmt(r.avans)] : null,
       r.reason ? ['Gerekçe', r.reason] : null,
-      r.balance !== null && r.balance !== undefined ? ['Kalan borç', fmt(r.balance)] : null,
+      showDebt(r) ? ['Toplam borç', fmt(r.total_debt)] : null,
     ].filter(Boolean);
 
     ctx.font = '22px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
@@ -228,24 +273,20 @@
     ctx.fillText([r.institution.phone, r.institution.web].filter(Boolean).join(' · '), W - pad, y + 52);
     y = 150;
 
-    // Tutar kutusu
-    ctx.textAlign = 'left';
+    // Tutar kutusu (v43: yazılar ortalı; makbuz no aşağıda kendi satırında)
     ctx.fillStyle = '#f1f5f9';
     ctx.fillRect(pad, y - 20, W - pad * 2, 150);
+    ctx.textAlign = 'center';
     ctx.fillStyle = accent;
     ctx.font = '700 20px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-    ctx.fillText(r.title, pad + 22, y + 14);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#475569';
-    ctx.font = '18px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-    ctx.fillText(r.number, W - pad - 22, y + 14);
-    ctx.textAlign = 'left';
+    ctx.fillText(r.title, W / 2, y + 14);
     ctx.fillStyle = '#0f172a';
     ctx.font = '800 54px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-    ctx.fillText((isRefund ? '−' : '') + r.amount_text, pad + 22, y + 78);
+    ctx.fillText((isRefund ? '−' : '') + r.amount_text, W / 2, y + 78, W - pad * 2 - 44);
     ctx.fillStyle = '#475569';
     ctx.font = 'italic 17px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-    ctx.fillText(r.words, pad + 22, y + 112);
+    ctx.fillText(r.words, W / 2, y + 112, W - pad * 2 - 44);
+    ctx.textAlign = 'left';
     y += 170;
 
     // Satırlar
@@ -278,9 +319,12 @@
 
   const message = (r) => {
     const name = r.student;
-    if (r.kind === 'iade') return name + ' için ' + r.amount_text + ' geri ödeme makbuzu (' + r.number + ') ektedir. ' + (r.institution.name || '');
+    if (r.kind === 'iade') {
+      return name + ' için ' + r.amount_text + ' geri ödeme makbuzu (' + r.number + ') ektedir.'
+        + (showDebt(r) ? ' Toplam borç: ' + fmt(r.total_debt) + '.' : '') + ' ' + (r.institution.name || '');
+    }
     let t = name + ' için ' + r.date + ' tarihli ' + r.amount_text + ' ödemeniz alınmıştır. Makbuz no: ' + r.number + '.';
-    if (r.balance !== null && r.balance !== undefined) t += ' Kalan borç: ' + fmt(r.balance) + '.';
+    if (showDebt(r)) t += ' Toplam borç: ' + fmt(r.total_debt) + '.';
     return t + ' Teşekkür ederiz. ' + (r.institution.name || '');
   };
 
@@ -318,14 +362,22 @@
   const voidBtn = q('[data-share-void]');
   const voidedNote = q('[data-share-voided]');
   let voided = false;
+  let printBase = '';
+  // Makbuz yazdır: tikliyse yazdırma sayfası da toplam borcu gösterir (…&borc=1)
+  const setPrintHref = () => {
+    if (!printBtn || !printBase) return;
+    const debt = debtBox && debtBox.checked;
+    printBtn.href = printBase + (debt ? (printBase.indexOf('?') >= 0 ? '&' : '?') + 'borc=1' : '');
+  };
   // Bilgisayarda «Paylaş»tan sonra pencerede kalan hatırlatma (WhatsApp sekmesinde toast görünmez)
   const nextNote = q('[data-share-next]');
   const setRowActions = (src) => {
     const ds = (src && src.dataset) || {};
     voided = ds.voided === '1';
+    printBase = ds.receiptUrl || '';
     if (printBtn) {
-      printBtn.hidden = !ds.receiptUrl;
-      if (ds.receiptUrl) printBtn.href = ds.receiptUrl;
+      printBtn.hidden = !printBase;
+      setPrintHref();
     }
     if (voidBtn) {
       const canVoid = !!ds.voidUrl && !voided;
@@ -347,6 +399,23 @@
   // İptal: önce makbuz penceresi kapanır, ardından gerekçe penceresi (yukarıdaki [data-fin-void] dinleyicisi) açılır.
   if (voidBtn) voidBtn.addEventListener('click', () => { window.btModal.close('finShareModal'); });
 
+  // Resmi (yeniden) çizer: açılışta ve «Toplam borç göster» değişince
+  async function render(kind, id, r) {
+    const canvas = draw(r);
+    const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/png'));
+    if (!blob) throw new Error('Resim oluşturulamadı.');
+    current = { kind, id, blob, data: r, file: new File([blob], (r.number || 'makbuz') + '.png', { type: 'image/png' }) };
+    // Önizleme data: adresiyle (sayfa güvenlik kuralı blob: resimlere izin vermiyor)
+    q('[data-share-img]').src = canvas.toDataURL('image/png');
+  }
+  if (debtBox) {
+    debtBox.addEventListener('change', async () => {
+      setPrintHref();
+      if (!current) return;
+      try { await render(current.kind, current.id, current.data); } catch (e) { setStep('error', e.message || 'Makbuz hazırlanamadı.'); }
+    });
+  }
+
   async function openShare(kind, id, src) {
     current = null;
     setRowActions(src);
@@ -361,12 +430,11 @@
       if (!res.ok || !json || !json.success) throw new Error((json && json.error) || 'Makbuz okunamadı.');
       const r = json.receipt;
       if (!logo.complete) await new Promise((ok) => { logo.onload = ok; logo.onerror = ok; setTimeout(ok, 1500); });
-      const canvas = draw(r);
-      const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/png'));
-      if (!blob) throw new Error('Resim oluşturulamadı.');
-      current = { kind, id, blob, data: r, file: new File([blob], (r.number || 'makbuz') + '.png', { type: 'image/png' }) };
-      // Önizleme data: adresiyle (sayfa güvenlik kuralı blob: resimlere izin vermiyor)
-      q('[data-share-img]').src = canvas.toDataURL('image/png');
+      if (debtBox) {
+        const lbl = debtBox.closest('label');
+        if (lbl) lbl.hidden = r.total_debt === null || r.total_debt === undefined;
+      }
+      await render(kind, id, r);
       const ph = r.phone || D.phone || '';
       q('[data-share-phone]').value = window.btPhone ? window.btPhone.format(ph) : ph;
       const nativeOk = isMobile && navigator.canShare && navigator.canShare({ files: [current.file] });

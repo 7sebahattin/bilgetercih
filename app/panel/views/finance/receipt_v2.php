@@ -28,7 +28,7 @@ $inst = $r['institution'];
     .title { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 0 8px; gap: 8px; flex-wrap: wrap; }
     .title h1 { margin: 0; font-size: <?= $thermal ? '14px' : '17px' ?>; letter-spacing: .04em; color: <?= $isRefund ? '#7c2d12' : '#0f2d5c' ?>; }
     .no { font-size: <?= $thermal ? '11px' : '12px' ?>; color: #475569; }
-    .amount { background: #f1f5f9; border-radius: 6px; padding: <?= $thermal ? '8px' : '12px 14px' ?>; margin-bottom: 10px; }
+    .amount { background: #f1f5f9; border-radius: 6px; padding: <?= $thermal ? '8px' : '12px 14px' ?>; margin-bottom: 10px; text-align: center; }
     .amount .big { font-size: <?= $thermal ? '22px' : '28px' ?>; font-weight: 800; }
     .amount .words { font-size: <?= $thermal ? '10px' : '11.5px' ?>; font-style: italic; color: #475569; margin-top: 2px; }
     table { width: 100%; border-collapse: collapse; font-size: <?= $thermal ? '11px' : '12.5px' ?>; }
@@ -73,15 +73,15 @@ $inst = $r['institution'];
     </div>
 
     <table>
+        <?php if ($r['number'] !== ''): ?><tr><td class="k">Makbuz no</td><td class="v"><?= $h($r['number']) ?></td></tr><?php endif; ?>
         <tr><td class="k">Öğrenci</td><td class="v"><?= $h($r['student']) ?></td></tr>
         <?php if ($r['class'] !== ''): ?><tr><td class="k">Şube</td><td class="v"><?= $h($r['class']) ?></td></tr><?php endif; ?>
         <?php if ($r['term'] !== ''): ?><tr><td class="k">Dönem</td><td class="v"><?= $h($r['term']) ?></td></tr><?php endif; ?>
         <?php if ($r['guardian'] !== ''): ?><tr><td class="k">Veli</td><td class="v"><?= $h($r['guardian']) ?></td></tr><?php endif; ?>
         <?php if (!$isRefund && $r['payer'] !== '' && $r['payer'] !== $r['guardian']): ?><tr><td class="k">Ödeyen</td><td class="v"><?= $h($r['payer']) ?></td></tr><?php endif; ?>
-        <tr><td class="k">Yöntem</td><td class="v"><?= $h($r['method'] ?: '—') ?><?= $r['account'] !== '' ? ' · ' . $h($r['account']) : '' ?></td></tr>
-        <?php if ($r['rows'] !== ''): ?><tr><td class="k">Karşılığı</td><td class="v"><?= $h($r['rows']) ?></td></tr><?php endif; ?>
+        <tr><td class="k">Yöntem</td><td class="v"><?= $h($r['method'] ?: '—') ?></td></tr>
         <?php if ($r['avans'] > 0.004): ?><tr><td class="k">Avans</td><td class="v"><?= $money($r['avans']) ?></td></tr><?php endif; ?>
-        <?php if ($r['balance'] !== null): ?><tr><td class="k">Kalan borç</td><td class="v"><?= $money($r['balance']) ?></td></tr><?php endif; ?>
+        <?php if (($_GET['borc'] ?? '') === '1' && isset($r['total_debt']) && $r['total_debt'] !== null): ?><tr><td class="k">Toplam borç</td><td class="v"><?= $money($r['total_debt']) ?></td></tr><?php endif; ?>
         <?php if ($r['reason'] !== ''): ?><tr><td class="k">Gerekçe</td><td class="v"><?= $h($r['reason']) ?></td></tr><?php endif; ?>
         <?php if ($r['note'] !== ''): ?><tr><td class="k">Not</td><td class="v"><?= $h($r['note']) ?></td></tr><?php endif; ?>
         <?php if ($r['void'] && $r['void_reason'] !== ''): ?><tr><td class="k">İptal gerekçesi</td><td class="v"><?= $h($r['void_reason']) ?></td></tr><?php endif; ?>
