@@ -14,6 +14,8 @@
  * Şema finance_v2 migrasyon kartıyla gelir (FinanceV2::apply → applySchema). Kart yeniden çalıştırılana
  * kadar ready() false döner ve öğrenci kartında ödeme bölümü yerine kart uyarısı görünür.
  */
+require_once __DIR__ . '/ReceiptService.php';
+
 class FinancePayments
 {
     /** Kayıt kapatma, iade ve iptal gerekçesi için en az karakter */

@@ -67,8 +67,7 @@ class FinancePaymentController extends PanelController
         } catch (\DomainException $e) {
             $this->fail($back, $e->getMessage());
         } catch (\Throwable $e) {
-            error_log('FinancePayment store: ' . $e->getMessage());
-            $this->fail($back, 'Ödeme kaydedilemedi. Lütfen tekrar deneyin.');
+            $this->fail($back, 'Ödeme kaydedilemedi. Lütfen tekrar deneyin.' . $this->errorDetail($e, 'FinancePayment store'));
         }
 
         AuditService::log('FINANCE_PAYMENT', 'finance', 'payment', $res['id'], null, [
@@ -113,8 +112,7 @@ class FinancePaymentController extends PanelController
         } catch (\DomainException $e) {
             $this->fail($back, $e->getMessage());
         } catch (\Throwable $e) {
-            error_log('FinancePayment void: ' . $e->getMessage());
-            $this->fail($back, 'Ödeme iptal edilemedi.');
+            $this->fail($back, 'Ödeme iptal edilemedi.' . $this->errorDetail($e, 'FinancePayment void'));
         }
         AuditService::log('FINANCE_PAYMENT_VOID', 'finance', 'payment', (int) $payment['id'],
             ['is_void' => 0, 'amount' => (float) $payment['amount_paid']],
@@ -142,8 +140,7 @@ class FinancePaymentController extends PanelController
         } catch (\DomainException $e) {
             $this->fail($back, $e->getMessage());
         } catch (\Throwable $e) {
-            error_log('FinancePayment refund: ' . $e->getMessage());
-            $this->fail($back, 'Geri ödeme kaydedilemedi.');
+            $this->fail($back, 'Geri ödeme kaydedilemedi.' . $this->errorDetail($e, 'FinancePayment refund'));
         }
         AuditService::log('FINANCE_REFUND', 'finance', 'refund', $res['id'], null, [
             'student_id' => $studentId, 'contract_id' => (int) $contract['id'], 'amount' => $in['amount'],
@@ -173,8 +170,7 @@ class FinancePaymentController extends PanelController
         } catch (\DomainException $e) {
             $this->fail($back, $e->getMessage());
         } catch (\Throwable $e) {
-            error_log('FinancePayment refund void: ' . $e->getMessage());
-            $this->fail($back, 'Geri ödeme iptal edilemedi.');
+            $this->fail($back, 'Geri ödeme iptal edilemedi.' . $this->errorDetail($e, 'FinancePayment refund void'));
         }
         AuditService::log('FINANCE_REFUND_VOID', 'finance', 'refund', (int) $refund['id'],
             ['is_void' => 0, 'amount' => (float) $refund['amount']],
@@ -212,8 +208,7 @@ class FinancePaymentController extends PanelController
         } catch (\DomainException $e) {
             $this->fail($back, $e->getMessage());
         } catch (\Throwable $e) {
-            error_log('FinancePayment close: ' . $e->getMessage());
-            $this->fail($back, 'Kayıt kapatılamadı.');
+            $this->fail($back, 'Kayıt kapatılamadı.' . $this->errorDetail($e, 'FinancePayment close'));
         }
         AuditService::log('FINANCE_CLOSE', 'finance', 'contract', (int) $contract['id'],
             ['plan_status' => $contract['plan_status']],

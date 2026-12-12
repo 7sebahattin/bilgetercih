@@ -3287,6 +3287,54 @@ $runSection(23, 'Finans v2 — 5d: SMS Ödeme Hatırlatmaları (v29)', function 
 });
 
 // =========================================================================
+// 24. Çekirdek sınıf yükleme denetimi (v30: ReceiptService yüklenmediği için ödeme kaydedilemiyordu)
+// =========================================================================
+$runSection(24, 'Çekirdek Sınıf Yükleme Denetimi (v30)', function (): array {
+    $errors = [];
+    $idx = (string) @file_get_contents(APP_ROOT . '/panel/index.php');
+    preg_match_all("#require_once\s+APP_ROOT\s*\.\s*'/core/([A-Za-z0-9_]+)\.php'#", $idx, $m);
+    $global  = array_flip($m[1]);
+    $classes = [];
+    foreach (glob(APP_ROOT . '/core/*.php') ?: [] as $f) {
+        $classes[basename($f, '.php')] = true;
+    }
+    $files = array_merge(
+        glob(APP_ROOT . '/core/*.php') ?: [],
+        glob(APP_ROOT . '/app/panel/controllers/*.php') ?: [],
+        glob(APP_ROOT . '/app/panel/views/*.php') ?: [],
+        glob(APP_ROOT . '/app/panel/views/*/*.php') ?: [],
+        glob(APP_ROOT . '/middleware/*.php') ?: []
+    );
+    $checked = 0;
+    foreach ($files as $f) {
+        $src  = (string) file_get_contents($f);
+        $self = basename($f, '.php');
+        foreach (array_keys($classes) as $c) {
+            if (isset($global[$c]) || $c === $self) {
+                continue;
+            }
+            if (!preg_match('/(?<![\w$\\\\>])\\\\?' . $c . '::|new\s+\\\\?' . $c . '\b/', $src)) {
+                continue;
+            }
+            $checked++;
+            if (preg_match("#require(_once)?[^;]*['\"/]" . $c . "\.php#", $src)
+                || preg_match("#class_exists\(\s*['\"]\\\\?" . $c . "['\"]#", $src)) {
+                continue;
+            }
+            $errors[] = str_replace(APP_ROOT . '/', '', $f) . " dosyası {$c} sınıfını kullanıyor ama ne panel/index.php ne de kendisi core/{$c}.php dosyasını yüklüyor (sınıf bulunamaz).";
+        }
+    }
+    if (!str_contains((string) @file_get_contents(APP_ROOT . '/core/FinancePayments.php'), "require_once __DIR__ . '/ReceiptService.php'")) {
+        $errors[] = 'FinancePayments makbuz numarası için ReceiptService.php dosyasını kendisi yüklemeli (cron/CLI dahil).';
+    }
+    $pc = (string) @file_get_contents(APP_ROOT . '/core/PanelController.php');
+    if (!str_contains($pc, 'function errorDetail') || !str_contains($pc, "Auth::role() !== 'admin'")) {
+        $errors[] = 'PanelController::errorDetail gerçek hatayı loglamalı, teknik ayrıntıyı yalnız süper admin görmeli.';
+    }
+    return ['errors' => $errors, 'note' => "{$checked} koşullu sınıf kullanımı denetlendi"];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

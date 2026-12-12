@@ -6,7 +6,7 @@ PHP 8+ & MySQL (PDO), çerçevesiz (Vanilla PHP + Vanilla CSS/JS), Chrome indiri
 
 - **Canlı Adres:** `https://bilgetercih.com` (Panel: `/panel`, Süper Admin: `/panel/super-admin`, Bursluluk: `/panel/bursluluk`)
 - **Depo:** `https://github.com/7sebahattin/bilgetercih` (`main`)
-- **Sürüm / SW Cache:** `v29` (`config/version.php` `APP_VERSION` ↔ `sw.js` `CACHE_NAME = 'bilgetercih-v29'`)
+- **Sürüm / SW Cache:** `v30` (`config/version.php` `APP_VERSION` ↔ `sw.js` `CACHE_NAME = 'bilgetercih-v30'`)
 
 ## Mimari & Dosya Haritası
 
@@ -52,6 +52,7 @@ PHP 8+ & MySQL (PDO), çerçevesiz (Vanilla PHP + Vanilla CSS/JS), Chrome indiri
 - **term_id kolonları (Aşama 2):** Süper Admin → Migrasyon Merkezi → `term_isolation` kartı çalıştırılana kadar kodun eski davranışa (academic_year / tarih aralığı) düşmesi zorunludur; yeni dönem-bağımlı tablo eklenirse `TermIsolation::TABLES` ve `backfillStatements()` genişletilir. Backfill yalnızca `term_id IS NULL` satırlara dokunur.
 - **Rol kuralları (v14):** Yeni rol adı eklenirse `Auth::SYSTEM_ROLES` güncellenir; `'ortak'` rol adı kodda kullanılmaz (`kurucu`). Rol/ACL yönetimi yalnızca `role:admin`. Sabit `role_id` (3,4,5,6 gibi) yerine rol adı/`base_role` kullanılır. Yeni modül route'u eklenirse `RoleMiddleware::modulePermission` eşlemesine yol önekini ekleyin.
 - **Türkçe BÜYÜK HARF kuralı (v27, kullanıcı kararı):** Sisteme girilen her serbest metin Türkçe büyük harf kaydedilir (`i→İ`, `ı→I`). İstisnalar: kullanıcı adı, şifre, PIN, e-posta, telefon/TC, URL ve teknik anahtarlar, seçim (enum) değerleri; duyuru, mesaj, SMS/WhatsApp şablonları, geri bildirim ve web sitesi içerikleri. **Yeni alan/ekran eklerken:** serbest metin POST anahtarını `TrUpper::LINE_KEYS` ya da `MULTI_KEYS`'e, kalıcı kolonunu `TrUpper::DB_TARGETS`'e ekleyin; Excel/CSV/JSON içe aktarmada değeri `TrUpper::text()` ile büyütün; Türkçe metinde ham `strtoupper()`/`mb_strtoupper()`/`.toUpperCase()` KULLANMAYIN (`TrUpper::text()` / `btTrUpper()`). Kuraldan muaf yeni form: `<form data-buyuk-harf="hayir">` + gerekirse `TrUpper::SKIP_PATHS`. CSS `text-transform` ile büyütmeyin (değeri değiştirmez, `i` harfini bozar).
+- **Çekirdek sınıf yükleme (v30):** Otomatik yükleyici yok. Yeni `core/X.php` sınıfı ya `panel/index.php`'de `require_once` edilir ya da onu kullanan dosya kendisi yükler (`require_once __DIR__ . '/X.php'`). v29'a kadar `FinancePayments` → `ReceiptService` yüklenmediği için v2 ödeme/iade kaydı «Ödeme kaydedilemedi» veriyordu; `test_all.php` 24. bölüm bunu denetler. Finans `catch` bloklarında `$this->errorDetail($e, 'etiket')` kullanın: gerçek hatayı `error_log`'a yazar, teknik ayrıntıyı yalnız süper admin uyarıda görür (şifre/veri yazılmaz, yalnız sınıf + mesaj + dosya:satır).
 - **Bursluluk CSS izolasyonu:** Bursluluk stilleri `assets/panel/css/bursluluk.css` içinde `.burs-wrap` kapsamındadır; `panel.css`'i etkilemez.
 
 ## Planlanan Sıradaki Özel İşler

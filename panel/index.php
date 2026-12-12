@@ -115,6 +115,7 @@ require_once APP_ROOT . '/core/TermRollover.php';
 require_once APP_ROOT . '/core/TeacherAccounts.php';
 require_once APP_ROOT . '/core/PerfIndexes.php';
 require_once APP_ROOT . '/core/FinanceV2.php';
+require_once APP_ROOT . '/core/ReceiptService.php';
 require_once APP_ROOT . '/core/FinancePayments.php';
 require_once APP_ROOT . '/core/FinanceCash.php';
 require_once APP_ROOT . '/core/FinanceReminders.php';
