@@ -265,7 +265,7 @@ $accountOptions = static function (array $accounts) use ($h): string {
      Mobil: «Paylaş» telefonun paylaş menüsünü açar (resim + mesaj birlikte).
      Bilgisayar: «Paylaş» resmi panoya kopyalar ve WhatsApp Web'de veli sohbetini mesajla açar; Ctrl+V ile resim eklenir. -->
 <div id="finShareModal" class="modal-backdrop">
-    <div class="modal" style="max-width:560px">
+    <div class="modal" style="max-width:740px">
         <div class="modal-header">
             <h3 class="modal-title">Makbuzu WhatsApp'ta gönder</h3>
             <button type="button" class="modal-close" data-modal-close aria-label="Kapat">×</button>
@@ -289,16 +289,16 @@ $accountOptions = static function (array $accounts) use ($h): string {
             </div>
         </div>
         <div class="modal-footer fin-share-actions">
+            <?php if ($can['void'] && !$isClosed): ?>
+            <button type="button" class="btn btn-danger fin-share-ico" data-share-void hidden>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M4.9 4.9l14.2 14.2"/></svg>
+                <span>Ödemeyi iptal et</span>
+            </button>
+            <?php endif; ?>
             <a class="btn btn-secondary fin-share-ico" data-share-print href="#" target="_blank" rel="noopener" hidden>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
                 <span>Makbuz yazdır</span>
             </a>
-            <?php if ($can['void'] && !$isClosed): ?>
-            <button type="button" class="btn btn-danger fin-share-ico" data-share-void hidden>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M4.9 4.9l14.2 14.2"/></svg>
-                <span>İptal</span>
-            </button>
-            <?php endif; ?>
             <span class="fin-share-spacer" aria-hidden="true"></span>
             <button type="button" class="btn btn-success" data-share-send hidden>Paylaş</button>
             <button type="button" class="btn btn-secondary" data-share-copy hidden>Resmi kopyala</button>

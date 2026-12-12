@@ -313,7 +313,7 @@
     q('[data-share-copy]').hidden = step !== 'ready' || voided || !canCopy();
   };
 
-  // Pencerenin altındaki «Makbuz yazdır» ve «İptal» düğmeleri, açılan satırın bilgisinden kurulur.
+  // Pencerenin altındaki «Ödemeyi iptal et» (iadede «İadeyi iptal et», en solda) ve «Makbuz yazdır» düğmeleri, açılan satırın bilgisinden kurulur.
   const printBtn = q('[data-share-print]');
   const voidBtn = q('[data-share-void]');
   const voidedNote = q('[data-share-voided]');
@@ -331,6 +331,8 @@
       if (canVoid) {
         voidBtn.setAttribute('data-fin-void', ds.voidUrl);
         voidBtn.dataset.label = ds.voidLabel || '';
+        const sp = voidBtn.querySelector('span');
+        if (sp) sp.textContent = ds.finShare === 'iade' ? 'İadeyi iptal et' : 'Ödemeyi iptal et';
       } else {
         voidBtn.removeAttribute('data-fin-void');
       }
