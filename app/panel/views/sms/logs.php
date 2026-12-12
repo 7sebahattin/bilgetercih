@@ -56,7 +56,7 @@
                             <span style="color:#0d6efd;font-weight:600">SMS</span>
                         <?php endif; ?>
                     </td>
-                    <td style="font-family:monospace;font-size:.85rem"><?= htmlspecialchars($l['phone']) ?></td>
+                    <td style="font-family:monospace;font-size:.85rem"><?= htmlspecialchars(Phone::display($l['phone'])) ?></td>
                     <td style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.85rem"
                         title="<?= htmlspecialchars($l['message']) ?>">
                         <?= htmlspecialchars(mb_substr($l['message'], 0, 80)) ?>

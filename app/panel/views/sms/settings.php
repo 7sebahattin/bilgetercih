@@ -77,7 +77,7 @@
                 <hr style="margin:1.5rem 0">
                 <h4 style="font-size:1rem;font-weight:600;margin-bottom:1rem">Test Gönderimi</h4>
                 <div class="form-group" style="margin-bottom:.75rem">
-                    <input type="text" id="testPhone" class="form-control" placeholder="05xxxxxxxxx">
+                    <input type="text" id="testPhone" class="form-control" placeholder="5xx xxx xx xx">
                 </div>
                 <div class="form-group" style="margin-bottom:.75rem">
                     <input type="text" id="testMsg" class="form-control" placeholder="Test mesajı..." value="Bilge Tercih SMS test mesajıdır.">

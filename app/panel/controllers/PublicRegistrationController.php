@@ -40,13 +40,13 @@ class PublicRegistrationController extends PanelController
         $email        = trim($_POST['email']         ?? '');
         $tcNo         = trim($_POST['tc_no']         ?? '');
         $birthDate    = trim($_POST['birth_date']    ?? '');
-        $phone        = trim($_POST['phone']         ?? '');
+        $phone        = Phone::normalize($_POST['phone'] ?? '') ?? trim($_POST['phone'] ?? '');
         $schoolGrade  = trim($_POST['school_grade']  ?? '');
         $branch       = trim($_POST['branch']        ?? '');
         $schoolName   = trim($_POST['school_name']   ?? '');
         $address      = trim($_POST['address']       ?? '');
         $guardianName = trim($_POST['guardian_name'] ?? '');
-        $guardianPhone= trim($_POST['guardian_phone']?? '');
+        $guardianPhone= Phone::normalize($_POST['guardian_phone'] ?? '') ?? trim($_POST['guardian_phone'] ?? '');
 
         $old = [
             'first_name'    => $firstName,
@@ -73,13 +73,13 @@ class PublicRegistrationController extends PanelController
         if (!preg_match('/^\d{11}$/', $tcNo))
             $errors[] = 'TC Kimlik No 11 haneli rakamdan oluşmalıdır.';
         if ($birthDate === '')  $errors[] = 'Doğum tarihi zorunludur.';
-        if (!preg_match('/^05\d{9}$/', $phone))
-            $errors[] = 'Telefon numarası 05 ile başlayan 11 haneli olmalıdır (05xxxxxxxxx).';
+        if (!Phone::isValid($phone))
+            $errors[] = 'Telefon numarası 0 olmadan 10 haneli olmalıdır (5xx xxx xx xx).';
         if (!in_array($schoolGrade, ['9','10','11','12','Mezun'], true))
             $errors[] = 'Sınıf seçimi zorunludur.';
         if ($guardianName === '') $errors[] = 'Veli adı soyadı zorunludur.';
-        if (!preg_match('/^05\d{9}$/', $guardianPhone))
-            $errors[] = 'Veli telefon numarası 05 ile başlayan 11 haneli olmalıdır.';
+        if (!Phone::isValid($guardianPhone))
+            $errors[] = 'Veli telefon numarası 0 olmadan 10 haneli olmalıdır (5xx xxx xx xx).';
 
         if (!empty($errors)) {
             $_SESSION['reg_error'] = implode('<br>', $errors);
@@ -136,8 +136,8 @@ class PublicRegistrationController extends PanelController
             ]);
 
             // ── Veli: Telefon eşleşmesi kontrol et ──────────────
-            $gStmt = $db->prepare("SELECT id FROM users WHERE phone = ? AND role_id = 8 LIMIT 1");
-            $gStmt->execute([$guardianPhone]);
+            $gStmt = $db->prepare("SELECT id FROM users WHERE phone IN (?, ?) AND role_id = 8 LIMIT 1");
+            $gStmt->execute(Phone::eqParams($guardianPhone));
             $existingGuardian = $gStmt->fetch();
 
             if ($existingGuardian) {

@@ -17,6 +17,7 @@
  */
 
 require_once __DIR__ . '/TrUpper.php';
+require_once __DIR__ . '/Phone.php';
 require_once __DIR__ . '/../app/models/BurslulukPublicModel.php';
 
 final class BurslulukInternal
@@ -234,10 +235,10 @@ final class BurslulukInternal
 
         $ogr   = \BurslulukPublicModel::normalizePhone((string) ($in['ogrenci_telefon'] ?? ''));
         $veli  = \BurslulukPublicModel::normalizePhone((string) ($in['veli_telefon'] ?? ''));
-        $ogrOk = (bool) preg_match('/^05\d{9}$/', $ogr);
-        $vOk   = (bool) preg_match('/^05\d{9}$/', $veli);
+        $ogrOk = \Phone::isValid($ogr);
+        $vOk   = \Phone::isValid($veli);
         if (!$ogrOk && !$vOk) {
-            return [null, 'En az bir geçerli cep telefonu (öğrenci veya veli, 05XX XXX XX XX) gerekli; öğrenci giriş kartını bu telefonla doğrular.'];
+            return [null, 'En az bir geçerli cep telefonu (öğrenci veya veli, 5XX XXX XX XX) gerekli; öğrenci giriş kartını bu telefonla doğrular.'];
         }
 
         $okul = trim((string) ($in['okul_adi'] ?? ''));

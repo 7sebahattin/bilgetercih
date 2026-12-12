@@ -331,7 +331,7 @@ $accountOptions = static function (array $accounts) use ($h): string {
                     <li>«WhatsApp'ı aç» ile veliyle sohbeti açın ve resmi yapıştırın (Ctrl+V) veya ekleyin.</li>
                 </ol>
                 <label class="form-label" for="finSharePhone">Telefon</label>
-                <input type="tel" id="finSharePhone" class="form-control" placeholder="05XX XXX XX XX" data-share-phone>
+                <input type="tel" id="finSharePhone" class="form-control" placeholder="5XX XXX XX XX" data-share-phone>
             </div>
         </div>
         <div class="modal-footer fin-share-actions">

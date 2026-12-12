@@ -72,7 +72,7 @@
                             </div>
                         </td>
                         <td class="text-muted text-sm"><?= htmlspecialchars($s['student_number'] ?? '—') ?></td>
-                        <td class="text-muted text-sm"><?= htmlspecialchars($s['phone'] ?? '—') ?></td>
+                        <td class="text-muted text-sm"><?= htmlspecialchars(($s['phone'] ?? '') !== '' ? Phone::display($s['phone']) : '—') ?></td>
                         <td class="text-muted"><?= htmlspecialchars($s['school_grade'] ?? '—') ?></td>
                         <td class="text-muted nowrap text-sm"><?= date('d.m.Y', strtotime($s['enrolled_at'])) ?></td>
                         <td>

@@ -31,7 +31,7 @@ $canConvert = !empty($can_convert);
                     </span>
                     <?php if (!empty($s['telefon'])): ?>
                         <span style="background:rgba(255,255,255,.12);padding:4px 12px;border-radius:20px;font-size:12px;font-weight:600">
-                            &#128222; <?= htmlspecialchars($s['telefon']) ?>
+                            &#128222; <?= htmlspecialchars(Phone::display((string) $s['telefon'])) ?>
                         </span>
                     <?php endif; ?>
                     <?php if (!empty($s['kayit_durumu']) && (int) $s['kayit_durumu'] === 1): ?>

@@ -55,7 +55,7 @@ $money = [BurslulukController::class, 'money'];
                     <?php endif; ?>
 
                     <div style="margin-top:12px;font-size:12px;color:#64748b;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-                        <span>Tel: <?= htmlspecialchars((string) ($s['telefon'] ?: 'Yok')) ?> &nbsp;|&nbsp; Sıra: #<?= (int) $s['sira'] ?></span>
+                        <span>Tel: <?= htmlspecialchars(($s['telefon'] ?? '') !== '' ? Phone::display((string) $s['telefon']) : 'Yok') ?> &nbsp;|&nbsp; Sıra: #<?= (int) $s['sira'] ?></span>
                         <div class="no-print" style="display:flex;gap:8px">
                             <button type="button" onclick="window.print()" class="burs-btn burs-btn-blue burs-btn-sm">&#128424; Yazdır</button>
                             <a href="<?= $base ?>/panel/bursluluk/ogrenci/<?= (int) $s['id'] ?>" class="burs-btn burs-btn-outline burs-btn-sm">Görüşme Ekranı</a>

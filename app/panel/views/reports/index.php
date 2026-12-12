@@ -293,7 +293,7 @@ $reportPager  = static function () use ($report_page, $report_pages, $report_tot
                 </td>
                 <td class="text-sm text-muted"><?= htmlspecialchars($r['student_number'] ?? '—') ?></td>
                 <td class="text-sm"><?= htmlspecialchars($r['sinif'] ?? '—') ?></td>
-                <td class="text-sm"><?= htmlspecialchars($r['phone'] ?? '—') ?></td>
+                <td class="text-sm"><?= htmlspecialchars(($r['phone'] ?? '') !== '' ? Phone::display($r['phone']) : '—') ?></td>
                 <td class="text-center">
                     <span class="badge badge-amber no-dot"><?= $r['geciken_taksit'] ?></span>
                 </td>
@@ -423,7 +423,7 @@ $reportPager  = static function () use ($report_page, $report_pages, $report_tot
                 <td class="text-sm text-muted">
                     <?= $r['school_grade'] ? $r['school_grade'] . '. Sınıf' : '—' ?>
                 </td>
-                <td class="text-sm"><?= htmlspecialchars($r['phone'] ?? '—') ?></td>
+                <td class="text-sm"><?= htmlspecialchars(($r['phone'] ?? '') !== '' ? Phone::display($r['phone']) : '—') ?></td>
                 <td>
                     <span class="badge <?= $r['status'] === 'active' ? 'badge-green' : 'badge-gray' ?> no-dot">
                         <?= $r['status'] === 'active' ? 'Aktif' : 'Pasif' ?>

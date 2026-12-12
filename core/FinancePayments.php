@@ -15,6 +15,7 @@
  * kadar ready() false döner ve öğrenci kartında ödeme bölümü yerine kart uyarısı görünür.
  */
 require_once __DIR__ . '/ReceiptService.php';
+require_once __DIR__ . '/Phone.php';
 
 class FinancePayments
 {
@@ -477,15 +478,7 @@ class FinancePayments
     /** Telefonu wa.me biçimine çevirir (905XXXXXXXXX); geçersizse null. */
     public static function waPhone(?string $raw): ?string
     {
-        $d = preg_replace('/\D+/', '', (string) $raw) ?? '';
-        if (strlen($d) === 10 && $d[0] === '5') {
-            $d = '90' . $d;
-        } elseif (strlen($d) === 11 && str_starts_with($d, '05')) {
-            $d = '9' . $d;
-        } elseif (strlen($d) === 14 && str_starts_with($d, '0090')) {
-            $d = substr($d, 2);
-        }
-        return preg_match('/^905\d{9}$/', $d) ? $d : null;
+        return Phone::intl($raw);
     }
 
     // ----------------------------------------------------------------

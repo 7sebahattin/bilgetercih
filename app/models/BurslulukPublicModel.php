@@ -8,6 +8,7 @@
  */
 
 require_once __DIR__ . '/../../core/Model.php';
+require_once __DIR__ . '/../../core/Phone.php';
 require_once __DIR__ . '/../../core/TermIsolation.php';
 
 class BurslulukPublicModel extends Model
@@ -184,24 +185,22 @@ class BurslulukPublicModel extends Model
         return ($sumFirst10 % 10) === $d[10];
     }
 
+    /** Cep numarası → 5XXXXXXXXX (v33, core/Phone.php); geçersizse yalnız rakamlar. */
     public static function normalizePhone(string $raw): string
     {
-        $digits = preg_replace('/\D+/', '', $raw);
-        if (str_starts_with($digits, '90') && strlen($digits) === 12) {
-            $digits = '0' . substr($digits, 2);
-        } elseif (strlen($digits) === 10 && str_starts_with($digits, '5')) {
-            $digits = '0' . $digits;
-        }
-        return $digits;
+        return Phone::clean($raw);
     }
 
+    /** Geçerli cep numarası mı (5XXXXXXXXX)? */
+    public static function isValidPhone(string $raw): bool
+    {
+        return Phone::isValid($raw);
+    }
+
+    /** Saklama biçimi: 5XXXXXXXXX (ekranda Phone::display ile 532 123 45 67 gösterilir). */
     public static function formatPhone(string $digits): string
     {
-        $d = self::normalizePhone($digits);
-        if (strlen($d) === 11 && str_starts_with($d, '0')) {
-            return substr($d, 0, 4) . ' ' . substr($d, 4, 3) . ' ' . substr($d, 7, 2) . ' ' . substr($d, 9, 2);
-        }
-        return $digits;
+        return Phone::normalize($digits) ?? $digits;
     }
 
     private function baseSelectSql(): string
@@ -316,12 +315,12 @@ class BurslulukPublicModel extends Model
     /** Kayıtlı veli veya öğrenci telefonu verilen telefonla eşleşiyor mu? (rakam bazlı) */
     public static function phoneMatches(array $app, string $rawPhone): bool
     {
-        $in = self::normalizePhone($rawPhone);
-        if (!preg_match('/^05\d{9}$/', $in)) {
+        $in = Phone::normalize($rawPhone);
+        if ($in === null) {
             return false;
         }
         foreach (['veli_telefon', 'ogrenci_telefon'] as $col) {
-            $stored = self::normalizePhone((string) ($app[$col] ?? ''));
+            $stored = (string) Phone::normalize((string) ($app[$col] ?? ''));
             if ($stored !== '' && hash_equals($stored, $in)) {
                 return true;
             }
@@ -371,18 +370,18 @@ class BurslulukPublicModel extends Model
             return [];
         }
 
-        $phoneNorm = self::normalizePhone($digits);
+        $pv = Phone::eqParams($digits); // yeni (5XXXXXXXXX) + eski (05XXXXXXXXX) saklama biçimi
         $st = $this->db->prepare($this->baseSelectSql() . "
             WHERE (
                 a.tc_no = ?
-                OR REPLACE(REPLACE(REPLACE(REPLACE(a.veli_telefon, ' ', ''), '-', ''), '(', ''), ')', '') = ?
-                OR REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(a.ogrenci_telefon, ''), ' ', ''), '-', ''), '(', ''), ')', '') = ?
+                OR REPLACE(REPLACE(REPLACE(REPLACE(a.veli_telefon, ' ', ''), '-', ''), '(', ''), ')', '') IN (?, ?)
+                OR REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(a.ogrenci_telefon, ''), ' ', ''), '-', ''), '(', ''), ')', '') IN (?, ?)
             )
             AND a.status <> 'iptal'
             ORDER BY a.id DESC
             LIMIT 10
         ");
-        $st->execute([$digits, $phoneNorm, $phoneNorm]);
+        $st->execute([$digits, $pv[0], $pv[1], $pv[0], $pv[1]]);
         return $st->fetchAll(PDO::FETCH_ASSOC);
     }
 }

@@ -254,7 +254,7 @@ $sourceText = [
                             <tr class="<?= $r['errors'] ? 'bulk-row-error' : '' ?>">
                                 <td class="text-muted text-sm" data-row-no><?= $i + 1 ?></td>
                                 <td><input type="text" name="name[<?= $i ?>]" value="<?= $h($r['name']) ?>" class="form-control" placeholder="Ad Soyad" maxlength="100" autocomplete="off"></td>
-                                <td><input type="tel" name="phone[<?= $i ?>]" value="<?= $h($r['phone']) ?>" class="form-control" placeholder="05XX XXX XX XX" maxlength="20" inputmode="tel" autocomplete="off"></td>
+                                <td><input type="tel" name="phone[<?= $i ?>]" value="<?= $h($r['phone']) ?>" class="form-control" placeholder="5XX XXX XX XX" maxlength="20" inputmode="tel" autocomplete="off"></td>
                                 <td>
                                     <?= $branchPicker('branches[' . $i . ']', $r['ids']) ?>
                                     <?php if ($r['errors']): ?>
@@ -271,7 +271,7 @@ $sourceText = [
                     <tr>
                         <td class="text-muted text-sm" data-row-no></td>
                         <td><input type="text" name="name[__i__]" class="form-control" placeholder="Ad Soyad" maxlength="100" autocomplete="off"></td>
-                        <td><input type="tel" name="phone[__i__]" class="form-control" placeholder="05XX XXX XX XX" maxlength="20" inputmode="tel" autocomplete="off"></td>
+                        <td><input type="tel" name="phone[__i__]" class="form-control" placeholder="5XX XXX XX XX" maxlength="20" inputmode="tel" autocomplete="off"></td>
                         <td><?= $branchPicker('branches[__i__]', []) ?></td>
                         <td><button type="button" class="btn btn-icon btn-xs btn-secondary" data-row-remove title="Satırı sil" aria-label="Satırı sil">×</button></td>
                     </tr>
@@ -308,7 +308,7 @@ $sourceText = [
                 </div>
                 <div class="form-group mb-2">
                     <label class="form-label" for="tePhone">Cep telefonu</label>
-                    <input type="tel" id="tePhone" name="phone" class="form-control" maxlength="20" inputmode="tel" placeholder="05XX XXX XX XX" autocomplete="off">
+                    <input type="tel" id="tePhone" name="phone" class="form-control" maxlength="20" inputmode="tel" placeholder="5XX XXX XX XX" autocomplete="off">
                 </div>
                 <div class="form-group mb-3">
                     <label class="d-flex align-center" style="gap:.4rem;cursor:pointer;font-size:.875rem">

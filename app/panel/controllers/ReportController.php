@@ -336,7 +336,7 @@ class ReportController extends PanelController
                 foreach ($d['alacaklar'] as $r) {
                     fputcsv($out, [
                         $r['ogrenci_adi'], $r['student_number'] ?? '',
-                        $r['sinif'] ?? '', $r['phone'] ?? '',
+                        $r['sinif'] ?? '', Phone::display($r['phone'] ?? ''),
                         $r['geciken_taksit'],
                         number_format($r['kalan_borc'],2,',','.'),
                         $r['en_eski_vade'],
@@ -355,7 +355,7 @@ class ReportController extends PanelController
                         $r['first_name'] . ' ' . $r['last_name'],
                         $r['sinif_adi'] ?? '',
                         $r['school_grade'] ?? '',
-                        $r['phone'] ?? '',
+                        Phone::display($r['phone'] ?? ''),
                         $r['status'] === 'active' ? 'Aktif' : 'Pasif',
                         date('d.m.Y', strtotime($r['kayit_tarihi'])),
                     ], ';');

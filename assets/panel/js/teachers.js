@@ -94,7 +94,7 @@
         const n = tr.querySelector('input[name^="name["]');
         const p = tr.querySelector('input[name^="phone["]');
         if (n) n.value = (cells[0] || '').trim();
-        if (p && cells[1] !== undefined) p.value = cells[1].trim();
+        if (p && cells[1] !== undefined) p.value = window.btPhone ? window.btPhone.format(cells[1].trim()) : cells[1].trim();
       });
     });
   }

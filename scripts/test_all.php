@@ -1432,7 +1432,7 @@ $runSection(13, 'Bursluluk Kurum İçi Öğrenci Atama', function (): array {
         $errors[] = 'Şablon .xlsx 2 geçerli kayıt üretmeli: ' . json_encode($parsed['errors'], JSON_UNESCAPED_UNICODE);
     } else {
         $r0 = $parsed['records'][0];
-        if ($r0['sinif'] !== '11SAY' || $r0['sube'] !== '11SAY1' || $r0['ogrenci_telefon'] !== '0532 111 22 33') {
+        if ($r0['sinif'] !== '11SAY' || $r0['sube'] !== '11SAY1' || $r0['ogrenci_telefon'] !== '5321112233') {
             $errors[] = 'Şablon ilk kayıt alanları yanlış normalize edildi: ' . json_encode($r0, JSON_UNESCAPED_UNICODE);
         }
         if ($parsed['records'][1]['okul_adi'] !== BurslulukInternal::DEFAULT_SCHOOL) {
@@ -1460,8 +1460,8 @@ $runSection(13, 'Bursluluk Kurum İçi Öğrenci Atama', function (): array {
     if (count($p['errors']) !== 5 || $p['skipped'] !== 1) {
         $errors[] = 'parseRows 5 hata ve 1 boş satır bildirmeli, bildirilen: ' . count($p['errors']) . ' hata / ' . $p['skipped'] . ' boş. ' . json_encode($p['errors'], JSON_UNESCAPED_UNICODE);
     }
-    if (($p['records'][1]['veli_telefon'] ?? '') !== '0532 000 00 04') {
-        $errors[] = 'Baştaki 0 atılmış 10 haneli telefon (5320000004) 05XX biçimine tamamlanmalı.';
+    if (($p['records'][1]['veli_telefon'] ?? '') !== '5320000004') {
+        $errors[] = 'Telefon 0 olmadan 10 rakam (5320000004) saklanmalı (v33).';
     }
     $none = BurslulukInternal::parseRows([['Foo', 'Bar'], ['1', '2']]);
     if (!empty($none['records']) || empty($none['errors'])) {
@@ -1484,7 +1484,7 @@ $runSection(13, 'Bursluluk Kurum İçi Öğrenci Atama', function (): array {
         $zip->close();
         try {
             $x = BurslulukInternal::parseRows(BurslulukInternal::readXlsxFirstSheet($tmp));
-            if (count($x['records']) !== 1 || $x['records'][0]['ad_soyad'] !== 'MERT ASLAN' || $x['records'][0]['sinif'] !== '10.SINIF' || $x['records'][0]['veli_telefon'] !== '0532 111 22 33') {
+            if (count($x['records']) !== 1 || $x['records'][0]['ad_soyad'] !== 'MERT ASLAN' || $x['records'][0]['sinif'] !== '10.SINIF' || $x['records'][0]['veli_telefon'] !== '5321112233') {
                 $errors[] = '.xlsx okuma/aktarım beklenen kaydı üretmedi: ' . json_encode($x, JSON_UNESCAPED_UNICODE);
             }
         } catch (Throwable $e) {
@@ -2105,13 +2105,13 @@ $runSection(17, 'Toplu Öğretmen Ekleme & Şifre Paylaş (v23)', function (): a
 
     // 17.1 Telefon normalizasyonu
     foreach (['0532 123 45 67', '5321234567', '+90 532 123 45 67', '905321234567', '(0532) 123-45-67'] as $p) {
-        $eq(TeacherAccounts::normalizePhone($p), '05321234567', "normalizePhone({$p})");
+        $eq(TeacherAccounts::normalizePhone($p), '5321234567', "normalizePhone({$p})");
     }
     foreach (['', '123', '0212 123 45 67', '0532 123 45 6a', '05321234567890'] as $p) {
         $eq(TeacherAccounts::normalizePhone($p), null, "normalizePhone({$p}) geçersiz olmalı");
     }
     $eq(TeacherAccounts::intlPhone('0532 123 45 67'), '905321234567', 'intlPhone');
-    $eq(TeacherAccounts::displayPhone('05321234567'), '0532 123 45 67', 'displayPhone');
+    $eq(TeacherAccounts::displayPhone('05321234567'), '532 123 45 67', 'displayPhone');
 
     // 17.2 Ad soyad ayırma (son kelime soyad)
     $eq(TeacherAccounts::splitName('  Ayşe   Nur Yılmaz '), ['Ayşe Nur', 'Yılmaz'], 'splitName üç kelime');
@@ -2160,7 +2160,7 @@ $runSection(17, 'Toplu Öğretmen Ekleme & Şifre Paylaş (v23)', function (): a
     $eq($check['valid'], 1, 'validateRows geçerli sayısı');
     $eq($check['invalid'], 5, 'validateRows hatalı sayısı');
     $eq($check['rows'][0]['branch_ids'], [1], 'validateRows branch_ids');
-    $eq($check['rows'][0]['phone_norm'], '05321234567', 'validateRows phone_norm');
+    $eq($check['rows'][0]['phone_norm'], '5321234567', 'validateRows phone_norm');
     $expectErr = [1 => 'birden fazla', 2 => 'Ad ve soyad', 3 => 'Tanımlı olmayan branş', 4 => 'En az bir branş', 5 => 'zaten var'];
     foreach ($expectErr as $i => $needle) {
         if (!str_contains(implode(' ', $check['rows'][$i]['errors'] ?? []), $needle)) {
@@ -2215,7 +2215,7 @@ $runSection(17, 'Toplu Öğretmen Ekleme & Şifre Paylaş (v23)', function (): a
     );
     $eq($ed['errors'], [], 'validateEdit geçerli');
     $eq([$ed['first_name'], $ed['last_name']], ['SERVET', 'AYDIN'], 'validateEdit ad soyad büyük harf');
-    $eq($ed['username'], '05321112233', 'validateEdit kullanıcı adı telefon olur');
+    $eq($ed['username'], '5321112233', 'validateEdit kullanıcı adı telefon olur');
     $eq($ed['branch_ids'], [1], 'validateEdit yalnız tanımlı branşlar');
     $ed2 = TeacherAccounts::validateEdit(['name' => 'Ali Veli', 'phone' => '', 'phone_username' => false, 'status' => 'passive', 'branches' => [2]], 'ALI', [], [1, 2], true);
     $eq([$ed2['errors'], $ed2['username'], $ed2['status'], $ed2['phone']], [[], 'ALI', 'passive', null], 'validateEdit telefonsuz, kullanıcı adı korunur, pasif');
@@ -3411,6 +3411,82 @@ $runSection(24, 'Çekirdek Sınıf Yükleme, İade ve Gün Sonu Düzeltmeleri (v
     }
 
     return ['errors' => $errors, 'note' => "{$checked} koşullu sınıf kullanımı, iade→taksit geri açma, gün sonu farkı denetlendi"];
+});
+
+// =========================================================================
+// 25. Telefon biçimi: 0 olmadan 10 rakam, «5xx xxx xx xx» (v33)
+// =========================================================================
+$runSection(25, 'Telefon Biçimi 5xx xxx xx xx (v33)', function (): array {
+    require_once APP_ROOT . '/core/Phone.php';
+    $errors = [];
+    $eq = function ($got, $want, string $label) use (&$errors): void {
+        if ($got !== $want) {
+            $errors[] = $label . ': beklenen ' . var_export($want, true) . ', gelen ' . var_export($got, true);
+        }
+    };
+    foreach (['0532 123 45 67', '5321234567', '+90 532 123 45 67', '905321234567', '00905321234567', '(0532) 123-45-67', '532.123.45.67'] as $in) {
+        $eq(Phone::normalize($in), '5321234567', "normalize({$in})");
+    }
+    foreach (['', '123', '0212 123 45 67', '4321234567', '0532 123 45 6a', '05321234567890', 'abc'] as $in) {
+        $eq(Phone::normalize($in), null, "normalize({$in}) geçersiz olmalı");
+    }
+    $eq(Phone::display('05321234567'), '532 123 45 67', 'display');
+    $eq(Phone::display('0212 123 45 67'), '0212 123 45 67', 'display sabit hat olduğu gibi kalır');
+    $eq(Phone::intl('0532 123 45 67'), '905321234567', 'intl');
+    $eq(Phone::local('5321234567'), '05321234567', 'local (SMS)');
+    $eq(Phone::local('0212 123 45 67'), '', 'local geçersiz boş');
+    $eq(Phone::telHref('532 123 45 67'), '+905321234567', 'telHref');
+    $eq(Phone::variants('0532 123 45 67'), ['5321234567', '05321234567'], 'variants (eski kayıtla eşleşme)');
+    $eq(Phone::searchDigits('0532'), '532', 'searchDigits baştaki 0');
+    $eq(Phone::migratedValue('0532 123 45 67'), '5321234567', 'migratedValue');
+    $eq(Phone::migratedValue('5321234567'), null, 'migratedValue zaten doğruysa değişmez');
+    $eq(Phone::migratedValue('0212 123 45 67'), null, 'migratedValue sabit hat değişmez');
+    if (!str_contains(Phone::mask('05321234567'), '***') || str_contains(Phone::mask('05321234567'), '1234567')) {
+        $errors[] = 'mask numarayı gizlemeli.';
+    }
+
+    // POST normalizasyonu: geçerli numara 10 rakama iner, geçersiz cep numarası reddedilir.
+    [$post, $err] = Phone::normalizePost(['phone' => '0532 123 45 67', 'guardian_phone' => '+90 533 111 22 33', 'note' => '0532']);
+    $eq([$post['phone'], $post['guardian_phone'], $post['note']], ['5321234567', '5331112233', '0532'], 'normalizePost');
+    $eq($err, null, 'normalizePost geçerli hata yok');
+    [, $err2] = Phone::normalizePost(['phone' => '0532 123']);
+    if ($err2 === null) {
+        $errors[] = 'normalizePost eksik numarayı reddetmeli.';
+    }
+    [$post3, $err3] = Phone::normalizePost(['phone' => '']);
+    $eq([$post3['phone'], $err3], ['', null], 'normalizePost boş alan serbest');
+    [$post4] = Phone::normalizePost(['veli_phone' => ['0532 123 45 67', '']]);
+    $eq($post4['veli_phone'], ['5321234567', ''], 'normalizePost dizi alanı');
+
+    // Panel ön denetleyicisi ve servisler merkezi yardımcıyı kullanmalı.
+    $idx = (string) @file_get_contents(APP_ROOT . '/panel/index.php');
+    if (!str_contains($idx, "require_once APP_ROOT . '/core/Phone.php'") || !str_contains($idx, 'Phone::normalizeRequest(')) {
+        $errors[] = 'panel/index.php Phone.php yüklemeli ve Phone::normalizeRequest çağırmalı.';
+    }
+    foreach (['core/SmsService.php', 'core/FinanceReminders.php', 'core/FinancePayments.php', 'core/TeacherAccounts.php', 'core/BurslulukInternal.php', 'app/models/BurslulukPublicModel.php', 'app/controllers/HomeController.php'] as $f) {
+        if (!str_contains((string) @file_get_contents(APP_ROOT . '/' . $f), 'Phone.php')) {
+            $errors[] = "{$f} core/Phone.php dosyasını kendisi yüklemeli.";
+        }
+    }
+    $sa = (string) @file_get_contents(APP_ROOT . '/app/panel/controllers/SuperAdminController.php');
+    if (!str_contains($sa, "'phone_format'") || !str_contains($sa, 'applyPhoneFormatMigration')) {
+        $errors[] = 'Migrasyon Merkezi phone_format kartını içermeli.';
+    }
+    $auth = (string) @file_get_contents(APP_ROOT . '/core/Auth.php');
+    if (!str_contains($auth, 'Phone::variants(')) {
+        $errors[] = 'Auth::attempt telefonla girişte 0 ile ve 0 olmadan yazılan numarayı kabul etmeli.';
+    }
+    $js = (string) @file_get_contents(APP_ROOT . '/assets/panel/js/phone-input.js');
+    if (!str_contains($js, 'window.btPhone') || !str_contains($js, 'data-telefon')) {
+        $errors[] = 'phone-input.js maske ve window.btPhone sağlamalı.';
+    }
+    foreach (['app/panel/views/layouts/main.php', 'app/panel/views/auth/register.php', 'app/views/bursluluk.php'] as $f) {
+        if (!str_contains((string) @file_get_contents(APP_ROOT . '/' . $f), 'phone-input.js')) {
+            $errors[] = "{$f} phone-input.js dosyasını yüklemeli.";
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'Biçimleme, POST normalizasyonu, SMS/WhatsApp biçimleri, giriş eşleşmesi ve migrasyon kartı denetlendi'];
 });
 
 // =========================================================================

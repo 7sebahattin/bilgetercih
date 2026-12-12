@@ -33,7 +33,9 @@ class LoginGuard
     /** Kullanıcı adı/TC/e-posta değeri açık saklanmaz: küçük harf + boşluksuz SHA-256. */
     public static function identifierHash(string $identifier): string
     {
-        return hash('sha256', mb_strtolower(trim($identifier), 'UTF-8'));
+        // Telefonla girişte «0532…», «532…», «+90 532…» aynı kimlik sayılır (v33)
+        $phone = class_exists('Phone') ? Phone::normalize($identifier) : null;
+        return hash('sha256', $phone ?? mb_strtolower(trim($identifier), 'UTF-8'));
     }
 
     /**

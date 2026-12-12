@@ -94,13 +94,17 @@ class Auth
             SELECT u.*, r.name AS role_name, r.label AS role_label, r.dashboard_path" . self::roleBaseSelect($db) . "
             FROM users u
             JOIN roles r ON r.id = u.role_id
-            WHERE (u.tc_no = :id OR u.username = :id2 OR u.email = :id3 OR u.username = :id4)
+            WHERE (u.tc_no = :id OR u.username = :id2 OR u.email = :id3 OR u.username = :id4 OR u.username = :id5)
               AND u.status = 'active'
             LIMIT 1
         ");
-        // Öğretmenlerin kullanıcı adı telefondur (05XXXXXXXXX); «532 111 22 33», «+90 ...» gibi yazımlar da eşleşir (v23)
-        $phoneId = class_exists('TeacherAccounts') ? (TeacherAccounts::normalizePhone($identifier) ?? $identifier) : $identifier;
-        $stmt->execute([':id' => $identifier, ':id2' => $identifier, ':id3' => $identifier, ':id4' => $phoneId]);
+        // Kullanıcı adı telefon olabilir (öğretmen/veli): «0532 111 22 33», «532…», «+90 …» yazımları
+        // hem yeni (5XXXXXXXXX, v33) hem eski (05XXXXXXXXX) saklama biçimiyle eşleşir
+        $phoneIds = class_exists('Phone') ? Phone::variants($identifier) : [];
+        $stmt->execute([
+            ':id'  => $identifier, ':id2' => $identifier, ':id3' => $identifier,
+            ':id4' => $phoneIds[0] ?? $identifier, ':id5' => $phoneIds[1] ?? $identifier,
+        ]);
         $user = $stmt->fetch();
 
         if (!$user || !password_verify($password, $user['password_hash'])) {

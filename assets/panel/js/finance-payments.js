@@ -342,7 +342,8 @@
       const url = URL.createObjectURL(blob);
       current = { kind, id, blob, url, data: r, file: new File([blob], (r.number || 'makbuz') + '.png', { type: 'image/png' }) };
       q('[data-share-img]').src = url;
-      q('[data-share-phone]').value = r.phone || D.phone || '';
+      const ph = r.phone || D.phone || '';
+      q('[data-share-phone]').value = window.btPhone ? window.btPhone.format(ph) : ph;
       setStep('ready');
       const canNative = navigator.canShare && navigator.canShare({ files: [current.file] });
       q('[data-share-native]').hidden = !canNative;
