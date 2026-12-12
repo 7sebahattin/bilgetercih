@@ -4055,6 +4055,52 @@ $runSection(31, 'Finans Özet Kartları: Ödenen · Kalan · Geciken Dökümleri
 });
 
 // =========================================================================
+// 32. Telefon migrasyonu «id» kolonu olmayan tablolarda (v40)
+// =========================================================================
+$runSection(32, 'Telefon Kartı id Olmayan Tablolarda (v40)', function (): array {
+    require_once APP_ROOT . '/core/Phone.php';
+    $errors = [];
+    $db = new PDO('sqlite::memory:');
+    $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $db->sqliteCreateFunction('REGEXP', fn($p, $v) => (int) preg_match('/' . $p . '/u', (string) $v), 2);
+    // Canlıdaki gibi: student_profiles birincil anahtarı user_id, «id» yok
+    $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT UNIQUE, phone TEXT)');
+    $db->exec('CREATE TABLE student_profiles (user_id INTEGER PRIMARY KEY, anne_tlf TEXT, baba_tlf TEXT)');
+    $db->exec("INSERT INTO users VALUES (1,'05321112233','0532 111 22 33'),(2,'05321112244',NULL),(3,'admin','5329998877')");
+    $db->exec("INSERT INTO student_profiles VALUES (10,'0532 444 55 66','+90 533 777 88 99'),(11,'0532 444 55 66','0312 123 45'),(12,'',NULL)");
+    try {
+        $r = Phone::migrateDb($db, Phone::DB_TARGETS);
+        $u = Phone::migrateUsernames($db);
+    } catch (\Throwable $e) {
+        return ['errors' => ['migrateDb hata verdi: ' . $e->getMessage()], 'note' => ''];
+    }
+    $sp = $db->query('SELECT user_id, anne_tlf, baba_tlf FROM student_profiles ORDER BY user_id')->fetchAll(PDO::FETCH_NUM);
+    if ($sp[0] !== [10, '5324445566', '5337778899'] || $sp[1][1] !== '5324445566' || $sp[1][2] !== '0312 123 45') {
+        $errors[] = 'student_profiles telefonları yanlış çevrildi: ' . json_encode($sp);
+    }
+    if ($r['changed'] !== 4 || $r['invalid'] !== 1 || $r['skipped'] !== 2) {
+        $errors[] = 'migrateDb sayıları beklenmedik: ' . json_encode($r);
+    }
+    $us = $db->query('SELECT username, phone FROM users ORDER BY id')->fetchAll(PDO::FETCH_NUM);
+    if ($us[0] !== ['5321112233', '5321112233'] || $us[1][0] !== '5321112244' || $us[2] !== ['admin', '5329998877'] || $u['changed'] !== 2) {
+        $errors[] = 'Kullanıcı adı/telefon çevrimi yanlış: ' . json_encode($us);
+    }
+    // Bursluluk «students» tablosu da id'siz olabilir
+    $b = new PDO('sqlite::memory:');
+    $b->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $b->exec('CREATE TABLE students (tc TEXT PRIMARY KEY, telefon TEXT)');
+    $b->exec("INSERT INTO students VALUES ('1','05551234567')");
+    Phone::migrateDb($b, Phone::BURS_TARGETS);
+    if ($b->query('SELECT telefon FROM students')->fetchColumn() !== '5551234567') {
+        $errors[] = 'Bursluluk students telefonu çevrilmedi.';
+    }
+    if (preg_match('/SELECT id, `\{\$col\}`/', (string) file_get_contents(APP_ROOT . '/core/Phone.php'))) {
+        $errors[] = 'Phone::migrateDb «id» kolonu varsaymamalı.';
+    }
+    return ['errors' => $errors, 'note' => 'user_id/tc anahtarlı tablolar, aynı numaralı satırlar, sabit hat ve kullanıcı adları'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";
