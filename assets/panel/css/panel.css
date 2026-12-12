@@ -2487,6 +2487,11 @@ img.sp-avatar { display: block; cursor: pointer; }
 .fin-share-spacer { flex: 1 1 auto; }
 .fin-share-voided { margin: 0 0 .75rem; padding: .55rem .75rem; border: 1px solid var(--danger); border-radius: var(--r-sm);
     background: rgba(220, 38, 38, .07); color: var(--danger); font-weight: 600; font-size: .875rem; }
+/* v37: düğmeler masaüstünde tek satır (Ödemeyi iptal et en solda); pencere 740px */
+.fin-share-actions .btn { white-space: nowrap; }
+@media (min-width: 760px) {
+    .fin-share-actions { flex-wrap: nowrap; }
+}
 @media (max-width: 640px) {
     .fin-share-spacer { display: none; }
     .fin-share-actions .btn { flex: 1 1 calc(50% - .4rem); justify-content: center; }

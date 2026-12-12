@@ -3759,6 +3759,24 @@ $runSection(28, 'Tutar Kutuları «10.000,00», Tıklanabilir Ödeme Satırları
     if (!preg_match('/data-share-print[^>]*>\s*<svg/', $modal) || !preg_match('/data-share-void[^>]*>\s*<svg/', $modal)) {
         $errors[] = 'Makbuz yazdır ve İptal pencerede simgeli düğme olmalı.';
     }
+    // v37: «Ödemeyi iptal et» en solda, ardından Makbuz yazdır; masaüstünde tek satır, pencere geniş
+    $ftp = strpos($modal, 'fin-share-actions');
+    $vp = strpos($modal, 'data-share-void', (int) $ftp);
+    $pp = strpos($modal, 'data-share-print', (int) $ftp);
+    $sp = strpos($modal, 'data-share-send', (int) $ftp);
+    if ($ftp === false || $vp === false || $pp === false || $sp === false || !($vp < $pp && $pp < $sp)) {
+        $errors[] = 'Makbuz penceresinde sıra: Ödemeyi iptal et · Makbuz yazdır · Paylaş olmalı.';
+    }
+    if (!str_contains($modal, '<span>Ödemeyi iptal et</span>') || !str_contains($modal, 'max-width:740px')) {
+        $errors[] = 'İptal düğmesi «Ödemeyi iptal et» adını almalı, pencere 740px olmalı.';
+    }
+    $pcss = (string) file_get_contents(APP_ROOT . '/assets/panel/css/panel.css');
+    if (!preg_match('/@media \(min-width: 760px\) \{\s*\.fin-share-actions \{ flex-wrap: nowrap; \}/', $pcss)) {
+        $errors[] = 'Makbuz penceresi düğmeleri masaüstünde tek satır olmalı.';
+    }
+    if (!str_contains((string) file_get_contents(APP_ROOT . '/assets/panel/js/finance-payments.js'), "'İadeyi iptal et' : 'Ödemeyi iptal et'")) {
+        $errors[] = 'İade satırında düğme «İadeyi iptal et» olmalı.';
+    }
     if (!preg_match("/if \\(\\\$can\\['void'\\] && !\\\$isClosed\\): \\?>\s*<button[^>]*data-share-void/", $modal)) {
         $errors[] = 'Pencerede İptal yalnız iptal yetkisi olan ve kapanmamış kayıtta çizilmeli.';
     }
