@@ -2372,3 +2372,54 @@ img.sp-avatar { display: block; cursor: pointer; }
   .bulk-table .form-control { min-width: 0; width: 100%; }
   .pw-share-actions .btn { flex: 1 1 auto; }
 }
+
+/* ── Finans v2 (Aşama 5a): öğrenci kartı Finans / Sözleşme sekmeleri + Finans Ayarları ── */
+.fin-summary { margin-bottom: 1rem; }
+.fin-price-card, #finPlanCard, .fin-doc-card { margin-bottom: 1rem; }
+.fin-price-row { display: flex; gap: .5rem; align-items: stretch; flex-wrap: wrap; }
+.fin-price-input { font-size: 1.5rem; font-weight: 700; max-width: 260px; letter-spacing: .01em; }
+.fin-price-big { font-size: 2rem; font-weight: 800; color: var(--text-primary); line-height: 1.15; letter-spacing: -.01em; }
+.fin-details { margin-top: .85rem; border-top: 1px solid var(--border); padding-top: .65rem; }
+.fin-details > summary { cursor: pointer; font-weight: 600; font-size: .875rem; color: var(--text-secondary); }
+.fin-details form { margin-top: .75rem; }
+.fin-history { list-style: none; margin: .6rem 0 0; padding: 0; font-size: .85rem; }
+.fin-history li { padding: .35rem 0; border-bottom: 1px dashed var(--border); }
+.fin-history li:last-child { border-bottom: 0; }
+.fin-earsiv-form { margin: 0; }
+.fin-earsiv-btn {
+  display: inline-flex; align-items: center; gap: .35rem; cursor: pointer;
+  padding: .3rem .65rem; border-radius: var(--r-full); font-size: .78rem; font-weight: 600;
+  background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.3); color: #fff;
+}
+.fin-earsiv-btn.on { background: var(--success); border-color: var(--success); }
+.fin-build-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: .85rem; }
+@media (max-width: 900px) { .fin-build-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .fin-build-grid { grid-template-columns: 1fr; } }
+.fin-editor { border-top: 1px solid var(--border); }
+.fin-editor-table td { vertical-align: middle; }
+.fin-editor-table input.form-control { min-width: 0; padding: .35rem .5rem; }
+.fin-editor-table .fin-amt { text-align: right; max-width: 140px; margin-left: auto; font-weight: 600; }
+.fin-editor-table .fin-date { max-width: 170px; }
+.fin-editor-table .fin-paid { display: block; font-size: .72rem; color: var(--text-muted); text-align: right; }
+.fin-pin, .fin-del {
+  border: 1px solid var(--border); background: var(--card-bg); color: var(--text-muted);
+  border-radius: var(--r-sm); width: 32px; height: 32px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+}
+.fin-pin.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.fin-del:hover:not(:disabled) { color: var(--danger); border-color: var(--danger); }
+.fin-del:disabled { opacity: .35; cursor: not-allowed; }
+.fin-balance { margin: .75rem 0; padding: .6rem .85rem; border-radius: var(--r-sm); font-weight: 600; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary); }
+.fin-balance.ok { border-color: var(--success); color: var(--success); }
+.fin-balance.bad { border-color: var(--danger); color: var(--danger); }
+.fin-editor-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.fin-doc-list { list-style: none; margin: 0; padding: 0; }
+.fin-doc-list li { display: flex; gap: .75rem; align-items: center; justify-content: space-between; padding: .65rem 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.fin-doc-list li:last-child { border-bottom: 0; }
+.fin-placeholder { padding: 1.25rem; border: 1px dashed var(--border); border-radius: var(--r-md); color: var(--text-muted); text-align: center; background: var(--surface-2); }
+.fin-set-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; }
+@media (max-width: 1000px) { .fin-set-grid { grid-template-columns: 1fr; } }
+.fin-inline-edit > summary { cursor: pointer; font-size: .8rem; color: var(--primary); list-style: none; }
+.fin-inline-edit > summary::-webkit-details-marker { display: none; }
+.fin-inline-edit[open] { padding-bottom: .5rem; }
+.fin-inline-edit form { margin-top: .5rem; display: grid; gap: .5rem; }
+.fin-editor[hidden], #finPlanView[hidden], #finAddDown[hidden] { display: none !important; }

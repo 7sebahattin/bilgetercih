@@ -64,7 +64,9 @@ $avatarColor = $avatarColors[$role] ?? '#2563eb';
 $base = defined('APP_BASE') ? APP_BASE : '';
 
 // Üst bar hızlı öğrenci arama: yalnızca öğrenci listesini görebilen roller (StudentController@quickSearch ile aynı kapı)
-$showQuickSearch = Auth::roleGate(['admin', 'yonetici', 'rehberlik', 'ogretmen']) && Auth::can('students_read');
+$quickStudentAccess = Auth::roleGate(['admin', 'yonetici', 'rehberlik', 'ogretmen']) && Auth::can('students_read');
+// Finans rolleri (muhasebe, kurucu) yalnızca öğrencinin Finans sekmesine ulaşmak için arar
+$showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 'muhasebe', 'kurucu']) && Auth::can('finance_read'));
 ?>
 <!DOCTYPE html>
 <html lang="tr" data-theme="light">
@@ -395,7 +397,7 @@ $showQuickSearch = Auth::roleGate(['admin', 'yonetici', 'rehberlik', 'ogretmen']
                 <?php if ($showQuickSearch): ?>
                 <!-- Hızlı öğrenci arama (v22): "/" kısayolu, en az 2 harf, en fazla 8 öneri -->
                 <div class="tb-search" id="tbSearch" data-endpoint="<?= $base ?>/panel/ogrenciler/hizli-ara"
-                     data-list-url="<?= $base ?>/panel/ogrenciler">
+                     data-list-url="<?= $quickStudentAccess ? $base . '/panel/ogrenciler' : '' ?>">
                     <button type="button" class="tb-btn tb-search-open" id="tbSearchOpen" aria-label="Öğrenci ara">
                         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                     </button>

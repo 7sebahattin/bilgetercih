@@ -510,7 +510,7 @@ document.querySelectorAll('[data-confirm]').forEach(el => {
               +   '</span></a>';
       });
     }
-    html += '<a class="tb-sr-all" href="' + esc(listUrl) + '?durum=all&ara=' + encodeURIComponent(q) + '">Öğrenci listesinde ara →</a>';
+    if (listUrl) html += '<a class="tb-sr-all" href="' + esc(listUrl) + '?durum=all&ara=' + encodeURIComponent(q) + '">Öğrenci listesinde ara →</a>';
     list.innerHTML = html;
     setOpen(true);
     highlight(results.length ? 0 : -1);
@@ -543,7 +543,7 @@ document.querySelectorAll('[data-confirm]').forEach(el => {
     else if (e.key === 'Enter') {
       e.preventDefault();
       if (rows[active]) { window.location.href = rows[active].href; }
-      else if (input.value.trim().length >= 2) { window.location.href = listUrl + '?durum=all&ara=' + encodeURIComponent(input.value.trim()); }
+      else if (listUrl && input.value.trim().length >= 2) { window.location.href = listUrl + '?durum=all&ara=' + encodeURIComponent(input.value.trim()); }
     } else if (e.key === 'Escape') { e.stopPropagation(); input.blur(); closeAll(); }
   });
   openBtn?.addEventListener('click', openMobile);

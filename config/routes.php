@@ -39,6 +39,7 @@ Router::post('/panel/super-admin/bakim-modu',           'SuperAdminController@to
 Router::get( '/panel/super-admin/migrasyon',            'SuperAdminController@migrations',        ['auth', 'role:admin']);
 Router::get( '/panel/super-admin/migrasyon/uygulanan',   'SuperAdminController@appliedMigrations', ['auth', 'role:admin']);
 Router::post('/panel/super-admin/migrasyon/calistir',   'SuperAdminController@runMigration',      ['auth', 'role:admin']);
+Router::post('/panel/super-admin/migrasyon/finans-temizle', 'SuperAdminController@wipeFinanceRecords', ['auth', 'role:admin']);
 Router::get( '/panel/super-admin/yedek',                'SuperAdminController@backups',           ['auth', 'role:admin']);
 Router::post('/panel/super-admin/yedek/indir',          'SuperAdminController@downloadBackup',    ['auth', 'role:admin']);
 Router::get( '/panel/super-admin/cop',                  'SuperAdminController@trash',             ['auth', 'role:admin']);
@@ -111,7 +112,7 @@ Router::get('/panel/yonetici',                  'YoneticiController@index',     
 
 // Öğrenci Yönetimi
 Router::get( '/panel/ogrenciler',               'StudentController@index',          ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
-Router::get( '/panel/ogrenciler/hizli-ara',     'StudentController@quickSearch',    ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::get( '/panel/ogrenciler/hizli-ara',     'StudentController@quickSearch',    ['auth', 'role:admin,yonetici,rehberlik,ogretmen,muhasebe,kurucu']);
 
 // Öğretmenler: toplu ekleme (Excel / tablo) + şifre paylaş (v23)
 Router::get( '/panel/ogretmenler',               'TeacherController@index',          ['auth', 'role:admin,yonetici']);
@@ -126,7 +127,16 @@ Router::post('/panel/ogrenci/kaydet',           'StudentController@store',      
 Router::get( '/panel/ogrenci/veli-ara',         'StudentController@lookupGuardian', ['auth', 'role:admin,yonetici']);
 Router::get( '/panel/ogrenci/tc-ara',           'StudentController@lookupByTc',     ['auth', 'role:admin,yonetici']);
 Router::post('/panel/ogrenci/{id}/kayit-yenile','StudentController@renewEnrollment',['auth', 'role:admin,yonetici']);
-Router::get( '/panel/ogrenci/{id}',             'StudentController@show',           ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::get( '/panel/ogrenci/{id}',             'StudentController@show',           ['auth', 'role:admin,yonetici,rehberlik,ogretmen,muhasebe,kurucu']);
+// Öğrenci kartı: Finans & Sözleşme sekmeleri (Finans v2, Aşama 5a — masaüstünde finans PIN'i)
+Router::get( '/panel/ogrenci/{id}/finans',      'StudentController@finance',        ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::post('/panel/ogrenci/{id}/finans/fiyat', 'FinanceCardController@savePrice',  ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/ogrenci/{id}/finans/plan',  'FinanceCardController@savePlan',   ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/ogrenci/{id}/finans/earsiv','FinanceCardController@toggleEarsiv',['auth', 'role:admin,yonetici,muhasebe']);
+Router::get( '/panel/ogrenci/{id}/sozlesme',    'StudentController@contract',       ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::post('/panel/ogrenci/{id}/sozlesme/yukle', 'FinanceCardController@uploadDocument', ['auth', 'role:admin,yonetici,muhasebe']);
+Router::get( '/panel/ogrenci/{id}/sozlesme/dosya/{doc}', 'FinanceCardController@document', ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::post('/panel/ogrenci/{id}/sozlesme/dosya/{doc}/kaldir', 'FinanceCardController@removeDocument', ['auth', 'role:admin,yonetici,muhasebe']);
 Router::get( '/panel/ogrenci/{id}/duzenle',     'StudentController@edit',           ['auth', 'role:admin,yonetici']);
 Router::post('/panel/ogrenci/{id}/guncelle',    'StudentController@update',         ['auth', 'role:admin,yonetici']);
 Router::post('/panel/ogrenci/{id}/foto',        'StudentController@updatePhoto',     ['auth', 'role:admin,yonetici']);
@@ -198,6 +208,12 @@ Router::post('/panel/gider/{id}/sil',           'ExpenseController@destroy',    
 Router::get( '/panel/admin/gider-kategorileri', 'ExpenseController@categories',     ['auth', 'role:admin']);
 Router::post('/panel/admin/gider-kategori/kaydet', 'ExpenseController@storeCategory', ['auth', 'role:admin']);
 Router::post('/panel/admin/gider-kategori/{id}/sil', 'ExpenseController@deleteCategory', ['auth', 'role:admin']);
+// Finans Ayarları (Finans v2, Aşama 5a): ödeme yöntemleri + kasa/banka hesapları
+Router::get( '/panel/finans/ayarlar',                  'FinanceSettingsController@index',         ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/finans/ayarlar/yontem/kaydet',     'FinanceSettingsController@saveMethod',    ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/finans/ayarlar/yontem/{id}/durum', 'FinanceSettingsController@toggleMethod',  ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/finans/ayarlar/hesap/kaydet',      'FinanceSettingsController@saveAccount',   ['auth', 'role:admin,yonetici,muhasebe']);
+Router::post('/panel/finans/ayarlar/hesap/{id}/durum',  'FinanceSettingsController@toggleAccount', ['auth', 'role:admin,yonetici,muhasebe']);
 Router::get( '/panel/maaslar',                  'SalaryController@index',           ['auth', 'role:admin,yonetici,muhasebe']);
 Router::post('/panel/maas/kaydet',              'SalaryController@store',            ['auth', 'role:admin,yonetici,muhasebe']);
 Router::post('/panel/maas/{id}/ode',            'SalaryController@markPaid',         ['auth', 'role:admin,yonetici,muhasebe']);

@@ -48,6 +48,7 @@ require_once APP_ROOT . '/core/TermRollover.php';
 require_once APP_ROOT . '/core/TeacherAccounts.php';
 require_once APP_ROOT . '/core/SchemaCache.php';
 require_once APP_ROOT . '/core/PerfIndexes.php';
+require_once APP_ROOT . '/core/FinanceV2.php';
 require_once APP_ROOT . '/core/RateLimit.php';
 require_once APP_ROOT . '/core/LoginGuard.php';
 require_once APP_ROOT . '/core/Auth.php';
@@ -1976,7 +1977,7 @@ $runSection(16, 'Arayüz: Hızlı Arama, Menü, Öğrenci Sekmeleri, Tema & Yüz
 
     // 16.1 Hızlı arama: rota + metot + yetki + Türkçe eşleştirme
     $routes = $read('config/routes.php');
-    if (!preg_match("#Router::get\(\s*'/panel/ogrenciler/hizli-ara',\s*'StudentController@quickSearch',\s*\['auth',\s*'role:admin,yonetici,rehberlik,ogretmen'\]#", $routes)) {
+    if (!preg_match("#Router::get\(\s*'/panel/ogrenciler/hizli-ara',\s*'StudentController@quickSearch',\s*\['auth',\s*'role:admin,yonetici,rehberlik,ogretmen,muhasebe,kurucu'\]#", $routes)) {
         $errors[] = 'Hızlı arama rotası (GET /panel/ogrenciler/hizli-ara) yetkili rollerle tanımlı olmalı.';
     }
     $ctrl = $read('app/panel/controllers/StudentController.php');
@@ -2469,6 +2470,205 @@ $runSection(18, 'Kapasite: 1000 Öğrenci Performansı (v24)', function (): arra
     }
 
     return ['errors' => $errors, 'note' => 'Index kartı (kapsama/atlama), şema önbelleği, öğrenci listesi tek JOIN, N+1 temizliği, rapor sayfalama ve parçalı SMS doğrulandı'];
+});
+
+// =========================================================================
+// 19. Finans v2 — Aşama 5a (v25): tanımlar, anlaşılan fiyat, peşinat + taksit planı, sözleşme yükleme
+// =========================================================================
+$runSection(19, 'Finans v2 — Tanımlar & Öğrenci Kartında Taksit Planı (v25)', function (): array {
+    $errors = [];
+    $read = static fn(string $rel): string => (string) @file_get_contents(APP_ROOT . '/' . $rel);
+
+    // 19.1 Tam lira ayrıştırma
+    foreach (['85.000' => 85000, '85000' => 85000, '85.000,00' => 85000, '85000,4' => 85000, '85,000.50' => 85001, '1.250 ₺' => 1250, '' => 0, 'abc' => 0, '-5' => -5] as $in => $want) {
+        $got = FinanceV2::parseLira($in);
+        if ($got !== $want) {
+            $errors[] = "parseLira('{$in}') = {$got}, beklenen {$want}";
+        }
+    }
+
+    // 19.2 Eşit bölme: lira farkı son satıra
+    if (FinanceV2::splitEven(100000, 3) !== [33333, 33333, 33334]) {
+        $errors[] = 'splitEven(100000, 3) lira farkını son satıra eklemeli.';
+    }
+    if (array_sum(FinanceV2::splitEven(55001, 7)) !== 55001 || FinanceV2::splitEven(10, 0) !== []) {
+        $errors[] = 'splitEven toplamı korumalı, 0 satırda boş dönmeli.';
+    }
+
+    // 19.3 Taksitlendir: peşinat sabit, taksitler aylık, ay sonu kırpma, ilk tarih aynen
+    $plan = FinanceV2::buildPlan(85000, 30000, '2026-12-12', 4, '2027-01-31', 0);
+    if (!$plan || count($plan) !== 5 || $plan[0]['kind'] !== 'pesinat' || !$plan[0]['pinned'] || $plan[0]['amount'] !== 30000) {
+        $errors[] = 'buildPlan peşinatı ilk ve sabit satır olarak koymalı.';
+    } else {
+        $dates = array_column(array_slice($plan, 1), 'due_date');
+        if ($dates !== ['2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30']) {
+            $errors[] = 'buildPlan vadeleri ay sonuna kırpmalı: ' . implode(',', $dates);
+        }
+        if (array_sum(array_column($plan, 'amount')) !== 85000 || array_column(array_slice($plan, 1), 'amount') !== [13750, 13750, 13750, 13750]) {
+            $errors[] = 'buildPlan kalan tutarı taksitlere tam lira bölmeli.';
+        }
+    }
+    if (FinanceV2::dueDate('2027-01-15', 0, 5) !== '2027-01-15' || FinanceV2::dueDate('2027-01-15', 1, 5) !== '2027-02-05') {
+        $errors[] = 'dueDate ilk taksiti seçilen tarihte bırakmalı, sonrakileri ödeme gününe koymalı.';
+    }
+    if (FinanceV2::buildPlan(1000, 2000, null, 2, '2027-01-01') !== null || FinanceV2::buildPlan(1000, 0, null, 0, '2027-01-01') !== null) {
+        $errors[] = 'buildPlan geçersiz peşinat / sıfır taksitte null dönmeli.';
+    }
+
+    // 19.4 Tekrar hesapla: sabit satırlar korunur
+    $rows = [['amount' => 40000, 'pinned' => true], ['amount' => 0, 'pinned' => false], ['amount' => 0, 'pinned' => false], ['amount' => 5000, 'pinned' => true]];
+    $re = FinanceV2::recalc(85000, $rows);
+    if (!$re || array_column($re, 'amount') !== [40000, 20000, 20000, 5000]) {
+        $errors[] = 'recalc kalan tutarı yalnızca sabit olmayan satırlara bölmeli.';
+    }
+    if (FinanceV2::recalc(10000, [['amount' => 12000, 'pinned' => true], ['amount' => 0, 'pinned' => false]]) !== null) {
+        $errors[] = 'recalc sabitler anlaşılan fiyatı aşınca null dönmeli.';
+    }
+
+    // 19.5 Plan doğrulama
+    $ok = FinanceV2::validatePlan(1000, [
+        ['kind' => 'taksit', 'due_date' => '2027-02-01', 'amount' => 600],
+        ['kind' => 'pesinat', 'due_date' => '2027-03-01', 'amount' => '400'],
+    ]);
+    if (!$ok['ok'] || $ok['rows'][0]['kind'] !== 'pesinat') {
+        $errors[] = 'validatePlan geçerli planı kabul edip peşinatı başa almalı.';
+    }
+    $cases = [
+        'toplam farklı'   => [1000, [['kind' => 'taksit', 'due_date' => '2027-02-01', 'amount' => 900]], []],
+        'iki peşinat'     => [1000, [['kind' => 'pesinat', 'due_date' => '2027-02-01', 'amount' => 500], ['kind' => 'pesinat', 'due_date' => '2027-02-01', 'amount' => 500]], []],
+        'geçersiz tarih'  => [1000, [['kind' => 'taksit', 'due_date' => '2027-02-30', 'amount' => 1000]], []],
+        'sıfır tutar'     => [1000, [['kind' => 'taksit', 'due_date' => '2027-02-01', 'amount' => 1000], ['kind' => 'taksit', 'due_date' => '2027-03-01', 'amount' => 0]], []],
+        'yabancı id'      => [1000, [['id' => 99, 'kind' => 'taksit', 'due_date' => '2027-02-01', 'amount' => 1000]], [5 => 0.0]],
+        'ödenen altında'  => [1000, [['id' => 5, 'kind' => 'taksit', 'due_date' => '2027-02-01', 'amount' => 300], ['kind' => 'taksit', 'due_date' => '2027-03-01', 'amount' => 700]], [5 => 400.0]],
+        'ödenmiş silindi' => [1000, [['kind' => 'taksit', 'due_date' => '2027-02-01', 'amount' => 1000]], [5 => 100.0]],
+    ];
+    foreach ($cases as $name => [$ag, $rs, $paid]) {
+        if (FinanceV2::validatePlan($ag, $rs, $paid)['ok']) {
+            $errors[] = "validatePlan reddetmeli: {$name}";
+        }
+    }
+    $tooMany = array_fill(0, FinanceV2::MAX_ROWS + 1, ['kind' => 'taksit', 'due_date' => '2027-02-01', 'amount' => 1]);
+    if (FinanceV2::validatePlan(FinanceV2::MAX_ROWS + 1, $tooMany)['ok']) {
+        $errors[] = 'validatePlan satır sınırını uygulamalı.';
+    }
+
+    // 19.6 Durum rozetleri
+    $t = '2027-03-10';
+    $badge = static fn(array $r): string => FinanceV2::badge($r, $t)['label'];
+    $checks = [
+        [['amount' => 1000, 'paid_amount' => 0, 'due_date' => '2027-04-30', 'status' => 'pending'], 'Bekliyor'],
+        [['amount' => 1000, 'paid_amount' => 0, 'due_date' => '2027-03-15', 'status' => 'pending'], 'Yaklaşıyor'],
+        [['amount' => 1000, 'paid_amount' => 0, 'due_date' => '2027-03-01', 'status' => 'overdue'], 'Gecikmiş · 9 gün'],
+        [['amount' => 1000, 'paid_amount' => 400, 'due_date' => '2027-03-20', 'status' => 'partial'], 'Kısmi ödendi · 400 / 1.000'],
+        [['amount' => 1000, 'paid_amount' => 1000, 'due_date' => '2027-03-01', 'status' => 'paid', 'last_payment_date' => '2027-02-27'], 'Ödendi · 27.02.2027'],
+        [['amount' => 1000, 'paid_amount' => 0, 'due_date' => '2027-03-01', 'status' => 'cancelled'], 'İptal'],
+    ];
+    foreach ($checks as [$r, $want]) {
+        if ($badge($r) !== $want) {
+            $errors[] = "badge: beklenen «{$want}», gelen «" . $badge($r) . '»';
+        }
+    }
+    if (FinanceV2::money(85000) !== '85.000 ₺' || FinanceV2::normalizeIban('tr12 0006 2000 0000 0000 0000 01') !== 'TR120006200000000000000001' || FinanceV2::normalizeIban('DE1234') !== null) {
+        $errors[] = 'money / normalizeIban biçimi hatalı.';
+    }
+
+    // 19.7 Özet şerit
+    $sum = FinanceV2::summary(['agreed_amount' => 10000], [
+        ['amount' => 4000, 'paid_amount' => 4000, 'due_date' => '2027-01-01'],
+        ['amount' => 3000, 'paid_amount' => 1000, 'due_date' => '2027-02-01'],
+        ['amount' => 3000, 'paid_amount' => 0, 'due_date' => '2027-12-01'],
+    ], '2027-03-01');
+    if ($sum !== ['agreed' => 10000.0, 'paid' => 5000.0, 'remaining' => 5000.0, 'overdue' => 2000.0]) {
+        $errors[] = 'summary Anlaşılan/Ödenen/Kalan/Geciken yanlış: ' . json_encode($sum);
+    }
+
+    // 19.8 Rotalar, yetkiler, CSRF, PIN
+    $routes = $read('config/routes.php');
+    foreach ([
+        "'/panel/ogrenci/{id}/finans',      'StudentController@finance'",
+        "'/panel/ogrenci/{id}/sozlesme',    'StudentController@contract'",
+        "'/panel/ogrenci/{id}/finans/plan',  'FinanceCardController@savePlan'",
+        "'/panel/ogrenci/{id}/finans/fiyat', 'FinanceCardController@savePrice'",
+        "'/panel/ogrenci/{id}/sozlesme/yukle', 'FinanceCardController@uploadDocument'",
+        "'/panel/finans/ayarlar',                  'FinanceSettingsController@index'",
+        "'/panel/super-admin/migrasyon/finans-temizle', 'SuperAdminController@wipeFinanceRecords', ['auth', 'role:admin']",
+    ] as $needle) {
+        if (!str_contains($routes, $needle)) {
+            $errors[] = "Rota eksik: {$needle}";
+        }
+    }
+    foreach (['/panel/ogrenci/12/finans', '/panel/ogrenci/12/finans/plan', '/panel/ogrenci/12/sozlesme', '/panel/ogrenci/12/sozlesme/dosya/3', '/panel/finans/ayarlar'] as $fp) {
+        if (!PinLock::isFinancePath($fp)) {
+            $errors[] = "Finans PIN'i bu yolu korumalı: {$fp}";
+        }
+    }
+    foreach (['/panel/ogrenci/12', '/panel/ogrenciler', '/panel/ogrenci/yeni', '/panel/ogrenci/12/duzenle'] as $np) {
+        if (PinLock::isFinancePath($np)) {
+            $errors[] = "Finans dışı öğrenci yolu PIN istememeli: {$np}";
+        }
+    }
+    $fc = $read('app/panel/controllers/FinanceCardController.php');
+    if (!str_contains($fc, "Auth::requirePermission('finance_price_edit')") || !str_contains($fc, 'gerekçe') || !str_contains($fc, 'FINANCE_PRICE_CHANGE')) {
+        $errors[] = 'Fiyat değişikliği finance_price_edit + gerekçe istemeli ve denetime yazılmalı.';
+    }
+    foreach (['FINANCE_PLAN_FINALIZE', 'FINANCE_PLAN_EDIT', 'FINANCE_EARSIV_TOGGLE', "'finance_update'", 'FinanceV2::validatePlan', 'finfo_file', 'DOC_MAX_BYTES', 'move_uploaded_file', 'realpath'] as $needle) {
+        if (!str_contains($fc, $needle)) {
+            $errors[] = "FinanceCardController eksik: {$needle}";
+        }
+    }
+    if (str_contains($read('core/FinanceV2.php'), "/uploads/") || !str_contains($read('core/FinanceV2.php'), "/storage/contract_docs")) {
+        $errors[] = 'İmzalı sözleşmeler web dışı storage/contract_docs klasöründe tutulmalı.';
+    }
+    if (!str_contains($read('storage/.htaccess'), 'Deny') && !str_contains($read('storage/.htaccess'), 'denied')) {
+        $errors[] = 'storage/ web erişimine kapalı olmalı.';
+    }
+
+    // 19.9 Migrasyon kartı + onaylı boşaltma
+    $sa = $read('app/panel/controllers/SuperAdminController.php');
+    if (!str_contains($sa, "'finance_v2'             => FinanceV2::apply(\$db)") || !str_contains($sa, 'financeV2Card(')) {
+        $errors[] = 'Migrasyon Merkezi finance_v2 kartını içermeli.';
+    }
+    if (!preg_match('/function wipeFinanceRecords\(.*?\n    \}/s', $sa, $mw)
+        || !str_contains($mw[0], "Auth::requireRole('admin')") || !str_contains($mw[0], 'CSRF::verifyOrFail()')
+        || !str_contains($mw[0], 'recentBackupAt') || !str_contains($mw[0], "'BOŞALT'") || !str_contains($mw[0], 'confirm_backup')) {
+        $errors[] = 'Finans kayıt boşaltma yalnızca admin + CSRF + yedek + onay kutusu + BOŞALT yazısıyla çalışmalı.';
+    }
+    if (preg_match('/function apply\(.*?\n    \}/s', $read('core/FinanceV2.php'), $ma) && preg_match('/\b(DELETE|TRUNCATE|DROP)\b/', $ma[0])) {
+        $errors[] = 'finance_v2 apply() veri silmemeli.';
+    }
+    $perms = array_map(static fn(array $p): string => $p[0] . '_' . $p[1], FinanceV2::NEW_PERMS);
+    foreach (['finance_price_edit', 'finance_payment_void', 'finance_refund', 'finance_cash_close', 'finance_cash_reopen', 'finance_settings'] as $pn) {
+        if (!in_array($pn, $perms, true)) {
+            $errors[] = "Yeni yetki eksik: {$pn}";
+        }
+    }
+    if (!str_contains($read('panel/index.php'), 'core/FinanceV2.php')) {
+        $errors[] = 'panel/index.php FinanceV2 dosyasını yüklemeli.';
+    }
+
+    // 19.10 Görünüm ve menü
+    $show = $read('app/panel/views/students/show.php');
+    if (!str_contains($show, "_finance_v2.php") || !str_contains($show, "_contract_v2.php") || !str_contains($show, '$cardTabs')) {
+        $errors[] = 'Öğrenci kartı Finans v2 ve Sözleşme sekmelerini göstermeli.';
+    }
+    $fv = $read('app/panel/views/students/_finance_v2.php');
+    foreach (['Anlaşılan', 'Ödenen', 'Kalan', 'Geciken', 'Taksitlendir', 'Tekrar hesapla', 'Kesinleştir', 'Taksitleri düzenle', 'e-Arşiv'] as $needle) {
+        if (!str_contains($fv, $needle)) {
+            $errors[] = "Finans sekmesinde eksik: {$needle}";
+        }
+    }
+    if (!str_contains($read('app/panel/views/students/_contract_v2.php'), 'Sözleşme metni daha sonra eklenecek')) {
+        $errors[] = 'Sözleşme sekmesi yer tutucu metni göstermeli.';
+    }
+    if (substr_count($read('config/navigation.php'), "'/panel/finans/ayarlar'") < 3) {
+        $errors[] = 'Finans Ayarları menüsü admin, yönetici ve muhasebe Finans bölümünde olmalı.';
+    }
+    $js = $read('assets/panel/js/finance-plan.js');
+    if (!str_contains($js, 'function splitEven') || !str_contains($js, 'function recalc') || !str_contains($js, '_csrf_token')) {
+        $errors[] = 'finance-plan.js bölme/yeniden hesaplama ve CSRF içermeli.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Tam lira bölme, peşinat, sabit satır, plan doğrulama, rozetler, özet, rotalar/PIN, migrasyon kartı ve onaylı boşaltma doğrulandı'];
 });
 
 // =========================================================================

@@ -76,6 +76,7 @@ class RoleMiddleware
             '/panel/taksit'         => 'finance_read',
             '/panel/odeme'          => 'finance_read',
             '/panel/makbuz'         => 'finance_read',
+            '/panel/finans'         => 'finance_read',      // Finans Ayarları (v25; işlem ayrıca finance_settings ister)
             '/panel/giderler'       => 'expenses_read',
             '/panel/gider'          => 'expenses_read',
             '/panel/maas'           => 'salaries_read',
