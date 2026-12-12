@@ -178,6 +178,25 @@ abstract class PanelController
     // HATA
     // ----------------------------------------------------------------
 
+    /**
+     * Yakalanan beklenmeyen hatayı ayrıntısıyla günlüğe yazar (sınıf, mesaj, dosya:satır) ve
+     * kullanıcıya gösterilecek kısa teknik ayrıntıyı döndürür: yalnızca Süper Admin görür, diğer roller boş metin alır.
+     * Mesajda şifre/oturum bilgisi bulunmaz (PDO ve PHP hata metinleri bağlantı şifresi içermez).
+     */
+    protected function errorDetail(\Throwable $e, string $tag): string
+    {
+        $file = $e->getFile();
+        if (defined('APP_ROOT')) {
+            $file = str_replace(APP_ROOT, '', $file);
+        }
+        $detail = get_class($e) . ': ' . $e->getMessage() . ' @ ' . $file . ':' . $e->getLine();
+        error_log('[' . $tag . '] ' . $detail);
+        if (Auth::role() !== 'admin') {
+            return '';
+        }
+        return ' (Teknik ayrıntı: ' . mb_substr(get_class($e) . ': ' . $e->getMessage(), 0, 300) . ')';
+    }
+
     private function serverError(string $message): never
     {
         http_response_code(500);

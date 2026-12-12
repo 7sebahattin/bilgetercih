@@ -96,8 +96,7 @@ class FinanceCashController extends PanelController
         } catch (\DomainException $e) {
             $this->fail($back, $e->getMessage());
         } catch (\Throwable $e) {
-            error_log('FinanceCash manual: ' . $e->getMessage());
-            $this->fail($back, 'Kayıt yazılamadı.');
+            $this->fail($back, 'Kayıt yazılamadı.' . $this->errorDetail($e, 'FinanceCash manual'));
         }
         AuditService::log('FINANCE_CASH_MANUAL', 'finance', 'cash_movement', $id, null, [
             'account' => $account['name'], 'direction' => $dir, 'amount' => $amount, 'date' => $date, 'description' => $desc,
@@ -119,8 +118,7 @@ class FinanceCashController extends PanelController
         } catch (\DomainException $e) {
             $this->fail($back, $e->getMessage());
         } catch (\Throwable $e) {
-            error_log('FinanceCash voidManual: ' . $e->getMessage());
-            $this->fail($back, 'Kayıt iptal edilemedi.');
+            $this->fail($back, 'Kayıt iptal edilemedi.' . $this->errorDetail($e, 'FinanceCash voidManual'));
         }
         AuditService::log('FINANCE_CASH_MANUAL_VOID', 'finance', 'cash_movement', (int) $m['id'],
             ['is_void' => 0, 'amount' => (float) $m['amount'], 'direction' => $m['direction']],
@@ -146,8 +144,7 @@ class FinanceCashController extends PanelController
         } catch (\DomainException $e) {
             $this->fail($back, $e->getMessage());
         } catch (\Throwable $e) {
-            error_log('FinanceCash transfer: ' . $e->getMessage());
-            $this->fail($back, 'Transfer kaydedilemedi.');
+            $this->fail($back, 'Transfer kaydedilemedi.' . $this->errorDetail($e, 'FinanceCash transfer'));
         }
         AuditService::log('FINANCE_CASH_TRANSFER', 'finance', 'cash_transfer', $tid, null, [
             'from' => $from['name'], 'to' => $to['name'], 'amount' => $amount, 'date' => $date, 'note' => $note,
@@ -169,8 +166,7 @@ class FinanceCashController extends PanelController
         } catch (\DomainException $e) {
             $this->fail($back, $e->getMessage());
         } catch (\Throwable $e) {
-            error_log('FinanceCash voidTransfer: ' . $e->getMessage());
-            $this->fail($back, 'Transfer iptal edilemedi.');
+            $this->fail($back, 'Transfer iptal edilemedi.' . $this->errorDetail($e, 'FinanceCash voidTransfer'));
         }
         AuditService::log('FINANCE_CASH_TRANSFER_VOID', 'finance', 'cash_transfer', (int) $t['id'],
             ['is_void' => 0, 'amount' => (float) $t['amount']], ['is_void' => 1, 'reason' => $reason]);
@@ -201,8 +197,7 @@ class FinanceCashController extends PanelController
         } catch (\DomainException $e) {
             $this->fail($back, $e->getMessage());
         } catch (\Throwable $e) {
-            error_log('FinanceCash close: ' . $e->getMessage());
-            $this->fail($back, 'Gün kapatılamadı.');
+            $this->fail($back, 'Gün kapatılamadı.' . $this->errorDetail($e, 'FinanceCash close'));
         }
         AuditService::log('FINANCE_CASH_CLOSE', 'finance', 'cash_closing', $res['id'], null, [
             'date' => $date, 'difference' => $res['diff'], 'note' => $note, 'lines' => $res['lines'],
@@ -228,8 +223,7 @@ class FinanceCashController extends PanelController
         } catch (\DomainException $e) {
             $this->fail($back, $e->getMessage());
         } catch (\Throwable $e) {
-            error_log('FinanceCash reopen: ' . $e->getMessage());
-            $this->fail($back, 'Gün yeniden açılamadı.');
+            $this->fail($back, 'Gün yeniden açılamadı.' . $this->errorDetail($e, 'FinanceCash reopen'));
         }
         AuditService::log('FINANCE_CASH_REOPEN', 'finance', 'cash_closing', (int) $c['id'],
             ['close_date' => $c['close_date'], 'reopened' => false], ['reopened' => true, 'reason' => $reason]);
