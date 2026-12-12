@@ -1,6 +1,6 @@
 <?php
 /**
- * Telefon numarası kuralı (v35, kullanıcı kararı)
+ * Telefon numarası kuralı (v36, kullanıcı kararı)
  * ─────────────────────────────────────────────────────────────
  * Sistemdeki tüm telefonlar baştaki 0 OLMADAN girilir, saklanır ve listelenir:
  *   Saklama : 5321234567      (10 rakam, 5 ile başlar)

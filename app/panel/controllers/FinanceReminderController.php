@@ -154,7 +154,7 @@ class FinanceReminderController extends PanelController
         CSRF::verifyOrFail();
         $phone = FinanceReminders::normalizePhone((string) ($_POST['test_phone'] ?? ''));
         if ($phone === '') {
-            $this->fail('Deneme için geçerli bir cep telefonu yazın (05XX XXX XX XX).');
+            $this->fail('Deneme için geçerli bir cep telefonu yazın (5XX XXX XX XX).');
         }
         $ruleId = (int) ($_POST['rule_id'] ?? 0);
         $tpl = $ruleId > 0 ? (string) $this->rule($db, $ruleId)['template'] : (string) FinanceReminders::settings($db)['manual_text'];

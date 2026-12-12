@@ -19,9 +19,11 @@
 
   const fmt = (n) => Number(n || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 }) + ' ₺';
   const parseLira = (v) => {
-    const s = String(v == null ? '' : v).trim().replace(/[,.]\d{1,2}$/, '').replace(/[^\d-]+/g, '');
-    const n = parseInt(s, 10);
-    return Number.isFinite(n) ? n : NaN;
+    // Tutar kutuları «10.000,00» biçimindedir (money-input.js); tam liraya yuvarlanır.
+    const t = String(v == null ? '' : v).trim();
+    if (!/\d/.test(t)) return NaN;
+    const n = window.btMoney ? window.btMoney.parse(t) : parseFloat(t.replace(/\./g, '').replace(',', '.'));
+    return Number.isFinite(n) ? Math.round(n) : NaN;
   };
 
   const form = document.getElementById('kasaCloseForm');

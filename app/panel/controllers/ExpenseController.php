@@ -299,7 +299,7 @@ class ExpenseController extends PanelController
         $db   = Database::getInstance()->getConnection();
         $cash = $this->cashReady($db);
 
-        $amount      = (float) str_replace(',', '.', (string) ($_POST['amount'] ?? 0));
+        $amount      = money_in($_POST['amount'] ?? 0);
         $expenseDate = trim((string) ($_POST['expense_date'] ?? '')) ?: date('Y-m-d');
         $categoryId  = (int) ($_POST['category_id'] ?? 0) ?: null;
         $description = FinancePayments::upper(trim((string) ($_POST['description'] ?? ''))) ?: null;
@@ -402,7 +402,7 @@ class ExpenseController extends PanelController
         $cash        = $this->cashReady($db);
         $amount      = $cash
             ? (float) FinanceV2::parseLira((string) ($_POST['amount'] ?? ''))
-            : round((float) str_replace(',', '.', (string) ($_POST['amount'] ?? 0)), 2);
+            : money_in($_POST['amount'] ?? 0);
         $expenseDate = trim((string) ($_POST['expense_date'] ?? $expense['expense_date']));
         $categoryId  = (int) ($_POST['category_id'] ?? 0) ?: null;
         $description = FinancePayments::upper(trim((string) ($_POST['description'] ?? ''))) ?: null;

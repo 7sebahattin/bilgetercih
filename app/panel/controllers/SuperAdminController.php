@@ -1601,7 +1601,7 @@ class SuperAdminController extends PanelController
         return $msg . '.';
     }
 
-    /** Telefonları «5XXXXXXXXX» biçimine çevirme kartı (core/Phone.php, v35). */
+    /** Telefonları «5XXXXXXXXX» biçimine çevirme kartı (core/Phone.php, v36). */
     private function phoneFormatCard(PDO $db): array
     {
         $applied = false;
@@ -1633,7 +1633,7 @@ class SuperAdminController extends PanelController
         }
         return [
             'key'         => 'phone_format',
-            'title'       => 'Telefonları 5xx xxx xx xx Biçimine Çevir (v35)',
+            'title'       => 'Telefonları 5xx xxx xx xx Biçimine Çevir (v36)',
             'description' => 'Kayıtlı cep telefonlarını baştaki 0 (ya da +90) olmadan 10 rakam olarak saklar: kullanıcı/öğrenci/veli/personel telefonları, bursluluk başvuru ve sonuç kayıtlarındaki öğrenci ve veli telefonları. Kullanıcı adı telefon olan hesaplarda (öğretmenler) kullanıcı adı da 0 olmadan yazılır; aynı adı kullanan başka hesap varsa o hesaba dokunulmaz. Girişte numara hâlâ 0 ile de yazılabilir. Cep numarası olarak okunamayan değerler (sabit hat, eksik numara) değişmez. Çalıştırmadan önce Yedek ekranından ana veritabanı (bursluluk kaydı da çevrilecekse bursluluk veritabanı) yedeğini indirin; son 24 saatte indirilmiş yedek yoksa çalışmaz. Tekrar çalıştırılabilir.',
             'applied'     => $applied,
             'detail'      => $detail,

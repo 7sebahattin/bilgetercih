@@ -1461,7 +1461,7 @@ $runSection(13, 'Bursluluk Kurum İçi Öğrenci Atama', function (): array {
         $errors[] = 'parseRows 5 hata ve 1 boş satır bildirmeli, bildirilen: ' . count($p['errors']) . ' hata / ' . $p['skipped'] . ' boş. ' . json_encode($p['errors'], JSON_UNESCAPED_UNICODE);
     }
     if (($p['records'][1]['veli_telefon'] ?? '') !== '5320000004') {
-        $errors[] = 'Telefon 0 olmadan 10 rakam (5320000004) saklanmalı (v35).';
+        $errors[] = 'Telefon 0 olmadan 10 rakam (5320000004) saklanmalı (v36).';
     }
     $none = BurslulukInternal::parseRows([['Foo', 'Bar'], ['1', '2']]);
     if (!empty($none['records']) || empty($none['errors'])) {
@@ -2863,7 +2863,8 @@ $runSection(20, 'Finans v2 — 5b: Ödemeler, Makbuz, İade & Kaydı Kapat (v26)
     }
 
     // 20.8 Görünümler
-    $v = $read('app/panel/views/students/_finance_payments.php');
+    // v35: «Kaydı kapat» Ödemeler başlığından öğrenci Düzenle formuna taşındı (_finance_close_modal.php)
+    $v = $read('app/panel/views/students/_finance_payments.php') . $read('app/panel/views/students/_finance_close_modal.php');
     foreach (['Ödeme al', 'Geri ödeme', 'Kaydı kapat', 'Hesap ekstresi', 'finPayModal', 'finCloseModal', 'finVoidModal', 'WhatsApp', 'CSRF::field()'] as $needle) {
         if (!str_contains($v, $needle)) {
             $errors[] = "Ödemeler bölümünde eksik: {$needle}";
@@ -3693,10 +3694,112 @@ $runSection(27, 'Sistem Ayarları: çalışan alanlar, e-posta & anlık bildirim
     return ['errors' => $errors, 'note' => 'Takma ad/etiket eşleşmesi, doğrulama, gizli alan koruması, güvenlik süreleri, e-posta başlıkları, VAPID imzası + şifreleme, rotalar, kart, bildirim bağlantıları'];
 });
 
+$runSection(28, 'Tutar Kutuları «10.000,00», Tıklanabilir Ödeme Satırları & Düzenle\'de Kaydı Kapat (v35)', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/core/helpers.php';
+    require_once APP_ROOT . '/core/FinanceV2.php';
+    if (!function_exists('money_in')) {
+        return ['errors' => ['core/helpers.php içinde money_in() yok.'], 'note' => ''];
+    }
+    $cases = [
+        ['10.000,00', 10000.0], ['10000', 10000.0], ['10000,5', 10000.5], ['10.000', 10000.0],
+        ['1.234.567,89', 1234567.89], ['10,000.50', 10000.5], ['₺ 1.500,25', 1500.25], ['', 0.0],
+        ['-2.500,00', -2500.0], ['10000.5', 10000.5], ['abc', 0.0], ['0,50', 0.5], ['10.000,', 10000.0],
+    ];
+    foreach ($cases as [$in, $want]) {
+        $got = money_in($in);
+        if (abs($got - $want) > 0.001) $errors[] = "money_in('{$in}') = {$got}, beklenen {$want}.";
+    }
+    foreach ([['10.000,00', 10000], ['10.000,50', 10001], ['85000', 85000], ['1.500', 1500], ['10000,4', 10000]] as [$in, $want]) {
+        if (FinanceV2::parseLira($in) !== $want) $errors[] = "FinanceV2::parseLira('{$in}') {$want} olmalı.";
+    }
+    // Sunucu: ham str_replace(',', '.') ile tutar okunmaz
+    foreach (['ExpenseController', 'SalaryController', 'ContractController', 'PaymentController'] as $c) {
+        $src = (string) file_get_contents(APP_ROOT . "/app/panel/controllers/{$c}.php");
+        if (preg_match("/str_replace\\(',', '\\.',[^;]*\\\$_POST/", $src)) $errors[] = "{$c}: tutar money_in() ile okunmalı.";
+    }
+    // İstemci: merkezi biçimlendirici yüklü ve tutar kutuları işaretli
+    $js = (string) @file_get_contents(APP_ROOT . '/assets/panel/js/money-input.js');
+    if ($js === '' || !str_contains($js, 'window.btMoney') || !str_contains($js, 'data-money')) {
+        $errors[] = 'assets/panel/js/money-input.js (window.btMoney, data-money) eksik.';
+    }
+    $layout = (string) file_get_contents(APP_ROOT . '/app/panel/views/layouts/main.php');
+    $headEnd = strpos($layout, '</head>');
+    $pos = strpos($layout, 'money-input.js');
+    if ($pos === false || $headEnd === false || $pos > $headEnd) $errors[] = 'money-input.js layout başlığında (sayfa betiklerinden önce) yüklenmeli.';
+    $views = [
+        'students/_finance_v2.php' => 3, 'students/_finance_payments.php' => 1, 'students/_finance_refund_fields.php' => 1,
+        'finance/cash.php' => 4, 'finance/settings.php' => 2, 'finance/expenses/index.php' => 2, 'finance/salaries/index.php' => 6,
+    ];
+    foreach ($views as $v => $min) {
+        $src = (string) file_get_contents(APP_ROOT . '/app/panel/views/' . $v);
+        if (substr_count($src, 'data-money') < $min) $errors[] = "{$v}: tutar kutuları data-money ile işaretli olmalı.";
+        if (preg_match('/<input type="number"[^>]*name="(amount|base_salary|bonus|deduction|opening_balance)"/', $src)) {
+            $errors[] = "{$v}: tutar kutusu type=number kalmamalı (biçim «10.000,00»).";
+        }
+    }
+    foreach (['finance-plan.js', 'finance-payments.js', 'finance-cash.js'] as $f) {
+        $src = (string) file_get_contents(APP_ROOT . '/assets/panel/js/' . $f);
+        if (!str_contains($src, 'btMoney')) $errors[] = "{$f}: tutarları btMoney ile okumalı.";
+    }
+    foreach (['finance/salaries/index.php', 'finance/expenses/index.php'] as $v) {
+        $src = (string) file_get_contents(APP_ROOT . '/app/panel/views/' . $v);
+        if (preg_match("/parseFloat\\([^)]*(base_salary|bonus|deduction|editSal\\w+|editExpAmount)[^)]*\\.value\\)/", $src)) {
+            $errors[] = "{$v}: «10.000,00» parseFloat ile okunmaz; btMoney.parse kullanın.";
+        }
+    }
+    // Ödemeler: satır tıklanır, satırda düğme yok; Makbuz yazdır + İptal makbuz penceresinde simgeli düğme
+    $fp = (string) file_get_contents(APP_ROOT . '/app/panel/views/students/_finance_payments.php');
+    if (str_contains($fp, 'fin-ledger-btns') || str_contains($fp, 'fin-wa-btn')) $errors[] = 'Ödeme satırında düğme kalmamalı.';
+    foreach (['class="<?= $h($cls) ?>" tabindex="0" role="button"', 'data-receipt-url=', 'data-void-url=', 'data-share-print', 'data-share-void', 'data-share-voided'] as $n) {
+        if (!str_contains($fp, $n)) $errors[] = "Ödemeler: «{$n}» eksik.";
+    }
+    $mStart = strpos($fp, 'id="finShareModal"');
+    $modal = $mStart === false ? '' : substr($fp, $mStart);
+    if (!preg_match('/data-share-print[^>]*>\s*<svg/', $modal) || !preg_match('/data-share-void[^>]*>\s*<svg/', $modal)) {
+        $errors[] = 'Makbuz yazdır ve İptal pencerede simgeli düğme olmalı.';
+    }
+    if (!preg_match("/if \\(\\\$can\\['void'\\] && !\\\$isClosed\\): \\?>\s*<button[^>]*data-share-void/", $modal)) {
+        $errors[] = 'Pencerede İptal yalnız iptal yetkisi olan ve kapanmamış kayıtta çizilmeli.';
+    }
+    if (!str_contains($fp, "\$can['void'] && !\$isClosed && !\$l['void']): ?>data-void-url=")) {
+        $errors[] = 'İptal edilmiş satıra iptal adresi verilmemeli.';
+    }
+    $pj = (string) file_get_contents(APP_ROOT . '/assets/panel/js/finance-payments.js');
+    foreach (["e.key !== 'Enter'", 'setRowActions', "btModal.close('finShareModal')", "voidBtn.setAttribute('data-fin-void'"] as $n) {
+        if (!str_contains($pj, $n)) $errors[] = "finance-payments.js: «{$n}» eksik.";
+    }
+    $css = (string) file_get_contents(APP_ROOT . '/assets/panel/css/panel.css');
+    if (!str_contains($css, '.fin-ledger tr.fin-row-open { cursor: pointer;')) $errors[] = 'Tıklanabilir satır imleci/hover yok.';
+    // Kaydı kapat: Ödemeler başlığında yok; öğrenci Düzenle formunun sol altında kırmızı, sağda İptal + yeşil Kaydet
+    if (str_contains($fp, 'data-modal-open="finCloseModal"') || str_contains($fp, 'id="finCloseModal"')) {
+        $errors[] = 'Kaydı kapat Ödemeler kartında kalmamalı (öğrenci Düzenle formunda).';
+    }
+    $sf = (string) file_get_contents(APP_ROOT . '/app/panel/views/students/form.php');
+    $l  = strpos($sf, 'sf-actions-left');
+    $r  = strpos($sf, 'sf-actions-right');
+    $cb = strpos($sf, '<button type="button" class="btn btn-danger" data-modal-open="finCloseModal">');
+    if ($l === false || $r === false || $cb === false || !($l < $cb && $cb < $r)) $errors[] = 'Düzenle formu: Kaydı kapat sol altta kırmızı düğme olmalı.';
+    if (!preg_match('/sf-actions-right">.*class="btn btn-secondary">İptal<\/a>.*class="btn btn-success" id="submitBtn"/s', $sf)) {
+        $errors[] = 'Düzenle formu: sağda İptal ve yeşil Kaydet olmalı.';
+    }
+    $formEnd = strpos($sf, '</form>');
+    $incl    = strpos($sf, "require __DIR__ . '/_finance_close_modal.php'");
+    if ($incl === false || $formEnd === false || $incl < $formEnd) $errors[] = 'Kaydı kapat penceresi öğrenci formunun dışında olmalı (iç içe form olmaz).';
+    if (!str_contains($sf, 'finance-close.js')) $errors[] = 'Düzenle formu finance-close.js yüklemeli.';
+    $sc = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/StudentController.php');
+    if (!str_contains($sc, "'finClose'   => \$this->finCloseData(") || !preg_match("/function finCloseData.*Auth::can\('finance_update'\).*plan_status.*kapali/s", $sc)) {
+        $errors[] = 'Kaydı kapat yalnız finance_update yetkisi ve açık v2 kaydında gösterilmeli.';
+    }
+    $cj = (string) @file_get_contents(APP_ROOT . '/assets/panel/js/finance-close.js');
+    if (!str_contains($cj, 'iade_var') || !str_contains($cj, 'finConfirm')) $errors[] = 'finance-close.js iade seçimi ve onay içermeli.';
+    return ['errors' => $errors, 'note' => 'money_in/parseLira biçimleri, merkezi biçimlendirici, işaretli kutular, tıklanabilir ödeme satırı, penceredeki simgeli düğmeler'];
+});
+
 // =========================================================================
-// 28. Telefon biçimi: 0 olmadan 10 rakam, «5xx xxx xx xx» (v35)
+// 29. Telefon biçimi: 0 olmadan 10 rakam, «5xx xxx xx xx» (v36)
 // =========================================================================
-$runSection(28, 'Telefon Biçimi 5xx xxx xx xx (v35)', function (): array {
+$runSection(29, 'Telefon Biçimi 5xx xxx xx xx (v36)', function (): array {
     require_once APP_ROOT . '/core/Phone.php';
     $errors = [];
     $eq = function ($got, $want, string $label) use (&$errors): void {

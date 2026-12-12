@@ -98,6 +98,8 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Bilge Tercih">
+    <?php /* Tutar kutuları «10.000,00» (v35): sayfa betiklerinden önce yüklenir; window.btMoney */ ?>
+    <script src="<?= $base ?>/assets/panel/js/money-input.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/money-input.js') ?>"></script>
     <meta name="csrf-token" content="<?= CSRF::token() ?>">
     <meta name="bt-base" content="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>">
 <?php if (class_exists('WebPush') && ($btPushKey = WebPush::publicKeyForClient()) !== ''): ?>

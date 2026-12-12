@@ -337,14 +337,25 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
     </div>
     <?php endif; ?>
 
-    <!-- ─── BUTONLAR ─── -->
-    <div class="d-flex align-center justify-between" style="flex-wrap:wrap;gap:.75rem">
-        <a href="<?= $isEdit ? $base.'/panel/ogrenci/' . $student['id'] : $base.'/panel/ogrenciler' ?>"
-           class="btn btn-secondary">İptal</a>
-        <button type="submit" class="btn btn-primary" id="submitBtn">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
-            <?= $isEdit ? 'Değişiklikleri Kaydet' : 'Öğrenci Ekle' ?>
-        </button>
+    <!-- ─── BUTONLAR ─── (v35: solda kırmızı «Kaydı kapat», sağda İptal + yeşil Kaydet) -->
+    <?php $finCloseOk = $isEdit && !empty($finClose); ?>
+    <div class="sf-actions">
+        <div class="sf-actions-left">
+            <?php if ($finCloseOk): ?>
+            <button type="button" class="btn btn-danger" data-modal-open="finCloseModal">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                Kaydı kapat
+            </button>
+            <?php endif; ?>
+        </div>
+        <div class="sf-actions-right">
+            <a href="<?= $isEdit ? $base.'/panel/ogrenci/' . $student['id'] : $base.'/panel/ogrenciler' ?>"
+               class="btn btn-secondary">İptal</a>
+            <button type="submit" class="btn btn-success" id="submitBtn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                <?= $isEdit ? 'Kaydet' : 'Öğrenci Ekle' ?>
+            </button>
+        </div>
     </div>
 </form>
 
@@ -409,6 +420,36 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
 </template>
 
 </div><!-- /#sfp -->
+
+<?php if (!empty($finCloseOk)):
+    // «Kaydı kapat» penceresi öğrenci formunun dışında (iç içe form olmaz); gönderim finans kartına döner.
+    $h        = $h ?? static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+    $money    = static fn($v): string => FinanceV2::money((float) $v);
+    $finBase  = $base . '/panel/ogrenci/' . (int) $student['id'] . '/finans';
+    $methods  = $finClose['methods'];
+    $accounts = $finClose['accounts'];
+    $hasAcc   = count($accounts) > 0;
+    $refundable     = (int) $finClose['refundable'];
+    $closeCanRefund = (bool) $finClose['canRefund'];
+    $selectOptions  = static function (array $methods) use ($h): string {
+        $out = '';
+        foreach ($methods as $m) {
+            $out .= '<option value="' . (int) $m['id'] . '" data-account="' . (int) ($m['default_account_id'] ?? 0) . '">' . $h($m['name']) . '</option>';
+        }
+        return $out;
+    };
+    $accountOptions = static function (array $accounts) use ($h): string {
+        $out = '';
+        foreach ($accounts as $a) {
+            $type = ['kasa' => 'Kasa', 'banka' => 'Banka', 'pos' => 'POS'][$a['type']] ?? $a['type'];
+            $out .= '<option value="' . (int) $a['id'] . '">' . $h($a['name']) . ' (' . $h($type) . ')</option>';
+        }
+        return $out;
+    };
+    require __DIR__ . '/_finance_close_modal.php';
+?>
+<script src="<?= $base ?>/assets/panel/js/finance-close.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/finance-close.js') ?>" defer></script>
+<?php endif; ?>
 
 <?php if (!$isEdit): ?>
 <form id="tcRenewForm" method="POST" action="" style="display:none">

@@ -26,14 +26,11 @@
 
   // ── Hesap yardımcıları (FinanceV2 ile aynı) ─────────────────────
   function parseLira(v) {
-    var s = String(v == null ? '' : v).replace(/[₺\s]|TL/gi, '');
-    if (s === '') return 0;
-    if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
-    else if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, '');
-    else s = s.replace(',', '.');
-    var n = parseFloat(s);
+    // Tutar kutuları «10.000,00» biçimindedir (money-input.js); tam liraya yuvarlanır.
+    var n = window.btMoney ? window.btMoney.parse(v) : parseFloat(String(v || '').replace(/\./g, '').replace(',', '.'));
     return isFinite(n) && n > 0 ? Math.round(n) : 0;
   }
+  function moneyIn(n) { return n ? (window.btMoney ? window.btMoney.format(n) : n.toLocaleString('tr-TR')) : ''; }
   function money(n) { return (Math.round(n) || 0).toLocaleString('tr-TR') + ' ₺'; }
   function splitEven(total, count) {
     if (count <= 0) return [];
@@ -99,7 +96,7 @@
       html += '<tr data-key="' + r.key + '">'
         + '<td class="fw-600 nowrap">' + label + '</td>'
         + '<td><input type="date" class="form-control fin-date" value="' + r.due_date + '" aria-label="' + label + ' vadesi"></td>'
-        + '<td class="text-right"><input type="text" inputmode="numeric" class="form-control fin-amt" value="' + (r.amount ? r.amount.toLocaleString('tr-TR') : '') + '" aria-label="' + label + ' tutarı">' + paid + '</td>'
+        + '<td class="text-right"><input type="text" inputmode="decimal" data-money="lira" class="form-control fin-amt" value="' + moneyIn(r.amount) + '" aria-label="' + label + ' tutarı">' + paid + '</td>'
         + '<td class="text-center"><button type="button" class="fin-pin' + (r.pinned ? ' on' : '') + '" aria-pressed="' + (r.pinned ? 'true' : 'false') + '" title="' + (r.pinned ? 'Sabit: Tekrar hesapla bu satırı değiştirmez' : 'Sabitle') + '">' + pinSvg + '</button></td>'
         + '<td class="text-center"><button type="button" class="fin-del" title="' + (r.paid > 0 ? 'Ödeme alınmış satır silinemez' : 'Satırı sil') + '"' + (r.paid > 0 ? ' disabled' : '') + '>' + delSvg + '</button></td>'
         + '</tr>';
@@ -159,7 +156,7 @@
       r.due_date = validDate(e.target.value) || r.due_date;
       sortRows(); render();
     } else if (e.target.classList.contains('fin-amt')) {
-      e.target.value = r.amount ? r.amount.toLocaleString('tr-TR') : '';
+      e.target.value = moneyIn(r.amount);
     }
   });
   tbody.addEventListener('click', function (e) {

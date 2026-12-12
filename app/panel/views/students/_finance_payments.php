@@ -3,7 +3,7 @@
  * Öğrenci kartı → Finans → Ödemeler (Finans v2, Aşama 5b)
  * _finance_v2.php içinden çağrılır. Beklenen: $fin, $pay, $contract, $can, $sid, $base, $h, $money, $isClosed, $isFinal
  *
- * Ödeme al (çoklu satıra dağıtım, fazlası avans) · Geri ödeme · Kaydı kapat · Makbuz yazdır (A5) · WhatsApp'ta resim · Hesap ekstresi
+ * Ödeme al (çoklu satıra dağıtım, fazlası avans) · Geri ödeme · Makbuz yazdır (A5) · WhatsApp'ta resim · Hesap ekstresi
  */
 $ledger     = $pay['ledger'];
 $accounts   = $pay['accounts'];
@@ -16,7 +16,6 @@ $newPay     = (int) ($_GET['makbuz'] ?? 0);
 $newRefund  = (int) ($_GET['iade'] ?? 0);
 $canPay     = $can['pay'] && !$isClosed;
 $canRefund  = $can['refund'] && !$isClosed && $refundable > 0;
-$canClose   = $can['close'] && !$isClosed;
 // 5d: veliye elle SMS (kart çalışmışsa ve finance_sms yetkisi varsa)
 $canSms     = false;
 try {
@@ -70,9 +69,6 @@ $accountOptions = static function (array $accounts) use ($h): string {
             <?php if ($canSms): ?>
             <button type="button" class="btn btn-secondary btn-sm" data-fin-sms-open data-contracts="<?= (int) $contract['id'] ?>">Veliye SMS</button>
             <?php endif; ?>
-            <?php if ($canClose): ?>
-            <button type="button" class="btn btn-secondary btn-sm fin-close-btn" data-modal-open="finCloseModal">Kaydı kapat</button>
-            <?php endif; ?>
         </div>
     </div>
 
@@ -101,7 +97,8 @@ $accountOptions = static function (array $accounts) use ($h): string {
             <span><strong>Makbuz hazır.</strong> Yazdırabilir veya veliye WhatsApp'tan resim olarak gönderebilirsiniz.</span>
             <span class="fin-receipt-ready-btns">
                 <a class="btn btn-secondary btn-sm" href="<?= $h($finBase . $path) ?>?bicim=a5" target="_blank" rel="noopener">Makbuz yazdır</a>
-                <button type="button" class="btn btn-success btn-sm" data-fin-share="<?= $h($kind) ?>" data-id="<?= $nid ?>">WhatsApp'ta gönder</button>
+                <button type="button" class="btn btn-success btn-sm" data-fin-share="<?= $h($kind) ?>" data-id="<?= $nid ?>"
+                        data-receipt-url="<?= $h($finBase . $path) ?>?bicim=a5">WhatsApp'ta gönder</button>
             </span>
         </div>
     </div>
@@ -112,16 +109,23 @@ $accountOptions = static function (array $accounts) use ($h): string {
     <?php else: ?>
     <div class="table-wrap">
         <table class="table bt-responsive-table fin-ledger">
-            <thead><tr><th>Tarih</th><th>Makbuz</th><th class="text-right">Tutar</th><th>Yöntem · Hesap</th><th>Kapattığı satırlar</th><th>Alan</th><th></th></tr></thead>
+            <thead><tr><th>Tarih</th><th>Makbuz</th><th class="text-right">Tutar</th><th>Yöntem · Hesap</th><th>Kapattığı satırlar</th><th>Alan</th></tr></thead>
             <tbody>
             <?php foreach ($ledger as $l):
                 $isPay  = $l['kind'] === 'odeme';
                 $isNew  = ($isPay && $l['id'] === $newPay) || (!$isPay && $l['id'] === $newRefund);
                 $rPath  = $isPay ? '/makbuz/' . $l['id'] : '/iade-makbuz/' . $l['id'];
                 $vPath  = $isPay ? '/odeme/' . $l['id'] . '/iptal' : '/iade/' . $l['id'] . '/iptal';
-                $cls    = trim(($l['void'] ? 'fin-void' : '') . ' ' . ($isPay ? '' : 'fin-refund') . ' ' . ($isNew ? 'fin-new' : ''));
+                $cls    = trim('fin-row-open ' . ($l['void'] ? 'fin-void' : '') . ' ' . ($isPay ? '' : 'fin-refund') . ' ' . ($isNew ? 'fin-new' : ''));
+                $vLabel = ($isPay ? 'Ödeme ' : 'Geri ödeme ') . ($l['number'] ?: '') . ' · ' . FinanceV2::money($l['amount']);
+                // Satır tıklanınca makbuz penceresi açılır (Makbuz yazdır · İptal penceredeki düğmelerdedir)
             ?>
-                <tr<?= $cls !== '' ? ' class="' . $h($cls) . '"' : '' ?>>
+                <tr class="<?= $h($cls) ?>" tabindex="0" role="button" title="Makbuzu aç"
+                    aria-label="<?= $h($vLabel . ' makbuzunu aç') ?>"
+                    data-fin-share="<?= $h($l['kind']) ?>" data-id="<?= $l['id'] ?>"
+                    data-receipt-url="<?= $h($finBase . $rPath . '?bicim=a5') ?>"
+                    <?= $l['void'] ? 'data-voided="1" data-voided-note="' . $h(trim(($l['voided'] !== '' ? dt_tr($l['voided']) . ' · ' : '') . $l['reason'])) . '"' : '' ?>
+                    <?php if ($can['void'] && !$isClosed && !$l['void']): ?>data-void-url="<?= $h($finBase . $vPath) ?>" data-void-label="<?= $h($vLabel) ?>"<?php endif; ?>>
                     <td data-label="Tarih" class="nowrap"><?= $h(op_stamp($l['date'], $l['created'])) ?></td>
                     <td data-label="Makbuz" class="nowrap">
                         <?= $h($l['number'] ?: '—') ?>
@@ -138,16 +142,6 @@ $accountOptions = static function (array $accounts) use ($h): string {
                         <?php if (!$isPay && $l['note'] !== ''): ?><span class="text-muted"><?= $h($l['note']) ?></span><?php endif; ?>
                     </td>
                     <td data-label="Alan" class="text-sm"><?= $h($l['by'] ?: '—') ?></td>
-                    <td data-label="" class="fin-ledger-btns">
-                        <a class="btn btn-ghost btn-xs" href="<?= $h($finBase . $rPath) ?>?bicim=a5" target="_blank" rel="noopener" title="Makbuzu yazdır">Makbuz yazdır</a>
-                        <?php if (!$l['void']): ?>
-                        <button type="button" class="btn btn-ghost btn-xs fin-wa-btn" data-fin-share="<?= $h($l['kind']) ?>" data-id="<?= $l['id'] ?>" title="WhatsApp'ta resim olarak gönder">WhatsApp</button>
-                        <?php if ($can['void'] && !$isClosed): ?>
-                        <button type="button" class="btn btn-ghost btn-xs text-danger" data-fin-void="<?= $h($finBase . $vPath) ?>"
-                                data-label="<?= $h(($isPay ? 'Ödeme ' : 'Geri ödeme ') . ($l['number'] ?: '') . ' · ' . FinanceV2::money($l['amount'])) ?>">İptal</button>
-                        <?php endif; ?>
-                        <?php endif; ?>
-                    </td>
                 </tr>
             <?php endforeach; ?>
             </tbody>
@@ -170,7 +164,7 @@ $accountOptions = static function (array $accounts) use ($h): string {
                 <div class="form-row cols-2">
                     <div class="form-group">
                         <label class="form-label" for="finPayAmount">Tutar (₺)</label>
-                        <input type="text" inputmode="numeric" id="finPayAmount" name="amount" class="form-control fin-price-input" required placeholder="ör. 5.000">
+                        <input type="text" inputmode="decimal" data-money="lira" id="finPayAmount" name="amount" class="form-control fin-price-input" required placeholder="ör. 5.000,00">
                     </div>
                     <div class="form-group">
                         <label class="form-label" for="finPayDate">Tarih</label>
@@ -243,51 +237,6 @@ $accountOptions = static function (array $accounts) use ($h): string {
 </div>
 <?php endif; ?>
 
-<?php if ($canClose): ?>
-<!-- KAYDI KAPAT -->
-<div id="finCloseModal" class="modal-backdrop" data-static-backdrop="1">
-    <div class="modal" style="max-width:560px">
-        <form method="POST" action="<?= $h($finBase) ?>/kapat" autocomplete="off" id="finCloseForm"
-              data-fin-confirm="Kayıt kapatılsın mı? Ödenmemiş taksitler iptal edilir ve bu işlem geri alınamaz.">
-            <?= CSRF::field() ?>
-            <div class="modal-header">
-                <h3 class="modal-title">Kaydı kapat</h3>
-                <button type="button" class="modal-close" data-modal-close aria-label="Kapat">×</button>
-            </div>
-            <div class="modal-body">
-                <p class="text-sm" style="margin-top:0">
-                    Ödenmemiş satırlar iptal edilir, kısmen ödenen satır ödenen tutara iner. Alınan ödemeler ve makbuzlar kalır.
-                    Kapatılan kayıtta yeni ödeme alınamaz.
-                </p>
-                <div class="form-group">
-                    <span class="form-label">İade edilecek tutar var mı?</span>
-                    <div class="fin-alloc-mode">
-                        <label><input type="radio" name="iade_var" value="0" checked> İadesiz kapat</label>
-                        <?php if ($can['refund'] && $refundable > 0 && $hasAcc): ?>
-                        <label><input type="radio" name="iade_var" value="1"> İade girerek kapat</label>
-                        <?php endif; ?>
-                    </div>
-                </div>
-                <?php if ($can['refund'] && $refundable > 0 && $hasAcc): ?>
-                <div id="finCloseRefund" hidden>
-                    <p class="text-sm text-muted">En çok <?= $money($refundable) ?> iade edilebilir.</p>
-                    <?php $closeMode = true; require __DIR__ . '/_finance_refund_fields.php'; $closeMode = false; ?>
-                </div>
-                <?php endif; ?>
-                <div class="form-group">
-                    <label class="form-label" for="finCloseReason">Gerekçe</label>
-                    <input type="text" id="finCloseReason" name="reason" data-upper class="form-control" maxlength="500" required minlength="3" placeholder="ÖR. KAYDINI SİLDİRDİ">
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-modal-close>Vazgeç</button>
-                <button type="submit" class="btn btn-danger">Kaydı kapat</button>
-            </div>
-        </form>
-    </div>
-</div>
-<?php endif; ?>
-
 <?php if ($can['void'] && !$isClosed): ?>
 <!-- İPTAL (ödeme / geri ödeme) -->
 <div id="finVoidModal" class="modal-backdrop" data-static-backdrop="1">
@@ -324,6 +273,7 @@ $accountOptions = static function (array $accounts) use ($h): string {
         <div class="modal-body">
             <p class="text-muted" data-share-loading style="margin:0">Makbuz resmi hazırlanıyor…</p>
             <p class="text-danger" data-share-error hidden style="margin:0"></p>
+            <p class="fin-share-voided" data-share-voided hidden></p>
             <div data-share-ready hidden>
                 <img alt="Makbuz resmi" class="fin-share-img" data-share-img>
                 <ol class="fin-share-steps text-sm" data-share-steps-desktop>
@@ -339,6 +289,17 @@ $accountOptions = static function (array $accounts) use ($h): string {
             </div>
         </div>
         <div class="modal-footer fin-share-actions">
+            <a class="btn btn-secondary fin-share-ico" data-share-print href="#" target="_blank" rel="noopener" hidden>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                <span>Makbuz yazdır</span>
+            </a>
+            <?php if ($can['void'] && !$isClosed): ?>
+            <button type="button" class="btn btn-danger fin-share-ico" data-share-void hidden>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M4.9 4.9l14.2 14.2"/></svg>
+                <span>İptal</span>
+            </button>
+            <?php endif; ?>
+            <span class="fin-share-spacer" aria-hidden="true"></span>
             <button type="button" class="btn btn-success" data-share-send hidden>Paylaş</button>
             <button type="button" class="btn btn-secondary" data-share-copy hidden>Resmi kopyala</button>
             <button type="button" class="btn btn-secondary" data-modal-close>Kapat</button>

@@ -142,9 +142,9 @@ class SalaryController extends PanelController
         $db         = Database::getInstance()->getConnection();
         $userId     = (int) ($_POST['user_id'] ?? 0);
         $month      = trim($_POST['month'] ?? '');
-        $base       = (float) str_replace(',', '.', $_POST['base_salary'] ?? 0);
-        $bonus      = (float) str_replace(',', '.', $_POST['bonus'] ?? 0);
-        $deduction  = (float) str_replace(',', '.', $_POST['deduction'] ?? 0);
+        $base       = money_in($_POST['base_salary'] ?? 0);
+        $bonus      = money_in($_POST['bonus'] ?? 0);
+        $deduction  = money_in($_POST['deduction'] ?? 0);
         $net        = $base + $bonus - $deduction;
         $paid       = !empty($_POST['paid']) ? 1 : 0;
         $paidDate   = $paid ? (trim($_POST['paid_date'] ?? '') ?: date('Y-m-d')) : null;
@@ -343,9 +343,9 @@ class SalaryController extends PanelController
 
         $oldMonth  = (string) ($salary['month'] ?? date('Y-m'));
         $month     = trim((string) ($_POST['month'] ?? $oldMonth));
-        $base      = round((float) str_replace(',', '.', (string) ($_POST['base_salary'] ?? 0)), 2);
-        $bonus     = round((float) str_replace(',', '.', (string) ($_POST['bonus'] ?? 0)), 2);
-        $deduction = round((float) str_replace(',', '.', (string) ($_POST['deduction'] ?? 0)), 2);
+        $base      = money_in($_POST['base_salary'] ?? 0);
+        $bonus     = money_in($_POST['bonus'] ?? 0);
+        $deduction = money_in($_POST['deduction'] ?? 0);
         $net       = round($base + $bonus - $deduction, 2);
         $paid      = !empty($_POST['paid']) ? 1 : 0;
         $paidDateIn = trim((string) ($_POST['paid_date'] ?? ''));
