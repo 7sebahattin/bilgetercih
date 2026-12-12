@@ -131,7 +131,7 @@ $accountOptions = static function (?int $selected) use ($activeAccounts, $h): st
                                 </select>
                                 <input type="text" name="bank_name" class="form-control" value="<?= $h($a['bank_name'] ?? '') ?>" maxlength="100" placeholder="Banka adı" aria-label="Banka adı">
                                 <input type="text" name="iban" class="form-control" value="<?= $h($a['iban'] ?? '') ?>" maxlength="34" placeholder="IBAN (isteğe bağlı)" aria-label="IBAN">
-                                <input type="text" inputmode="numeric" name="opening_balance" class="form-control" value="<?= (int) round((float) $a['opening_balance']) ?>" aria-label="Açılış bakiyesi">
+                                <input type="text" inputmode="decimal" data-money="lira" data-money-neg name="opening_balance" class="form-control" value="<?= (int) round((float) $a['opening_balance']) ?>" aria-label="Açılış bakiyesi">
                                 <input type="date" name="opening_date" class="form-control" value="<?= $h($a['opening_date'] ?? '') ?>" aria-label="Açılış tarihi">
                                 <button type="submit" class="btn btn-primary btn-sm">Kaydet</button>
                             </form>
@@ -174,7 +174,7 @@ $accountOptions = static function (?int $selected) use ($activeAccounts, $h): st
                 </div>
                 <div class="form-group">
                     <label class="form-label" for="caOpen">Açılış bakiyesi (₺)</label>
-                    <input type="text" inputmode="numeric" id="caOpen" name="opening_balance" class="form-control" placeholder="0">
+                    <input type="text" inputmode="decimal" data-money="lira" data-money-neg id="caOpen" name="opening_balance" class="form-control" placeholder="0,00">
                 </div>
                 <div class="form-group">
                     <label class="form-label" for="caDate">Açılış tarihi</label>

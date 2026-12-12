@@ -25,7 +25,7 @@ class PaymentController extends PanelController
         CSRF::verifyOrFail();
 
         $installmentId = (int)   ($_POST['installment_id'] ?? 0);
-        $amountPaid    = (float) str_replace(',', '.', $_POST['amount_paid'] ?? 0);
+        $amountPaid    = money_in($_POST['amount_paid'] ?? 0);
         $paymentDate   = trim($_POST['payment_date']   ?? date('Y-m-d'));
         $method        = in_array($_POST['payment_method'] ?? '', $this->validMethods)
                          ? $_POST['payment_method'] : 'nakit';
@@ -189,7 +189,7 @@ class PaymentController extends PanelController
         CSRF::verifyOrFail();
 
         $paymentId   = (int) ($params['id'] ?? 0);
-        $amountPaid  = (float) str_replace(',', '.', $_POST['amount_paid']  ?? 0);
+        $amountPaid  = money_in($_POST['amount_paid'] ?? 0);
         $paymentDate = trim($_POST['payment_date']   ?? date('Y-m-d'));
         $method      = in_array($_POST['payment_method'] ?? '', $this->validMethods)
                        ? $_POST['payment_method'] : 'nakit';

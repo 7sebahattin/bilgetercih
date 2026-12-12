@@ -152,8 +152,8 @@ class ContractController extends PanelController
         $db = Database::getInstance()->getConnection();
 
         $studentId      = (int) ($_POST['student_id'] ?? 0);
-        $totalAmount    = (float) str_replace(',', '.', $_POST['total_amount'] ?? 0);
-        $discountAmount = (float) str_replace(',', '.', $_POST['discount_amount'] ?? 0);
+        $totalAmount    = money_in($_POST['total_amount'] ?? 0);
+        $discountAmount = money_in($_POST['discount_amount'] ?? 0);
         $netAmount      = $totalAmount - $discountAmount;
         $installCount   = max(1, (int) ($_POST['installment_count'] ?? 1));
         $startDate      = trim($_POST['start_date'] ?? '');
@@ -362,8 +362,8 @@ class ContractController extends PanelController
             $this->redirect("/panel/sozlesme/$id");
         }
 
-        $totalAmount    = round((float) str_replace(',', '.', (string) ($_POST['total_amount'] ?? 0)), 2);
-        $discountAmount = round((float) str_replace(',', '.', (string) ($_POST['discount_amount'] ?? 0)), 2);
+        $totalAmount    = money_in($_POST['total_amount'] ?? 0);
+        $discountAmount = money_in($_POST['discount_amount'] ?? 0);
         $netAmount      = round($totalAmount - $discountAmount, 2);
         $startDate      = trim((string) ($_POST['start_date'] ?? $contract['start_date']));
         $endDateRaw     = array_key_exists('end_date', $_POST) ? trim((string) $_POST['end_date']) : (string) ($contract['end_date'] ?? '');
@@ -571,7 +571,7 @@ class ContractController extends PanelController
         }
 
         $dueDate = trim((string) ($_POST['due_date'] ?? ''));
-        $amount  = round((float) str_replace(',', '.', (string) ($_POST['amount'] ?? 0)), 2);
+        $amount  = money_in($_POST['amount'] ?? 0);
 
         if (!$this->isValidDate($dueDate)) {
             $this->flash('error', 'Geçerli bir vade tarihi giriniz.');

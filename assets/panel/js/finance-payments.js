@@ -1,7 +1,7 @@
 /**
  * Öğrenci kartı → Finans → Ödemeler (Finans v2, Aşama 5b)
  * - Ödeme al: otomatik (en eski vadeden) veya elle dağıtım önizlemesi, fazlası avans
- * - İptal / Kaydı kapat pencereleri, çift gönderim koruması
+ * - İptal penceresi, çift gönderim koruması (Kaydı kapat: finance-close.js, öğrenci Düzenle formu)
  * - Makbuzu resim olarak hazırlayıp WhatsApp'ta elle gönderme. Telefonda «Paylaş» paylaş menüsünü açar
  *   (resim + mesaj); bilgisayarda resmi panoya kopyalar ve WhatsApp Web'i mesajla açar (Ctrl+V ile eklenir).
  *   Resim tarayıcıda çizilir; sunucuya gönderilmez ve saklanmaz.
@@ -27,11 +27,11 @@
 
   const fmt = (n) => Number(n || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 }) + ' ₺';
   const parseLira = (v) => {
-    // "85.000" · "85000" · "85.000,00" · "85000.4" → tam lira
-    const s = String(v == null ? '' : v).trim().replace(/[,.]\d{1,2}$/, '').replace(/\D+/g, '');
-    const n = parseInt(s, 10);
-    return Number.isFinite(n) ? n : 0;
+    // Tutar kutuları «10.000,00» biçimindedir (money-input.js); tam liraya yuvarlanır.
+    const n = window.btMoney ? window.btMoney.parse(v) : parseFloat(String(v || '').replace(/\./g, '').replace(',', '.'));
+    return Number.isFinite(n) ? Math.round(n) : 0;
   };
+  const moneyIn = (n) => (n ? (window.btMoney ? window.btMoney.format(n) : n.toLocaleString('tr-TR')) : '');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const csrfToken = () => (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
 
@@ -86,9 +86,9 @@
         const v = a[r.id] || 0;
         return '<tr><td class="fw-600">' + esc(r.label) + '</td><td class="nowrap">' + esc(r.due) + '</td>'
           + '<td class="text-right nowrap">' + fmt(r.rem) + '</td>'
-          + '<td class="text-right"><input type="text" inputmode="numeric" class="form-control fin-alloc-in" data-id="' + r.id + '" data-rem="' + r.rem + '"'
+          + '<td class="text-right"><input type="text" inputmode="decimal" data-money="lira" class="form-control fin-alloc-in" data-id="' + r.id + '" data-rem="' + r.rem + '"'
           + (manual ? ' name="alloc[' + r.id + ']"' : ' readonly tabindex="-1"')
-          + ' value="' + (v ? v.toLocaleString('tr-TR') : '') + '" aria-label="' + esc(r.label) + ' için tutar"></td></tr>';
+          + ' value="' + moneyIn(v) + '" aria-label="' + esc(r.label) + ' için tutar"></td></tr>';
       }).join('');
       update();
     };
@@ -143,22 +143,6 @@
     document.getElementById('finVoidReason').value = '';
     window.btModal.open('finVoidModal');
   });
-
-  // ── Kaydı kapat: iade seçimi ─────────────────────────────────────
-  const closeForm = document.getElementById('finCloseForm');
-  if (closeForm) {
-    const box = document.getElementById('finCloseRefund');
-    const sync = () => {
-      const on = (closeForm.querySelector('input[name="iade_var"]:checked') || {}).value === '1';
-      if (box) {
-        box.hidden = !on;
-        const amt = document.getElementById('finCloseRAmount');
-        if (amt) amt.required = on;
-      }
-    };
-    closeForm.querySelectorAll('input[name="iade_var"]').forEach((r) => r.addEventListener('change', sync));
-    sync();
-  }
 
   // ── Makbuz resmi + WhatsApp ──────────────────────────────────────
   const shareModal = document.getElementById('finShareModal');
@@ -325,12 +309,43 @@
     q('[data-share-error]').hidden = step !== 'error';
     q('[data-share-ready]').hidden = step !== 'ready';
     if (err) q('[data-share-error]').textContent = err;
-    q('[data-share-send]').hidden = step !== 'ready';
-    q('[data-share-copy]').hidden = step !== 'ready' || !canCopy();
+    q('[data-share-send]').hidden = step !== 'ready' || voided;
+    q('[data-share-copy]').hidden = step !== 'ready' || voided || !canCopy();
   };
 
-  async function openShare(kind, id) {
+  // Pencerenin altındaki «Makbuz yazdır» ve «İptal» düğmeleri, açılan satırın bilgisinden kurulur.
+  const printBtn = q('[data-share-print]');
+  const voidBtn = q('[data-share-void]');
+  const voidedNote = q('[data-share-voided]');
+  let voided = false;
+  const setRowActions = (src) => {
+    const ds = (src && src.dataset) || {};
+    voided = ds.voided === '1';
+    if (printBtn) {
+      printBtn.hidden = !ds.receiptUrl;
+      if (ds.receiptUrl) printBtn.href = ds.receiptUrl;
+    }
+    if (voidBtn) {
+      const canVoid = !!ds.voidUrl && !voided;
+      voidBtn.hidden = !canVoid;
+      if (canVoid) {
+        voidBtn.setAttribute('data-fin-void', ds.voidUrl);
+        voidBtn.dataset.label = ds.voidLabel || '';
+      } else {
+        voidBtn.removeAttribute('data-fin-void');
+      }
+    }
+    if (voidedNote) {
+      voidedNote.hidden = !voided;
+      voidedNote.textContent = voided ? 'Bu kayıt iptal edildi' + (ds.voidedNote ? ': ' + ds.voidedNote : '.') : '';
+    }
+  };
+  // İptal: önce makbuz penceresi kapanır, ardından gerekçe penceresi (yukarıdaki [data-fin-void] dinleyicisi) açılır.
+  if (voidBtn) voidBtn.addEventListener('click', () => { window.btModal.close('finShareModal'); });
+
+  async function openShare(kind, id, src) {
     current = null;
+    setRowActions(src);
     setStep('loading');
     window.btModal.open('finShareModal');
     try {
@@ -360,7 +375,18 @@
 
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-fin-share]');
-    if (b) { openShare(b.dataset.finShare, b.dataset.id); }
+    if (!b) return;
+    // Satır içindeki bir bağlantıya / düğmeye basıldıysa satırı açma
+    if (b.tagName === 'TR' && e.target.closest('a, button, input, select, textarea, label')) return;
+    openShare(b.dataset.finShare, b.dataset.id, b);
+  });
+  // Klavye: satır odaktayken Enter / Boşluk makbuzu açar
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+    const row = e.target.closest && e.target.closest('tr[data-fin-share]');
+    if (!row || e.target !== row) return;
+    e.preventDefault();
+    openShare(row.dataset.finShare, row.dataset.id, row);
   });
 
   const copyImage = async () => {

@@ -98,3 +98,36 @@ function op_stamp(?string $date, ?string $createdAt): string
     }
     return substr($at, 0, 10) === $day ? $at : $day . ' (kayıt ' . $at . ')';
 }
+
+/**
+ * Tutar kutusundan gelen metni sayıya çevirir (v35). Tutar kutuları yazarken
+ * «10.000,00» biçimindedir; eski biçimler de okunur:
+ *   «10.000,00» · «10.000» · «10000» · «10000,5» · «10,000.50» · «₺ 1.500» → float
+ * Nokta binlik, virgül kuruş ayırıcısıdır. Okunamayan / boş değer 0 olur.
+ * Sonuç 2 haneye yuvarlanır; tam lira kuralı olan finans v2 alanları
+ * FinanceV2::parseLira() kullanır (aynı biçimleri okur, tam liraya yuvarlar).
+ */
+function money_in(mixed $value): float
+{
+    if (is_int($value) || is_float($value)) {
+        return round((float) $value, 2);
+    }
+    $s = str_replace([' ', "\u{00A0}", '₺', 'TL', 'tl'], '', trim((string) $value));
+    if ($s === '') {
+        return 0.0;
+    }
+    $neg = str_starts_with($s, '-');
+    $s   = ltrim($s, '-');
+    if (preg_match('/^\d{1,3}(\.\d{3})+(,\d*)?$/', $s)) {          // 10.000 / 10.000,50
+        $s = str_replace(['.', ','], ['', '.'], $s);
+    } elseif (preg_match('/^\d+,\d*$/', $s)) {                      // 10000,5
+        $s = str_replace(',', '.', $s);
+    } elseif (preg_match('/^\d{1,3}(,\d{3})+(\.\d+)?$/', $s)) {    // 10,000.50
+        $s = str_replace(',', '', $s);
+    }
+    $s = rtrim($s, '.');
+    if (!is_numeric($s)) {
+        return 0.0;
+    }
+    return round(($neg ? -1 : 1) * (float) $s, 2);
+}

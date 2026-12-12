@@ -2405,7 +2405,6 @@ img.sp-avatar { display: block; cursor: pointer; }
 @media (min-width: 1200px) {
   .fin-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
   .fin-cols > .card, .fin-cols > .alert { margin-bottom: 0; }
-  .fin-cols .fin-ledger-btns { white-space: normal; }
 }
 .sp-hero-actions { display: flex; flex-direction: column; align-items: flex-end; gap: .55rem; }
 .sp-hero-actions-row { display: flex; gap: .625rem; align-items: center; }
@@ -2459,7 +2458,6 @@ img.sp-avatar { display: block; cursor: pointer; }
 .fin-pay-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
 .fin-close-btn { color: var(--danger); border-color: var(--danger); }
 .fin-ledger td { vertical-align: middle; }
-.fin-ledger-btns { white-space: nowrap; text-align: right; }
 .fin-ledger tr.fin-void td { color: var(--text-muted); }
 .fin-ledger tr.fin-void td:nth-child(3) { text-decoration: line-through; }
 .fin-ledger tr.fin-refund td:nth-child(3) { color: var(--danger); }
@@ -2478,11 +2476,25 @@ img.sp-avatar { display: block; cursor: pointer; }
 .fin-share-img { display: block; max-width: 100%; max-height: 52vh; margin: 0 auto .75rem; border: 1px solid var(--border); border-radius: var(--r-sm); }
 .fin-share-steps { margin: 0 0 .75rem; padding-left: 1.2rem; color: var(--text-secondary); }
 .fin-share-actions { flex-wrap: wrap; gap: .4rem; }
+/* v35: ödeme satırı tıklanınca makbuz penceresi; Makbuz yazdır · İptal pencerenin altında simgeli düğme */
+.fin-ledger tr.fin-row-open { cursor: pointer; transition: background-color .12s; }
+.fin-ledger tr.fin-row-open:hover td { background: var(--surface-2, rgba(37, 99, 235, .05)); }
+.fin-ledger tr.fin-row-open:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.fin-ledger tr.fin-row-open:active td { background: rgba(37, 99, 235, .1); }
+.fin-share-ico { display: inline-flex; align-items: center; gap: .4rem; }
+.fin-share-ico svg { flex-shrink: 0; }
+.fin-share-ico[hidden], .fin-share-voided[hidden] { display: none !important; }
+.fin-share-spacer { flex: 1 1 auto; }
+.fin-share-voided { margin: 0 0 .75rem; padding: .55rem .75rem; border: 1px solid var(--danger); border-radius: var(--r-sm);
+    background: rgba(220, 38, 38, .07); color: var(--danger); font-weight: 600; font-size: .875rem; }
+@media (max-width: 640px) {
+    .fin-share-spacer { display: none; }
+    .fin-share-actions .btn { flex: 1 1 calc(50% - .4rem); justify-content: center; }
+}
 #finCloseRefund[hidden] { display: none !important; }
 @media (max-width: 640px) {
     .fin-pay-actions { width: 100%; }
     .fin-pay-actions .btn { flex: 1 1 auto; }
-    .fin-ledger-btns { text-align: left; white-space: normal; }
 }
 
 /* ── Finans v2 5c: Kasa, gün sonu, borçlular, tahsilatlar ── */
@@ -2546,3 +2558,13 @@ img.sp-avatar { display: block; cursor: pointer; }
 .fin-sms-modal-sample { white-space: pre-wrap; padding: .6rem .75rem; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--border); font-size: .85rem; color: var(--text-primary); }
 .debt-pick { width: 18px; height: 18px; cursor: pointer; }
 .debt-sms-bar { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: .5rem 0 .75rem; }
+
+/* v35: öğrenci formu alt düğmeleri — solda «Kaydı kapat» (kırmızı), sağda İptal + Kaydet (yeşil) */
+.sf-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; }
+.sf-actions-left, .sf-actions-right { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.sf-actions-right { margin-left: auto; }
+@media (max-width: 640px) {
+    .sf-actions { flex-direction: column-reverse; align-items: stretch; }
+    .sf-actions-left, .sf-actions-right { width: 100%; }
+    .sf-actions .btn { flex: 1 1 auto; justify-content: center; }
+}
