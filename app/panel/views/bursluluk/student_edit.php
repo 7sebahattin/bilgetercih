@@ -15,15 +15,15 @@ $money = [BurslulukController::class, 'money'];
                 </div>
                 <div class="burs-card-body">
                     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:16px">
-                        <div class="burs-stat-box" style="background:var(--b-light);color:var(--b-dark)">
+                        <div class="burs-stat-box" style="background:var(--b-light);color:var(--b-dark-text)">
                             <div class="n"><?= (int) ($s['toplam_dogru'] ?? 0) ?></div>
                             <div class="l">TOPLAM DOĞRU</div>
                         </div>
-                        <div class="burs-stat-box" style="background:#FFEBEE;color:var(--b-red)">
+                        <div class="burs-stat-box" style="background:var(--t-red-bg);color:var(--b-red)">
                             <div class="n"><?= (int) ($s['toplam_yanlis'] ?? 0) ?></div>
                             <div class="l">TOPLAM YANLIŞ</div>
                         </div>
-                        <div class="burs-stat-box" style="background:#E8F5E9;color:var(--b-green)">
+                        <div class="burs-stat-box" style="background:var(--t-green-bg);color:var(--b-green)">
                             <div class="n"><?= $s['toplam_net'] ?? 0 ?></div>
                             <div class="l">TOPLAM NET</div>
                         </div>
@@ -35,9 +35,9 @@ $money = [BurslulukController::class, 'money'];
                             <thead>
                                 <tr>
                                     <th>Ders</th>
-                                    <th style="background:#E8F5E9">Doğru</th>
-                                    <th style="background:#FFEBEE">Yanlış</th>
-                                    <th style="background:#E3F2FD">Net</th>
+                                    <th style="background:var(--t-green-bg)">Doğru</th>
+                                    <th style="background:var(--t-red-bg)">Yanlış</th>
+                                    <th style="background:var(--t-blue-bg)">Net</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -126,7 +126,7 @@ $money = [BurslulukController::class, 'money'];
                     <div class="burs-calc-row highlight blue"><span>KIŞ+YAYIN</span> <strong><?= $money($s['ucret_yaz_haric']) ?></strong></div>
                     <div class="burs-calc-row highlight green"><span>GENEL TOPLAM</span> <strong><?= $money($s['ucret_hepsi']) ?></strong></div>
                     <?php if (!empty($s['goruldu'])): ?>
-                        <div style="margin-top:10px;text-align:center;background:#E8F5E9;padding:8px;border-radius:9px;font-size:12px;font-weight:700;color:var(--b-green)">&#9989; Görüşüldü</div>
+                        <div style="margin-top:10px;text-align:center;background:var(--t-green-bg);padding:8px;border-radius:9px;font-size:12px;font-weight:700;color:var(--b-green)">&#9989; Görüşüldü</div>
                     <?php endif; ?>
                 </div>
             </div>

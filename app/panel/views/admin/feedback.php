@@ -1,6 +1,6 @@
 <?php
 $typeLabels  = ['bug' => 'Hata', 'suggestion' => 'Öneri', 'request' => 'İstek'];
-$typeColors  = ['bug' => '#dc2626', 'suggestion' => '#2563eb', 'request' => '#7c3aed'];
+$typeColors  = ['bug' => '#dc2626', 'suggestion' => '#2563eb', 'request' => '#8b5cf6'];
 $statusLabels = ['new' => 'Yeni', 'read' => 'Okundu', 'resolved' => 'Çözüldü'];
 $statusColors = ['new' => '#dc2626', 'read' => '#d97706', 'resolved' => '#16a34a'];
 ?>
@@ -12,7 +12,7 @@ $statusColors = ['new' => '#dc2626', 'read' => '#d97706', 'resolved' => '#16a34a
     <h1 style="font-size:1.375rem;font-weight:700;margin:0">
         Geri Bildirimler
         <?php if ($newCount > 0): ?>
-        <span style="font-size:.8rem;background:#fee2e2;color:#dc2626;padding:2px 8px;border-radius:999px;margin-left:8px"><?= $newCount ?> yeni</span>
+        <span style="font-size:.8rem;background:var(--t-red-bg);color:#dc2626;padding:2px 8px;border-radius:999px;margin-left:8px"><?= $newCount ?> yeni</span>
         <?php endif; ?>
     </h1>
     <div class="d-flex" style="gap:.375rem">
@@ -61,7 +61,7 @@ $statusColors = ['new' => '#dc2626', 'read' => '#d97706', 'resolved' => '#16a34a
             <?php endif; ?>
 
             <?php if ($fb['admin_note']): ?>
-            <div style="margin-top:.5rem;padding:.5rem .75rem;background:#f0fdf4;border-radius:6px;font-size:.82rem;color:#166534">
+            <div style="margin-top:.5rem;padding:.5rem .75rem;background:var(--t-green-bg);border-radius:6px;font-size:.82rem;color:var(--t-green-fg)">
                 <strong>Admin notu:</strong> <?= nl2br(htmlspecialchars($fb['admin_note'])) ?>
             </div>
             <?php endif; ?>

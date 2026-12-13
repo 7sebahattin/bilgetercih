@@ -154,13 +154,13 @@ $quickLinks = [
                         ? (float) $p['remaining_due']
                         : max(0.0, (float) $p['amount'] - $paidPart);
                     $statusLabels = [
-                        'pending' => ['Bekliyor', '#f59e0b', '#fffbeb'],
-                        'partial' => ['Kısmi',    '#2563eb', '#eff6ff'],
-                        'overdue' => ['Gecikmiş', '#ef4444', '#fef2f2'],
+                        'pending' => ['Bekliyor', '#f59e0b', 'var(--t-amber-bg)'],
+                        'partial' => ['Kısmi',    '#2563eb', 'var(--t-blue-bg)'],
+                        'overdue' => ['Gecikmiş', '#ef4444', 'var(--t-red-bg)'],
                     ];
-                    [$label, $color, $bg] = $statusLabels[$p['status']] ?? ['—', '#6b7280', '#f9fafb'];
+                    [$label, $color, $bg] = $statusLabels[$p['status']] ?? ['—', '#6b7280', 'var(--surface-2)'];
                 ?>
-                <tr style="<?= $isOverdue ? 'background:#fef2f2' : '' ?>">
+                <tr style="<?= $isOverdue ? 'background:var(--t-red-bg)' : '' ?>">
                     <td data-label="Hizmet" style="font-size:.8125rem;max-width:180px">
                         <?php if (!empty($p['student_name'])): ?>
                         <div class="text-xs" style="font-weight:600;color:var(--text-muted)"><?= htmlspecialchars($p['student_name']) ?></div>

@@ -46,13 +46,13 @@ foreach ($rawPortals as $pKey => $pVal) {
 
 $portalBadgeMeta = static function (string $portalKey) use ($portalList): array {
     $styles = [
-        'super_admin' => ['bg' => '#fef2f2', 'fg' => '#b91c1c', 'border' => '#fecaca', 'short' => 'Süper Admin'],
-        'idareci'     => ['bg' => '#eff6ff', 'fg' => '#1d4ed8', 'border' => '#bfdbfe', 'short' => 'İdareci'],
-        'ogretmen'    => ['bg' => '#f5f3ff', 'fg' => '#6d28d9', 'border' => '#ddd6fe', 'short' => 'Öğretmen'],
-        'ogrenci'     => ['bg' => '#f0fdf4', 'fg' => '#15803d', 'border' => '#bbf7d0', 'short' => 'Öğrenci'],
-        'veli'        => ['bg' => '#ecfeff', 'fg' => '#0e7490', 'border' => '#a5f3fc', 'short' => 'Veli'],
+        'super_admin' => ['bg' => 'var(--t-red-bg)', 'fg' => 'var(--t-red-fg)', 'border' => 'var(--t-red-bd)', 'short' => 'Süper Admin'],
+        'idareci'     => ['bg' => 'var(--t-blue-bg)', 'fg' => 'var(--t-blue-fg)', 'border' => 'var(--t-blue-bd)', 'short' => 'İdareci'],
+        'ogretmen'    => ['bg' => 'var(--t-purple-bg)', 'fg' => 'var(--t-purple-fg)', 'border' => 'var(--t-purple-bd)', 'short' => 'Öğretmen'],
+        'ogrenci'     => ['bg' => 'var(--t-green-bg)', 'fg' => 'var(--t-green-fg)', 'border' => 'var(--t-green-bd)', 'short' => 'Öğrenci'],
+        'veli'        => ['bg' => 'var(--t-cyan-bg)', 'fg' => 'var(--t-cyan-fg)', 'border' => 'var(--t-cyan-bd)', 'short' => 'Veli'],
     ];
-    $m = $styles[$portalKey] ?? ['bg' => '#f1f5f9', 'fg' => '#475569', 'border' => '#cbd5e1', 'short' => ucfirst($portalKey)];
+    $m = $styles[$portalKey] ?? ['bg' => 'var(--surface-3)', 'fg' => 'var(--text-secondary)', 'border' => 'var(--border)', 'short' => ucfirst($portalKey)];
     $m['label'] = $portalList[$portalKey] ?? $m['short'];
     return $m;
 };
@@ -100,7 +100,7 @@ $csrfToken = \CSRF::token();
 /* ── Rol kartları / sekmeleri ── */
 .role-tabs{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-bottom:20px}
 .role-tab{display:flex;flex-direction:column;gap:6px;padding:11px 14px;border-radius:10px;
-          border:2px solid var(--border,#e2e8f0);background:#fff;
+          border:2px solid var(--border,#e2e8f0);background:var(--card-bg);
           color:var(--text-secondary,#475569);font-size:.875rem;font-weight:600;cursor:pointer;
           text-decoration:none;transition:all .15s}
 .role-tab:hover{border-color:var(--primary,#2563eb);color:var(--primary,#2563eb);text-decoration:none;transform:translateY(-1px)}
@@ -116,7 +116,7 @@ $csrfToken = \CSRF::token();
 /* ── Yetki matrisi ── */
 .perm-matrix{width:100%;border-collapse:collapse;font-size:.85rem}
 .perm-matrix th,.perm-matrix td{padding:9px 12px;border-bottom:1px solid var(--border,#e2e8f0);text-align:center;vertical-align:middle}
-.perm-matrix th{background:#f8fafc;font-weight:600;font-size:.76rem;text-transform:uppercase;
+.perm-matrix th{background:var(--surface-2);font-weight:600;font-size:.76rem;text-transform:uppercase;
                 letter-spacing:.04em;color:var(--text-secondary,#475569);white-space:nowrap}
 .perm-matrix th.mod-col,.perm-matrix th.special-col{text-align:left}
 .perm-matrix th.mod-col{min-width:190px}
@@ -129,10 +129,10 @@ $csrfToken = \CSRF::token();
 /* Özel yetki pill'leri */
 .special-perms-wrap{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .special-perm-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;
-                   border:1px solid var(--border,#e2e8f0);background:#f8fafc;cursor:pointer;
+                   border:1px solid var(--border,#e2e8f0);background:var(--surface-2);cursor:pointer;
                    font-size:.78rem;font-weight:600;color:var(--text-secondary,#334155);
                    transition:all .12s;user-select:none}
-.special-perm-pill:hover{border-color:var(--primary,#2563eb);background:#eff6ff}
+.special-perm-pill:hover{border-color:var(--primary,#2563eb);background:var(--t-blue-bg)}
 .special-perm-pill .perm-cb{width:17px;height:17px;border-radius:4px}
 .special-perm-pill .perm-cb:checked::after{left:4px;top:1px;width:6px;height:10px}
 
@@ -140,14 +140,14 @@ $csrfToken = \CSRF::token();
 .perm-cb{
   appearance:none;-webkit-appearance:none;
   width:22px;height:22px;border-radius:6px;
-  border:2px solid var(--border,#e2e8f0);background:#fff;
+  border:2px solid var(--border,#e2e8f0);background:var(--card-bg);
   cursor:pointer;position:relative;vertical-align:middle;
   transition:all .15s;display:inline-block;flex-shrink:0;
 }
 .perm-cb:checked{background:var(--primary,#2563eb);border-color:var(--primary,#2563eb)}
 .perm-cb:checked::after{
   content:'';position:absolute;left:5px;top:2px;
-  width:8px;height:12px;border:2px solid #fff;
+  width:8px;height:12px;border:2px solid var(--border);
   border-top:none;border-left:none;
   transform:rotate(45deg)
 }
@@ -158,14 +158,14 @@ $csrfToken = \CSRF::token();
 .na-cell{color:#cbd5e1;font-size:1rem;user-select:none}
 
 /* Toplu seçim satırı */
-.bulk-row td{background:#f8fafc!important;font-size:.78rem;color:var(--text-secondary,#475569)}
+.bulk-row td{background:var(--surface-2)!important;font-size:.78rem;color:var(--text-secondary,#475569)}
 
 /* Kaydet butonu alanı */
 .matrix-footer{margin-top:8px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 
 /* Bilgi bandı */
 .role-info-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
-               margin-bottom:18px;padding:11px 16px;background:#f1f5f9;border-radius:10px;
+               margin-bottom:18px;padding:11px 16px;background:var(--surface-3);border-radius:10px;
                border-left:4px solid var(--primary,#2563eb);font-size:.875rem;color:var(--text-primary,#0f172a)}
 .role-info-bar-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .role-info-bar strong{color:var(--primary,#2563eb)}
@@ -194,7 +194,7 @@ $csrfToken = \CSRF::token();
 
 <div class="role-info-bar" style="border-left-color:#dc2626">
   <div class="role-info-bar-left">
-    <span class="portal-badge" style="background:#fef2f2;color:#b91c1c;border-color:#fecaca">Süper Admin</span>
+    <span class="portal-badge" style="background:var(--t-red-bg);color:var(--t-red-fg);border-color:var(--t-red-bd)">Süper Admin</span>
     <span>Tüm modüllerde sınırsız yetkilidir (kilitli, düzenlenemez). Diğer tüm rollere ve kullanıcılara yetkiyi <strong>yalnızca Süper Admin</strong> verir.</span>
   </div>
 </div>
@@ -275,7 +275,7 @@ $csrfToken = \CSRF::token();
     <form data-buyuk-harf="hayir" method="POST" action="<?= $base ?>/panel/super-admin/rol/<?= (int) $activeRole ?>/sil"
           onsubmit="return confirm('Bu özel rol kalıcı olarak silinsin mi? (Kullanıcısı olan roller silinemez)')">
       <?= CSRF::field() ?>
-      <button type="submit" class="btn btn-sm" style="background:#fef2f2;color:#dc2626;border:1px solid #fecaca">Rolü Sil</button>
+      <button type="submit" class="btn btn-sm" style="background:var(--t-red-bg);color:#dc2626;border:1px solid var(--t-red-bd)">Rolü Sil</button>
     </form>
     <?php else: ?>
     <span class="text-xs text-muted">Sistem rolü silinemez · kodu: <code><?= htmlspecialchars($currentRole['name']) ?></code></span>

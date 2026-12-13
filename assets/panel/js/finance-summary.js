@@ -6,6 +6,7 @@
 (function () {
   'use strict';
 
+  // tema-sabit-basla: ayrı yazdırma penceresi temayı yüklemez
   var CSS = [
     '@page{size:A4 portrait;margin:12mm 11mm}',
     '*{box-sizing:border-box}',
@@ -32,7 +33,7 @@
     '.fin-doc-grand td{font-weight:800;font-size:12.5px;border-top:2px solid #111;border-bottom:2px solid #111}',
     '.fin-doc-empty{padding:18px;text-align:center;color:#555;border:1px solid #999}',
     '@media screen{body{padding:16px;max-width:820px;margin:0 auto}}'
-  ].join('\n');
+  ].join('\n'); // tema-sabit-bitir
 
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function stamp() {

@@ -1,26 +1,26 @@
 <?php /* Excel ile Eşleştir & Güncelle */ ?>
 
 <style>
-.sync-stat-box { background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:.875rem 1.25rem; text-align:center; }
+.sync-stat-box { background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:.875rem 1.25rem; text-align:center; }
 .sync-stat-num { font-size:1.75rem; font-weight:700; line-height:1.1; }
 .sync-stat-lbl { font-size:.75rem; color:var(--text-muted); margin-top:.25rem; }
-.diff-badge    { display:inline-block; background:#fef3c7; border:1px solid #fcd34d; color:#92400e; border-radius:4px; font-size:.7rem; padding:1px 5px; margin:1px; }
-.new-badge     { background:#dcfce7; border-color:#86efac; color:#166534; }
-.row-detail td { background:#f8fafc; padding:.5rem 1.25rem; }
-.field-row     { display:flex; align-items:center; gap:.5rem; padding:.3rem 0; border-bottom:1px solid #f1f5f9; }
+.diff-badge    { display:inline-block; background:var(--t-amber-bg); border:1px solid var(--t-amber-bd); color:var(--t-amber-fg); border-radius:4px; font-size:.7rem; padding:1px 5px; margin:1px; }
+.new-badge     { background:var(--t-green-bg); border-color:var(--t-green-bd); color:var(--t-green-fg); }
+.row-detail td { background:var(--surface-2); padding:.5rem 1.25rem; }
+.field-row     { display:flex; align-items:center; gap:.5rem; padding:.3rem 0; border-bottom:1px solid var(--border); }
 .field-row:last-child { border-bottom:none; }
 .field-label   { width:115px; font-size:.75rem; color:var(--text-muted); flex-shrink:0; }
 .field-cur     { width:175px; font-size:.8rem; color:#94a3b8; text-decoration:line-through; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex-shrink:0; }
 .field-new     { flex:1; }
-.field-new input { width:100%; border:1px solid #d1d5db; border-radius:4px; padding:3px 7px; font-size:.8rem; background:#fff; }
-.field-new input.changed { border-color:#2563eb; background:#eff6ff; }
+.field-new input { width:100%; border:1px solid var(--border); border-radius:4px; padding:3px 7px; font-size:.8rem; background:var(--card-bg); }
+.field-new input.changed { border-color:#2563eb; background:var(--t-blue-bg); }
 .arrow-icon    { color:#cbd5e1; flex-shrink:0; }
 .sync-tabs     { display:flex; gap:.375rem; flex-wrap:wrap; }
-.sync-tab      { padding:.35rem .8rem; border-radius:6px; border:1px solid var(--border); background:#fff; cursor:pointer; font-size:.8rem; font-weight:500; transition:all .15s; }
+.sync-tab      { padding:.35rem .8rem; border-radius:6px; border:1px solid var(--border); background:var(--card-bg); cursor:pointer; font-size:.8rem; font-weight:500; transition:all .15s; }
 .sync-tab.active { background:#1d4ed8; color:#fff; border-color:#1d4ed8; }
 .row-expand-btn { background:none; border:none; cursor:pointer; padding:2px 7px; border-radius:4px; color:#6366f1; font-size:.75rem; white-space:nowrap; }
-.row-expand-btn:hover { background:#eef2ff; }
-.sel-row td:first-child { background:#eff6ff !important; }
+.row-expand-btn:hover { background:var(--t-blue-bg); }
+.sel-row td:first-child { background:var(--t-blue-bg) !important; }
 </style>
 
 <div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
@@ -46,10 +46,10 @@
         </div>
         <label id="syncDropZone"
                style="display:flex;flex-direction:column;align-items:center;justify-content:center;
-                      border:2px dashed #d1d5db;border-radius:10px;padding:2rem;cursor:pointer;
-                      background:#f9fafb;transition:border-color .15s,background .15s"
-               ondragover="event.preventDefault();this.style.borderColor='#2563eb';this.style.background='#eff6ff'"
-               ondragleave="this.style.borderColor='#d1d5db';this.style.background='#f9fafb'"
+                      border:2px dashed var(--border);border-radius:10px;padding:2rem;cursor:pointer;
+                      background:var(--surface-2);transition:border-color .15s,background .15s"
+               ondragover="event.preventDefault();this.style.borderColor='#2563eb';this.style.background='var(--t-blue-bg)'"
+               ondragleave="this.style.borderColor='var(--surface-3)';this.style.background='var(--surface-2)'"
                ondrop="syncHandleDrop(event)">
             <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" stroke-width="1.5" style="margin-bottom:.75rem">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
@@ -84,7 +84,7 @@
     <!-- İstatistikler -->
     <div class="stats-grid stats-grid-4" style="margin-bottom:1.5rem">
         <div class="sync-stat-box">
-            <div class="sync-stat-num" id="statTotal" style="color:#1d4ed8">—</div>
+            <div class="sync-stat-num" id="statTotal" style="color:var(--t-blue-fg)">—</div>
             <div class="sync-stat-lbl">Toplam Kayıt</div>
         </div>
         <div class="sync-stat-box">
@@ -184,7 +184,7 @@
     window.syncHandleDrop = function(e) {
         e.preventDefault();
         const zone = document.getElementById('syncDropZone');
-        zone.style.borderColor = '#d1d5db'; zone.style.background = '#f9fafb';
+        zone.style.borderColor = 'var(--surface-3)'; zone.style.background = 'var(--surface-2)';
         const f = e.dataTransfer.files[0]; if (!f) return;
         syncFile = f;
         document.getElementById('syncFileName').textContent = f.name + ' (' + (f.size/1024).toFixed(1) + ' KB)';
@@ -504,11 +504,11 @@
             if (d.inserted) parts.push(`<strong>${d.inserted}</strong> yeni kayıt eklendi`);
             if (d.failed)   parts.push(`<strong>${d.failed}</strong> hata`);
             const ok  = d.failed === 0;
-            html += `<div style="background:${ok?'#dcfce7':'#fef3c7'};border:1px solid ${ok?'#86efac':'#fcd34d'};border-radius:8px;padding:.875rem 1.25rem;color:${ok?'#166534':'#92400e'};margin-bottom:1rem">
+            html += `<div style="background:${ok?'var(--t-green-bg)':'var(--t-amber-bg)'};border:1px solid ${ok?'var(--t-green-bd)':'var(--t-amber-bd)'};border-radius:8px;padding:.875rem 1.25rem;color:${ok?'var(--t-green-fg)':'var(--t-amber-fg)'};margin-bottom:1rem">
                 ✅ İşlem tamamlandı: ${parts.join(' &nbsp;|&nbsp; ')}
             </div>`;
         } else {
-            html += `<div style="background:#fee2e2;border:1px solid #fca5a5;border-radius:8px;padding:.875rem 1.25rem;color:#991b1b;margin-bottom:1rem">❌ ${esc(d.message||'')}</div>`;
+            html += `<div style="background:var(--t-red-bg);border:1px solid #fca5a5;border-radius:8px;padding:.875rem 1.25rem;color:var(--t-red-fg);margin-bottom:1rem">❌ ${esc(d.message||'')}</div>`;
         }
         if (d.log && d.log.length) {
             const errors = d.log.filter(l => l.status === 'error');

@@ -14,6 +14,25 @@
   --b-gray:   #F5F7FA;
   --b-border: #E2E8F0;
   --b-text:   #1A1A2E;
+  --b-dark-text: #0D1B4B;   /* lacivert YAZI (koyu temada açılır); --b-dark yalnız zemin */
+}
+
+/* Koyu tema: nötr zeminler panel token'larına bağlanır, vurgu renkleri bir ton açılır
+   (beyaz yazılı düğmede de, koyu kartta yazı olarak da okunur). Yazdırma açık kalır. */
+@media screen {
+  [data-theme="dark"] .burs-wrap {
+    --b-dark:   #1e3a8a;
+    --b-blue:   #3b82f6;
+    --b-light:  var(--t-blue-bg);
+    --b-green:  #22a35a;
+    --b-orange: #f97316;
+    --b-accent: #fb8c00;
+    --b-red:    #ef4444;
+    --b-gray:   var(--surface-2);
+    --b-border: var(--border);
+    --b-text:   var(--text-primary);
+    --b-dark-text: var(--brand-navy-text);
+  }
 }
 
 /* Sub-navigation tabs */
@@ -23,7 +42,7 @@
   gap: 8px;
   margin-bottom: 18px;
   padding: 10px 12px;
-  background: #ffffff;
+  background: var(--card-bg);
   border: 1px solid var(--b-border);
   border-radius: 12px;
 }
@@ -36,9 +55,9 @@
   border-radius: 8px;
   font-size: 13px;
   font-weight: 700;
-  color: var(--b-dark);
+  color: var(--b-dark-text);
   text-decoration: none;
-  background: #f8fafc;
+  background: var(--surface-2);
   border: 1px solid transparent;
   transition: .15s ease;
 }
@@ -62,7 +81,7 @@
 }
 
 .burs-wrap .burs-stat-card {
-  background: #ffffff;
+  background: var(--card-bg);
   border-radius: 14px;
   padding: 18px;
   border: 1px solid var(--b-border);
@@ -84,14 +103,14 @@
 }
 
 .burs-wrap .ic-blue   { background: var(--b-light); }
-.burs-wrap .ic-green  { background: #E8F5E9; }
-.burs-wrap .ic-orange { background: #FFF3E0; }
-.burs-wrap .ic-purple { background: #F3E5F5; }
+.burs-wrap .ic-green  { background: var(--t-green-bg); }
+.burs-wrap .ic-orange { background: var(--t-amber-bg); }
+.burs-wrap .ic-purple { background: var(--t-purple-bg); }
 
 .burs-wrap .burs-stat-n {
   font-size: 26px;
   font-weight: 900;
-  color: var(--b-dark);
+  color: var(--b-dark-text);
   line-height: 1;
 }
 
@@ -104,7 +123,7 @@
 
 /* Cards */
 .burs-wrap .burs-card {
-  background: #ffffff;
+  background: var(--card-bg);
   border-radius: 14px;
   border: 1px solid var(--b-border);
   overflow: hidden;
@@ -125,7 +144,7 @@
 .burs-wrap .burs-card-head h3 {
   font-size: 15px;
   font-weight: 800;
-  color: var(--b-dark);
+  color: var(--b-dark-text);
   margin: 0;
 }
 
@@ -164,7 +183,7 @@
 }
 
 .burs-wrap table.burs-table tbody tr:hover {
-  background: #F8FAFD;
+  background: var(--surface-2);
 }
 
 /* Badges */
@@ -179,9 +198,9 @@
 }
 
 .burs-wrap .b-blue   { background: var(--b-light); color: var(--b-blue); }
-.burs-wrap .b-green  { background: #E8F5E9; color: var(--b-green); }
-.burs-wrap .b-orange { background: #FFF3E0; color: var(--b-orange); }
-.burs-wrap .b-gray   { background: #F1F5F9; color: #64748b; }
+.burs-wrap .b-green  { background: var(--t-green-bg); color: var(--b-green); }
+.burs-wrap .b-orange { background: var(--t-amber-bg); color: var(--b-orange); }
+.burs-wrap .b-gray   { background: var(--surface-3); color: #64748b; }
 .burs-wrap .b-reg    { background: #1B5E20; color: #ffffff; }
 
 /* Buttons */
@@ -239,7 +258,7 @@
   font-size: 14px;
   font-weight: 600;
   color: var(--b-text);
-  background: #ffffff;
+  background: var(--card-bg);
   outline: none;
   transition: .15s;
   width: 100%;
@@ -267,9 +286,9 @@
   margin-bottom: 14px;
 }
 
-.burs-wrap .burs-a-ok   { background: #E8F5E9; border: 1.5px solid #66BB6A; color: #2E7D32; }
-.burs-wrap .burs-a-err  { background: #FFEBEE; border: 1.5px solid #EF5350; color: #C62828; }
-.burs-wrap .burs-a-info { background: var(--b-light); border: 1.5px solid var(--b-blue); color: var(--b-dark); }
+.burs-wrap .burs-a-ok   { background: var(--t-green-bg); border: 1.5px solid var(--t-green-bd); color: var(--t-green-fg); }
+.burs-wrap .burs-a-err  { background: var(--t-red-bg); border: 1.5px solid #EF5350; color: var(--t-red-fg); }
+.burs-wrap .burs-a-info { background: var(--b-light); border: 1.5px solid var(--b-blue); color: var(--b-dark-text); }
 
 /* Reports tabs */
 .burs-wrap .burs-tabs {
@@ -282,9 +301,9 @@
 .burs-wrap .burs-tab-btn {
   padding: 10px 15px;
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--card-bg);
   border: 1px solid var(--b-border);
-  color: var(--b-dark);
+  color: var(--b-dark-text);
   font-weight: 700;
   text-decoration: none;
   transition: .15s;
@@ -354,11 +373,11 @@
   align-items: center;
   font-size: 13px;
   margin-bottom: 8px;
-  color: #475569;
+  color: var(--t-blue-fg);
 }
 
 .burs-wrap .burs-calc-row strong {
-  color: #0f172a;
+  color: var(--t-blue-fg);
 }
 
 .burs-wrap .burs-calc-row.highlight {
@@ -368,11 +387,11 @@
   margin-top: 8px;
 }
 
-.burs-wrap .burs-calc-row.blue   { background: #E3F2FD; }
+.burs-wrap .burs-calc-row.blue   { background: var(--t-blue-bg); }
 .burs-wrap .burs-calc-row.blue strong   { color: var(--b-blue); font-size: 15px; }
-.burs-wrap .burs-calc-row.orange { background: #FFF3E0; }
+.burs-wrap .burs-calc-row.orange { background: var(--t-amber-bg); }
 .burs-wrap .burs-calc-row.orange strong { color: var(--b-orange); font-size: 15px; }
-.burs-wrap .burs-calc-row.green  { background: #E8F5E9; border: 1px solid #C8E6C9; }
+.burs-wrap .burs-calc-row.green  { background: var(--t-green-bg); border: 1px solid var(--t-green-bd); }
 .burs-wrap .burs-calc-row.green strong  { color: var(--b-green); font-size: 18px; }
 
 .burs-wrap .burs-history-list {
@@ -382,7 +401,7 @@
 
 .burs-wrap .burs-history-item {
   padding: 10px 14px;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -397,8 +416,8 @@
 }
 
 .burs-wrap .burs-h-meta strong {
-  color: var(--b-dark);
-  background: #f1f5f9;
+  color: var(--b-dark-text);
+  background: var(--surface-3);
   padding: 1px 6px;
   border-radius: 6px;
   font-size: 10px;
@@ -406,7 +425,7 @@
 
 .burs-wrap .burs-h-note {
   font-size: 13px;
-  color: #334155;
+  color: var(--t-blue-fg);
   line-height: 1.35;
 }
 
@@ -428,7 +447,7 @@
 }
 
 .burs-modal-box {
-  background: #ffffff;
+  background: var(--card-bg);
   padding: 24px;
   border-radius: 16px;
   width: 100%;

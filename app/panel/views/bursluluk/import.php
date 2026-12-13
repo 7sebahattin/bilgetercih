@@ -46,7 +46,7 @@
                 <h3>Şablon Excel'i İndir</h3>
             </div>
             <div class="burs-card-body">
-                <p style="font-size:13px;color:#475569;margin-bottom:14px;line-height:1.65">
+                <p style="font-size:13px;color:var(--t-blue-fg);margin-bottom:14px;line-height:1.65">
                     Aşağıdaki şablon dosyayı indirin. İlgili ders sütunlarına <strong>doğru</strong> ve
                     <strong>yanlış</strong> sayılarını girin. Net, Toplam ve Ücret sütunları otomatik hesaplanır.
                 </p>
@@ -65,7 +65,7 @@
             <div class="burs-card-head">
                 <h3>Excel Sütun Yapısı</h3>
             </div>
-            <div class="burs-card-body" style="font-size:13px;color:#475569;line-height:1.9">
+            <div class="burs-card-body" style="font-size:13px;color:var(--t-blue-fg);line-height:1.9">
                 <p>&#9989; <strong>1. satır başlık</strong>, 2. satırdan itibaren veri</p>
                 <p>&#9989; Her ders için: <strong>DERS DOĞRU</strong> | <strong>DERS YANLIŞ</strong> | <strong>DERS Net</strong></p>
                 <p>&#9989; Toplam sütunları: <strong>Toplam DOĞRU</strong> | <strong>Toplam YANLIŞ</strong> | <strong>Toplam Net</strong></p>

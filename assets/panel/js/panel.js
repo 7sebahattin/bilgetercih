@@ -424,7 +424,7 @@ document.querySelectorAll('[data-confirm]').forEach(el => {
   }
   function apply(theme) {
     root.setAttribute('data-theme', theme);
-    if (metaTC) metaTC.setAttribute('content', theme === 'dark' ? '#0b1220' : '#0f172a');
+    if (metaTC) metaTC.setAttribute('content', theme === 'dark' ? '#0b1220' : '#0f172a'); // sabit: tarayıcı çubuğu rengi
     if (btn) {
       const label = theme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç';
       btn.setAttribute('aria-label', label);
@@ -559,4 +559,44 @@ document.querySelectorAll('[data-confirm]').forEach(el => {
     e.preventDefault();
     if (window.innerWidth < 768) openMobile(); else input.focus();
   });
+})();
+
+/* ── GENİŞ TABLO KAYDIRMA (v45) ────────────────────────────────────
+   Kaydırma kabı olmayan her tablo .bt-scroll-x içine alınır: telefonda
+   kart dışına taşmaz, yana kaydırılır. Sonradan eklenen tablolar da
+   (AJAX sonuçları, pencereler) yakalanır. İstisna: data-no-scroll-wrap. */
+(function () {
+  const root = document.body;
+  const SKIP = '.table-wrap, .table-responsive, .bt-scroll-x, [data-no-scroll-wrap], .sch-mobile-list';
+
+  function scrollsX(el, stop) {
+    for (let p = el.parentElement; p && p !== stop; p = p.parentElement) {
+      const ox = getComputedStyle(p).overflowX;
+      if (ox === 'auto' || ox === 'scroll') return true;
+    }
+    return false;
+  }
+
+  function wrapTables(scope) {
+    const list = scope.tagName === 'TABLE' ? [scope] : scope.querySelectorAll('table');
+    list.forEach(t => {
+      if (t.dataset.btWrapped || t.closest(SKIP) || t.parentElement?.closest('table')) return;
+      t.dataset.btWrapped = '1';
+      if (scrollsX(t, null)) return;
+      const w = document.createElement('div');
+      w.className = 'bt-scroll-x';
+      t.parentNode.insertBefore(w, t);
+      w.appendChild(t);
+    });
+  }
+
+  wrapTables(root);
+  if (!('MutationObserver' in window)) return;
+  let queued = false;
+  new MutationObserver(muts => {
+    if (queued) return;
+    if (!muts.some(m => [...m.addedNodes].some(n => n.nodeType === 1 && (n.tagName === 'TABLE' || n.querySelector?.('table'))))) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; wrapTables(root); });
+  }).observe(root, { childList: true, subtree: true });
 })();

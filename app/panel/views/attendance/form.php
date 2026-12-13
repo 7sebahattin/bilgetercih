@@ -9,7 +9,7 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
 <div class="card mb-4" style="background:linear-gradient(135deg,#1e40af,#0891b2);border:none;color:#fff">
     <div class="card-body d-flex align-center justify-between" style="flex-wrap:wrap;gap:.75rem">
         <div class="d-flex align-center" style="gap:1rem;min-width:0">
-            <div style="width:4px;height:52px;background:<?= htmlspecialchars($schedule['color_hex'] ?? '#fff') ?>;border-radius:2px;opacity:.8;flex-shrink:0"></div>
+            <div style="width:4px;height:52px;background:<?= htmlspecialchars($schedule['color_hex'] ?? 'var(--text-faint)') ?>;border-radius:2px;opacity:.8;flex-shrink:0"></div>
             <div style="min-width:0">
                 <div style="font-size:1.125rem;font-weight:700"><?= htmlspecialchars($schedule['course_name']) ?></div>
                 <div style="opacity:.85;font-size:.875rem">

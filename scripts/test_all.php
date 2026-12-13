@@ -4277,6 +4277,44 @@ $runSection(34, 'İl / İlçe Sabit Listesi & Okul Listesi (v44)', function (): 
     return ['errors' => $errors, 'note' => '81 il / 973 ilçe, varsayılan Antalya/Manavgat, 148 Manavgat okulu, rotalar, formlar ve kart denetlendi'];
 });
 
+$runSection(35, 'Koyu Tema Renk Denetimi & Mobil Taşma (v45)', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/scripts/theme_check.php';
+    $all = ThemeLint::run(APP_ROOT);
+    $n = 0;
+    foreach ($all as $file => $issues) {
+        foreach ($issues as $i) {
+            if (++$n <= 8) $errors[] = "{$file}:{$i['line']} {$i['prop']}: {$i['value']} — {$i['why']}";
+        }
+    }
+    if ($n > 8) $errors[] = '… toplam ' . $n . ' sabit renk (php scripts/theme_check.php)';
+    foreach (ThemeLint::undefinedTokens(APP_ROOT) as $k => $u) {
+        if ($k < 5) $errors[] = "{$u['file']}:{$u['line']} tanımsız token var({$u['token']})";
+    }
+    // Denetleyicinin kendisi: bilinen kötü örnekleri yakalamalı, token ve işaretli sabiti geçmeli
+    $bad = ThemeLint::scan('<div style="background:#fff;color:#111">', false);
+    if (count($bad) !== 2) $errors[] = 'theme_check açık zemin + koyu yazıyı yakalamalı (' . count($bad) . ').';
+    if (ThemeLint::scan('<div style="background:var(--card-bg);color:var(--text-primary)">', false) !== []) $errors[] = 'Token kullanan satır temiz sayılmalı.';
+    if (ThemeLint::scan('.logo{background:#fff /*sabit*/}', true) !== []) $errors[] = '/*sabit*/ işareti saygı görmeli.';
+    if (count(ThemeLint::scan("<?= \$ok ? '#dcfce7' : '#fef3c7' ?>", false)) !== 2) $errors[] = 'Tırnaklı (PHP ifadesi) açık renk yakalanmalı.';
+    if (ThemeLint::scan("@media print { .x { background:#fff } }", true) !== []) $errors[] = '@media print blokları atlanmalı.';
+
+    $panel = (string) file_get_contents(APP_ROOT . '/assets/panel/css/panel.css');
+    $theme = (string) file_get_contents(APP_ROOT . '/assets/panel/css/theme.css');
+    foreach (['--input-bg', '--on-accent', '--brand-navy-text', '--primary-faint', '--t-blue-bg', '--t-red-fg', '--t-green-bd', '--t-purple-bd', '--t-cyan-bd'] as $t) {
+        if (strpos($panel, $t . ':') === false) $errors[] = "panel.css :root {$t} tanımlamalı.";
+        if (strpos($theme, $t . ':') === false) $errors[] = "theme.css koyu {$t} tanımlamalı.";
+    }
+    $burs = (string) file_get_contents(APP_ROOT . '/assets/panel/css/bursluluk.css');
+    if (strpos($burs, '[data-theme="dark"] .burs-wrap') === false) $errors[] = 'bursluluk.css koyu tema değişkenleri yok.';
+    if (strpos($panel, '.bt-scroll-x') === false) $errors[] = 'panel.css .bt-scroll-x tanımlamalı.';
+    $js = (string) file_get_contents(APP_ROOT . '/assets/panel/js/panel.js');
+    if (strpos($js, "w.className = 'bt-scroll-x'") === false) $errors[] = 'panel.js kabı olmayan tabloları sarmalı.';
+    $md = (string) file_get_contents(APP_ROOT . '/CLAUDE.md');
+    if (strpos($md, 'theme_check.php') === false) $errors[] = 'CLAUDE.md koyu tema kuralını anlatmalı.';
+    return ['errors' => $errors, 'note' => 'sabit açık zemin/koyu yazı, tırnaklı renk, tanımsız token, koyu token\'lar, bursluluk koyu tema, tablo kaydırma kabı denetlendi'];
+});
+
 // =========================================================================
 // ÖZET
 // =========================================================================

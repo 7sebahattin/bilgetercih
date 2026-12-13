@@ -59,8 +59,8 @@ $isPublished     = (($settings['rooms_published'] ?? '0') === '1');
     <?php if (!$tableReady || !$roomsReady): ?>
         <div class="burs-card" style="border-left:5px solid #dc2626">
             <div class="burs-card-body">
-                <h3 style="margin:0 0 8px;color:#991b1b">&#9888; Sınav Salonu Altyapısı Henüz Kurulmamış</h3>
-                <p style="margin:0 0 14px;color:#475569">
+                <h3 style="margin:0 0 8px;color:var(--t-red-fg)">&#9888; Sınav Salonu Altyapısı Henüz Kurulmamış</h3>
+                <p style="margin:0 0 14px;color:var(--t-blue-fg)">
                     Sınav salonları ve otomatik sıra dağıtımı için Süper Admin Migrasyon Merkezi'nden
                     <?php if (!$tableReady): ?>
                         <strong>Kart 7 (Online Bursluluk Başvuru Sistemi)</strong> ve
@@ -78,8 +78,8 @@ $isPublished     = (($settings['rooms_published'] ?? '0') === '1');
         <div class="burs-card" style="margin-bottom:18px">
             <div class="burs-card-body" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
                 <form method="GET" action="<?= $base ?>/panel/bursluluk/salonlar" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:1;min-width:260px">
-                    <label style="font-weight:800;color:#1A2B4C;white-space:nowrap">&#128197; Çalışılan Seans:</label>
-                    <select name="seans" onchange="this.form.submit()" style="padding:9px 12px;border-radius:10px;border:2px solid #1A2B4C;font-weight:700;color:#1A2B4C;min-width:260px;flex:1;max-width:460px">
+                    <label style="font-weight:800;color:var(--brand-navy-text);white-space:nowrap">&#128197; Çalışılan Seans:</label>
+                    <select name="seans" onchange="this.form.submit()" style="padding:9px 12px;border-radius:10px;border:2px solid #1A2B4C;font-weight:700;color:var(--brand-navy-text);min-width:260px;flex:1;max-width:460px">
                         <?php if (empty($seansList)): ?>
                             <option value="">-- Önce Seans Tanımlayın --</option>
                         <?php else: ?>
@@ -92,13 +92,13 @@ $isPublished     = (($settings['rooms_published'] ?? '0') === '1');
                     </select>
                 </form>
                 <div style="display:flex;gap:10px;flex-wrap:wrap">
-                    <span style="background:#eff6ff;color:#1e40af;padding:6px 12px;border-radius:10px;font-size:12.5px;font-weight:800">
+                    <span style="background:var(--t-blue-bg);color:var(--t-blue-fg);padding:6px 12px;border-radius:10px;font-size:12.5px;font-weight:800">
                         Kapasite: <?= $totalCapacity ?> sıra
                     </span>
-                    <span style="background:#dcfce7;color:#166534;padding:6px 12px;border-radius:10px;font-size:12.5px;font-weight:800">
+                    <span style="background:var(--t-green-bg);color:var(--t-green-fg);padding:6px 12px;border-radius:10px;font-size:12.5px;font-weight:800">
                         Yerleşen: <?= $totalAssigned ?>
                     </span>
-                    <span style="background:<?= $totalUnassigned > 0 ? '#fee2e2' : '#f1f5f9' ?>;color:<?= $totalUnassigned > 0 ? '#991b1b' : '#475569' ?>;padding:6px 12px;border-radius:10px;font-size:12.5px;font-weight:800">
+                    <span style="background:<?= $totalUnassigned > 0 ? 'var(--t-red-bg)' : 'var(--surface-3)' ?>;color:<?= $totalUnassigned > 0 ? 'var(--t-red-fg)' : 'var(--text-secondary)' ?>;padding:6px 12px;border-radius:10px;font-size:12.5px;font-weight:800">
                         Salonsuz Bekleyen: <?= $totalUnassigned ?>
                     </span>
                 </div>
@@ -108,14 +108,14 @@ $isPublished     = (($settings['rooms_published'] ?? '0') === '1');
         <div class="burs-view-grid" style="margin-bottom:20px">
             <!-- SOL: OTOMATİK RASTGELE DAĞITIM MOTORU -->
             <div class="burs-card" style="border:2px solid #1A2B4C">
-                <div class="burs-card-head" style="background:#f8fafc">
+                <div class="burs-card-head" style="background:var(--surface-2)">
                     <h3>&#127922; Otomatik Rastgele Salon Dağıtımı</h3>
                 </div>
                 <div class="burs-card-body">
                     <?php if (!$isAdmin): ?>
                         <p style="color:#64748b;margin:0">Otomatik dağıtım yetkisi sadece idareci / admin rollerindedir.</p>
                     <?php elseif (empty($rooms)): ?>
-                        <div style="padding:14px;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;color:#92400e;font-size:13px">
+                        <div style="padding:14px;background:var(--t-amber-bg);border:1px solid var(--t-amber-bd);border-radius:10px;color:var(--t-amber-fg);font-size:13px">
                             Otomatik dağıtım yapabilmek için önce sağdaki formdan en az 1 sınav salonu (Kat, Salon, Sıra Sayısı) ekleyin.
                         </div>
                     <?php else: ?>
@@ -134,13 +134,13 @@ $isPublished     = (($settings['rooms_published'] ?? '0') === '1');
                                         <?php
                                             $cs = $classSummary[$snf] ?? ['total' => 0, 'assigned' => 0, 'unassigned' => 0];
                                         ?>
-                                        <label style="display:flex;align-items:center;gap:8px;padding:9px 10px;border:1.5px solid <?= $cs['unassigned'] > 0 ? '#8B1538' : '#cbd5e1' ?>;border-radius:10px;background:<?= $cs['unassigned'] > 0 ? '#fff1f5' : '#f8fafc' ?>;cursor:pointer;font-size:12.5px">
+                                        <label style="display:flex;align-items:center;gap:8px;padding:9px 10px;border:1.5px solid <?= $cs['unassigned'] > 0 ? 'var(--brand-burgundy)' : 'var(--border)' ?>;border-radius:10px;background:<?= $cs['unassigned'] > 0 ? 'var(--t-red-bg)' : 'var(--surface-2)' ?>;cursor:pointer;font-size:12.5px">
                                             <input type="checkbox" name="sinifler[]" value="<?= htmlspecialchars($snf) ?>"
                                                    <?= $cs['unassigned'] > 0 ? 'checked' : '' ?> style="width:16px;height:16px">
                                             <div>
-                                                <div style="font-weight:800;color:#0f172a"><?= htmlspecialchars($snf) ?></div>
-                                                <div style="font-size:11px;color:#475569">
-                                                    Toplam: <?= (int) $cs['total'] ?> &bull; Bekleyen: <strong style="color:<?= $cs['unassigned'] > 0 ? '#b91c1c' : '#15803d' ?>"><?= (int) $cs['unassigned'] ?></strong>
+                                                <div style="font-weight:800;color:var(--t-blue-fg)"><?= htmlspecialchars($snf) ?></div>
+                                                <div style="font-size:11px;color:var(--t-blue-fg)">
+                                                    Toplam: <?= (int) $cs['total'] ?> &bull; Bekleyen: <strong style="color:<?= $cs['unassigned'] > 0 ? 'var(--t-red-fg)' : 'var(--t-green-fg)' ?>"><?= (int) $cs['unassigned'] ?></strong>
                                                 </div>
                                             </div>
                                         </label>
@@ -159,10 +159,10 @@ $isPublished     = (($settings['rooms_published'] ?? '0') === '1');
                                             $cap  = (int) $rm['capacity'];
                                             $free = max(0, $cap - $used);
                                         ?>
-                                        <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:10px;background:#fff;cursor:pointer;font-size:12px">
+                                        <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1.5px solid var(--border);border-radius:10px;background:var(--card-bg);cursor:pointer;font-size:12px">
                                             <input type="checkbox" name="room_ids[]" value="<?= $rid ?>" checked style="width:16px;height:16px">
                                             <div>
-                                                <div style="font-weight:800;color:#1A2B4C"><?= htmlspecialchars((string) $rm['floor']) ?> — <?= htmlspecialchars((string) $rm['name']) ?></div>
+                                                <div style="font-weight:800;color:var(--brand-navy-text)"><?= htmlspecialchars((string) $rm['floor']) ?> — <?= htmlspecialchars((string) $rm['name']) ?></div>
                                                 <div style="font-size:11px;color:#64748b">Boş: <strong><?= $free ?></strong> / <?= $cap ?> sıra</div>
                                             </div>
                                         </label>
@@ -190,7 +190,7 @@ $isPublished     = (($settings['rooms_published'] ?? '0') === '1');
                               onsubmit="return confirm('Bu seanstaki TÜM salon/sıra atamaları sıfırlanacak. Emin misiniz?')">
                             <?= CSRF::field() ?>
                             <input type="hidden" name="seans" value="<?= htmlspecialchars($selectedSeans) ?>">
-                            <button type="submit" class="burs-btn burs-btn-outline burs-btn-sm" style="width:100%;color:#b91c1c;border-color:#fecaca">
+                            <button type="submit" class="burs-btn burs-btn-outline burs-btn-sm" style="width:100%;color:var(--t-red-fg);border-color:var(--t-red-bd)">
                                 &#128465; Bu Seanstaki Tüm Atamaları Sıfırla
                             </button>
                         </form>
@@ -241,7 +241,7 @@ $isPublished     = (($settings['rooms_published'] ?? '0') === '1');
         <!-- SALON KARTLARI VE YERLEŞİM LİSTELERİ -->
         <div class="burs-card">
             <div class="burs-card-head">
-                <h3>&#127979; Tanımlı Sınav Salonları (<?= count($rooms) ?> salon) — <span style="color:#8B1538"><?= htmlspecialchars($selectedSeans ?: 'Seans Seçilmedi') ?></span></h3>
+                <h3>&#127979; Tanımlı Sınav Salonları (<?= count($rooms) ?> salon) — <span style="color:var(--brand-burgundy-text)"><?= htmlspecialchars($selectedSeans ?: 'Seans Seçilmedi') ?></span></h3>
             </div>
             <div class="burs-card-body">
                 <?php if (empty($rooms)): ?>
@@ -249,7 +249,7 @@ $isPublished     = (($settings['rooms_published'] ?? '0') === '1');
                         Henüz sınav salonu tanımlanmamış. Yukarıdaki formdan Kat, Salon ve Sıra Sayısı bilgilerini girerek başlayın.
                     </div>
                 <?php else: ?>
-                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px">
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 320px),1fr));gap:16px">
                         <?php foreach ($rooms as $rm): ?>
                             <?php
                                 $rid    = (int) $rm['id'];
@@ -263,13 +263,13 @@ $isPublished     = (($settings['rooms_published'] ?? '0') === '1');
                                     $byCls[$c] = ($byCls[$c] ?? 0) + 1;
                                 }
                             ?>
-                            <div style="border:1.5px solid <?= (int) $rm['is_active'] === 1 ? '#cbd5e1' : '#e2e8f0' ?>;border-radius:14px;padding:16px;background:<?= (int) $rm['is_active'] === 1 ? '#ffffff' : '#f8fafc' ?>;opacity:<?= (int) $rm['is_active'] === 1 ? '1' : '.65' ?>">
+                            <div style="border:1.5px solid <?= (int) $rm['is_active'] === 1 ? 'var(--border)' : 'var(--surface-3)' ?>;border-radius:14px;padding:16px;background:<?= (int) $rm['is_active'] === 1 ? 'var(--card-bg)' : 'var(--surface-2)' ?>;opacity:<?= (int) $rm['is_active'] === 1 ? '1' : '.65' ?>">
                                 <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px">
                                     <div>
-                                        <span style="background:#eff6ff;color:#1e40af;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:800">
+                                        <span style="background:var(--t-blue-bg);color:var(--t-blue-fg);padding:2px 8px;border-radius:6px;font-size:11px;font-weight:800">
                                             <?= htmlspecialchars((string) $rm['floor']) ?>
                                         </span>
-                                        <h4 style="margin:5px 0 2px;font-size:16px;font-weight:900;color:#0f172a">
+                                        <h4 style="margin:5px 0 2px;font-size:16px;font-weight:900;color:var(--t-blue-fg)">
                                             <?= htmlspecialchars((string) $rm['name']) ?>
                                         </h4>
                                         <?php if (!empty($rm['notes'])): ?>
@@ -277,7 +277,7 @@ $isPublished     = (($settings['rooms_published'] ?? '0') === '1');
                                         <?php endif; ?>
                                     </div>
                                     <div style="text-align:right">
-                                        <div style="font-size:18px;font-weight:900;color:<?= $used >= $cap ? '#b91c1c' : '#1A2B4C' ?>">
+                                        <div style="font-size:18px;font-weight:900;color:<?= $used >= $cap ? 'var(--t-red-fg)' : 'var(--brand-navy-text)' ?>">
                                             <?= $used ?> / <?= $cap ?>
                                         </div>
                                         <div style="font-size:11px;color:#64748b">Sıra Doluluk</div>
@@ -285,7 +285,7 @@ $isPublished     = (($settings['rooms_published'] ?? '0') === '1');
                                 </div>
 
                                 <!-- Doluluk Çubuğu -->
-                                <div style="height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin-bottom:10px">
+                                <div style="height:8px;background:var(--t-blue-bg);border-radius:999px;overflow:hidden;margin-bottom:10px">
                                     <div style="height:100%;width:<?= $pct ?>%;background:<?= $pct >= 100 ? '#dc2626' : ($pct >= 75 ? '#f59e0b' : '#16a34a') ?>;transition:width .3s"></div>
                                 </div>
 
@@ -293,7 +293,7 @@ $isPublished     = (($settings['rooms_published'] ?? '0') === '1');
                                 <?php if (!empty($byCls)): ?>
                                     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
                                         <?php foreach ($byCls as $cName => $cCnt): ?>
-                                            <span style="background:#f1f5f9;color:#334155;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">
+                                            <span style="background:var(--surface-3);color:var(--t-blue-fg);padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">
                                                 <?= htmlspecialchars($cName) ?>: <?= (int) $cCnt ?>
                                             </span>
                                         <?php endforeach; ?>
@@ -328,16 +328,16 @@ $isPublished     = (($settings['rooms_published'] ?? '0') === '1');
                                 <!-- Salon Düzenleme Formu (Gizli) -->
                                 <?php if ($isAdmin): ?>
                                 <form id="roomEditForm_<?= $rid ?>" method="POST" action="<?= $base ?>/panel/bursluluk/salonlar/<?= $rid ?>/guncelle"
-                                      style="display:none;background:#f8fafc;padding:10px;border-radius:10px;border:1px solid #cbd5e1;margin-bottom:10px">
+                                      style="display:none;background:var(--surface-2);padding:10px;border-radius:10px;border:1px solid var(--border);margin-bottom:10px">
                                     <?= CSRF::field() ?>
                                     <input type="hidden" name="return_seans" value="<?= htmlspecialchars($selectedSeans) ?>">
                                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
-                                        <input type="text" name="floor" value="<?= htmlspecialchars((string) $rm['floor']) ?>" required placeholder="Kat" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px">
-                                        <input type="text" name="name" value="<?= htmlspecialchars((string) $rm['name']) ?>" required placeholder="Salon" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px">
+                                        <input type="text" name="floor" value="<?= htmlspecialchars((string) $rm['floor']) ?>" required placeholder="Kat" style="padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px">
+                                        <input type="text" name="name" value="<?= htmlspecialchars((string) $rm['name']) ?>" required placeholder="Salon" style="padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px">
                                     </div>
                                     <div style="display:grid;grid-template-columns:90px 1fr;gap:8px;margin-bottom:8px">
-                                        <input type="number" name="capacity" value="<?= $cap ?>" min="1" max="500" required style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px">
-                                        <input type="text" name="notes" value="<?= htmlspecialchars((string) ($rm['notes'] ?? '')) ?>" placeholder="Not" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px">
+                                        <input type="number" name="capacity" value="<?= $cap ?>" min="1" max="500" required style="padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px">
+                                        <input type="text" name="notes" value="<?= htmlspecialchars((string) ($rm['notes'] ?? '')) ?>" placeholder="Not" style="padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px">
                                     </div>
                                     <div style="display:flex;justify-content:space-between;align-items:center">
                                         <label style="font-size:12px;display:flex;align-items:center;gap:5px">
@@ -351,14 +351,14 @@ $isPublished     = (($settings['rooms_published'] ?? '0') === '1');
                                 <!-- Öğrenci Sıra Listesi (Açılır) -->
                                 <?php if (!empty($stList)): ?>
                                     <details>
-                                        <summary style="cursor:pointer;font-size:12px;font-weight:700;color:#1A2B4C">
+                                        <summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--brand-navy-text)">
                                             &#128101; Yerleştirilen Öğrencileri Gör (<?= $used ?>)
                                         </summary>
-                                        <div style="max-height:220px;overflow:auto;margin-top:8px;border-top:1px solid #e2e8f0;padding-top:6px">
+                                        <div style="max-height:220px;overflow:auto;margin-top:8px;border-top:1px solid var(--border);padding-top:6px">
                                             <?php foreach ($stList as $st): ?>
-                                                <div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed #e2e8f0;font-size:12px">
+                                                <div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed var(--border);font-size:12px">
                                                     <span>
-                                                        <strong style="color:#8B1538">#<?= (int) $st['seat_no'] ?></strong>
+                                                        <strong style="color:var(--brand-burgundy-text)">#<?= (int) $st['seat_no'] ?></strong>
                                                         <?= htmlspecialchars((string) $st['ad_soyad']) ?>
                                                     </span>
                                                     <span style="color:#64748b;font-weight:700"><?= htmlspecialchars((string) $st['sinif']) ?></span>

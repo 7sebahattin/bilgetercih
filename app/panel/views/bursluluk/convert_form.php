@@ -42,7 +42,7 @@ $selRel     = $val('guardian_relationship') ?: 'anne';
                 <span style="background:rgba(255,255,255,.15);padding:4px 12px;border-radius:20px;font-size:12px;font-weight:700">
                     <?= htmlspecialchars((string) $s['sinif']) ?>
                 </span>
-                <span style="background:#fff;color:var(--b-dark);padding:4px 12px;border-radius:20px;font-size:12px;font-weight:900">
+                <span style="background:var(--card-bg);color:var(--b-dark-text);padding:4px 12px;border-radius:20px;font-size:12px;font-weight:900">
                     Sıra #<?= (int) $s['sira'] ?> &middot; Burs %<?= (int) $s['burs_orani'] ?>
                 </span>
                 <?php if (!empty($activeTerm['name'])): ?>
@@ -270,10 +270,10 @@ $selRel     = $val('guardian_relationship') ?: 'anne';
                 </div>
 
                 <div class="burs-card">
-                    <div class="burs-card-head" style="background:#F8FAFC">
+                    <div class="burs-card-head" style="background:var(--surface-2)">
                         <h3 style="font-size:13px">&#128274; Otomatik Hesap Bilgileri</h3>
                     </div>
-                    <div class="burs-card-body" style="font-size:12.5px;color:#475569;line-height:1.55">
+                    <div class="burs-card-body" style="font-size:12.5px;color:var(--t-blue-fg);line-height:1.55">
                         <p style="margin:0 0 8px">Aktarım onaylandığında tek işlem (transaction) içinde:</p>
                         <ul style="margin:0;padding-left:16px">
                             <li>Benzersiz kullanıcı adı ve <strong>geçici şifre</strong> (<code>ilk girişte şifre değişimi zorunlu</code>) oluşturulur.</li>

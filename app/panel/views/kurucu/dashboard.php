@@ -119,7 +119,7 @@ $fmtShort = static function (float $v): string {
     transition: all .15s ease;
 }
 .ortak-pill.active {
-    background: #fff;
+    background: var(--card-bg);
     color: var(--primary, #2563eb);
     box-shadow: 0 1px 3px rgba(0, 0, 0, .08);
 }
@@ -315,7 +315,7 @@ $fmtShort = static function (float $v): string {
                         $yVal  = $yMax * $ratio;
                     ?>
                         <line x1="<?= $padL ?>" y1="<?= $yPos ?>" x2="<?= $svgW - $padR ?>" y2="<?= $yPos ?>"
-                              stroke="#e2e8f0" stroke-width="1" <?= $g > 0 ? 'stroke-dasharray="4 4"' : '' ?> />
+                              style="stroke:var(--border)" stroke-width="1" <?= $g > 0 ? 'stroke-dasharray="4 4"' : '' ?> />
                         <text x="<?= $padL - 8 ?>" y="<?= $yPos + 4 ?>" text-anchor="end"
                               fill="#64748b" font-size="11" font-family="system-ui, -apple-system, sans-serif">
                             <?= htmlspecialchars($fmtShort($yVal)) ?>
@@ -367,7 +367,7 @@ $fmtShort = static function (float $v): string {
 
                         <!-- X Ekseni Ay Etiketi -->
                         <text x="<?= round($cx, 2) ?>" y="<?= $svgH - 14 ?>" text-anchor="middle"
-                              fill="#475569" font-size="11.5" font-weight="600" font-family="system-ui, -apple-system, sans-serif">
+                              style="fill:var(--text-secondary)" font-size="11.5" font-weight="600" font-family="system-ui, -apple-system, sans-serif">
                             <?= htmlspecialchars($m['ay_label']) ?>
                         </text>
                     <?php endforeach; ?>

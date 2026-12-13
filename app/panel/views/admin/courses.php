@@ -74,13 +74,13 @@
                         <form method="POST" action="<?= $base ?>/panel/admin/ders/<?= $c['id'] ?>/sil"
                               onsubmit="return confirm('\"<?= htmlspecialchars($c['name']) ?>\" dersini silmek istiyor musunuz?')">
                             <?= CSRF::field() ?>
-                            <button type="submit" class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border:1px solid #fecaca" title="Sil">
+                            <button type="submit" class="btn btn-sm" style="background:var(--t-red-bg);color:#dc2626;border:1px solid var(--t-red-bd)" title="Sil">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
                             </button>
                         </form>
                         <?php else: ?>
                             <span title="Aktif programlarda kullanılıyor">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" style="stroke:var(--text-muted)" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
                             </span>
                         <?php endif; ?>
                     </td>

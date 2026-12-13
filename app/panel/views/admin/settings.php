@@ -35,7 +35,7 @@ include APP_ROOT . '/app/panel/views/super_admin/_nav.php';
 .ss-switch{display:flex;align-items:flex-start;gap:.75rem;cursor:pointer}
 .ss-switch input{position:absolute;opacity:0;width:1px;height:1px}
 .ss-switch .ss-knob{flex:0 0 auto;width:42px;height:24px;border-radius:999px;background:var(--border);position:relative;transition:background .15s;margin-top:1px}
-.ss-switch .ss-knob::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}
+.ss-switch .ss-knob::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--card-bg);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}
 .ss-switch input:checked + .ss-knob{background:var(--success)}
 .ss-switch input:checked + .ss-knob::after{transform:translateX(18px)}
 .ss-switch input:focus-visible + .ss-knob{outline:2px solid var(--border-focus);outline-offset:2px}

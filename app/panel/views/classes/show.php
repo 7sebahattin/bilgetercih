@@ -83,7 +83,7 @@
                                 <form method="POST" action="<?= $base ?>/panel/sinif/<?= $class['id'] ?>/ogrenci/<?= $s['id'] ?>/cikar"
                                       onsubmit="return confirm('<?= htmlspecialchars($s['first_name'] . ' ' . $s['last_name']) ?> adlı öğrenciyi şubeden çıkarmak istiyor musunuz?')">
                                     <?= CSRF::field() ?>
-                                    <button type="submit" class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border:1px solid #fecaca" title="Şubeden Çıkar">
+                                    <button type="submit" class="btn btn-sm" style="background:var(--t-red-bg);color:#dc2626;border:1px solid var(--t-red-bd)" title="Şubeden Çıkar">
                                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                                     </button>
                                 </form>
@@ -147,7 +147,7 @@
                             <form method="POST" action="<?= $base ?>/panel/sinif/<?= $class['id'] ?>/program/<?= $row['id'] ?>/sil"
                                   onsubmit="return confirm('Bu dersi programdan kaldırmak istiyor musunuz?')">
                                 <?= CSRF::field() ?>
-                                <button type="submit" class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border:1px solid #fecaca" title="Sil">
+                                <button type="submit" class="btn btn-sm" style="background:var(--t-red-bg);color:#dc2626;border:1px solid var(--t-red-bd)" title="Sil">
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
                                 </button>
                             </form>

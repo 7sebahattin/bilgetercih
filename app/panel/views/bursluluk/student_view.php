@@ -12,7 +12,7 @@ $canConvert = !empty($can_convert);
     <!-- Profil Banner -->
     <div class="burs-profile-banner">
         <div style="display:flex;align-items:center;gap:18px;flex:1;min-width:240px">
-            <div style="background:#fff;padding:6px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0">
+            <div style="background:var(--card-bg);padding:6px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0">
                 <img src="<?= htmlspecialchars($logoUrl) ?>" alt="Bilge Tercih" style="width:66px;height:auto;display:block">
             </div>
             <div style="flex:1;min-width:0">
@@ -26,7 +26,7 @@ $canConvert = !empty($can_convert);
                     <span style="background:rgba(255,255,255,.15);padding:4px 12px;border-radius:20px;font-size:12px;font-weight:700">
                         <?= htmlspecialchars($s['sinif']) ?>
                     </span>
-                    <span style="background:#fff;color:var(--b-dark);padding:4px 12px;border-radius:20px;font-size:13px;font-weight:900">
+                    <span style="background:var(--card-bg);color:var(--b-dark-text);padding:4px 12px;border-radius:20px;font-size:13px;font-weight:900">
                         Sıralama #<?= (int) $s['sira'] ?>
                     </span>
                     <?php if (!empty($s['telefon'])): ?>
@@ -70,15 +70,15 @@ $canConvert = !empty($can_convert);
                 </div>
                 <div class="burs-card-body" id="burs-exam-body">
                     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:16px">
-                        <div class="burs-stat-box" style="background:var(--b-light);color:var(--b-dark)">
+                        <div class="burs-stat-box" style="background:var(--b-light);color:var(--b-dark-text)">
                             <div class="n"><?= (int) ($s['toplam_dogru'] ?? 0) ?></div>
                             <div class="l">DOĞRU</div>
                         </div>
-                        <div class="burs-stat-box" style="background:#FFEBEE;color:var(--b-red)">
+                        <div class="burs-stat-box" style="background:var(--t-red-bg);color:var(--b-red)">
                             <div class="n"><?= (int) ($s['toplam_yanlis'] ?? 0) ?></div>
                             <div class="l">YANLIŞ</div>
                         </div>
-                        <div class="burs-stat-box" style="background:#E8F5E9;color:var(--b-green)">
+                        <div class="burs-stat-box" style="background:var(--t-green-bg);color:var(--b-green)">
                             <div class="n"><?= number_format((float) ($s['toplam_net'] ?? 0), 2) ?></div>
                             <div class="l">NET</div>
                         </div>
@@ -113,7 +113,7 @@ $canConvert = !empty($can_convert);
 
             <!-- Burs & Ücret & Not Düzenleme -->
             <?php if ($canMod): ?>
-            <div class="burs-card no-print" style="background:#F8FAFC">
+            <div class="burs-card no-print" style="background:var(--surface-2)">
                 <div class="burs-card-head">
                     <div>
                         <h3>Burs &amp; Ücret &amp; Not Düzenlemesi</h3>
@@ -157,7 +157,7 @@ $canConvert = !empty($can_convert);
                         </div>
 
                         <div class="burs-fg" style="margin-bottom:16px">
-                            <label style="color:var(--b-dark)">&#9997; Görüşme Notu</label>
+                            <label style="color:var(--b-dark-text)">&#9997; Görüşme Notu</label>
                             <textarea name="new_note" rows="2" placeholder="Örn: Veli görüşmeye tekrar gelecek..."></textarea>
                         </div>
 
@@ -201,7 +201,7 @@ $canConvert = !empty($can_convert);
                     <div class="burs-calc-row highlight blue"><span>KIŞ İndirimli</span> <strong id="lbl_uk"><?= $money($s['ucret_kis']) ?></strong></div>
                     <div class="burs-calc-row" style="margin-top:8px"><span>YAZ Ücreti</span> <strong id="lbl_yaz">+<?= $money($s['yaz_ucreti']) ?></strong></div>
                     <div class="burs-calc-row"><span>YAYIN Ücreti</span> <strong id="lbl_yayin">+<?= $money($s['yayin_ucreti']) ?></strong></div>
-                    <hr style="margin:10px 0;border:0;border-top:1px solid #e2e8f0">
+                    <hr style="margin:10px 0;border:0;border-top:1px solid var(--border)">
                     <div class="burs-calc-row highlight orange"><span>KIŞ + YAYIN</span> <strong id="lbl_uyh"><?= $money($s['ucret_yaz_haric']) ?></strong></div>
                     <div class="burs-calc-row highlight green">
                         <span>GENEL TOPLAM</span>
@@ -213,12 +213,12 @@ $canConvert = !empty($can_convert);
                         </div>
                     </div>
                     <?php if (!empty($s['teklif'])): ?>
-                        <div style="margin-top:10px;background:#FFF3E0;padding:10px 12px;border-radius:9px;font-size:12px;font-weight:600;color:var(--b-orange)">
+                        <div style="margin-top:10px;background:var(--t-amber-bg);padding:10px 12px;border-radius:9px;font-size:12px;font-weight:600;color:var(--b-orange)">
                             &#128204; Teklif: <?= htmlspecialchars((string) $s['teklif']) ?>
                         </div>
                     <?php endif; ?>
                     <?php if (!empty($s['detay'])): ?>
-                        <div style="margin-top:8px;background:#F1F5F9;padding:10px 12px;border-radius:9px;font-size:12px;color:#334155">
+                        <div style="margin-top:8px;background:var(--surface-3);padding:10px 12px;border-radius:9px;font-size:12px;color:var(--t-blue-fg)">
                             <?= nl2br(htmlspecialchars((string) $s['detay'])) ?>
                         </div>
                     <?php endif; ?>
@@ -227,7 +227,7 @@ $canConvert = !empty($can_convert);
 
             <!-- Görüşme Notları -->
             <div class="burs-card">
-                <div class="burs-card-head" style="background:#FFF8E1;padding:11px 16px">
+                <div class="burs-card-head" style="background:var(--t-amber-bg);padding:11px 16px">
                     <h3 style="color:#F57F17;font-size:14px">&#128172; Görüşme Notları</h3>
                 </div>
                 <?php if (empty($notlarListesi)): ?>
@@ -249,26 +249,26 @@ $canConvert = !empty($can_convert);
 
             <!-- İşlem Geçmişi -->
             <div class="burs-card">
-                <div class="burs-card-head" style="background:#F1F8E9;padding:11px 16px">
-                    <h3 style="color:#33691E;font-size:14px">&#9889; İşlem Geçmişi</h3>
+                <div class="burs-card-head" style="background:var(--t-green-bg);padding:11px 16px">
+                    <h3 style="color:var(--t-green-fg);font-size:14px">&#9889; İşlem Geçmişi</h3>
                 </div>
                 <?php if (empty($islemLoglari)): ?>
                     <div style="padding:15px;text-align:center;color:#94a3b8;font-size:12px">Henüz işlem yok.</div>
                 <?php else: ?>
                     <div class="burs-history-list">
                         <?php foreach ($islemLoglari as $int): ?>
-                            <div class="burs-history-item" style="border-left:3px solid #33691E;background:#FAFAFA">
+                            <div class="burs-history-item" style="border-left:3px solid #33691E;background:var(--surface-2)">
                                 <div class="burs-h-meta">
                                     <span><?= date('d.m H:i', strtotime($int['created_at'])) ?></span>
                                     <span style="font-size:10px;opacity:.75"><?= htmlspecialchars((string) $int['teacher_name']) ?></span>
                                 </div>
-                                <div class="burs-h-note" style="font-size:11.5px;color:#475569">
+                                <div class="burs-h-note" style="font-size:11.5px;color:var(--t-blue-fg)">
                                     <?php
                                     $noteTxt = (string) $int['note'];
                                     if (str_contains($noteTxt, 'KAYDEDİLDİ') || str_contains($noteTxt, 'KESİN KAYDA AKTARILDI')) {
-                                        echo '<strong style="color:#1B5E20">' . htmlspecialchars($noteTxt) . '</strong>';
+                                        echo '<strong style="color:var(--t-green-fg)">' . htmlspecialchars($noteTxt) . '</strong>';
                                     } elseif (str_contains($noteTxt, 'İPTAL EDİLDİ')) {
-                                        echo '<strong style="color:#C62828">' . htmlspecialchars($noteTxt) . '</strong>';
+                                        echo '<strong style="color:var(--t-red-fg)">' . htmlspecialchars($noteTxt) . '</strong>';
                                     } else {
                                         echo htmlspecialchars($noteTxt);
                                     }
@@ -287,8 +287,8 @@ $canConvert = !empty($can_convert);
 <!-- Kayıt Modalı -->
 <div id="bursRegModal" class="burs-modal-overlay" onclick="if(event.target===this)bursCloseRegisterModal()">
     <div class="burs-modal-box">
-        <h3 style="margin:0 0 10px;color:#1B5E20;font-size:19px;display:flex;align-items:center;gap:10px">
-            <span style="background:#E8F5E9;padding:6px 10px;border-radius:10px">&#9989;</span> Öğrenci Kaydı
+        <h3 style="margin:0 0 10px;color:var(--t-green-fg);font-size:19px;display:flex;align-items:center;gap:10px">
+            <span style="background:var(--t-green-bg);padding:6px 10px;border-radius:10px">&#9989;</span> Öğrenci Kaydı
         </h3>
         <p style="font-size:12px;color:#64748b;margin-bottom:18px">Öğrencinin kesin kayıt bilgilerini girerek sisteme işleyin.</p>
 
@@ -300,7 +300,7 @@ $canConvert = !empty($can_convert);
                 <label>Anlaşılan Toplam Ücret (TL)</label>
                 <input type="text" name="kayit_ucreti" required onkeyup="bursFormatMoney(this)"
                        value="<?= number_format((float) $s['ucret_hepsi'], 0, '', '.') ?>"
-                       style="font-size:19px;font-weight:900;color:#1B5E20;text-align:center">
+                       style="font-size:19px;font-weight:900;color:var(--t-green-fg);text-align:center">
             </div>
 
             <div class="burs-fg" style="margin-bottom:14px">
@@ -377,6 +377,7 @@ function bursPrintExamResult() {
     var sira  = <?= json_encode((string) $s['sira'], JSON_UNESCAPED_UNICODE) ?>;
     var logo  = "<img src='<?= htmlspecialchars($logoUrl, ENT_QUOTES, 'UTF-8') ?>' style='height:80px;filter:grayscale(100%);'>";
 
+    // tema-sabit-basla: yazdırma penceresi temayı yüklemez, renkler sabit kalır
     var win = window.open('', '', 'width=900,height=800');
     win.document.write('<html><head><title>' + name + ' - Sonuç</title><style>');
     win.document.write('body{font-family:"Segoe UI",Arial,sans-serif;padding:40px;color:#000;filter:grayscale(100%);}');
@@ -394,6 +395,7 @@ function bursPrintExamResult() {
     win.document.write(content);
     win.document.write('<div style="margin-top:36px;text-align:center;font-size:12px;color:#777;">Bu belge Bilge Tercih sistemi tarafından ' + new Date().toLocaleDateString('tr-TR') + ' tarihinde oluşturulmuştur.</div>');
     win.document.write('</body></html>');
+    // tema-sabit-bitir
     win.document.close();
     win.focus();
     setTimeout(function () { win.print(); }, 450);

@@ -46,7 +46,7 @@ $repBase    = $base . '/panel/bursluluk/raporlar';
                         <input type="hidden" name="tname" value="<?= htmlspecialchars($tname) ?>">
                     <?php endif; ?>
                     <select name="sinif" onchange="this.form.submit()"
-                            style="padding:7px 12px;border-radius:8px;border:1.5px solid var(--b-border);font-size:13px;font-weight:700;color:var(--b-dark);background:#fff;cursor:pointer">
+                            style="padding:7px 12px;border-radius:8px;border:1.5px solid var(--b-border);font-size:13px;font-weight:700;color:var(--b-dark-text);background:var(--card-bg);cursor:pointer">
                         <option value="">-- Tüm Sınıflar --</option>
                         <?php foreach ($sinifler as $sf): ?>
                             <option value="<?= htmlspecialchars($sf) ?>" <?= $selectedSinif === $sf ? 'selected' : '' ?>>
@@ -106,7 +106,7 @@ $repBase    = $base . '/panel/bursluluk/raporlar';
                         <tr>
                             <td data-label="Öğrenci Adı"><strong><?= htmlspecialchars($st['ad_soyad']) ?></strong></td>
                             <td data-label="Sınıf"><span class="burs-badge b-blue"><?= htmlspecialchars($st['sinif']) ?></span></td>
-                            <td data-label="Net"><strong style="color:var(--b-dark)"><?= $st['toplam_net'] ?></strong></td>
+                            <td data-label="Net"><strong style="color:var(--b-dark-text)"><?= $st['toplam_net'] ?></strong></td>
                             <td data-label="Burs">
                                 <?php if ((float) $st['burs_orani'] > 0): ?>
                                     <span class="burs-badge b-green">%<?= (int) $st['burs_orani'] ?></span>

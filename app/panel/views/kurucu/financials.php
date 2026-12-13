@@ -92,7 +92,7 @@ $fmtTl = static fn(float $v, int $dec = 0): string => '₺' . number_format($v, 
     transition: all .15s ease;
 }
 .ortak-pill.active {
-    background: #fff;
+    background: var(--card-bg);
     color: var(--primary, #2563eb);
     box-shadow: 0 1px 3px rgba(0, 0, 0, .08);
 }

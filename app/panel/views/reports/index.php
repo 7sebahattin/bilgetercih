@@ -81,7 +81,7 @@ $reportPager  = static function () use ($report_page, $report_pages, $report_tot
 </div>
 
 <!-- TAB NAVİGASYON -->
-<div style="display:flex;gap:0;border-bottom:2px solid #e2e8f0;margin-bottom:1.5rem;overflow-x:auto">
+<div style="display:flex;gap:0;border-bottom:2px solid var(--border);margin-bottom:1.5rem;overflow-x:auto">
     <?php foreach ($tabs as $key => $t): ?>
     <a href="?tab=<?= $key ?>"
        style="display:flex;align-items:center;gap:6px;padding:.625rem 1.125rem;
@@ -538,7 +538,7 @@ $reportPager  = static function () use ($report_page, $report_pages, $report_tot
                 <td class="text-center text-sm" style="color:var(--success,#16a34a)"><?= $r['katildi'] ?></td>
                 <td class="text-center fw-700" style="color:var(--danger,#dc2626)"><?= $r['devamsiz'] ?></td>
                 <td class="text-center text-sm" style="color:#d97706"><?= $r['gec_geldi'] ?></td>
-                <td class="text-center text-sm" style="color:#7c3aed"><?= $r['mazeret'] ?></td>
+                <td class="text-center text-sm" style="color:var(--t-purple-fg)"><?= $r['mazeret'] ?></td>
                 <td class="text-center">
                     <span class="badge <?= $pct >= 30 ? 'badge-red' : ($pct >= 20 ? 'badge-amber' : 'badge-green') ?> no-dot">
                         %<?= $pct ?>

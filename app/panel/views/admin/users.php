@@ -114,7 +114,7 @@
                     <?php if ($u['role_name'] !== 'admin'): ?>
                     <!-- YETKİ VER butonu — admin rolü hariç tüm kullanıcılara -->
                     <button class="btn btn-xs"
-                            style="background:#fef9c3;color:#854d0e;border:1px solid #fde047;font-weight:700"
+                            style="background:var(--t-amber-bg);color:var(--t-amber-fg);border:1px solid var(--t-amber-bd);font-weight:700"
                             onclick="openPermModal(<?= $u['id'] ?>,'<?= htmlspecialchars(addslashes($u['first_name'].' '.$u['last_name'])) ?>','<?= htmlspecialchars(addslashes($u['role_label'] ?? '')) ?>')">
                         🔑 Yetki Ver
                     </button>
@@ -125,7 +125,7 @@
                           onsubmit="return confirm(<?= htmlspecialchars(json_encode(($u['first_name'] . ' ' . $u['last_name']) . ' kullanıcısının gözüyle giriş yapmak istediğinize emin misiniz?', JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)">
                         <?= CSRF::field() ?>
                         <button type="submit" class="btn btn-xs"
-                                style="background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;font-weight:600"
+                                style="background:var(--t-blue-bg);color:var(--t-blue-fg);border:1px solid var(--t-blue-bd);font-weight:600"
                                 title="Bu kullanıcının gözüyle paneli görüntüle">
                             👁️ Gözüyle Gör
                         </button>
@@ -135,7 +135,7 @@
                     <?php if ($u['status'] !== 'active'): ?>
                     <form method="post" action="<?= $base ?>/panel/super-admin/kullanici/<?= $u['id'] ?>/aktif" style="display:inline">
                         <?= CSRF::field() ?>
-                        <button type="submit" class="btn btn-xs" style="background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0">Aktifleştir</button>
+                        <button type="submit" class="btn btn-xs" style="background:var(--t-green-bg);color:#15803d;border:1px solid var(--t-green-bd)">Aktifleştir</button>
                     </form>
                     <?php endif; ?>
 
@@ -144,7 +144,7 @@
                           onsubmit="return confirm('Bu kullanıcıyı pasifize etmek istediğinize emin misiniz? Açık oturumları da kapanır.')">
                         <input type="hidden" name="_csrf_token" value="<?= CSRF::token() ?>">
                         <input type="hidden" name="_method"     value="DELETE">
-                        <button type="submit" class="btn btn-xs" style="background:#fef2f2;color:#dc2626;border:1px solid #fecaca">Pasifize Et</button>
+                        <button type="submit" class="btn btn-xs" style="background:var(--t-red-bg);color:#dc2626;border:1px solid var(--t-red-bd)">Pasifize Et</button>
                     </form>
                     <?php endif; ?>
                     </div>
@@ -225,15 +225,15 @@
         <div style="display:flex;gap:1rem;flex-wrap:wrap;margin-bottom:1rem;padding:.625rem .875rem;
                     background:var(--bg-secondary,#f8fafc);border-radius:8px;font-size:.78rem">
             <span style="display:flex;align-items:center;gap:.35rem">
-                <span style="display:inline-block;width:14px;height:14px;background:#e0f2fe;border:1.5px solid #7dd3fc;border-radius:3px"></span>
+                <span style="display:inline-block;width:14px;height:14px;background:var(--t-blue-bg);border:1.5px solid var(--t-cyan-bd);border-radius:3px"></span>
                 Rolden geliyor
             </span>
             <span style="display:flex;align-items:center;gap:.35rem">
-                <span style="display:inline-block;width:14px;height:14px;background:#dcfce7;border:1.5px solid #86efac;border-radius:3px"></span>
+                <span style="display:inline-block;width:14px;height:14px;background:var(--t-green-bg);border:1.5px solid var(--t-green-bd);border-radius:3px"></span>
                 Ekstra verildi (Grant)
             </span>
             <span style="display:flex;align-items:center;gap:.35rem">
-                <span style="display:inline-block;width:14px;height:14px;background:#fee2e2;border:1.5px solid #fca5a5;border-radius:3px"></span>
+                <span style="display:inline-block;width:14px;height:14px;background:var(--t-red-bg);border:1.5px solid #fca5a5;border-radius:3px"></span>
                 Engellendi (Deny)
             </span>
         </div>
@@ -295,17 +295,17 @@
     user-select: none;
 }
 .perm-item:hover { background: rgba(0,0,0,.04); }
-.perm-item.state-role    { background: #e0f2fe; }
-.perm-item.state-grant   { background: #dcfce7; }
-.perm-item.state-deny    { background: #fee2e2; }
+.perm-item.state-role    { background: var(--t-blue-bg); }
+.perm-item.state-grant   { background: var(--t-green-bg); }
+.perm-item.state-deny    { background: var(--t-red-bg); }
 .perm-item input[type=checkbox] { width: 15px; height: 15px; cursor: pointer; accent-color: #2563eb; flex-shrink: 0; }
 .perm-badge {
     font-size: .65rem; font-weight: 700; padding: 1px 5px;
     border-radius: 999px; margin-left: auto; white-space: nowrap;
 }
-.perm-badge.rol    { background: #bae6fd; color: #075985; }
-.perm-badge.grant  { background: #86efac; color: #14532d; }
-.perm-badge.deny   { background: #fca5a5; color: #7f1d1d; }
+.perm-badge.rol    { background: var(--t-blue-bg); color: var(--t-blue-fg); }
+.perm-badge.grant  { background: var(--t-green-bd); color: var(--t-green-fg); }
+.perm-badge.deny   { background: var(--t-red-bd); color: var(--t-red-fg); }
 </style>
 
 <script>

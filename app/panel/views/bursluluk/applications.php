@@ -25,10 +25,10 @@ if ($deadlineRaw !== '') {
 }
 
 $statusLabels = [
-    'yeni'         => ['Yeni Başvuru', '#b45309', '#fef3c7'],
-    'onaylandi'    => ['Onaylandı', '#15803d', '#dcfce7'],
-    'sinava_girdi' => ['Sınava Girdi', '#1d4ed8', '#dbeafe'],
-    'iptal'        => ['İptal', '#b91c1c', '#fee2e2'],
+    'yeni'         => ['Yeni Başvuru', 'var(--t-amber-fg)', 'var(--t-amber-bg)'],
+    'onaylandi'    => ['Onaylandı', 'var(--t-green-fg)', 'var(--t-green-bg)'],
+    'sinava_girdi' => ['Sınava Girdi', 'var(--t-blue-fg)', 'var(--t-blue-bg)'],
+    'iptal'        => ['İptal', 'var(--t-red-fg)', 'var(--t-red-bg)'],
 ];
 
 $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
@@ -57,7 +57,7 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                         <span style="background:#dc2626;color:#fff;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:800">&#128274; BAŞVURU KAPALI</span>
                     <?php endif; ?>
                     <?php if ($deadlineRaw !== '' && strtotime(str_replace('T', ' ', $deadlineRaw)) !== false): ?>
-                        <span style="background:rgba(244,196,48,.22);border:1px solid rgba(244,196,48,.55);color:#F4C430;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:800">
+                        <span style="background:rgba(244,196,48,.22);border:1px solid var(--t-amber-bd);color:#F4C430;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:800">
                             &#9203; Son Tarih: <?= date('d.m.Y H:i', strtotime(str_replace('T', ' ', $deadlineRaw))) ?>
                         </span>
                     <?php endif; ?>
@@ -84,8 +84,8 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
     <?php if (!$tableReady): ?>
         <div class="burs-card" style="border-left:5px solid #dc2626">
             <div class="burs-card-body">
-                <h3 style="margin:0 0 8px;color:#991b1b">&#9888; Veritabanı Tablosu Henüz Oluşturulmamış</h3>
-                <p style="margin:0 0 14px;color:#475569">
+                <h3 style="margin:0 0 8px;color:var(--t-red-fg)">&#9888; Veritabanı Tablosu Henüz Oluşturulmamış</h3>
+                <p style="margin:0 0 14px;color:var(--t-blue-fg)">
                     Yeni dönem online bursluluk başvurularının kaydedilebilmesi için Süper Admin Migrasyon Merkezi'nden
                     <strong>Kart 7: Online Bursluluk Başvuru Sistemi (bursluluk_applications)</strong> migrasyonunu tek tıkla çalıştırmanız gerekiyor.
                 </p>
@@ -123,8 +123,8 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                         <input type="text" name="bursluluk_exam_date" id="btbExamDateText"
                                value="<?= htmlspecialchars((string) ($settings['date'] ?? '')) ?>">
                     </div>
-                    <div style="background:#f8fafc;border:1.5px solid #cbd5e1;border-radius:12px;padding:14px;margin-bottom:14px">
-                        <div style="font-size:12px;font-weight:800;color:#1A2B4C;margin-bottom:10px;text-transform:uppercase;letter-spacing:.5px">
+                    <div style="background:var(--surface-2);border:1.5px solid var(--border);border-radius:12px;padding:14px;margin-bottom:14px">
+                        <div style="font-size:12px;font-weight:800;color:var(--brand-navy-text);margin-bottom:10px;text-transform:uppercase;letter-spacing:.5px">
                             &#128197; Sınav Gün Tarihleri (Hangi Cumartesi / Hangi Pazar?)
                         </div>
                         <div class="burs-form-grid" style="align-items:end">
@@ -164,7 +164,7 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                                 <input type="checkbox" name="bursluluk_applications_open" value="1" <?= (($settings['open'] ?? '1') === '1') ? 'checked' : '' ?> style="width:18px;height:18px">
                                 Online bursluluk başvuruları ve seans değişikliği AÇIK olsun
                             </label>
-                            <label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;color:#6d28d9">
+                            <label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;color:var(--t-purple-fg)">
                                 <input type="checkbox" name="bursluluk_rooms_published" value="1" <?= (($settings['rooms_published'] ?? '0') === '1') ? 'checked' : '' ?> style="width:18px;height:18px">
                                 &#128226; Sınav salon ve sıra bilgileri halka açık sayfada DUYURULSUN
                             </label>
@@ -178,19 +178,19 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
 
         <!-- İstatistik Kartları -->
         <div class="stats-grid-4 no-print" style="margin-bottom:18px">
-            <div class="burs-stat-box" style="background:#eff6ff;color:#1e40af">
+            <div class="burs-stat-box" style="background:var(--t-blue-bg);color:var(--t-blue-fg)">
                 <div class="n"><?= (int) $stats['aktif'] ?></div>
                 <div class="l">AKTİF BAŞVURU</div>
             </div>
-            <div class="burs-stat-box" style="background:#fef3c7;color:#92400e">
+            <div class="burs-stat-box" style="background:var(--t-amber-bg);color:var(--t-amber-fg)">
                 <div class="n"><?= (int) $stats['today'] ?></div>
                 <div class="l">BUGÜN GELEN</div>
             </div>
-            <div class="burs-stat-box" style="background:#dcfce7;color:#166534">
+            <div class="burs-stat-box" style="background:var(--t-green-bg);color:var(--t-green-fg)">
                 <div class="n"><?= (int) $stats['sinava_girdi'] ?></div>
                 <div class="l">SINAVA GİREN</div>
             </div>
-            <div class="burs-stat-box" style="background:#f1f5f9;color:#334155">
+            <div class="burs-stat-box" style="background:var(--surface-3);color:var(--t-blue-fg)">
                 <div class="n"><?= count($activeSessions) ?></div>
                 <div class="l">AÇIK SEANS SAYISI</div>
             </div>
@@ -205,7 +205,7 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                     <?php foreach ($sinifList as $snf): ?>
                         <?php $cCnt = (int) ($classCounts[$snf] ?? 0); ?>
                         <a href="<?= $base ?>/panel/bursluluk/basvurular?sinif=<?= urlencode($snf) ?>"
-                           style="background:<?= $filters['sinif'] === $snf ? '#1A2B4C' : '#f1f5f9' ?>;color:<?= $filters['sinif'] === $snf ? '#fff' : '#334155' ?>;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;text-decoration:none">
+                           style="background:<?= $filters['sinif'] === $snf ? 'var(--brand-navy)' : 'var(--surface-3)' ?>;color:<?= $filters['sinif'] === $snf ? 'var(--on-accent)' : 'var(--text-secondary)' ?>;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;text-decoration:none">
                             <?= htmlspecialchars($snf) ?>: <?= $cCnt ?>
                         </a>
                     <?php endforeach; ?>
@@ -216,7 +216,7 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                     <?php foreach ($sessionCounts as $snName => $snCnt): ?>
                         <?php $isSel = ($filters['seans'] === $snName); ?>
                         <a href="<?= $base ?>/panel/bursluluk/basvurular?seans=<?= urlencode($snName) ?>"
-                           style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:12px;text-decoration:none;border:2px solid <?= $isSel ? '#8B1538' : '#e2e8f0' ?>;background:<?= $isSel ? '#fff1f5' : '#f8fafc' ?>;color:#0f172a">
+                           style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:12px;text-decoration:none;border:2px solid <?= $isSel ? 'var(--brand-burgundy)' : 'var(--border)' ?>;background:<?= $isSel ? 'var(--t-red-bg)' : 'var(--surface-2)' ?>;color:var(--t-blue-fg)">
                             <?php
                             // "1. Gün — Cumartesi 14:00 (2. Seans)" → 2 satır: gün/tarih  |  saat (seans)
                             $snLine1 = (string) $snName;
@@ -229,10 +229,10 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                             <span style="font-size:12.5px;font-weight:700;line-height:1.35">
                                 <span style="display:block"><?= htmlspecialchars($snLine1) ?></span>
                                 <?php if ($snLine2 !== ''): ?>
-                                <span style="display:block;color:#475569"><?= htmlspecialchars($snLine2) ?></span>
+                                <span style="display:block;color:var(--t-blue-fg)"><?= htmlspecialchars($snLine2) ?></span>
                                 <?php endif; ?>
                             </span>
-                            <span style="background:<?= $isSel ? '#8B1538' : '#1A2B4C' ?>;color:#fff;padding:4px 10px;border-radius:999px;font-size:13px;font-weight:900;flex-shrink:0">
+                            <span style="background:<?= $isSel ? 'var(--brand-burgundy)' : 'var(--brand-navy)' ?>;color:#fff;padding:4px 10px;border-radius:999px;font-size:13px;font-weight:900;flex-shrink:0">
                                 <?= (int) $snCnt ?>
                             </span>
                         </a>
@@ -291,7 +291,7 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                 <h3>
                     Yeni Dönem Başvuru Listesi (<?= count($apps) ?> kayıt)
                     <?php if ($filters['seans'] !== ''): ?>
-                        — <span style="color:#8B1538"><?= htmlspecialchars($filters['seans']) ?></span>
+                        — <span style="color:var(--brand-burgundy-text)"><?= htmlspecialchars($filters['seans']) ?></span>
                     <?php endif; ?>
                 </h3>
             </div>
@@ -322,7 +322,7 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                             <?php foreach ($apps as $a): ?>
                                 <?php
                                     $aid       = (int) $a['id'];
-                                    [$stLbl, $stCol, $stBg] = $statusLabels[$a['status']] ?? ['Yeni Başvuru', '#334155', '#f1f5f9'];
+                                    [$stLbl, $stCol, $stBg] = $statusLabels[$a['status']] ?? ['Yeni Başvuru', 'var(--text-secondary)', 'var(--surface-3)'];
                                     $vDigits   = Phone::telHref((string) ($a['veli_telefon'] ?? ''));
                                     $vWa       = (string) (Phone::intl((string) ($a['veli_telefon'] ?? '')) ?? '');
                                     $oDigits   = Phone::telHref((string) ($a['ogrenci_telefon'] ?? ''));
@@ -334,37 +334,37 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                                 ?>
                                 <tr>
                                     <td data-label="Başvuru No">
-                                        <div style="font-weight:800;color:#1A2B4C;font-size:13px"><?= htmlspecialchars((string) $a['application_no']) ?></div>
+                                        <div style="font-weight:800;color:var(--brand-navy-text);font-size:13px"><?= htmlspecialchars((string) $a['application_no']) ?></div>
                                         <div style="font-size:11px;color:#64748b"><?= !empty($a['created_at']) ? date('d.m.Y H:i', strtotime((string) $a['created_at'])) : '—' ?></div>
                                     </td>
                                     <td data-label="Öğrenci">
-                                        <div style="font-weight:800;color:#0f172a"><?= htmlspecialchars((string) $a['ad_soyad']) ?></div>
-                                        <div style="font-size:12px;color:#475569;margin-top:2px">
-                                            <span style="background:#e2e8f0;color:#1e293b;padding:2px 7px;border-radius:6px;font-weight:700;font-size:11px"><?= htmlspecialchars((string) $a['sinif']) ?></span>
+                                        <div style="font-weight:800;color:var(--t-blue-fg)"><?= htmlspecialchars((string) $a['ad_soyad']) ?></div>
+                                        <div style="font-size:12px;color:var(--t-blue-fg);margin-top:2px">
+                                            <span style="background:var(--t-blue-bg);color:var(--t-blue-fg);padding:2px 7px;border-radius:6px;font-weight:700;font-size:11px"><?= htmlspecialchars((string) $a['sinif']) ?></span>
                                             <?php if (!empty($a['is_internal'])): ?>
-                                                <span style="background:#ede9fe;color:#5b21b6;padding:2px 7px;border-radius:6px;font-weight:800;font-size:11px">&#127891; Kurum<?= !empty($a['sube']) ? ' · ' . htmlspecialchars((string) $a['sube']) : '' ?></span>
+                                                <span style="background:var(--t-blue-bg);color:var(--t-purple-fg);padding:2px 7px;border-radius:6px;font-weight:800;font-size:11px">&#127891; Kurum<?= !empty($a['sube']) ? ' · ' . htmlspecialchars((string) $a['sube']) : '' ?></span>
                                             <?php endif; ?>
                                             &bull; <?= htmlspecialchars((string) $a['okul_adi']) ?>
                                         </div>
                                         <div style="font-size:11.5px;color:#64748b;margin-top:2px">
                                             TC: <strong><?= htmlspecialchars((string) $a['tc_no']) ?></strong>
                                             <?php if (!empty($a['ogrenci_telefon'])): ?>
-                                                &bull; Öğr Tel: <a href="tel:<?= htmlspecialchars($oDigits) ?>" style="color:#334155;text-decoration:none"><?= htmlspecialchars(Phone::display((string) $a['ogrenci_telefon'])) ?></a>
+                                                &bull; Öğr Tel: <a href="tel:<?= htmlspecialchars($oDigits) ?>" style="color:var(--t-blue-fg);text-decoration:none"><?= htmlspecialchars(Phone::display((string) $a['ogrenci_telefon'])) ?></a>
                                             <?php endif; ?>
                                         </div>
                                         <?php if (!empty($a['notlar'])): ?>
-                                            <div style="font-size:11.5px;color:#92400e;margin-top:3px">&#128221; <?= htmlspecialchars((string) $a['notlar']) ?></div>
+                                            <div style="font-size:11.5px;color:var(--t-amber-fg);margin-top:3px">&#128221; <?= htmlspecialchars((string) $a['notlar']) ?></div>
                                         <?php endif; ?>
                                     </td>
                                     <td data-label="Veli & İletişim">
                                         <div style="font-weight:700"><?= htmlspecialchars((string) $a['veli_ad_soyad']) ?></div>
                                         <div style="font-size:12.5px;margin-top:2px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                                            <a href="tel:<?= htmlspecialchars($vDigits) ?>" style="color:#1d4ed8;font-weight:700;text-decoration:none">
+                                            <a href="tel:<?= htmlspecialchars($vDigits) ?>" style="color:var(--t-blue-fg);font-weight:700;text-decoration:none">
                                                 &#128222; <?= htmlspecialchars(Phone::display((string) $a['veli_telefon'])) ?>
                                             </a>
                                             <?php if ($vWa !== ''): ?>
                                                 <a href="https://wa.me/<?= htmlspecialchars($vWa) ?>" target="_blank" rel="noopener" class="no-print"
-                                                   style="background:#dcfce7;color:#15803d;padding:2px 6px;border-radius:6px;font-size:11px;font-weight:700;text-decoration:none">WA</a>
+                                                   style="background:var(--t-green-bg);color:#15803d;padding:2px 6px;border-radius:6px;font-size:11px;font-weight:700;text-decoration:none">WA</a>
                                             <?php endif; ?>
                                         </div>
                                     </td>
@@ -373,7 +373,7 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                                             <form method="POST" action="<?= $base ?>/panel/bursluluk/basvuru/<?= $aid ?>/seans" style="margin:0" class="no-print">
                                                 <?= CSRF::field() ?>
                                                 <select name="seans" onchange="this.form.submit()"
-                                                        style="padding:5px 8px;border-radius:8px;border:1px solid #cbd5e1;font-size:12px;font-weight:700;color:#8B1538;max-width:220px">
+                                                        style="padding:5px 8px;border-radius:8px;border:1px solid var(--border);font-size:12px;font-weight:700;color:var(--brand-burgundy-text);max-width:220px">
                                                     <?php if ($curSeans === ''): ?>
                                                         <option value="" selected disabled>Seans atanmadı</option>
                                                     <?php endif; ?>
@@ -386,7 +386,7 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                                             </form>
                                             <span class="only-print" style="display:none"><?= htmlspecialchars($curSeans) ?></span>
                                         <?php else: ?>
-                                            <span style="font-size:12px;font-weight:700;color:#8B1538">
+                                            <span style="font-size:12px;font-weight:700;color:var(--brand-burgundy-text)">
                                                 <?= htmlspecialchars($curSeans ?: '—') ?>
                                             </span>
                                         <?php endif; ?>
@@ -394,10 +394,10 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                                     <?php if ($roomsReady): ?>
                                     <td data-label="Salon / Sıra">
                                         <?php if (!empty($a['room_name'])): ?>
-                                            <div style="font-size:12px;font-weight:800;color:#1A2B4C">
+                                            <div style="font-size:12px;font-weight:800;color:var(--brand-navy-text)">
                                                 <?= htmlspecialchars((string) $a['room_floor']) ?> &bull; <?= htmlspecialchars((string) $a['room_name']) ?>
                                             </div>
-                                            <div style="font-size:11.5px;font-weight:700;color:#8B1538">
+                                            <div style="font-size:11.5px;font-weight:700;color:var(--brand-burgundy-text)">
                                                 Sıra #<?= (int) ($a['seat_no'] ?? 0) ?>
                                             </div>
                                         <?php else: ?>
@@ -410,7 +410,7 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                                             <form method="POST" action="<?= $base ?>/panel/bursluluk/basvuru/<?= $aid ?>/durum" style="margin:0" class="no-print">
                                                 <?= CSRF::field() ?>
                                                 <select name="status" onchange="this.form.submit()"
-                                                        style="padding:5px 8px;border-radius:8px;border:1px solid #cbd5e1;font-size:12px;font-weight:700;background:<?= $stBg ?>;color:<?= $stCol ?>">
+                                                        style="padding:5px 8px;border-radius:8px;border:1px solid var(--border);font-size:12px;font-weight:700;background:<?= $stBg ?>;color:<?= $stCol ?>">
                                                     <?php foreach ($statusLabels as $sKey => [$sLbl]): ?>
                                                         <option value="<?= $sKey ?>" <?= ($a['status'] === $sKey) ? 'selected' : '' ?>><?= htmlspecialchars($sLbl) ?></option>
                                                     <?php endforeach; ?>
