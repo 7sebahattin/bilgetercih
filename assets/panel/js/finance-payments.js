@@ -217,6 +217,7 @@
   const debtBox = q('[data-share-debt]');
   const showDebt = (r) => !!(debtBox && debtBox.checked && r && r.total_debt !== null && r.total_debt !== undefined);
 
+  // tema-sabit-basla: makbuz resmi kâğıt gibi her zaman açık zeminli çizilir
   function draw(r) {
     const W = 720;
     const pad = 44;
@@ -316,6 +317,7 @@
     ctx.fillText('Teşekkür ederiz.', pad, H - 34);
     return canvas;
   }
+  // tema-sabit-bitir
 
   const message = (r) => {
     const name = r.student;

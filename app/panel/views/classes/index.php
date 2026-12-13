@@ -28,7 +28,7 @@
         </div>
     </div>
 <?php else: ?>
-<div class="stats-grid" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">
+<div class="stats-grid" style="grid-template-columns:repeat(auto-fill,minmax(min(100%, 260px),1fr))">
     <?php foreach ($classes as $c):
         $pct   = $c['capacity'] > 0 ? round($c['enrolled'] / $c['capacity'] * 100) : 0;
         $color = $pct >= 90 ? 'red' : ($pct >= 70 ? 'amber' : 'green');

@@ -56,6 +56,7 @@ try {
 } catch (Exception $e) {}
 
 // Avatar arka plan rengi (role'e göre)
+// tema-sabit-basla: üstünde beyaz baş harf, iki temada aynı
 $avatarColors = [
     'admin'     => '#dc3545',
     'yonetici'  => '#fd7e14',
@@ -67,6 +68,7 @@ $avatarColors = [
     'veli'      => '#0891b2',
 ];
 $avatarColor = $avatarColors[$role] ?? '#2563eb';
+// tema-sabit-bitir
 
 // Subdirectory desteği — tüm URL'ler bu prefix ile başlar
 $base = defined('APP_BASE') ? APP_BASE : '';
@@ -360,7 +362,7 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
             </div>
             <form method="POST" action="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/panel/impersonate/cikis" style="margin:0;flex-shrink:0">
                 <?= CSRF::field() ?>
-                <button type="submit" style="background:#fff;color:#b91c1c;border:none;border-radius:6px;padding:.35rem .75rem;font-size:.75rem;font-weight:700;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.18)">
+                <button type="submit" style="background:var(--card-bg);color:var(--t-red-fg);border:none;border-radius:6px;padding:.35rem .75rem;font-size:.75rem;font-weight:700;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.18)">
                     Süper Admin'e Geri Dön
                 </button>
             </form>

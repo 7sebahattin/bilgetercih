@@ -10,7 +10,7 @@ $initials  = strtoupper(mb_substr($profile['first_name'] ?? '?', 0, 1) . mb_subs
 <div class="card mb-4">
     <div class="card-body" style="display:flex;align-items:center;gap:1.5rem;flex-wrap:wrap">
         <div style="position:relative;width:96px;height:96px;flex-shrink:0">
-            <div id="profileAvatarWrap" style="width:96px;height:96px;border-radius:50%;overflow:hidden;background:#e0e7ff;display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:700;color:#4338ca;cursor:pointer;border:3px solid #e5e7eb" title="Fotoğrafı değiştir" onclick="document.getElementById('profilePhotoInput').click()">
+            <div id="profileAvatarWrap" style="width:96px;height:96px;border-radius:50%;overflow:hidden;background:var(--t-blue-bg);display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:700;color:var(--t-blue-fg);cursor:pointer;border:3px solid var(--border)" title="Fotoğrafı değiştir" onclick="document.getElementById('profilePhotoInput').click()">
                 <?php if ($photoPath): ?>
                     <img id="profileAvatarImg" src="<?= $base . '/' . htmlspecialchars($photoPath) ?>?v=<?= time() ?>" alt="Profil" style="width:100%;height:100%;object-fit:cover">
                 <?php else: ?>
@@ -27,7 +27,7 @@ $initials  = strtoupper(mb_substr($profile['first_name'] ?? '?', 0, 1) . mb_subs
             <div style="display:flex;gap:.5rem;flex-wrap:wrap">
                 <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('profilePhotoInput').click()">Fotoğraf Yükle</button>
                 <?php if ($photoPath): ?>
-                <button type="button" class="btn btn-sm" id="profilePhotoDelBtn" style="background:#fee2e2;color:#dc2626;border:1px solid #fca5a5">Kaldır</button>
+                <button type="button" class="btn btn-sm" id="profilePhotoDelBtn" style="background:var(--t-red-bg);color:#dc2626;border:1px solid #fca5a5">Kaldır</button>
                 <?php endif; ?>
             </div>
             <div style="font-size:.75rem;color:#9ca3af;margin-top:.5rem">JPG, PNG veya WebP — maks. 2 MB</div>
@@ -247,7 +247,7 @@ $pinIsSet = $pinReady && !empty($profile['pin_hash']);
                         btn.type = 'button';
                         btn.id   = 'profilePhotoDelBtn';
                         btn.className = 'btn btn-sm';
-                        btn.style = 'background:#fee2e2;color:#dc2626;border:1px solid #fca5a5';
+                        btn.style = 'background:var(--t-red-bg);color:#dc2626;border:1px solid #fca5a5';
                         btn.textContent = 'Kaldır';
                         uploadBtn.after(btn);
                         attachDel(btn);

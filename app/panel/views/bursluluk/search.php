@@ -49,7 +49,7 @@
                         <td data-label="Sıra"><strong>#<?= (int) $st['sira'] ?></strong></td>
                         <td data-label="Ad Soyad"><strong><?= htmlspecialchars($st['ad_soyad']) ?></strong></td>
                         <td data-label="Sınıf"><span class="burs-badge b-blue"><?= htmlspecialchars($st['sinif']) ?></span></td>
-                        <td data-label="Net"><strong style="color:var(--b-dark)"><?= $st['toplam_net'] ?></strong></td>
+                        <td data-label="Net"><strong style="color:var(--b-dark-text)"><?= $st['toplam_net'] ?></strong></td>
                         <td data-label="Burs">
                             <?php if ((float) $st['burs_orani'] > 0): ?>
                                 <span class="burs-badge b-green">%<?= (int) $st['burs_orani'] ?></span>

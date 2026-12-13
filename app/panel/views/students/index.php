@@ -33,8 +33,8 @@
     <div class="modal-body" style="display:flex;flex-direction:column;gap:1rem">
 
         <!-- Adım 1: Örnek dosya -->
-        <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:.875rem 1rem">
-            <div style="font-weight:600;margin-bottom:.375rem;color:#1d4ed8">1. Örnek dosyayı indirin</div>
+        <div style="background:var(--t-blue-bg);border:1px solid var(--t-blue-bd);border-radius:8px;padding:.875rem 1rem">
+            <div style="font-weight:600;margin-bottom:.375rem;color:var(--t-blue-fg)">1. Örnek dosyayı indirin</div>
             <p class="text-sm text-muted" style="margin:0 0 .625rem">
                 Excel şablonunu indirip doldurun. <strong>*</strong> ile işaretli sütunlar zorunludur.
                 Kullanıcı adı: TC No · Şifre: Telefon son 4 hanesi · İlk girişte şifre değiştirme zorunlu.
@@ -50,10 +50,10 @@
             <div style="font-weight:600;margin-bottom:.625rem">2. Doldurulmuş dosyayı yükleyin</div>
             <label id="xlsxDropZone"
                    style="display:flex;flex-direction:column;align-items:center;justify-content:center;
-                          border:2px dashed #d1d5db;border-radius:8px;padding:1.5rem;cursor:pointer;
-                          background:#f9fafb;transition:border-color .15s,background .15s"
-                   ondragover="event.preventDefault();this.style.borderColor='#2563eb';this.style.background='#eff6ff'"
-                   ondragleave="this.style.borderColor='#d1d5db';this.style.background='#f9fafb'"
+                          border:2px dashed var(--border);border-radius:8px;padding:1.5rem;cursor:pointer;
+                          background:var(--surface-2);transition:border-color .15s,background .15s"
+                   ondragover="event.preventDefault();this.style.borderColor='#2563eb';this.style.background='var(--t-blue-bg)'"
+                   ondragleave="this.style.borderColor='var(--surface-3)';this.style.background='var(--surface-2)'"
                    ondrop="handleXlsxDrop(event)">
                 <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" stroke-width="1.5" style="margin-bottom:.5rem"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
                 <span id="xlsxFileName" class="text-sm text-muted">Dosyayı buraya sürükleyin veya seçmek için tıklayın</span>
@@ -65,7 +65,7 @@
 
         <!-- İlerleme çubuğu -->
         <div id="xlsxProgress" style="display:none">
-            <div style="height:6px;background:#e5e7eb;border-radius:3px;overflow:hidden">
+            <div style="height:6px;background:var(--surface-3);border-radius:3px;overflow:hidden">
                 <div id="xlsxProgressBar" style="height:100%;background:#2563eb;width:0;transition:width .3s"></div>
             </div>
             <div id="xlsxProgressText" class="text-xs text-muted" style="margin-top:.25rem;text-align:center">Yükleniyor...</div>
@@ -115,8 +115,8 @@
     <div class="modal-body" style="display:flex;flex-direction:column;gap:1rem">
 
         <!-- Adım 1 -->
-        <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:.875rem 1rem">
-            <div style="font-weight:600;margin-bottom:.375rem;color:#1d4ed8">1. Mevcut listeyi indirin</div>
+        <div style="background:var(--t-blue-bg);border:1px solid var(--t-blue-bd);border-radius:8px;padding:.875rem 1rem">
+            <div style="font-weight:600;margin-bottom:.375rem;color:var(--t-blue-fg)">1. Mevcut listeyi indirin</div>
             <p class="text-sm text-muted" style="margin:0 0 .625rem">
                 Tüm öğrenci verilerini Excel olarak indirin. <strong>ID sütununu silmeyin</strong> — güncelleme bu sütuna göre eşleştirilir.
             </p>
@@ -127,7 +127,7 @@
         </div>
 
         <!-- Adım 2 -->
-        <div style="background:#fefce8;border:1px solid #fde68a;border-radius:8px;padding:.875rem 1rem;font-size:.85rem;color:#92400e">
+        <div style="background:var(--t-amber-bg);border:1px solid var(--t-amber-bd);border-radius:8px;padding:.875rem 1rem;font-size:.85rem;color:var(--t-amber-fg)">
             <strong>2. Düzenleyin:</strong> Adı, soyadı, telefonu, e-postayı, durumu vb. değiştirebilirsiniz.
             Boş bıraktığınız hücreler mevcut değerini korur. <strong>ID sütununu ve sütun başlıklarını silmeyin.</strong>
         </div>
@@ -137,10 +137,10 @@
             <div style="font-weight:600;margin-bottom:.625rem">3. Güncellenmiş dosyayı yükleyin</div>
             <label id="xlsxUpdateDropZone"
                    style="display:flex;flex-direction:column;align-items:center;justify-content:center;
-                          border:2px dashed #d1d5db;border-radius:8px;padding:1.5rem;cursor:pointer;
-                          background:#f9fafb;transition:border-color .15s,background .15s"
-                   ondragover="event.preventDefault();this.style.borderColor='#2563eb';this.style.background='#eff6ff'"
-                   ondragleave="this.style.borderColor='#d1d5db';this.style.background='#f9fafb'"
+                          border:2px dashed var(--border);border-radius:8px;padding:1.5rem;cursor:pointer;
+                          background:var(--surface-2);transition:border-color .15s,background .15s"
+                   ondragover="event.preventDefault();this.style.borderColor='#2563eb';this.style.background='var(--t-blue-bg)'"
+                   ondragleave="this.style.borderColor='var(--surface-3)';this.style.background='var(--surface-2)'"
                    ondrop="handleUpdateDrop(event)">
                 <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" stroke-width="1.5" style="margin-bottom:.5rem"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                 <span id="xlsxUpdateFileName" class="text-sm text-muted">Dosyayı buraya sürükleyin veya seçmek için tıklayın</span>
@@ -152,7 +152,7 @@
 
         <!-- İlerleme -->
         <div id="xlsxUpdateProgress" style="display:none">
-            <div style="height:6px;background:#e5e7eb;border-radius:3px;overflow:hidden">
+            <div style="height:6px;background:var(--surface-3);border-radius:3px;overflow:hidden">
                 <div id="xlsxUpdateProgressBar" style="height:100%;background:#2563eb;width:0;transition:width .3s"></div>
             </div>
             <div id="xlsxUpdateProgressText" class="text-xs text-muted" style="margin-top:.25rem;text-align:center">Güncelleniyor...</div>
@@ -201,8 +201,8 @@
     window.handleXlsxDrop = function(e) {
         e.preventDefault();
         const zone = document.getElementById('xlsxDropZone');
-        zone.style.borderColor = '#d1d5db';
-        zone.style.background  = '#f9fafb';
+        zone.style.borderColor = 'var(--surface-3)';
+        zone.style.background  = 'var(--surface-2)';
         const file = e.dataTransfer.files[0];
         if (!file) return;
         document.getElementById('xlsxFileInput').files; // can't set directly
@@ -251,10 +251,10 @@
 
                 const total = (data.successCount || 0) + (data.failCount || 0);
                 const sumHtml = data.failCount === 0
-                    ? `<div style="background:#dcfce7;border:1px solid #86efac;border-radius:8px;padding:.75rem 1rem;color:#166534">
+                    ? `<div style="background:var(--t-green-bg);border:1px solid var(--t-green-bd);border-radius:8px;padding:.75rem 1rem;color:var(--t-green-fg)">
                          ✅ <strong>${data.successCount}</strong> öğrenci başarıyla eklendi.
                        </div>`
-                    : `<div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:.75rem 1rem;color:#92400e">
+                    : `<div style="background:var(--t-amber-bg);border:1px solid var(--t-amber-bd);border-radius:8px;padding:.75rem 1rem;color:var(--t-amber-fg)">
                          ✅ <strong>${data.successCount}</strong> eklendi &nbsp;|&nbsp;
                          ❌ <strong>${data.failCount}</strong> hata
                        </div>`;
@@ -265,7 +265,7 @@
                 tbody.innerHTML = '';
                 (data.results || []).forEach(r => {
                     const isOk  = r.status === 'success';
-                    const color = isOk ? '#dcfce7' : '#fee2e2';
+                    const color = isOk ? 'var(--t-green-bg)' : 'var(--t-red-bg)';
                     const icon  = isOk ? '✅' : '❌';
                     const tr    = document.createElement('tr');
                     tr.style.background = color;
@@ -315,8 +315,8 @@
     window.handleUpdateDrop = function(e) {
         e.preventDefault();
         const zone = document.getElementById('xlsxUpdateDropZone');
-        zone.style.borderColor = '#d1d5db';
-        zone.style.background  = '#f9fafb';
+        zone.style.borderColor = 'var(--surface-3)';
+        zone.style.background  = 'var(--surface-2)';
         const file = e.dataTransfer.files[0];
         if (!file) return;
         updateFile = file;
@@ -357,16 +357,16 @@
 
                 if (!data.success) {
                     const el = document.getElementById('xlsxUpdateSummary');
-                    el.innerHTML = `<div style="background:#fee2e2;border:1px solid #fca5a5;border-radius:8px;padding:.75rem 1rem;color:#991b1b">❌ ${data.message}</div>`;
+                    el.innerHTML = `<div style="background:var(--t-red-bg);border:1px solid #fca5a5;border-radius:8px;padding:.75rem 1rem;color:var(--t-red-fg)">❌ ${data.message}</div>`;
                     el.style.display = 'block';
                     btn.disabled = false; btn.textContent = 'Güncelle';
                     return;
                 }
 
                 const sumEl = document.getElementById('xlsxUpdateSummary');
-                const color = data.failCount === 0 ? '#dcfce7' : '#fef3c7';
-                const bcolor = data.failCount === 0 ? '#86efac' : '#fcd34d';
-                const tcolor = data.failCount === 0 ? '#166534' : '#92400e';
+                const color = data.failCount === 0 ? 'var(--t-green-bg)' : 'var(--t-amber-bg)';
+                const bcolor = data.failCount === 0 ? 'var(--t-green-bd)' : 'var(--t-amber-bd)';
+                const tcolor = data.failCount === 0 ? 'var(--t-green-fg)' : 'var(--t-amber-fg)';
                 sumEl.innerHTML = `<div style="background:${color};border:1px solid ${bcolor};border-radius:8px;padding:.75rem 1rem;color:${tcolor}">
                     ✅ <strong>${data.successCount}</strong> güncellendi &nbsp;|&nbsp;
                     ❌ <strong>${data.failCount}</strong> hata &nbsp;|&nbsp;
@@ -379,7 +379,7 @@
                 (data.results || []).forEach(r => {
                     const isOk = r.status === 'success';
                     const tr = document.createElement('tr');
-                    tr.style.background = isOk ? '#dcfce7' : '#fee2e2';
+                    tr.style.background = isOk ? 'var(--t-green-bg)' : 'var(--t-red-bg)';
                     tr.innerHTML = `<td>${r.row}</td><td>${r.name}</td>
                         <td>${isOk ? '✅' : '❌'}</td><td style="font-size:.775rem">${r.msg}</td>`;
                     tbody.appendChild(tr);
@@ -392,7 +392,7 @@
             .catch(err => {
                 prog.style.display = 'none';
                 const el = document.getElementById('xlsxUpdateSummary');
-                el.innerHTML = `<div style="background:#fee2e2;border:1px solid #fca5a5;border-radius:8px;padding:.75rem 1rem;color:#991b1b">❌ Sunucu hatası: ${err.message}</div>`;
+                el.innerHTML = `<div style="background:var(--t-red-bg);border:1px solid #fca5a5;border-radius:8px;padding:.75rem 1rem;color:var(--t-red-fg)">❌ Sunucu hatası: ${err.message}</div>`;
                 el.style.display = 'block';
                 btn.disabled = false; btn.textContent = 'Güncelle';
             });
@@ -737,7 +737,7 @@
                                         <div class="form-error" data-err-for="phone"><?= htmlspecialchars((string) ($mErr['phone'] ?? '')) ?></div>
                                     </div>
                                     <div class="form-group" id="nsTcRenewWrap" style="grid-column:1/-1;display:none">
-                                        <div id="nsTcRenewBox" style="padding:.75rem;border:1px solid #bfdbfe;background:#eff6ff;border-radius:8px;font-size:.82rem">
+                                        <div id="nsTcRenewBox" style="padding:.75rem;border:1px solid var(--t-blue-bd);background:var(--t-blue-bg);border-radius:8px;font-size:.82rem">
                                             <div id="nsTcRenewMsg" style="margin-bottom:.5rem"></div>
                                             <div class="d-flex" style="gap:.5rem;flex-wrap:wrap;align-items:center">
                                                 <select name="class_id" form="nsTcRenewForm" class="form-control form-control-sm" style="max-width:190px">
@@ -956,7 +956,7 @@
 
 <!-- Veli Kart Şablonu -->
 <template id="nsGuardianCardTpl">
-    <div class="guardian-card" style="border:1px solid #d1d5db;border-radius:8px;padding:.75rem;margin-bottom:.625rem;background:#f9fafb">
+    <div class="guardian-card" style="border:1px solid var(--border);border-radius:8px;padding:.75rem;margin-bottom:.625rem;background:var(--surface-2)">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.55rem">
             <span class="guardian-label" style="font-weight:600;font-size:.8rem;color:var(--text-muted)">1. Veli</span>
             <div style="display:flex;gap:.35rem;align-items:center">

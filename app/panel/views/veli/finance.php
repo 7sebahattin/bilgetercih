@@ -88,11 +88,11 @@ require __DIR__ . '/_child_switcher.php';
                 <div style="font-size:1.25rem;font-weight:800;color:var(--primary)"><?= number_format($totalAmount, 0, ',', '.') ?> ₺</div>
                 <div class="text-xs text-muted">Toplam</div>
             </div>
-            <div style="text-align:center;padding:.75rem;background:#ecfdf5;border-radius:.5rem">
+            <div style="text-align:center;padding:.75rem;background:var(--t-green-bg);border-radius:.5rem">
                 <div style="font-size:1.25rem;font-weight:800;color:#10b981"><?= number_format($totalPaid, 0, ',', '.') ?> ₺</div>
                 <div class="text-xs text-muted">Ödendi</div>
             </div>
-            <div style="text-align:center;padding:.75rem;background:#fffbeb;border-radius:.5rem">
+            <div style="text-align:center;padding:.75rem;background:var(--t-amber-bg);border-radius:.5rem">
                 <div style="font-size:1.25rem;font-weight:800;color:#f59e0b"><?= number_format($totalPending, 0, ',', '.') ?> ₺</div>
                 <div class="text-xs text-muted">Bekleyen</div>
             </div>
@@ -137,15 +137,15 @@ require __DIR__ . '/_child_switcher.php';
                     ? (float) $ins['remaining_due']
                     : max(0.0, (float) $ins['amount'] - $instPaid);
                 $statusLabels = [
-                    'pending'   => ['Bekliyor',  '#f59e0b', '#fffbeb'],
-                    'partial'   => ['Kısmi',     '#2563eb', '#eff6ff'],
-                    'paid'      => ['Ödendi',    '#10b981', '#ecfdf5'],
-                    'overdue'   => ['Gecikmiş',  '#ef4444', '#fef2f2'],
-                    'cancelled' => ['İptal',     '#6b7280', '#f3f4f6'],
+                    'pending'   => ['Bekliyor',  '#f59e0b', 'var(--t-amber-bg)'],
+                    'partial'   => ['Kısmi',     '#2563eb', 'var(--t-blue-bg)'],
+                    'paid'      => ['Ödendi',    '#10b981', 'var(--t-green-bg)'],
+                    'overdue'   => ['Gecikmiş',  '#ef4444', 'var(--t-red-bg)'],
+                    'cancelled' => ['İptal',     '#6b7280', 'var(--surface-3)'],
                 ];
-                [$label, $color, $bg] = $statusLabels[$ins['status']] ?? ['—', '#6b7280', '#f9fafb'];
+                [$label, $color, $bg] = $statusLabels[$ins['status']] ?? ['—', '#6b7280', 'var(--surface-2)'];
             ?>
-            <tr style="<?= $isOverdue ? 'background:#fef2f2' : '' ?>">
+            <tr style="<?= $isOverdue ? 'background:var(--t-red-bg)' : '' ?>">
                 <td data-label="Hizmet" style="font-size:.875rem;max-width:220px">
                     <?= htmlspecialchars($ins['service_description'] ?? '—') ?>
                 </td>

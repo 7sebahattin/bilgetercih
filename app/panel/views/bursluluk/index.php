@@ -108,7 +108,7 @@
                         </td>
                         <td><strong><?= htmlspecialchars($g['ad_soyad']) ?></strong></td>
                         <td><span class="burs-badge b-blue"><?= htmlspecialchars($g['sinif']) ?></span></td>
-                        <td><strong style="color:var(--b-dark)"><?= $g['toplam_net'] ?></strong></td>
+                        <td><strong style="color:var(--b-dark-text)"><?= $g['toplam_net'] ?></strong></td>
                         <td>
                             <?php if ((float) $g['burs_orani'] > 0): ?>
                                 <span class="burs-badge b-green">%<?= (int) $g['burs_orani'] ?></span>

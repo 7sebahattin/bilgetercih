@@ -114,7 +114,7 @@
         width: 42px;
         height: 42px;
         border-radius: 10px;
-        background: #ffffff;
+        background: var(--card-bg);
         padding: 4px;
         flex-shrink: 0;
         object-fit: contain;
@@ -193,8 +193,8 @@
       .bt-pwa-ios-dialog {
         width: 100%;
         max-width: 400px;
-        background: #ffffff;
-        color: #0f172a;
+        background: var(--card-bg);
+        color: var(--t-blue-fg);
         border-radius: 18px;
         padding: 1.35rem 1.25rem;
         box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
@@ -210,14 +210,14 @@
         width: 44px;
         height: 44px;
         border-radius: 10px;
-        border: 1px solid #e2e8f0;
+        border: 1px solid var(--border);
         padding: 3px;
-        background: #ffffff;
+        background: var(--card-bg);
       }
       .bt-pwa-ios-title {
         font-size: 1rem;
         font-weight: 700;
-        color: #0f172a;
+        color: var(--t-blue-fg);
       }
       .bt-pwa-ios-sub {
         font-size: 0.8rem;
@@ -236,17 +236,17 @@
         gap: 0.7rem;
         padding: 0.75rem;
         border-radius: 12px;
-        background: #f8fafc;
-        border: 1px solid #e2e8f0;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
         font-size: 0.86rem;
-        color: #1e293b;
+        color: var(--t-blue-fg);
         line-height: 1.4;
       }
       .bt-pwa-ios-step-ico {
         width: 34px;
         height: 34px;
         border-radius: 9px;
-        background: #dbeafe;
+        background: var(--t-blue-bg);
         color: #2563eb;
         display: inline-flex;
         align-items: center;

@@ -46,7 +46,7 @@ $seansLines = static function (string $label): array {
             </div>
             <?php if ($ready): ?>
             <div style="display:flex;gap:10px;flex-wrap:wrap">
-                <?php foreach ([['Toplam', $stats['total'], '#fff'], ['Seansı Atanan', $stats['atanmis'], '#86efac'], ['Seans Bekleyen', $stats['atanmamis'], '#fde68a']] as [$lbl, $val, $col]): ?>
+                <?php foreach ([['Toplam', $stats['total'], '#fff'], ['Seansı Atanan', $stats['atanmis'], '#86efac'], ['Seans Bekleyen', $stats['atanmamis'], '#fde68a']] /*sabit: koyu bant üstünde*/ as [$lbl, $val, $col]): ?>
                     <div style="background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);border-radius:12px;padding:8px 16px;text-align:center;min-width:92px">
                         <div style="font-size:22px;font-weight:900;color:<?= $col ?>"><?= (int) $val ?></div>
                         <div style="font-size:11px;font-weight:700;opacity:.9"><?= $h($lbl) ?></div>
@@ -83,10 +83,10 @@ $seansLines = static function (string $label): array {
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">
                 <?php foreach ($sessions as $sn): ?>
                     <?php [$l1, $l2] = $seansLines((string) $sn); $t = $sessionTotals[$sn] ?? ['total' => 0, 'kurum' => 0]; ?>
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:12px;border:2px solid #e2e8f0;background:#f8fafc">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:12px;border:2px solid var(--border);background:var(--surface-2)">
                         <span style="font-size:12.5px;font-weight:700;line-height:1.35">
                             <span style="display:block"><?= $h($l1) ?></span>
-                            <?php if ($l2 !== ''): ?><span style="display:block;color:#475569"><?= $h($l2) ?></span><?php endif; ?>
+                            <?php if ($l2 !== ''): ?><span style="display:block;color:var(--t-blue-fg)"><?= $h($l2) ?></span><?php endif; ?>
                         </span>
                         <span style="text-align:right;flex-shrink:0">
                             <span style="display:inline-block;background:#1A2B4C;color:#fff;padding:3px 10px;border-radius:999px;font-size:13px;font-weight:900"><?= (int) $t['total'] ?></span>
@@ -99,7 +99,7 @@ $seansLines = static function (string $label): array {
     </div>
     <?php endif; ?>
 
-    <div class="no-print" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:18px;margin-bottom:18px;align-items:start">
+    <div class="no-print" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 340px),1fr));gap:18px;margin-bottom:18px;align-items:start">
         <!-- Tek tek ekle -->
         <div class="burs-card">
             <div class="burs-card-head"><h3>&#10133; Öğrenci Ekle (Tek Tek)</h3></div>
@@ -133,7 +133,7 @@ $seansLines = static function (string $label): array {
             <div class="burs-card-head"><h3>&#128228; Excel ile Toplu Yükle</h3></div>
             <div class="burs-card-body">
                 <?php if ($canImport): ?>
-                <p style="font-size:13px;color:#475569;line-height:1.6;margin:0 0 12px">
+                <p style="font-size:13px;color:var(--t-blue-fg);line-height:1.6;margin:0 0 12px">
                     Sütunlar: <strong>Ad Soyad, TC Kimlik No, Sınıf, Şube, Okul, Öğrenci Telefon, Veli Ad Soyad, Veli Telefon</strong>.
                     Sınıf için <em>8, 9, 10, 11 Sayısal, 11 TM</em> yazabilirsiniz (12. sınıflar bursluluğa girmez). Aynı TC varsa kayıt <strong>güncellenir</strong>;
                     online başvurusu olan öğrenci kurum öğrencisi olarak işaretlenir (seansı korunur). Seans bu dosyadan atanmaz.
@@ -165,17 +165,17 @@ $seansLines = static function (string $label): array {
             <?php if (empty($sessions)): ?>
                 <div class="burs-alert burs-a-info" style="margin:0">Önce «Online Başvurular» sayfasındaki ayarlardan sınav gün/seanslarını tanımlayın.</div>
             <?php else: ?>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 300px),1fr));gap:18px">
                 <div>
-                    <div style="font-size:12px;font-weight:800;color:#475569;text-transform:uppercase;margin-bottom:6px">1) Kimlere?</div>
+                    <div style="font-size:12px;font-weight:800;color:var(--t-blue-fg);text-transform:uppercase;margin-bottom:6px">1) Kimlere?</div>
                     <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:8px"><input type="radio" name="scope" value="selected" checked> Tabloda işaretlediğim öğrenciler</label>
                     <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:8px"><input type="radio" name="scope" value="filter"> Şu şube / sınıftaki tüm öğrenciler:</label>
                     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-left:24px">
-                        <select name="f_sube" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px">
+                        <select name="f_sube" style="padding:6px 8px;border:1px solid var(--border);border-radius:8px">
                             <option value="">Tüm şubeler</option>
                             <?php foreach ($subeList as $sb): ?><option value="<?= $h($sb) ?>"><?= $h($sb) ?></option><?php endforeach; ?>
                         </select>
-                        <select name="f_sinif" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px">
+                        <select name="f_sinif" style="padding:6px 8px;border:1px solid var(--border);border-radius:8px">
                             <option value="">Tüm sınıflar</option>
                             <?php foreach ($sinifOptions as $k => $lbl): ?><option value="<?= $h($k) ?>"><?= $h($lbl) ?></option><?php endforeach; ?>
                         </select>
@@ -183,9 +183,9 @@ $seansLines = static function (string $label): array {
                     <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:12px"><input type="checkbox" name="only_empty" value="1" checked> Yalnızca seansı henüz atanmamış olanlara uygula</label>
                 </div>
                 <div>
-                    <div style="font-size:12px;font-weight:800;color:#475569;text-transform:uppercase;margin-bottom:6px">2) Nasıl?</div>
+                    <div style="font-size:12px;font-weight:800;color:var(--t-blue-fg);text-transform:uppercase;margin-bottom:6px">2) Nasıl?</div>
                     <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:6px"><input type="radio" name="mode" value="single" checked> Tek bir seans ata:</label>
-                    <select name="seans" style="margin:0 0 12px 24px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;max-width:92%">
+                    <select name="seans" style="margin:0 0 12px 24px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;max-width:92%">
                         <?php foreach ($sessions as $sn): ?><option value="<?= $h($sn) ?>"><?= $h($sn) ?></option><?php endforeach; ?>
                     </select>
                     <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:6px"><input type="radio" name="mode" value="random"> Rastgele &amp; dengeli dağıt (en boş seansa öncelik):</label>
@@ -198,7 +198,7 @@ $seansLines = static function (string $label): array {
                 </div>
             </div>
             <?php if ($roomsReady): ?>
-                <p style="font-size:12px;color:#92400e;margin:12px 0 0">Seansı değişen öğrencinin salon/sıra ataması sıfırlanır; salonları seans atamasından sonra yeniden dağıtın.</p>
+                <p style="font-size:12px;color:var(--t-amber-fg);margin:12px 0 0">Seansı değişen öğrencinin salon/sıra ataması sıfırlanır; salonları seans atamasından sonra yeniden dağıtın.</p>
             <?php endif; ?>
             <div style="margin-top:14px"><button type="submit" class="burs-btn burs-btn-orange">Seansı Uygula</button></div>
             <?php endif; ?>
@@ -297,9 +297,9 @@ $seansLines = static function (string $label): array {
                                 <td data-label="Veli Tel"><?= $h(Phone::display($r['veli_telefon'])) ?></td>
                                 <td data-label="Seans" data-print="<?= $h($cur !== '' ? $cur : 'Atanmadı') ?>">
                                     <?php if ($cur !== ''): ?>
-                                        <span style="font-size:12px;font-weight:700;color:#8B1538"><?= $h($cur) ?></span>
+                                        <span style="font-size:12px;font-weight:700;color:var(--brand-burgundy-text)"><?= $h($cur) ?></span>
                                     <?php else: ?>
-                                        <span style="font-size:11.5px;font-weight:700;background:#fef3c7;color:#b45309;padding:3px 9px;border-radius:999px">Atanmadı</span>
+                                        <span style="font-size:11.5px;font-weight:700;background:var(--t-amber-bg);color:#b45309;padding:3px 9px;border-radius:999px">Atanmadı</span>
                                     <?php endif; ?>
                                 </td>
                                 <td class="no-print" data-label="İşlem" style="white-space:nowrap">

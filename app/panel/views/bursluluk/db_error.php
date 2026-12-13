@@ -9,7 +9,7 @@
             <div class="burs-alert burs-a-err">
                 &#9888; <?= htmlspecialchars($error_msg ?? 'Veritabanı bağlantısı kurulamadı.') ?>
             </div>
-            <p style="font-size:13px;color:#475569;line-height:1.7">
+            <p style="font-size:13px;color:var(--t-blue-fg);line-height:1.7">
                 Bursluluk modülü mevcut <code>derspros_bilgetercih</code> veritabanına
                 <code>config/database.php</code> içindeki <code>DB_HOST / DB_USER / DB_PASS</code>
                 bilgileriyle bağlanır. Farklı bir kullanıcı veya şifre gerekiyorsa sunucuda

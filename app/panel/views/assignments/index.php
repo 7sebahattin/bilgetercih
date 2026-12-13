@@ -72,7 +72,7 @@
             foreach ($assignments as $a):
                 $isOverdue = !$isTeacher && date('Y-m-d') > $a['due_date'] && (!isset($a['my_status']) || !$a['my_status'] || $a['my_status'] === 'not_submitted');
             ?>
-            <tr style="<?= $isOverdue ? 'background:#fef2f2' : '' ?>">
+            <tr style="<?= $isOverdue ? 'background:var(--t-red-bg)' : '' ?>">
                 <td data-label="Başlık" style="font-weight:600">
                     <a href="<?= $base ?>/panel/odev/<?= $a['id'] ?>" style="color:inherit;text-decoration:none">
                         <?= htmlspecialchars($a['title']) ?>

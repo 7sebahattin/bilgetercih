@@ -58,18 +58,23 @@
   --head-violet:   #5b21b6;
   --head-green:    #166534;
 
-  /* Bazı sayfa stillerinin kullandığı yedek adlar */
-  --bg-secondary:  #0f182b;
-  --border-color:  #26334d;
-  --text-main:     #e6ebf3;
+  /* v45 tema sözlüğü (panel.css :root karşılıkları) */
+  --input-bg:      #0f182b;
+  --on-accent:     #ffffff;   /* renkli zemin üstündeki yazı iki temada da beyaz */
+  --brand-navy-text:     #93c5fd;
+  --brand-burgundy-text: #f19ab3;
+  --primary-faint: rgba(59,130,246,.16);
+  --row-hover:     rgba(255,255,255,.04);
+  /* --bg-secondary / --border-color / --text-main / --text / --surface
+     panel.css'te token'lara bağlıdır; burada ayrıca tanımlanmaz. */
 
   /* Renk tonları (rozet, uyarı, ikon kutusu) */
   --t-blue-bg:   rgba(59,130,246,.16);  --t-blue-fg:   #93c5fd;  --t-blue-bd:   rgba(59,130,246,.35);
   --t-green-bg:  rgba(34,197,94,.15);   --t-green-fg:  #86efac;  --t-green-bd:  rgba(34,197,94,.35);
   --t-amber-bg:  rgba(245,158,11,.15);  --t-amber-fg:  #fcd34d;  --t-amber-bd:  rgba(245,158,11,.35);
   --t-red-bg:    rgba(239,68,68,.15);   --t-red-fg:    #fca5a5;  --t-red-bd:    rgba(239,68,68,.35);
-  --t-purple-bg: rgba(139,92,246,.18);  --t-purple-fg: #c4b5fd;
-  --t-cyan-bg:   rgba(6,182,212,.15);   --t-cyan-fg:   #67e8f9;
+  --t-purple-bg: rgba(139,92,246,.18);  --t-purple-fg: #c4b5fd;  --t-purple-bd: rgba(139,92,246,.4);
+  --t-cyan-bg:   rgba(6,182,212,.15);   --t-cyan-fg:   #67e8f9;  --t-cyan-bd:   rgba(6,182,212,.35);
 }
 
 [data-theme="dark"] body { background: var(--content-bg); color: var(--text-primary); }
@@ -317,13 +322,13 @@
 [data-theme="dark"] [style*="#f4c430"][style*="color:#1a2b4c"],
 [data-theme="dark"] [style*="#F4C430"][style*="color:#1A2B4C"],
 [data-theme="dark"] [style*="#f4c430"][style*="color:#0f172a"],
-[data-theme="dark"] [style*="#fde68a"][style*="color:#92400e"] { color: #1A2B4C !important; }
+[data-theme="dark"] [style*="#fde68a"][style*="color:#92400e"] { color: #1A2B4C !important /*sabit*/; }
 
 /* Renkli koyu zeminlerin içindeki koyu yazılar zaten açık zeminde değil:
    koyu zemin + beyaz yazı kalıpları (color:#fff) olduğu gibi bırakılır. */
 
 /* Görseller ve logolar: beyaz zeminli logolar okunur kalsın */
-[data-theme="dark"] .sb-brand-logo { background: #ffffff; }
+[data-theme="dark"] .sb-brand-logo { background: #ffffff /*sabit*/; }
 
 } /* @media screen */
 
@@ -335,5 +340,5 @@
 /* v37: öğrenci formu ve işlem geçmişi — koyu tema */
 @media screen {
 [data-theme="dark"] .sf-actions-sticky { box-shadow: 0 -4px 16px rgba(0,0,0,.45); }
-[data-theme="dark"] .sh-chip.active { color: #0f172a; }
+[data-theme="dark"] .sh-chip.active { color: #0f172a /*sabit*/; }
 }

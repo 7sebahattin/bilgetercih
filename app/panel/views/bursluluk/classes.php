@@ -8,7 +8,7 @@
                 <h3>Sınıf Adı Değiştir</h3>
             </div>
             <div class="burs-card-body">
-                <p style="font-size:13px;color:#475569;margin-bottom:15px">
+                <p style="font-size:13px;color:var(--t-blue-fg);margin-bottom:15px">
                     Mevcut bir sınıf adını yenisiyle değiştirmek için aşağıdaki formu kullanın.
                     Bu işlem o sınıftaki tüm bursluluk öğrencilerini topluca günceller.
                 </p>

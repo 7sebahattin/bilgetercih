@@ -24,7 +24,7 @@ $tabs = [
 ?>
     <a href="<?= $base ?>/panel/website?tab=<?= $key ?>"
        style="padding:.55rem 1.75rem;font-weight:600;font-size:.875rem;text-decoration:none;border:2px solid #9f1239;<?= $borderR . $radius ?>
-              <?= $active ? 'background:#9f1239;color:#fff;' : 'background:#fff;color:#9f1239;' ?>">
+              <?= $active ? 'background:#9f1239;color:#fff;' : 'background:var(--card-bg);color:var(--t-red-fg);' ?>">
         <?= $label ?>
     </a>
 <?php endforeach; ?>
@@ -84,7 +84,7 @@ if ($activeTab === 'anasayfa'): ?>
                     <?php if ($row['image_path']): ?>
                         <img src="<?= $base . '/' . htmlspecialchars($row['image_path']) ?>" style="width:48px;height:48px;object-fit:cover;border-radius:8px">
                     <?php else: ?>
-                        <div style="width:48px;height:48px;background:#e5e7eb;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:.75rem;color:#9ca3af">Yok</div>
+                        <div style="width:48px;height:48px;background:var(--surface-3);border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:.75rem;color:#9ca3af">Yok</div>
                     <?php endif; ?>
                 </td>
                 <td style="font-weight:600"><?= htmlspecialchars($row['name']) ?></td>
@@ -93,7 +93,7 @@ if ($activeTab === 'anasayfa'): ?>
                 <td><span class="badge <?= $row['is_active'] ? 'badge-green' : 'badge-gray' ?> no-dot"><?= $row['is_active'] ? 'Yayında' : 'Gizli' ?></span></td>
                 <td style="text-align:right;white-space:nowrap">
                     <button class="btn btn-secondary btn-sm" onclick='openEdit(<?= json_encode($row) ?>)'>Düzenle</button>
-                    <button class="btn btn-sm" style="background:#fee2e2;color:#dc2626" onclick="delItem(<?= $row['id'] ?>,'anasayfa')">Sil</button>
+                    <button class="btn btn-sm" style="background:var(--t-red-bg);color:#dc2626" onclick="delItem(<?= $row['id'] ?>,'anasayfa')">Sil</button>
                 </td>
             </tr>
             <?php endforeach; ?>
@@ -105,7 +105,7 @@ if ($activeTab === 'anasayfa'): ?>
 
 <!-- Düzenle Modalı -->
 <div id="editModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;align-items:center;justify-content:center">
-    <div style="background:#fff;border-radius:12px;padding:1.5rem;width:min(520px,95vw);max-height:90vh;overflow-y:auto">
+    <div style="background:var(--card-bg);border-radius:12px;padding:1.5rem;width:min(520px,95vw);max-height:90vh;overflow-y:auto">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem">
             <h3 style="margin:0">Düzenle</h3>
             <button onclick="closeEdit()" style="border:none;background:none;font-size:1.5rem;cursor:pointer;color:#6b7280">&times;</button>
@@ -260,7 +260,7 @@ elseif ($activeTab === 'yks'): ?>
                 <td><span class="badge <?= $row['is_active'] ? 'badge-green' : 'badge-gray' ?> no-dot"><?= $row['is_active'] ? 'Yayında' : 'Gizli' ?></span></td>
                 <td style="text-align:right;white-space:nowrap">
                     <button class="btn btn-secondary btn-sm" onclick='openEdit(<?= json_encode($row) ?>)'>Düzenle</button>
-                    <button class="btn btn-sm" style="background:#fee2e2;color:#dc2626" onclick="delItem(<?= $row['id'] ?>,'yks')">Sil</button>
+                    <button class="btn btn-sm" style="background:var(--t-red-bg);color:#dc2626" onclick="delItem(<?= $row['id'] ?>,'yks')">Sil</button>
                 </td>
             </tr>
             <?php endforeach; ?>
@@ -271,7 +271,7 @@ elseif ($activeTab === 'yks'): ?>
 </div>
 
 <div id="editModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;align-items:center;justify-content:center">
-    <div style="background:#fff;border-radius:12px;padding:1.5rem;width:min(520px,95vw);max-height:90vh;overflow-y:auto">
+    <div style="background:var(--card-bg);border-radius:12px;padding:1.5rem;width:min(520px,95vw);max-height:90vh;overflow-y:auto">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem">
             <h3 style="margin:0">Düzenle</h3>
             <button onclick="closeEdit()" style="border:none;background:none;font-size:1.5rem;cursor:pointer;color:#6b7280">&times;</button>
@@ -406,11 +406,11 @@ elseif ($activeTab === 'yorumlar'): ?>
             <?php foreach ($items as $row): ?>
             <tr id="row-<?= $row['id'] ?>">
                 <td style="font-weight:600;white-space:nowrap"><?= htmlspecialchars($row['author']) ?></td>
-                <td style="color:#374151"><?= htmlspecialchars(mb_substr($row['content'],0,120)) ?><?= mb_strlen($row['content'])>120?'…':'' ?></td>
+                <td style="color:var(--t-blue-fg)"><?= htmlspecialchars(mb_substr($row['content'],0,120)) ?><?= mb_strlen($row['content'])>120?'…':'' ?></td>
                 <td><span class="badge <?= $row['is_active'] ? 'badge-green' : 'badge-gray' ?> no-dot"><?= $row['is_active'] ? 'Yayında' : 'Gizli' ?></span></td>
                 <td style="text-align:right;white-space:nowrap">
                     <button class="btn btn-secondary btn-sm" onclick='openEdit(<?= json_encode($row) ?>)'>Düzenle</button>
-                    <button class="btn btn-sm" style="background:#fee2e2;color:#dc2626" onclick="delItem(<?= $row['id'] ?>,'yorumlar')">Sil</button>
+                    <button class="btn btn-sm" style="background:var(--t-red-bg);color:#dc2626" onclick="delItem(<?= $row['id'] ?>,'yorumlar')">Sil</button>
                 </td>
             </tr>
             <?php endforeach; ?>
@@ -421,7 +421,7 @@ elseif ($activeTab === 'yorumlar'): ?>
 </div>
 
 <div id="editModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;align-items:center;justify-content:center">
-    <div style="background:#fff;border-radius:12px;padding:1.5rem;width:min(520px,95vw);max-height:90vh;overflow-y:auto">
+    <div style="background:var(--card-bg);border-radius:12px;padding:1.5rem;width:min(520px,95vw);max-height:90vh;overflow-y:auto">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem">
             <h3 style="margin:0">Yorum Düzenle</h3>
             <button onclick="closeEdit()" style="border:none;background:none;font-size:1.5rem;cursor:pointer;color:#6b7280">&times;</button>
@@ -542,20 +542,20 @@ elseif ($activeTab === 'galeri'): ?>
     <?php else: ?>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:1rem;padding:1rem">
         <?php foreach ($items as $row): ?>
-        <div id="row-<?= $row['id'] ?>" style="border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;background:#f9fafb">
+        <div id="row-<?= $row['id'] ?>" style="border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--surface-2)">
             <div style="position:relative">
                 <img src="<?= $base . '/' . htmlspecialchars($row['image_path']) ?>"
                      style="width:100%;height:160px;object-fit:cover;display:block"
                      alt="<?= htmlspecialchars($row['alt_text'] ?? '') ?>">
                 <div style="position:absolute;top:.4rem;right:.4rem;display:flex;gap:.25rem">
                     <button onclick='openEdit(<?= json_encode($row) ?>)'
-                            style="background:rgba(255,255,255,.9);border:none;border-radius:6px;padding:.3rem .6rem;cursor:pointer;font-size:.75rem;font-weight:600">✎</button>
+                            style="background:var(--card-bg);border:none;border-radius:6px;padding:.3rem .6rem;cursor:pointer;font-size:.75rem;font-weight:600">✎</button>
                     <button onclick="delItem(<?= $row['id'] ?>,'galeri')"
                             style="background:rgba(220,38,38,.85);color:#fff;border:none;border-radius:6px;padding:.3rem .6rem;cursor:pointer;font-size:.75rem;font-weight:600">✕</button>
                 </div>
             </div>
             <div style="padding:.6rem;font-size:.8rem">
-                <div style="color:#374151;font-weight:500"><?= htmlspecialchars($row['alt_text'] ?: '—') ?></div>
+                <div style="color:var(--t-blue-fg);font-weight:500"><?= htmlspecialchars($row['alt_text'] ?: '—') ?></div>
                 <div style="color:#9ca3af">Sıra: <?= $row['sort_order'] ?></div>
             </div>
         </div>
@@ -566,7 +566,7 @@ elseif ($activeTab === 'galeri'): ?>
 
 <!-- Düzenle Modalı (galeri — sadece alt metin + sıra + isteğe bağlı yeni resim) -->
 <div id="editModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;align-items:center;justify-content:center">
-    <div style="background:#fff;border-radius:12px;padding:1.5rem;width:min(460px,95vw)">
+    <div style="background:var(--card-bg);border-radius:12px;padding:1.5rem;width:min(460px,95vw)">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem">
             <h3 style="margin:0">Fotoğraf Düzenle</h3>
             <button onclick="closeEdit()" style="border:none;background:none;font-size:1.5rem;cursor:pointer;color:#6b7280">&times;</button>

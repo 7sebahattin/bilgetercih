@@ -92,7 +92,7 @@ $subTabs = [
 .veli-child-pill:hover {
     text-decoration: none;
     border-color: var(--primary, #2563eb);
-    background: #eff6ff;
+    background: var(--t-blue-bg);
 }
 .veli-child-pill.active {
     background: linear-gradient(135deg, #0f172a, #1d4ed8);
@@ -187,16 +187,16 @@ $subTabs = [
     color: var(--text-primary, #111827);
 }
 .veli-subtab.active {
-    background: #eff6ff;
+    background: var(--t-blue-bg);
     color: var(--primary, #2563eb);
-    border-color: #bfdbfe;
+    border-color: var(--t-blue-bd);
 }
 .veli-subtab-badge {
     font-size: .6875rem;
     font-weight: 700;
     padding: 0 .375rem;
     border-radius: 9999px;
-    background: #fef2f2;
+    background: var(--t-red-bg);
     color: #dc2626;
     line-height: 1.45;
 }
