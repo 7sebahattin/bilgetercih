@@ -73,10 +73,12 @@ $sourceText = [
             <?php endif; ?>
         </div>
     </div>
+    <?php if (!empty($canCreate)): ?>
     <a href="#toplu" class="btn btn-primary">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         Toplu öğretmen ekle
     </a>
+    <?php endif; ?>
 </div>
 
 <?php if (!$ready): ?>
@@ -120,7 +122,9 @@ $sourceText = [
                     <td data-label="Kullanıcı adı" class="text-sm"><?= $h(TeacherAccounts::displayPhone((string) $u['username'])) ?></td>
                     <td data-label="Branşlar" class="text-sm"><?= $h(implode(', ', $createdBranches[(int) $u['id']] ?? [])) ?></td>
                     <td class="td-actions" data-label="İşlem">
+                        <?php if (!empty($canSharePass)): ?>
                         <button type="button" class="btn btn-success btn-xs" data-share-user="<?= (int) $u['id'] ?>" data-share-name="<?= $h($name) ?>">Şifre paylaş</button>
+                        <?php endif; ?>
                     </td>
                 </tr>
             <?php endforeach; ?>
@@ -174,7 +178,7 @@ $sourceText = [
                     </td>
                     <td class="td-actions" data-label="İşlem">
                         <div class="d-flex align-center" style="gap:.3rem;flex-wrap:wrap">
-                            <?php if ($tid !== (int) Auth::id()):
+                            <?php if (!empty($canUpdate) && $tid !== (int) Auth::id()):
                                 $tPhone = TeacherAccounts::normalizePhone((string) ($t['phone'] ?? ''));
                                 $uPhone = TeacherAccounts::normalizePhone((string) $t['username']);
                                 $edit = [
@@ -189,7 +193,7 @@ $sourceText = [
                             ?>
                             <button type="button" class="btn btn-secondary btn-xs" data-teacher-edit="<?= $h(json_encode($edit, JSON_UNESCAPED_UNICODE)) ?>">Düzenle</button>
                             <?php endif; ?>
-                            <?php if ($tid !== (int) Auth::id() && ($t['status'] ?? 'active') === 'active'): ?>
+                            <?php if (!empty($canSharePass) && $tid !== (int) Auth::id() && ($t['status'] ?? 'active') === 'active'): ?>
                             <button type="button" class="btn btn-success btn-xs" data-share-user="<?= $tid ?>" data-share-name="<?= $h($name) ?>">Şifre paylaş</button>
                             <?php endif; ?>
                         </div>
@@ -202,6 +206,7 @@ $sourceText = [
     <?php endif; ?>
 </div>
 
+<?php if (!empty($canCreate)): ?>
 <!-- TOPLU EKLEME -->
 <div class="card mb-4" id="toplu">
     <div class="card-header">
@@ -289,6 +294,7 @@ $sourceText = [
         <?php endif; ?>
     </div>
 </div>
+<?php endif; ?>
 
 <!-- ÖĞRETMEN DÜZENLE (v32) -->
 <div id="teacherEditModal" class="modal-backdrop">

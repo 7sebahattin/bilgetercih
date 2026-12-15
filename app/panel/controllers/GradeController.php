@@ -10,6 +10,7 @@ class GradeController extends PanelController
     public function index(array $params = []): void
     {
         Auth::requireRole(['admin', 'ogrenci']);
+        Auth::requirePermission('reports_read');
         $db        = Database::getInstance()->getConnection();
         $studentId = Auth::id();
 

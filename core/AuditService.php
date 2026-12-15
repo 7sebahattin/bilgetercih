@@ -102,8 +102,22 @@ class AuditService
                 || str_contains($lowerKey, 'secret')
                 || str_ends_with($lowerKey, '_token');
 
+            $isTcKey = in_array($lowerKey, ['tc_no', 'tc', 'tc_kimlik'], true);
+
             if ($isSensitive) {
                 $masked[$key] = '[MASKED]';
+            } elseif ($isTcKey && (is_string($value) || is_int($value))) {
+                $rawTc = trim((string) $value);
+                if ($rawTc === '') {
+                    $masked[$key] = $value;
+                } elseif (function_exists('mask_tc')) {
+                    $masked[$key] = mask_tc($rawTc);
+                } else {
+                    $d = preg_replace('/\D+/', '', $rawTc);
+                    $masked[$key] = strlen($d) >= 6
+                        ? substr($d, 0, 3) . str_repeat('*', strlen($d) - 5) . substr($d, -2)
+                        : str_repeat('*', strlen($d));
+                }
             } elseif (is_array($value)) {
                 $masked[$key] = self::maskSensitive($value);
             } else {

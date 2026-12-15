@@ -5,6 +5,9 @@
  * $items     : aktif sekmenin verileri
  */
 $csrf = htmlspecialchars(CSRF::token());
+$canWebCreate = Auth::can('website_create');
+$canWebUpdate = Auth::can('website_update');
+$canWebDelete = Auth::can('website_delete');
 $tabs = [
     'anasayfa' => 'Anasayfa',
     'yks'      => 'YKS Hazırlık',
@@ -35,6 +38,7 @@ $tabs = [
        ═══════════════════════════════════════════════════════ */
 if ($activeTab === 'anasayfa'): ?>
 
+<?php if ($canWebCreate): ?>
 <!-- Ekle Formu -->
 <div class="card mb-4">
     <div class="card-header"><h3 class="card-title">Derece Öğrencisi Ekle</h3></div>
@@ -67,6 +71,7 @@ if ($activeTab === 'anasayfa'): ?>
         </form>
     </div>
 </div>
+<?php endif; ?>
 
 <!-- Liste -->
 <div class="card">
@@ -92,8 +97,12 @@ if ($activeTab === 'anasayfa'): ?>
                 <td><?= htmlspecialchars($row['university'] ?? '—') ?></td>
                 <td><span class="badge <?= $row['is_active'] ? 'badge-green' : 'badge-gray' ?> no-dot"><?= $row['is_active'] ? 'Yayında' : 'Gizli' ?></span></td>
                 <td style="text-align:right;white-space:nowrap">
+                    <?php if ($canWebUpdate): ?>
                     <button class="btn btn-secondary btn-sm" onclick='openEdit(<?= json_encode($row) ?>)'>Düzenle</button>
+                    <?php endif; ?>
+                    <?php if ($canWebDelete): ?>
                     <button class="btn btn-sm" style="background:var(--t-red-bg);color:#dc2626" onclick="delItem(<?= $row['id'] ?>,'anasayfa')">Sil</button>
+                    <?php endif; ?>
                 </td>
             </tr>
             <?php endforeach; ?>
@@ -165,7 +174,7 @@ function openEdit(row) {
 }
 function closeEdit() { document.getElementById('editModal').style.display = 'none'; }
 
-document.getElementById('addForm').addEventListener('submit', function(e){
+document.getElementById('addForm')?.addEventListener('submit', function(e){
     e.preventDefault();
     var msg = document.getElementById('addMsg');
     msg.textContent = 'Kaydediliyor…'; msg.style.color = '#6b7280';
@@ -207,6 +216,7 @@ document.addEventListener('keydown', function(e){ if(e.key==='Escape') closeEdit
        ═══════════════════════════════════════════════════════ */
 elseif ($activeTab === 'yks'): ?>
 
+<?php if ($canWebCreate): ?>
 <div class="card mb-4">
     <div class="card-header"><h3 class="card-title">İçerik Bloğu Ekle</h3></div>
     <div class="card-body">
@@ -241,6 +251,7 @@ elseif ($activeTab === 'yks'): ?>
         </form>
     </div>
 </div>
+<?php endif; ?>
 
 <div class="card">
     <div class="card-header"><h3 class="card-title">İçerik Blokları (<?= count($items) ?>)</h3></div>
@@ -259,8 +270,12 @@ elseif ($activeTab === 'yks'): ?>
                 <td><?= $row['sort_order'] ?></td>
                 <td><span class="badge <?= $row['is_active'] ? 'badge-green' : 'badge-gray' ?> no-dot"><?= $row['is_active'] ? 'Yayında' : 'Gizli' ?></span></td>
                 <td style="text-align:right;white-space:nowrap">
+                    <?php if ($canWebUpdate): ?>
                     <button class="btn btn-secondary btn-sm" onclick='openEdit(<?= json_encode($row) ?>)'>Düzenle</button>
+                    <?php endif; ?>
+                    <?php if ($canWebDelete): ?>
                     <button class="btn btn-sm" style="background:var(--t-red-bg);color:#dc2626" onclick="delItem(<?= $row['id'] ?>,'yks')">Sil</button>
+                    <?php endif; ?>
                 </td>
             </tr>
             <?php endforeach; ?>
@@ -332,7 +347,7 @@ function openEdit(row) {
 }
 function closeEdit() { document.getElementById('editModal').style.display = 'none'; }
 
-document.getElementById('addForm').addEventListener('submit', function(e){
+document.getElementById('addForm')?.addEventListener('submit', function(e){
     e.preventDefault();
     var msg = document.getElementById('addMsg');
     msg.textContent = 'Kaydediliyor…'; msg.style.color = '#6b7280';
@@ -372,6 +387,7 @@ document.addEventListener('keydown', function(e){ if(e.key==='Escape') closeEdit
        ═══════════════════════════════════════════════════════ */
 elseif ($activeTab === 'yorumlar'): ?>
 
+<?php if ($canWebCreate): ?>
 <div class="card mb-4">
     <div class="card-header"><h3 class="card-title">Yorum Ekle</h3></div>
     <div class="card-body">
@@ -393,6 +409,7 @@ elseif ($activeTab === 'yorumlar'): ?>
         </form>
     </div>
 </div>
+<?php endif; ?>
 
 <div class="card">
     <div class="card-header"><h3 class="card-title">Yorumlar (<?= count($items) ?>)</h3></div>
@@ -409,8 +426,12 @@ elseif ($activeTab === 'yorumlar'): ?>
                 <td style="color:var(--t-blue-fg)"><?= htmlspecialchars(mb_substr($row['content'],0,120)) ?><?= mb_strlen($row['content'])>120?'…':'' ?></td>
                 <td><span class="badge <?= $row['is_active'] ? 'badge-green' : 'badge-gray' ?> no-dot"><?= $row['is_active'] ? 'Yayında' : 'Gizli' ?></span></td>
                 <td style="text-align:right;white-space:nowrap">
+                    <?php if ($canWebUpdate): ?>
                     <button class="btn btn-secondary btn-sm" onclick='openEdit(<?= json_encode($row) ?>)'>Düzenle</button>
+                    <?php endif; ?>
+                    <?php if ($canWebDelete): ?>
                     <button class="btn btn-sm" style="background:var(--t-red-bg);color:#dc2626" onclick="delItem(<?= $row['id'] ?>,'yorumlar')">Sil</button>
+                    <?php endif; ?>
                 </td>
             </tr>
             <?php endforeach; ?>
@@ -467,7 +488,7 @@ function openEdit(row) {
 }
 function closeEdit() { document.getElementById('editModal').style.display = 'none'; }
 
-document.getElementById('addForm').addEventListener('submit', function(e){
+document.getElementById('addForm')?.addEventListener('submit', function(e){
     e.preventDefault();
     var msg = document.getElementById('addMsg');
     msg.textContent = 'Kaydediliyor…'; msg.style.color = '#6b7280';
@@ -507,6 +528,7 @@ document.addEventListener('keydown', function(e){ if(e.key==='Escape') closeEdit
        ═══════════════════════════════════════════════════════ */
 elseif ($activeTab === 'galeri'): ?>
 
+<?php if ($canWebCreate): ?>
 <div class="card mb-4">
     <div class="card-header"><h3 class="card-title">Fotoğraf Yükle</h3></div>
     <div class="card-body">
@@ -534,6 +556,7 @@ elseif ($activeTab === 'galeri'): ?>
         </form>
     </div>
 </div>
+<?php endif; ?>
 
 <div class="card">
     <div class="card-header"><h3 class="card-title">Galeri (<?= count($items) ?> fotoğraf)</h3></div>
@@ -547,12 +570,18 @@ elseif ($activeTab === 'galeri'): ?>
                 <img src="<?= $base . '/' . htmlspecialchars($row['image_path']) ?>"
                      style="width:100%;height:160px;object-fit:cover;display:block"
                      alt="<?= htmlspecialchars($row['alt_text'] ?? '') ?>">
+                <?php if ($canWebUpdate || $canWebDelete): ?>
                 <div style="position:absolute;top:.4rem;right:.4rem;display:flex;gap:.25rem">
+                    <?php if ($canWebUpdate): ?>
                     <button onclick='openEdit(<?= json_encode($row) ?>)'
                             style="background:var(--card-bg);border:none;border-radius:6px;padding:.3rem .6rem;cursor:pointer;font-size:.75rem;font-weight:600">✎</button>
+                    <?php endif; ?>
+                    <?php if ($canWebDelete): ?>
                     <button onclick="delItem(<?= $row['id'] ?>,'galeri')"
                             style="background:rgba(220,38,38,.85);color:#fff;border:none;border-radius:6px;padding:.3rem .6rem;cursor:pointer;font-size:.75rem;font-weight:600">✕</button>
+                    <?php endif; ?>
                 </div>
+                <?php endif; ?>
             </div>
             <div style="padding:.6rem;font-size:.8rem">
                 <div style="color:var(--t-blue-fg);font-weight:500"><?= htmlspecialchars($row['alt_text'] ?: '—') ?></div>
@@ -611,7 +640,7 @@ function openEdit(row) {
 }
 function closeEdit() { document.getElementById('editModal').style.display = 'none'; }
 
-document.getElementById('addForm').addEventListener('submit', function(e){
+document.getElementById('addForm')?.addEventListener('submit', function(e){
     e.preventDefault();
     var msg = document.getElementById('addMsg');
     msg.textContent = 'Yükleniyor…'; msg.style.color = '#6b7280';

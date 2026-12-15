@@ -2,6 +2,8 @@
 $base           = defined('APP_BASE') ? APP_BASE : '';
 $isAdmin        = !empty($is_burs_admin);
 $canMod         = !empty($can_modify);
+$canDelete      = isset($can_delete) ? !empty($can_delete) : Auth::can('bursluluk_delete');
+$canExport      = isset($can_export) ? !empty($can_export) : Auth::can('bursluluk_export');
 $tableReady     = !empty($tableReady);
 $roomsReady     = !empty($roomsReady);
 $settings       = $settings ?? [];
@@ -68,11 +70,13 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                     <button type="button" onclick="bursPrintApplications()" class="burs-btn burs-btn-sm" style="background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35)">
                         &#128424; Başvuru / Yoklama Listesi Yazdır
                     </button>
+                    <?php if ($canExport): ?>
                     <a href="<?= $base ?>/panel/bursluluk/basvurular/excel<?= $exportQuery !== '' ? '?' . htmlspecialchars($exportQuery) : '' ?>" class="burs-btn burs-btn-blue burs-btn-sm">
                         &#128229; Excel (CSV) İndir
                     </a>
+                    <?php endif; ?>
                 <?php endif; ?>
-                <?php if ($isAdmin): ?>
+                <?php if ($canMod): ?>
                     <button type="button" onclick="btbToggleSettings()" class="burs-btn burs-btn-orange burs-btn-sm">
                         &#9881; Seans &amp; Başvuru Ayarları
                     </button>
@@ -96,7 +100,7 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
         </div>
     <?php else: ?>
 
-        <?php if ($isAdmin): ?>
+        <?php if ($canMod): ?>
         <!-- Başvuru & Seans Ayarları (Açılır Kart) -->
         <div class="burs-card no-print" id="btbSettingsCard" style="display:none;margin-bottom:18px;border:2px solid #f59e0b">
             <div class="burs-card-head">
@@ -313,7 +317,7 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                                         <th>Salon / Sıra</th>
                                     <?php endif; ?>
                                     <th>Durum</th>
-                                    <?php if ($isAdmin): ?>
+                                    <?php if ($canDelete): ?>
                                         <th class="no-print">Sil</th>
                                     <?php endif; ?>
                                 </tr>
@@ -347,7 +351,7 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                                             &bull; <?= htmlspecialchars((string) $a['okul_adi']) ?>
                                         </div>
                                         <div style="font-size:11.5px;color:#64748b;margin-top:2px">
-                                            TC: <strong><?= htmlspecialchars((string) $a['tc_no']) ?></strong>
+                                            TC: <strong><?= htmlspecialchars(tc_display((string) $a['tc_no'])) ?></strong>
                                             <?php if (!empty($a['ogrenci_telefon'])): ?>
                                                 &bull; Öğr Tel: <a href="tel:<?= htmlspecialchars($oDigits) ?>" style="color:var(--t-blue-fg);text-decoration:none"><?= htmlspecialchars(Phone::display((string) $a['ogrenci_telefon'])) ?></a>
                                             <?php endif; ?>
@@ -422,7 +426,7 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                                             </span>
                                         <?php endif; ?>
                                     </td>
-                                    <?php if ($isAdmin): ?>
+                                    <?php if ($canDelete): ?>
                                     <td data-label="Sil" class="no-print">
                                         <form method="POST" action="<?= $base ?>/panel/bursluluk/basvuru/<?= $aid ?>/sil" style="margin:0"
                                               onsubmit="return confirm('Bu başvuruyu kalıcı olarak silmek istediğinize emin misiniz?')">
@@ -455,7 +459,7 @@ foreach ($apps ?? [] as $pa) {
         (string) ($pa['ad_soyad'] ?? ''),
         (string) ($pa['sinif'] ?? ''),
         (string) ($pa['okul_adi'] ?? ''),
-        (string) ($pa['tc_no'] ?? ''),
+        tc_display((string) ($pa['tc_no'] ?? '')),
         (string) ($pa['veli_ad_soyad'] ?? ''),
         trim((string) ($pa['veli_telefon'] ?? '')),
         trim((string) ($pa['ogrenci_telefon'] ?? '')),

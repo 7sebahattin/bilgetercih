@@ -145,72 +145,28 @@ class BurslulukController extends PanelController
         }
     }
 
-    private function isPermissionManaged(string $permission): bool
-    {
-        if (array_key_exists($permission, self::$_managedPermCache)) {
-            return self::$_managedPermCache[$permission];
-        }
-
-        $managed = false;
-        try {
-            $mainDb = Database::getInstance()->getConnection();
-            $stmt   = $mainDb->prepare("
-                SELECT p.id,
-                       (SELECT COUNT(*) FROM role_permissions rp WHERE rp.permission_id = p.id)
-                     + (SELECT COUNT(*) FROM user_permissions up
-                        WHERE up.permission_id = p.id
-                          AND (up.expires_at IS NULL OR up.expires_at > NOW())) AS assign_cnt
-                FROM permissions p
-                WHERE CONCAT(p.module, '_', p.action) = ?
-                LIMIT 1
-            ");
-            $stmt->execute([$permission]);
-            $row     = $stmt->fetch();
-            $managed = ($row && (int) $row['assign_cnt'] > 0);
-        } catch (Throwable $e) {
-            $managed = false;
-        }
-
-        self::$_managedPermCache[$permission] = $managed;
-        return $managed;
-    }
-
-    private function hasBursPermission(string $permission, array $fallbackRoles): bool
+    private function hasBursPermission(string $permission, array $fallbackRoles = []): bool
     {
         if (!Auth::check()) {
             return false;
         }
-        if (Auth::role() === 'admin') {
-            return true;
-        }
-        if ($this->isPermissionManaged($permission)) {
-            return Auth::can($permission);
-        }
-        return Auth::hasRole($fallbackRoles);
+        return Auth::can($permission);
     }
 
-    private function requireBursPermission(string $permission, array $fallbackRoles): void
+    private function requireBursPermission(string $permission, array $fallbackRoles = []): void
     {
         Auth::require();
-        if (Auth::role() === 'admin') {
-            return;
-        }
-        if ($this->isPermissionManaged($permission)) {
-            Auth::requirePermission($permission);
-            return;
-        }
-        Auth::requireRole($fallbackRoles);
+        Auth::requirePermission($permission);
     }
 
     private function isBursAdmin(): bool
     {
-        return $this->hasBursPermission('bursluluk_import', self::ADMIN_ROLES)
-            || $this->hasBursPermission('bursluluk_delete', self::ADMIN_ROLES);
+        return Auth::can('bursluluk_import') || Auth::can('bursluluk_delete');
     }
 
     private function canModifyInterview(): bool
     {
-        return $this->hasBursPermission('bursluluk_update', self::ACTION_ROLES);
+        return Auth::can('bursluluk_update');
     }
 
     private function canConvert(): bool
@@ -2657,7 +2613,7 @@ class BurslulukController extends PanelController
 
     public function exportApplicationsCsv(array $params = []): void
     {
-        $this->requireBursPermission('bursluluk_read', self::STAFF_ROLES);
+        $this->requireBursPermission('bursluluk_export', self::STAFF_ROLES);
 
         $mainDb = Database::getInstance()->getConnection();
         if (!$this->bursApplicationsTableExists($mainDb)) {
@@ -2712,7 +2668,7 @@ class BurslulukController extends PanelController
             fputcsv($out, [
                 $r['application_no'],
                 $r['ad_soyad'],
-                $r['tc_no'],
+                tc_display((string) ($r['tc_no'] ?? '')),
                 $r['sinif'],
                 $r['okul_adi'],
                 Phone::display((string) ($r['ogrenci_telefon'] ?? '')),

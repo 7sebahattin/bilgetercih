@@ -37,7 +37,7 @@ $fmtTime = static fn(?string $s, ?string $end): string =>
             <?php endif; ?>
         </p>
     </div>
-    <?php if (!empty($canManage)): ?>
+    <?php if (!empty($canManage) && Auth::can('etut_create')): ?>
     <div class="page-header-right d-flex gap-2" style="flex-wrap:wrap">
         <button type="button" class="btn btn-secondary btn-sm" onclick="openAssignModal(0)"
                 <?= empty($assignableSlots) ? 'disabled title="Önce müsait bir etüt saati ekleyin"' : '' ?>>
@@ -202,7 +202,7 @@ $fmtTime = static fn(?string $s, ?string $end): string =>
                     <td data-label="" class="td-actions">
                         <?php if ($canActRow): ?>
                         <div class="d-flex gap-1" style="flex-wrap:wrap;justify-content:flex-end">
-                            <?php if ($b['status'] === 'pending'): ?>
+                            <?php if ($b['status'] === 'pending' && Auth::can('etut_update')): ?>
                             <form method="POST" action="<?= $e($base) ?>/panel/etut/randevu/<?= (int) $b['id'] ?>/durum" style="margin:0">
                                 <?= CSRF::field() ?>
                                 <input type="hidden" name="status" value="approved">
@@ -210,7 +210,7 @@ $fmtTime = static fn(?string $s, ?string $end): string =>
                             </form>
                             <?php endif; ?>
 
-                            <?php if (in_array($b['status'], ['pending', 'approved', 'completed', 'absent'], true)): ?>
+                            <?php if (in_array($b['status'], ['pending', 'approved', 'completed', 'absent'], true) && Auth::can('etut_update')): ?>
                             <button type="button"
                                     class="btn btn-primary btn-xs"
                                     onclick="openStatusModal(<?= (int) $b['id'] ?>, <?= $e(json_encode($summaryStr, JSON_UNESCAPED_UNICODE)) ?>, <?= $e(json_encode($b['status'] === 'pending' ? 'completed' : $b['status'], JSON_UNESCAPED_UNICODE)) ?>, <?= $e(json_encode((string) ($b['teacher_note'] ?? ''), JSON_UNESCAPED_UNICODE)) ?>)">
@@ -218,7 +218,7 @@ $fmtTime = static fn(?string $s, ?string $end): string =>
                             </button>
                             <?php endif; ?>
 
-                            <?php if (in_array($b['status'], ['pending', 'approved'], true)): ?>
+                            <?php if (in_array($b['status'], ['pending', 'approved'], true) && Auth::can('etut_delete')): ?>
                             <form method="POST" action="<?= $e($base) ?>/panel/etut/randevu/<?= (int) $b['id'] ?>/iptal" style="margin:0"
                                   onsubmit="return confirm('Bu randevuyu iptal etmek istediğinize emin misiniz?')">
                                 <?= CSRF::field() ?>
@@ -323,13 +323,13 @@ $fmtTime = static fn(?string $s, ?string $end): string =>
                     <td data-label="" class="td-actions">
                         <?php if ($canEdit): ?>
                         <div class="d-flex gap-1" style="flex-wrap:wrap;justify-content:flex-end">
-                            <?php if ($isActive && !$isPast && !$isFull): ?>
+                            <?php if ($isActive && !$isPast && !$isFull && Auth::can('etut_create')): ?>
                             <button type="button" class="btn btn-secondary btn-xs"
                                     onclick="openAssignModal(<?= (int) $s['id'] ?>)">
                                 Öğrenci Ata
                             </button>
                             <?php endif; ?>
-                            <?php if ($isActive): ?>
+                            <?php if ($isActive && Auth::can('etut_delete')): ?>
                             <form method="POST" action="<?= $e($base) ?>/panel/etut/slot/<?= (int) $s['id'] ?>/sil" style="margin:0"
                                   onsubmit="return confirm('Bu etüt saatini silmek / kapatmak istediğinize emin misiniz? Aktif randevusu varsa pasife alınacaktır.')">
                                 <?= CSRF::field() ?>

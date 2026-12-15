@@ -575,6 +575,15 @@ class Auth
     }
 
     /**
+     * Tam 11 haneli TC Kimlik No görme yetkisi (v59 KVKK):
+     * Yalnızca Süper Admin veya öğrenci ekleme/düzenleme yetkisi olanlar tam TC görür.
+     */
+    public static function canViewFullTc(?int $userId = null): bool
+    {
+        return self::can('students_create', $userId) || self::can('students_update', $userId);
+    }
+
+    /**
      * Kullanıcının tüm yetkilerini tek bir DB turu ile cache'e yükler.
      * Aynı request içinde aynı userId için en fazla 1 kez çalışır.
      */

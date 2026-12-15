@@ -66,7 +66,7 @@ $logoUrl  = $base . '/assets/bursluluk/bilge.png';
                             <td style="text-align:center;font-weight:900;font-size:15px;color:#1A2B4C"><?= (int) ($st['seat_no'] ?? 0) ?></td>
                             <td style="font-weight:700;font-size:12px"><?= htmlspecialchars((string) $st['application_no']) ?></td>
                             <td style="font-weight:800"><?= htmlspecialchars((string) $st['ad_soyad']) ?></td>
-                            <td style="font-size:12px"><?= htmlspecialchars((string) $st['tc_no']) ?></td>
+                            <td style="font-size:12px"><?= htmlspecialchars(mask_tc((string) $st['tc_no'])) ?></td>
                             <td style="font-weight:700;font-size:12px"><?= htmlspecialchars((string) $st['sinif']) ?></td>
                             <td style="font-size:12px"><?= htmlspecialchars((string) $st['okul_adi']) ?></td>
                             <td style="border-left:1px solid #cbd5e1">&nbsp;</td>
@@ -91,7 +91,7 @@ foreach ($students as $stp) {
         (string) (int) ($stp['seat_no'] ?? 0),
         (string) ($stp['application_no'] ?? ''),
         (string) ($stp['ad_soyad'] ?? ''),
-        (string) ($stp['tc_no'] ?? ''),
+        mask_tc((string) ($stp['tc_no'] ?? '')),
         (string) ($stp['sinif'] ?? ''),
         (string) ($stp['okul_adi'] ?? ''),
     ];

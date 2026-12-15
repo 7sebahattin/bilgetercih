@@ -510,7 +510,7 @@ class AttendanceController extends PanelController
     public function notifyParent(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'rehberlik']);
-        Auth::requirePermission('attendance_read');
+        Auth::requirePermission('attendance_sms');
         CSRF::verifyOrFail();
 
         $db          = Database::getInstance()->getConnection();

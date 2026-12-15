@@ -337,7 +337,7 @@ class ContractController extends PanelController
             'canUpdate'     => Auth::can('finance_update'),
             'canDelete'     => Auth::can('finance_delete'),
             'canCancel'     => $canCancel,
-            'canPrint'      => Auth::can('finance_print'),
+            'canPrint'      => Auth::can('finance_receipt'),
         ]);
     }
 

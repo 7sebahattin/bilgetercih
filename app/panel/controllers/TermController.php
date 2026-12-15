@@ -6,6 +6,7 @@ class TermController extends PanelController
     public function index(): void
     {
         Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('settings_read');
         $db = Database::getInstance()->getConnection();
 
         $terms = $db->query("
@@ -30,6 +31,7 @@ class TermController extends PanelController
     public function store(): void
     {
         Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('settings_create');
         CSRF::verifyOrFail();
 
         $name      = trim($_POST['name'] ?? '');
@@ -55,6 +57,7 @@ class TermController extends PanelController
     public function update(array $p = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('settings_update');
         CSRF::verifyOrFail();
 
         $id        = (int) $p['id'];
@@ -81,6 +84,7 @@ class TermController extends PanelController
     public function delete(array $p = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('settings_delete');
         CSRF::verifyOrFail();
 
         $id = (int) $p['id'];
@@ -123,6 +127,7 @@ class TermController extends PanelController
     public function activate(array $p = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('settings_update');
         CSRF::verifyOrFail();
 
         $id = (int) $p['id'];
@@ -178,6 +183,7 @@ class TermController extends PanelController
     public function migrateStudents(array $p = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('settings_update');
         CSRF::verifyOrFail();
 
         header('Content-Type: application/json; charset=utf-8');

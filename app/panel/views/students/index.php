@@ -6,22 +6,26 @@
         <h1 style="font-size:1.375rem;font-weight:700;margin:0">Öğrenciler</h1>
         <div class="text-sm text-muted"><?= $total ?> kayıt</div>
     </div>
-    <?php if ($canCreate): ?>
+    <?php if (!empty($canImport) || !empty($canCreate)): ?>
     <div class="d-flex" style="gap:.5rem">
+        <?php if (!empty($canImport)): ?>
         <a href="<?= $base ?>/panel/ogrenciler/excel-eslesme" class="btn btn-secondary">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             Excel ile Eşleştir
         </a>
+        <?php endif; ?>
+        <?php if (!empty($canCreate)): ?>
         <button type="button" id="openNewStudentBtn" class="btn btn-primary">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             Yeni Öğrenci
         </button>
+        <?php endif; ?>
     </div>
     <?php endif; ?>
 </div>
 
 <!-- ── Excel Import Modal ─────────────────────────────────────── -->
-<?php if ($canCreate): ?>
+<?php if (!empty($canImport)): ?>
 <div id="excelImportModal" class="modal-backdrop">
 <div class="modal" style="max-width:680px;width:100%">
     <div class="modal-header">
@@ -544,7 +548,7 @@
                     <td class="text-sm nowrap" data-label="TC / Telefon">
                         <div>
                         <?php if ($s['tc_no']): ?>
-                            <div><?= htmlspecialchars($s['tc_no']) ?></div>
+                            <div><?= htmlspecialchars(tc_display($s['tc_no'])) ?></div>
                         <?php endif; ?>
                         <?php if (($s['phone'] ?? '') !== ''): ?>
                             <div><a href="tel:<?= htmlspecialchars(Phone::telHref($s['phone'])) ?>" class="text-muted fw-500"><?= htmlspecialchars(Phone::display($s['phone'])) ?></a></div>

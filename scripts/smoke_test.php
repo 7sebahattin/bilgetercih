@@ -59,17 +59,27 @@ foreach ($requiredMethods as $m) {
 if (!str_contains(nav_icon('bursluluk'), '<svg')) {
     $errors[] = 'nav_icon("bursluluk") eksik!';
 }
-foreach (['admin', 'yonetici', 'rehberlik', 'ogretmen', 'kurucu'] as $r) {
-    $nav   = get_navigation($r);
-    $found = false;
-    foreach ($nav as $sec) {
+$adminNav = get_navigation('admin');
+$foundAdminBurs = false;
+foreach ($adminNav as $sec) {
+    if (($sec['section'] ?? '') === 'Bursluluk') {
+        $foundAdminBurs = true;
+        break;
+    }
+}
+if (!$foundAdminBurs) {
+    $errors[] = "'admin' rolünde Bursluluk menüsü eksik!";
+}
+$navFileSrc = (string) file_get_contents(APP_ROOT . '/config/navigation.php');
+foreach (['yonetici', 'rehberlik', 'ogretmen', 'kurucu'] as $r) {
+    // Oturum/yetki yokken Bursluluk menüsü gizlenmeli (v59 RBAC)
+    foreach (get_navigation($r) as $sec) {
         if (($sec['section'] ?? '') === 'Bursluluk') {
-            $found = true;
-            break;
+            $errors[] = "'{$r}' rolünde bursluluk_read yetkisi yokken Bursluluk menüsü görünmemeli!";
         }
     }
-    if (!$found) {
-        $errors[] = "'{$r}' rolünde Bursluluk menüsü eksik!";
+    if (!preg_match("/'{$r}'\s*=>.*?'section'\s*=>\s*'Bursluluk'.*?'perm'\s*=>\s*'bursluluk_read'/s", $navFileSrc)) {
+        $errors[] = "'{$r}' rolünde Bursluluk menüsü veya bursluluk_read yetki tanımı eksik!";
     }
 }
 

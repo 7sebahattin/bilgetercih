@@ -644,16 +644,29 @@ class AdminController extends PanelController
         }
 
         // Tüm yetkiler — modüle göre grupla
+        if (!class_exists('PermissionCatalog', false) && file_exists(APP_ROOT . '/core/PermissionCatalog.php')) {
+            require_once APP_ROOT . '/core/PermissionCatalog.php';
+        }
         $allPerms = $db->query(
-            "SELECT id, module, action, label FROM permissions ORDER BY module, CASE WHEN FIELD(action,'read','create','update','delete','export','print','import','convert','sms','confidential','receipt','publish') = 0 THEN 999 ELSE FIELD(action,'read','create','update','delete','export','print','import','convert','sms','confidential','receipt','publish') END"
+            "SELECT id, module, action, label FROM permissions ORDER BY module, " . PermissionCatalog::actionOrderSql()
         )->fetchAll();
-        $grouped = [];
+        $groupedRaw = [];
         foreach ($allPerms as $perm) {
-            $grouped[$perm['module']][] = [
+            $groupedRaw[$perm['module']][] = [
                 'id'     => (int)$perm['id'],
                 'action' => $perm['action'],
                 'label'  => $perm['label'],
             ];
+        }
+        $grouped = [];
+        foreach (array_keys(PermissionCatalog::MODULE_LABELS) as $mk) {
+            if (isset($groupedRaw[$mk])) {
+                $grouped[$mk] = $groupedRaw[$mk];
+                unset($groupedRaw[$mk]);
+            }
+        }
+        foreach ($groupedRaw as $mk => $list) {
+            $grouped[$mk] = $list;
         }
 
         // Rol bazlı yetki ID'leri
@@ -832,36 +845,12 @@ class AdminController extends PanelController
         Auth::requireRole('admin');
         $db = Database::getInstance()->getConnection();
 
-        // Eksik modül yetkilerini otomatik ekle
-        $autoPerms = [
-            ['website',       'read',   'Web Sitesi — Görüntüle'],
-            ['website',       'create', 'Web Sitesi — Ekle'],
-            ['website',       'update', 'Web Sitesi — Düzenle'],
-            ['website',       'delete', 'Web Sitesi — Sil'],
-            ['messages',      'read',   'Mesajlar — Görüntüle'],
-            ['messages',      'create', 'Mesajlar — Gönder / Yanıtla'],
-            ['messages',      'delete', 'Mesajlar — Sil'],
-            ['announcements', 'create', 'Duyurular — Ekle'],
-            ['announcements', 'update', 'Duyurular — Düzenle'],
-            ['announcements', 'delete', 'Duyurular — Sil'],
-            ['assignments',   'create', 'Ödevler — Ekle'],
-            ['attendance',    'read',   'Yoklama — Görüntüle'],
-            ['attendance',    'create', 'Yoklama — Kaydet'],
-            ['schedule',      'create', 'Ders Programı — Ekle'],
-            ['schedule',      'delete', 'Ders Programı — Sil'],
-            ['bursluluk',     'read',   'Bursluluk — Görüntüle'],
-            ['bursluluk',     'update', 'Bursluluk — Düzenle / Görüşme'],
-            ['bursluluk',     'import', 'Bursluluk — Excel Yükle'],
-            ['bursluluk',     'delete', 'Bursluluk — Kayıt İptal / Sil'],
-        ];
-        $autoPermStmt = $db->prepare("INSERT IGNORE INTO permissions (module, action, label) VALUES (?,?,?)");
-        foreach ($autoPerms as [$mod, $act, $lbl]) {
-            try {
-                $autoPermStmt->execute([$mod, $act, $lbl]);
-            } catch (\Throwable $e) {
-                // Ön-migrasyon şemalarında ENUM uyuşmazlığı varsa sessizce atla
-            }
+        if (!class_exists('PermissionCatalog', false) && file_exists(APP_ROOT . '/core/PermissionCatalog.php')) {
+            require_once APP_ROOT . '/core/PermissionCatalog.php';
         }
+
+        // Eksik modül yetkilerini otomatik ekle
+        PermissionCatalog::syncMissing($db);
 
         // Admin dışı tüm roller
         $roles = $db->query(
@@ -870,7 +859,7 @@ class AdminController extends PanelController
 
         // Tüm yetkiler — modüle göre grupla
         $allPerms = $db->query(
-            "SELECT id, module, action, label FROM permissions ORDER BY module, CASE WHEN FIELD(action,'read','create','update','delete','export','print','import','convert','sms','confidential','receipt','publish') = 0 THEN 999 ELSE FIELD(action,'read','create','update','delete','export','print','import','convert','sms','confidential','receipt','publish') END"
+            "SELECT id, module, action, label FROM permissions ORDER BY module, " . PermissionCatalog::actionOrderSql()
         )->fetchAll();
         $groupedRaw = [];
         foreach ($allPerms as $perm) {
@@ -884,44 +873,9 @@ class AdminController extends PanelController
             $rolePermMap[(int)$row['role_id']][(int)$row['permission_id']] = true;
         }
 
-        // Modül türkçe etiketleri (tüm modüller sırayla)
-        $moduleLabels = [
-            'students'      => 'Öğrenci Yönetimi',
-            'classes'       => 'Sınıf Yönetimi',
-            'schedule'      => 'Ders Programı',
-            'dp'            => 'Ders Programı Modülü',
-            'attendance'    => 'Devamsızlık / Yoklama',
-            'assignments'   => 'Ödevler',
-            'exams'         => 'Sınavlar',
-            'bursluluk'     => 'Bursluluk Sistemi',
-            'guidance'      => 'Rehberlik',
-            'finance'       => 'Finans & Tahsilat',
-            'expenses'      => 'Giderler',
-            'salaries'      => 'Maaşlar',
-            'reports'       => 'Raporlar',
-            'announcements' => 'Duyurular',
-            'messages'      => 'Mesajlar',
-            'website'       => 'Web Sitesi',
-            'users'         => 'Kullanıcı Yönetimi',
-            'roles'         => 'Rol Yönetimi',
-            'settings'      => 'Sistem Ayarları',
-        ];
-
-        // Aksiyon etiketleri
-        $actionLabels = [
-            'read'         => 'Gör',
-            'create'       => 'Ekle',
-            'update'       => 'Düzenle',
-            'delete'       => 'Sil',
-            'export'       => 'Dışa Aktar',
-            'print'        => 'Yazdır',
-            'import'       => 'Excel',
-            'convert'      => 'Kayda Aktar',
-            'sms'          => 'SMS',
-            'confidential' => 'Gizli Not',
-            'receipt'      => 'Makbuz',
-            'publish'      => 'Yayınla',
-        ];
+        // Modül ve aksiyon Türkçe etiketleri (merkezi katalog)
+        $moduleLabels = PermissionCatalog::MODULE_LABELS;
+        $actionLabels = PermissionCatalog::ACTION_LABELS;
 
         // Modülleri mantıksal sırada diz
         $grouped = [];

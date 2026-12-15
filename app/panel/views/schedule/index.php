@@ -9,7 +9,7 @@
         <?php endif; endforeach; ?>
         <?php endif; ?>
     </div>
-    <?php if ($canManage && $classId): ?>
+    <?php if (!empty($canCreate) && $classId): ?>
     <button type="button" class="btn btn-primary btn-sm" onclick="openAddModal()">+ Ders Ekle</button>
     <?php endif; ?>
 </div>
@@ -181,7 +181,7 @@ if (!in_array($todayDay, $activeDays, true)) {
                         </div>
                         <?php endif; ?>
                     </div>
-                    <?php if ($canManage): ?>
+                    <?php if (!empty($canDelete)): ?>
                     <form method="POST" action="<?= $base ?>/panel/program/<?= $s['id'] ?>/sil"
                           class="sch-mobile-delete-form"
                           onsubmit="return confirm('Bu dersi programdan çıkarmak istediğinize emin misiniz?')">
@@ -257,7 +257,7 @@ if (!in_array($todayDay, $activeDays, true)) {
                         <?php if ($s['classroom']): ?>
                         <div style="color:var(--text-muted);font-size:.65rem">🚪 <?= htmlspecialchars($s['classroom']) ?></div>
                         <?php endif; ?>
-                        <?php if ($canManage): ?>
+                        <?php if (!empty($canDelete)): ?>
                         <form method="POST" action="<?= $base ?>/panel/program/<?= $s['id'] ?>/sil" style="display:inline;position:absolute;top:2px;right:2px" onsubmit="return confirm('Bu dersi programdan çıkarmak istediğinize emin misiniz?')">
                             <?= CSRF::field() ?>
                             <button type="submit" style="background:none;border:none;cursor:pointer;color:var(--text-muted);font-size:.7rem;padding:2px;line-height:1" title="Dersi kaldır">✕</button>
@@ -295,7 +295,7 @@ if (!in_array($todayDay, $activeDays, true)) {
                     <?php if (!$teacherId): ?><th>Öğretmen</th><?php endif; ?>
                     <?php if (!$classId): ?><th>Sınıf</th><?php endif; ?>
                     <th>Derslik</th>
-                    <?php if ($canManage): ?><th></th><?php endif; ?>
+                    <?php if (!empty($canDelete)): ?><th></th><?php endif; ?>
                 </tr>
             </thead>
             <tbody>
@@ -319,7 +319,7 @@ if (!in_array($todayDay, $activeDays, true)) {
                 <td data-label="Sınıf" class="text-sm text-muted"><?= htmlspecialchars($s['class_name']) ?></td>
                 <?php endif; ?>
                 <td data-label="Derslik" class="text-sm text-muted"><?= htmlspecialchars($s['classroom'] ?? '—') ?></td>
-                <?php if ($canManage): ?>
+                <?php if (!empty($canDelete)): ?>
                 <td data-label="">
                     <form method="POST" action="<?= $base ?>/panel/program/<?= $s['id'] ?>/sil"
                           onsubmit="return confirm('Bu dersi programdan çıkarmak istiyor musunuz?')">
@@ -460,7 +460,7 @@ if (!in_array($todayDay, $activeDays, true)) {
 
 
 <!-- Ders Ekle Modal -->
-<?php if ($canManage && $classId): ?>
+<?php if (!empty($canCreate) && $classId): ?>
 <div id="addModal" class="modal-backdrop">
     <div class="modal" style="max-width:520px;width:100%">
         <div class="modal-header">

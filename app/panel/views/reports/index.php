@@ -63,13 +63,15 @@ $reportPager  = static function () use ($report_page, $report_pages, $report_tot
         <p class="text-sm text-muted" style="margin-top:2px">Finansal, akademik ve operasyonel raporlar</p>
     </div>
     <div class="d-flex" style="gap:.5rem;flex-wrap:wrap">
+        <?php if (Auth::can('reports_export')): ?>
         <a href="?<?= $filterQuery ?>&export=csv"
            class="btn btn-secondary btn-sm">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                  style="margin-right:4px"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             Excel İndir
         </a>
-        <?php if (in_array($tab, ['kasa'])): ?>
+        <?php endif; ?>
+        <?php if (in_array($tab, ['kasa']) && Auth::can('finance_read')): ?>
         <a href="<?= $base ?>/panel/yazdir?type=kasa&<?= $filterQuery ?>" target="_blank"
            class="btn btn-secondary btn-sm">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"

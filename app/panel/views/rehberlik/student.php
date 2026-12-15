@@ -234,11 +234,13 @@ $initials = strtoupper(mb_substr($student['first_name'],0,1).mb_substr($student[
                 </div>
                 <div class="d-flex align-center" style="gap:.5rem">
                     <span class="text-sm text-muted nowrap"><?= date('d.m.Y', strtotime($n['session_date'])) ?></span>
-                    <?php if ($canEdit): ?>
+                    <?php if (!empty($canUpdate)): ?>
                     <a href="<?= $base ?>/panel/rehberlik/not/<?= $n['id'] ?>/duzenle"
                        class="btn btn-secondary btn-sm" title="Düzenle">
                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                     </a>
+                    <?php endif; ?>
+                    <?php if (!empty($canDelete)): ?>
                     <form method="POST" action="<?= $base ?>/panel/rehberlik/not/<?= $n['id'] ?>/sil"
                           style="display:inline"
                           onsubmit="return confirm('Bu notu silmek istediğinizden emin misiniz?')">

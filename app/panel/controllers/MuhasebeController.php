@@ -6,6 +6,7 @@ class MuhasebeController extends PanelController
     public function index(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'muhasebe']);
+        Auth::requirePermission('finance_read');
         $db = Database::getInstance()->getConnection();
         FinanceHelper::syncOverdueInstallments($db);
 

@@ -18,7 +18,7 @@ $qs = http_build_query(array_filter([
         <h1 style="font-size:1.375rem;font-weight:700;margin:0">Borçlular</h1>
         <div class="text-sm text-muted"><?= $termName ? '<strong>' . $h($termName) . '</strong> dönemi · ' : '' ?>kalan borcu olan öğrenciler</div>
     </div>
-    <?php if ($ready && $rows): ?>
+    <?php if ($ready && $rows && Auth::can('finance_export')): ?>
     <a class="btn btn-secondary btn-sm" href="<?= $base ?>/panel/finans/borclular?<?= $h($qs . ($qs ? '&' : '') . 'excel=1') ?>">Excel</a>
     <?php endif; ?>
 </div>

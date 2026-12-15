@@ -2,14 +2,18 @@
 
 <div class="d-flex align-center justify-between mb-4">
     <div class="text-sm text-muted"><a href="<?= $base ?>/panel/duyurular">← Duyurular</a></div>
-    <?php if ($canEdit): ?>
+    <?php if (!empty($canEdit) || !empty($canDelete)): ?>
     <div class="d-flex" style="gap:.375rem">
+        <?php if (!empty($canEdit)): ?>
         <a href="<?= $base ?>/panel/duyuru/<?= $announcement['id'] ?>/duzenle" class="btn btn-secondary btn-sm">Düzenle</a>
+        <?php endif; ?>
+        <?php if (!empty($canDelete)): ?>
         <form method="POST" action="<?= $base ?>/panel/duyuru/<?= $announcement['id'] ?>/sil"
               onsubmit="return confirm('Bu duyuruyu silmek istediğinize emin misiniz?')">
             <?= CSRF::field() ?>
             <button type="submit" class="btn btn-secondary btn-sm" style="color:#ef4444">Sil</button>
         </form>
+        <?php endif; ?>
     </div>
     <?php endif; ?>
 </div>

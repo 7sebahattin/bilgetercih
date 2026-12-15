@@ -1565,19 +1565,18 @@ $runSection(13, 'Bursluluk Kurum İçi Öğrenci Atama', function (): array {
             $errors[] = "routes.php: {$needle} rotası eksik.";
         }
     }
-    foreach (['admin', 'yonetici'] as $role) {
-        $urls = [];
-        foreach (get_navigation($role) as $sec) {
-            foreach ($sec['items'] ?? [] as $it) {
-                $urls[] = $it['url'] ?? '';
-                foreach ($it['children'] ?? [] as $ch) {
-                    $urls[] = $ch['url'] ?? '';
-                }
-            }
+    $adminUrls = [];
+    foreach (get_navigation('admin') as $sec) {
+        foreach ($sec['items'] ?? [] as $it) {
+            $adminUrls[] = $it['url'] ?? '';
         }
-        if (!in_array('/panel/bursluluk/kurum-ogrencileri', $urls, true)) {
-            $errors[] = "get_navigation('{$role}') sidebar'ında Kurum İçi Öğrenci sayfası yok.";
-        }
+    }
+    if (!in_array('/panel/bursluluk/kurum-ogrencileri', $adminUrls, true)) {
+        $errors[] = "get_navigation('admin') sidebar'ında Kurum İçi Öğrenci sayfası yok.";
+    }
+    $navSrc13 = (string) file_get_contents(APP_ROOT . '/config/navigation.php');
+    if (!preg_match("~'yonetici'\s*=>.*?'/panel/bursluluk/kurum-ogrencileri'[^\]]*'perm'\s*=>\s*'bursluluk_update'~s", $navSrc13)) {
+        $errors[] = "navigation.php yonetici sidebar'ında Kurum İçi Öğrenci sayfası (bursluluk_update ile) yok.";
     }
 
     $ctl = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/BurslulukController.php');
@@ -1691,9 +1690,9 @@ $runSection(14, 'Roller, Yetkiler & Kullanıcılar (v14)', function (): array {
     // 14.3 Özel rol modül kapısı (yalnızca özel roller için; sistem rolleri etkilenmez)
     $ref = new ReflectionMethod('RoleMiddleware', 'modulePermission');
     $ref->setAccessible(true);
-    $cases = ['/panel/bursluluk/ara' => 'bursluluk_read', '/panel/sms/gonder' => 'messages_create', '/panel/sms/loglar' => 'settings_read',
+    $cases = ['/panel/bursluluk/ara' => 'bursluluk_read', '/panel/sms/gonder' => 'sms_send', '/panel/sms/loglar' => 'sms_read',
               '/panel/kurucu/gelir-gider' => 'finance_read', '/panel/maaslar' => 'salaries_read', '/panel/taksitler' => 'finance_read',
-              '/panel/ogrenciler' => null];
+              '/panel/ogrenciler' => 'students_read'];
     foreach ($cases as $path => $expected) {
         $got = $ref->invoke(null, $path);
         if ($got !== $expected) {
@@ -2328,16 +2327,17 @@ $runSection(17, 'Toplu Öğretmen Ekleme & Şifre Paylaş (v23)', function (): a
     if (!str_contains($read('middleware/RoleMiddleware.php'), "'/panel/ogretmenler'")) {
         $errors[] = 'RoleMiddleware: /panel/ogretmenler özel rol yetki eşlemesinde olmalı.';
     }
-    foreach (['admin', 'yonetici'] as $role) {
-        $urls = [];
-        foreach (get_navigation($role) as $sec) {
-            foreach ($sec['items'] ?? [] as $it) {
-                $urls[] = $it['url'] ?? '';
-            }
+    $adminTUrls = [];
+    foreach (get_navigation('admin') as $sec) {
+        foreach ($sec['items'] ?? [] as $it) {
+            $adminTUrls[] = $it['url'] ?? '';
         }
-        if (!in_array('/panel/ogretmenler', $urls, true)) {
-            $errors[] = "{$role} menüsünde Öğretmenler olmalı.";
-        }
+    }
+    if (!in_array('/panel/ogretmenler', $adminTUrls, true)) {
+        $errors[] = "admin menüsünde Öğretmenler olmalı.";
+    }
+    if (!preg_match("~'yonetici'\s*=>.*?'/panel/ogretmenler'[^\]]*'perm'\s*=>\s*'teachers_read'~s", $read('config/navigation.php'))) {
+        $errors[] = "yonetici menüsünde Öğretmenler (teachers_read ile) olmalı.";
     }
     $sa = $read('app/panel/controllers/SuperAdminController.php');
     if (!str_contains($sa, "'teacher_bulk'") || !str_contains($sa, 'applyTeacherBulkMigration') || !str_contains($sa, 'CREATE TABLE IF NOT EXISTS teacher_branches')) {
@@ -2824,7 +2824,7 @@ $runSection(20, 'Finans v2 — 5b: Ödemeler, Makbuz, İade & Kaydı Kapat (v26)
         }
     }
     $pc = $read('app/panel/controllers/FinancePaymentController.php');
-    foreach (['storePayment' => 'finance_create', 'voidPayment' => 'finance_payment_void', 'storeRefund' => 'finance_refund', 'voidRefund' => 'finance_payment_void', 'close' => 'finance_update'] as $fn => $perm) {
+    foreach (['storePayment' => 'finance_create', 'voidPayment' => 'finance_payment_void', 'storeRefund' => 'finance_refund', 'voidRefund' => 'finance_payment_void', 'close' => 'finance_close'] as $fn => $perm) {
         if (!preg_match('/function ' . $fn . '\(.*?\n    \}/s', $pc, $mm) || !str_contains($mm[0], 'CSRF::verifyOrFail()') || !str_contains($mm[0], $perm)) {
             $errors[] = "FinancePaymentController::{$fn} CSRF + {$perm} denetlemeli.";
         }
@@ -4422,7 +4422,7 @@ $runSection(36, 'Ders Programı 1. Aşama: Menü, Tanımlar, Geri Al (v46)', fun
     if (strpos($ctrl, "Auth::can('dp_update')") === false) $errors[] = 'Düzenleme dp_update yetkisi istemeli.';
     if (preg_match('/password_hash\'\s*=>|AuditService::log\([^;]*password/', $ctrl)) $errors[] = 'Denetim kaydına şifre yazılmamalı.';
     $rm = (string) file_get_contents(APP_ROOT . '/middleware/RoleMiddleware.php');
-    if (strpos($rm, "'/panel/ders-programi'  => 'dp_read'") === false) $errors[] = 'RoleMiddleware Ders Programı için dp_read istemeli.';
+    if (!preg_match("~'/panel/ders-programi'\s*=>\s*'dp_read'~", $rm)) $errors[] = 'RoleMiddleware Ders Programı için dp_read istemeli.';
     $sa = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/SuperAdminController.php');
     if (strpos($sa, "'ders_programi'          => DersProgrami::apply(\$db)") === false || strpos($sa, "'school_list', 'ders_programi'") === false) $errors[] = 'Migrasyon kartı ders_programi bağlı değil.';
     if (strpos($sa, 'dersProgramiCard($db)') === false) $errors[] = 'Migrasyon kartı listede yok.';
@@ -5277,8 +5277,124 @@ $runSection(47, 'Öğrenci Kartı Mobil Başlık, Cinsiyet Rengi, Logo Avatar & 
 });
 
 // =========================================================================
+// 48. TC MASKELEME, MENÜ YETKİ SENKRONU & GRANÜLER RBAC (v59)
+// =========================================================================
+$runSection(48, 'TC Maskeleme, Menü Yetki Senkronu & Granüler RBAC (v59)', function (): array {
+    $errors = [];
+
+    require_once APP_ROOT . '/core/helpers.php';
+    require_once APP_ROOT . '/core/AuditService.php';
+    require_once APP_ROOT . '/core/PermissionCatalog.php';
+
+    // 1) TC Maskeleme & AuditService
+    if (mask_tc('12345678901') !== '123******01') {
+        $errors[] = 'mask_tc("12345678901") → "123******01" dönmeli.';
+    }
+    if (tc_display('12345678901', false) !== '123******01' || tc_display('12345678901', true) !== '12345678901') {
+        $errors[] = 'tc_display allowFull bayrağına göre maskelemeli/tam göstermeli.';
+    }
+    $auditMasked = AuditService::maskSensitive(['tc_no' => '57486246358', 'nested' => ['tc' => '18514643241']]);
+    if (($auditMasked['tc_no'] ?? '') !== '574******58' || ($auditMasked['nested']['tc'] ?? '') !== '185******41') {
+        $errors[] = 'AuditService::maskSensitive tc_no / tc alanlarını maskelemeli.';
+    }
+
+    // 2) View & export TC maskeleme noktaları
+    $tcChecks = [
+        'app/panel/views/students/index.php'              => "tc_display(\$s['tc_no'])",
+        'app/panel/views/students/show.php'               => "tc_display(\$student['tc_no'] ?? null)",
+        'app/panel/views/bursluluk/applications.php'      => "tc_display((string) \$a['tc_no'])",
+        'app/panel/views/bursluluk/room_print.php'        => "mask_tc((string) \$st['tc_no'])",
+        'app/panel/views/bursluluk/kurum_ogrencileri.php' => "tc_display((string) \$r['tc_no'])",
+        'app/panel/controllers/StudentController.php'     => "tc_display(\$s['tc_no'] ?? null)",
+        'app/panel/controllers/BurslulukController.php'   => "tc_display((string) (\$r['tc_no'] ?? ''))",
+    ];
+    foreach ($tcChecks as $rel => $needle) {
+        $src = (string) file_get_contents(APP_ROOT . '/' . $rel);
+        if (!str_contains($src, $needle)) {
+            $errors[] = "{$rel} TC maskelemesi («{$needle}») içermeli.";
+        }
+    }
+
+    // 3) PermissionCatalog eksiksiz Türkçe etiketler ve yeni granüler izinler
+    $cat = PermissionCatalog::catalog();
+    $slugs = array_map(static fn($r) => $r[0] . '_' . $r[1], $cat);
+    foreach ([
+        'students_export', 'students_import',
+        'teachers_read', 'teachers_create', 'teachers_update', 'teachers_password_share',
+        'sms_read', 'sms_send', 'sms_templates', 'sms_settings',
+        'bursluluk_export', 'finance_close', 'finance_export', 'finance_receipt',
+        'etut_read', 'etut_create', 'etut_update', 'etut_delete',
+    ] as $reqSlug) {
+        if (!in_array($reqSlug, $slugs, true)) {
+            $errors[] = "PermissionCatalog::catalog() «{$reqSlug}» içermeli.";
+        }
+    }
+    foreach (['teachers', 'sms', 'etut', 'dp'] as $reqMod) {
+        if (empty(PermissionCatalog::MODULE_LABELS[$reqMod])) {
+            $errors[] = "PermissionCatalog::MODULE_LABELS «{$reqMod}» içermeli.";
+        }
+    }
+    foreach (['price_edit', 'payment_void', 'refund', 'cash_close', 'cash_reopen', 'close', 'settings', 'history', 'password_share', 'templates', 'send'] as $reqAct) {
+        if (empty(PermissionCatalog::ACTION_LABELS[$reqAct])) {
+            $errors[] = "PermissionCatalog::ACTION_LABELS «{$reqAct}» içermeli.";
+        }
+    }
+
+    // 4) Sidebar & bottom nav: admin dışı rollerde Bursluluk/Etüt/SMS/Öğretmenler/Portal öğeleri perm taşımalı
+    $navSrc = (string) file_get_contents(APP_ROOT . '/config/navigation.php');
+    $yoneticiPos = strpos($navSrc, "'yonetici' =>");
+    if ($yoneticiPos === false) {
+        $errors[] = 'config/navigation.php yonetici bloğu bulunamadı.';
+    } else {
+        $nonAdminNav = substr($navSrc, $yoneticiPos);
+        // get_bottom_nav() içindeki admin bloğunu hariç tut
+        $nonAdminNav = (string) preg_replace("~'admin'\s*=>\s*\[.*?\n        \],~s", '', $nonAdminNav);
+        foreach (['/panel/bursluluk', '/panel/etut', '/panel/ogretmenler', '/panel/sms/gonder', '/panel/sms/sablonlar', '/panel/sms/loglar', '/panel/sms/ayarlar'] as $url) {
+            if (preg_match_all("~\[[^\]]*'url'\s*=>\s*'" . preg_quote($url, '~') . "[^']*'[^\]]*\]~", $nonAdminNav, $m)) {
+                foreach ($m[0] as $itemDef) {
+                    if (!str_contains($itemDef, "'perm'")) {
+                        $errors[] = "navigation.php admin dışı «{$url}» öğesinde 'perm' eksik: {$itemDef}";
+                    }
+                }
+            }
+        }
+    }
+
+    // 5) Kritik controller güvenlik kontrolleri
+    $ctrlChecks = [
+        'app/panel/controllers/PrintController.php'          => ["Auth::requirePermission('finance_receipt')", "Auth::requirePermission('finance_read')", "Auth::requirePermission('attendance_read')"],
+        'app/panel/controllers/AssignmentController.php'     => ["Auth::requirePermission('assignments_update')", "Auth::requirePermission('assignments_delete')"],
+        'app/panel/controllers/AttendanceController.php'     => ["Auth::requirePermission('attendance_sms')"],
+        'app/panel/controllers/ReportController.php'         => ["Auth::requirePermission('reports_export')"],
+        'app/panel/controllers/RehberlikController.php'      => ["Auth::can('guidance_confidential')", "Auth::requirePermission('guidance_create')"],
+        'app/panel/controllers/EtutController.php'           => ["Auth::requirePermission('etut_read')", "Auth::requirePermission('etut_create')", "Auth::requirePermission('etut_update')", "Auth::requirePermission('etut_delete')"],
+        'app/panel/controllers/TeacherController.php'        => ["Auth::requirePermission('teachers_read')", "Auth::requirePermission('teachers_create')", "Auth::requirePermission('teachers_update')", "Auth::requirePermission('teachers_password_share')"],
+        'app/panel/controllers/SmsController.php'            => ["Auth::requirePermission('sms_read')", "Auth::requirePermission('sms_send')", "Auth::requirePermission('sms_templates')", "Auth::requirePermission('sms_settings')"],
+        'app/panel/controllers/FinancePaymentController.php' => ["Auth::requirePermission('finance_close')", "Auth::requirePermission('finance_receipt')"],
+        'app/panel/controllers/FinanceCashController.php'    => ["Auth::requirePermission('finance_export')"],
+        'app/panel/controllers/AnnouncementController.php'   => ["'kurucu'"],
+        'app/panel/controllers/MessageController.php'        => ["'kurucu'"],
+    ];
+    foreach ($ctrlChecks as $rel => $needles) {
+        $src = (string) file_get_contents(APP_ROOT . '/' . $rel);
+        foreach ($needles as $n) {
+            if (!str_contains($src, $n)) {
+                $errors[] = "{$rel} «{$n}» içermeli.";
+            }
+        }
+    }
+    $bursSrc = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/BurslulukController.php');
+    if (str_contains($bursSrc, 'isPermissionManaged')) {
+        $errors[] = 'BurslulukController isPermissionManaged fallback tuzağı kaldırılmış olmalı.';
+    }
+
+    return ['errors' => $errors, 'note' => 'TC maskeleme, PermissionCatalog, sidebar perm senkronu ve tüm kritik controller/buton yetkileri denetlendi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";
 
 exit($failed > 0 ? 1 : 0);
+

@@ -30,7 +30,7 @@ class MessageController extends PanelController
 
     public function index(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'ogretmen', 'rehberlik',
+        Auth::requireRole(['admin', 'yonetici', 'kurucu', 'ogretmen', 'rehberlik',
                            'muhasebe', 'ogrenci', 'veli']);
         $db    = Database::getInstance()->getConnection();
         $this->ensurePermissions($db);
@@ -119,7 +119,7 @@ class MessageController extends PanelController
 
     public function create(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'ogretmen', 'rehberlik',
+        Auth::requireRole(['admin', 'yonetici', 'kurucu', 'ogretmen', 'rehberlik',
                            'muhasebe', 'ogrenci', 'veli']);
         Auth::requirePermission('messages_create');
         $db = Database::getInstance()->getConnection();
@@ -186,7 +186,7 @@ class MessageController extends PanelController
 
     public function send(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'ogretmen', 'rehberlik',
+        Auth::requireRole(['admin', 'yonetici', 'kurucu', 'ogretmen', 'rehberlik',
                            'muhasebe', 'ogrenci', 'veli']);
         Auth::requirePermission('messages_create');
         CSRF::verifyOrFail();
@@ -286,7 +286,7 @@ class MessageController extends PanelController
 
     public function show(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'ogretmen', 'rehberlik',
+        Auth::requireRole(['admin', 'yonetici', 'kurucu', 'ogretmen', 'rehberlik',
                            'muhasebe', 'ogrenci', 'veli']);
         Auth::requirePermission('messages_read');
         $id     = (int) ($params['id'] ?? 0);
@@ -353,7 +353,7 @@ class MessageController extends PanelController
 
     public function reply(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'ogretmen', 'rehberlik',
+        Auth::requireRole(['admin', 'yonetici', 'kurucu', 'ogretmen', 'rehberlik',
                            'muhasebe', 'ogrenci', 'veli']);
         Auth::requirePermission('messages_create');
         CSRF::verifyOrFail();
@@ -425,7 +425,7 @@ class MessageController extends PanelController
 
     public function destroy(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'ogretmen', 'rehberlik',
+        Auth::requireRole(['admin', 'yonetici', 'kurucu', 'ogretmen', 'rehberlik',
                            'muhasebe', 'ogrenci', 'veli']);
         Auth::requirePermission('messages_delete');
         CSRF::verifyOrFail();

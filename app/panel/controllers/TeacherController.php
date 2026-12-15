@@ -26,6 +26,7 @@ class TeacherController extends PanelController
     public function index(array $params = []): void
     {
         Auth::requireRole(self::ROLES);
+        Auth::requirePermission('teachers_read');
         $db = Database::getInstance()->getConnection();
 
         $ready   = TeacherAccounts::ready($db);
@@ -76,6 +77,9 @@ class TeacherController extends PanelController
             'created'         => $created,
             'createdBranches' => $createdBranches,
             'isAdmin'         => Auth::role() === 'admin',
+            'canCreate'       => Auth::can('teachers_create'),
+            'canUpdate'       => Auth::can('teachers_update'),
+            'canSharePass'    => Auth::can('teachers_password_share'),
         ]);
     }
 
@@ -86,6 +90,7 @@ class TeacherController extends PanelController
     public function template(array $params = []): void
     {
         Auth::requireRole(self::ROLES);
+        Auth::requirePermission('teachers_create');
         $db = Database::getInstance()->getConnection();
         $bytes = TeacherAccounts::templateXlsx(array_column($this->courses($db), 'name'));
         header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -98,6 +103,7 @@ class TeacherController extends PanelController
     public function excel(array $params = []): void
     {
         Auth::requireRole(self::ROLES);
+        Auth::requirePermission('teachers_create');
         CSRF::verifyOrFail();
         $this->requireReady();
 
@@ -140,6 +146,7 @@ class TeacherController extends PanelController
     public function preview(array $params = []): void
     {
         Auth::requireRole(self::ROLES);
+        Auth::requirePermission('teachers_create');
         CSRF::verifyOrFail();
         $this->requireReady();
 
@@ -161,6 +168,7 @@ class TeacherController extends PanelController
     public function store(array $params = []): void
     {
         Auth::requireRole(self::ROLES);
+        Auth::requirePermission('teachers_create');
         CSRF::verifyOrFail();
         $this->requireReady();
 
@@ -249,6 +257,7 @@ class TeacherController extends PanelController
     public function updateBranches(array $params = []): void
     {
         Auth::requireRole(self::ROLES);
+        Auth::requirePermission('teachers_update');
         CSRF::verifyOrFail();
         $this->requireReady();
 
@@ -281,6 +290,7 @@ class TeacherController extends PanelController
     public function update(array $params = []): void
     {
         Auth::requireRole(self::ROLES);
+        Auth::requirePermission('teachers_update');
         CSRF::verifyOrFail();
 
         $db  = Database::getInstance()->getConnection();
@@ -383,6 +393,7 @@ class TeacherController extends PanelController
     public function sharePassword(array $params = []): void
     {
         Auth::requireRole(self::ROLES);
+        Auth::requirePermission('teachers_password_share');
         CSRF::verifyOrFail();
         header('Cache-Control: no-store, max-age=0');
 

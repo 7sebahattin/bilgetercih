@@ -21,7 +21,7 @@ class SmsController extends PanelController
 
     public function settings(): void
     {
-        Auth::requirePermission('settings_update');
+        Auth::requirePermission('sms_settings');
 
         $db   = Database::getInstance()->getConnection();
         $stmt = $db->query("SELECT * FROM system_settings WHERE setting_group = 'sms' ORDER BY setting_key");
@@ -38,7 +38,7 @@ class SmsController extends PanelController
 
     public function saveSettings(): void
     {
-        Auth::requirePermission('settings_update');
+        Auth::requirePermission('sms_settings');
         CSRF::verifyOrFail();
 
         $db     = Database::getInstance()->getConnection();
@@ -69,7 +69,7 @@ class SmsController extends PanelController
 
     public function balance(): void
     {
-        Auth::requirePermission('settings_read');
+        Auth::requirePermission('sms_read');
         header('Content-Type: application/json; charset=utf-8');
 
         $sms = SmsService::getInstance();
@@ -84,7 +84,7 @@ class SmsController extends PanelController
 
     public function testSend(): void
     {
-        Auth::requirePermission('settings_update');
+        Auth::requirePermission('sms_settings');
         CSRF::verifyOrFail();
         header('Content-Type: application/json; charset=utf-8');
 
@@ -112,7 +112,7 @@ class SmsController extends PanelController
 
     public function logs(): void
     {
-        Auth::requirePermission('settings_read');
+        Auth::requirePermission('sms_read');
 
         $db  = Database::getInstance()->getConnection();
         $pag = $this->paginate(50);
@@ -167,7 +167,7 @@ class SmsController extends PanelController
 
     public function compose(): void
     {
-        Auth::requirePermission('messages_create');
+        Auth::requirePermission('sms_send');
 
         $db = Database::getInstance()->getConnection();
 
@@ -194,7 +194,7 @@ class SmsController extends PanelController
 
     public function send(): void
     {
-        Auth::requirePermission('messages_create');
+        Auth::requirePermission('sms_send');
         CSRF::verifyOrFail();
 
         $channel = ($_POST['channel'] ?? 'sms') === 'whatsapp' ? 'whatsapp' : 'sms';
@@ -268,7 +268,7 @@ class SmsController extends PanelController
 
     public function templates(): void
     {
-        Auth::requirePermission('settings_update');
+        Auth::requirePermission('sms_templates');
         $db = Database::getInstance()->getConnection();
         $templates = $db->query("SELECT * FROM sms_templates ORDER BY label")->fetchAll();
 
@@ -280,7 +280,7 @@ class SmsController extends PanelController
 
     public function saveTemplate(): void
     {
-        Auth::requirePermission('settings_update');
+        Auth::requirePermission('sms_templates');
         CSRF::verifyOrFail();
 
         $id      = (int) ($_POST['id'] ?? 0);

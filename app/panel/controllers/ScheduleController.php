@@ -140,7 +140,9 @@ class ScheduleController extends PanelController
         }
 
         $dpLocked  = DersProgramiYayin::legacyLocked($db);
-        $canManage = Auth::hasRole(['admin', 'yonetici']) && !$dpLocked;
+        $canCreate = Auth::hasRole(['admin', 'yonetici']) && Auth::can('schedule_create') && !$dpLocked;
+        $canDelete = Auth::hasRole(['admin', 'yonetici']) && Auth::can('schedule_delete') && !$dpLocked;
+        $canManage = $canCreate || $canDelete;
 
         $this->view('schedule/index', [
             'page_title'   => 'Ders Programı',
@@ -154,8 +156,10 @@ class ScheduleController extends PanelController
             'academicYear' => $academicYear,
             'conflicts'    => $conflicts,
             'canManage'    => $canManage,
+            'canCreate'    => $canCreate,
+            'canDelete'    => $canDelete,
             'dpLocked'     => $dpLocked,
-            'dpCanOpen'    => Auth::hasRole(['admin', 'yonetici']),
+            'dpCanOpen'    => Auth::hasRole(['admin', 'yonetici']) && Auth::can('dp_read'),
         ]);
     }
 

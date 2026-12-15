@@ -107,7 +107,7 @@
                                 📞 Ara
                             </a>
                             <?php endif; ?>
-                            <?php if (!empty($da['guardian_id'])): ?>
+                            <?php if (!empty($da['guardian_id']) && Auth::can('attendance_sms')): ?>
                             <form method="POST" action="<?= $base ?>/panel/devamsizlik/veli-bildir" style="margin:0"
                                   onsubmit="return confirm('Veliye devamsızlık SMS ve uygulama bildirimi gönderilsin mi?')">
                                 <?= CSRF::field() ?>
@@ -119,7 +119,7 @@
                                 <input type="hidden" name="return_day" value="<?= htmlspecialchars($selectedDay ?? date('Y-m-d')) ?>">
                                 <button type="submit" class="btn btn-primary btn-sm">SMS Bildir</button>
                             </form>
-                            <?php else: ?>
+                            <?php elseif (empty($da['guardian_id'])): ?>
                             <span class="text-xs text-muted">Veli bağlı değil</span>
                             <?php endif; ?>
                         </div>

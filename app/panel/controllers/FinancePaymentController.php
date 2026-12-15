@@ -186,7 +186,7 @@ class FinancePaymentController extends PanelController
     public function close(array $params = []): void
     {
         Auth::requireRole(self::ROLES);
-        Auth::requirePermission('finance_update');
+        Auth::requirePermission('finance_close');
         CSRF::verifyOrFail();
         [$db, $studentId, $student, $contract, $back] = $this->context($params);
         if (($contract['plan_status'] ?? '') === 'kapali') {
@@ -256,7 +256,7 @@ class FinancePaymentController extends PanelController
     public function logShare(array $params = []): void
     {
         Auth::requireRole(self::READ_ROLES);
-        Auth::requirePermission('finance_read');
+        Auth::requirePermission('finance_receipt');
         CSRF::verifyOrFail();
         $studentId = (int) ($params['id'] ?? 0);
         $db = Database::getInstance()->getConnection();
@@ -311,7 +311,7 @@ class FinancePaymentController extends PanelController
     private function renderReceipt(array $params, string $kind, int $id): void
     {
         Auth::requireRole(self::READ_ROLES);
-        Auth::requirePermission('finance_read');
+        Auth::requirePermission('finance_receipt');
         $studentId = (int) ($params['id'] ?? 0);
         $db = Database::getInstance()->getConnection();
         $back = $this->financeUrl($studentId);
@@ -333,7 +333,7 @@ class FinancePaymentController extends PanelController
     private function jsonReceipt(array $params, string $kind, int $id): void
     {
         Auth::requireRole(self::READ_ROLES);
-        Auth::requirePermission('finance_read');
+        Auth::requirePermission('finance_receipt');
         $studentId = (int) ($params['id'] ?? 0);
         $db = Database::getInstance()->getConnection();
         if (!FinancePayments::ready($db)) {

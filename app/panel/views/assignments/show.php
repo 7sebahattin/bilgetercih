@@ -22,8 +22,10 @@ $validateAttachment = static function (?string $raw): ?string {
         </div>
     </div>
     <div class="d-flex align-center" style="gap:.5rem;flex-wrap:wrap">
-        <?php if (!empty($canManage)): ?>
+        <?php if (!empty($canUpdate)): ?>
         <button type="button" class="btn btn-secondary btn-sm" onclick="openEditAssignmentModal()">Düzenle</button>
+        <?php endif; ?>
+        <?php if (!empty($canDelete)): ?>
         <form method="POST" action="<?= $base ?>/panel/odev/<?= (int) $assignment['id'] ?>/sil" style="margin:0"
               onsubmit="return confirm('Bu ödevi ve tüm öğrenci teslim/not kayıtlarını kalıcı olarak silmek istediğinize emin misiniz?')">
             <?= CSRF::field() ?>

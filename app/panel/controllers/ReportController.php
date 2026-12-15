@@ -54,6 +54,7 @@ class ReportController extends PanelController
 
         // CSV export isteği
         if (isset($_GET['export']) && $_GET['export'] === 'csv') {
+            Auth::requirePermission('reports_export');
             $this->exportCsv($db, $tab);
             return;
         }

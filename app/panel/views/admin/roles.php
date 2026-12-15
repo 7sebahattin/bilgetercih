@@ -10,20 +10,9 @@ $activeRole = isset($_GET['rol']) ? (int)$_GET['rol'] : ($roles[0]['id'] ?? 0);
 
 // Ana CRUD sütunları ve tüm aksiyon etiketleri
 $coreActions  = ['read', 'create', 'update', 'delete'];
-$actionLabels = $actionLabels ?? [
-    'read'         => 'Gör',
-    'create'       => 'Ekle',
-    'update'       => 'Düzenle',
-    'delete'       => 'Sil',
-    'export'       => 'Dışa Aktar',
-    'print'        => 'Yazdır',
-    'import'       => 'Excel',
-    'convert'      => 'Kayda Aktar',
-    'sms'          => 'SMS',
-    'confidential' => 'Gizli Not',
-    'receipt'      => 'Makbuz',
-    'publish'      => 'Yayınla',
-];
+$actionLabels = $actionLabels ?? (class_exists('PermissionCatalog', false) ? PermissionCatalog::ACTION_LABELS : [
+    'read' => 'Gör', 'create' => 'Ekle', 'update' => 'Düzenle', 'delete' => 'Sil',
+]);
 
 // Portal seçeneklerini normalize et (Portal::allPortals() string veya array döndürebilir)
 $portalList = [];

@@ -384,7 +384,7 @@ if (photoInput) {
         <div class="sp-rows">
         <?php
         $fields = [
-            'TC Kimlik No'  => $student['tc_no'],
+            'TC Kimlik No'  => tc_display($student['tc_no'] ?? null) ?: null,
             'Telefon'       => $student['phone'],
             'E-posta'       => $student['email'],
             'Doğum Tarihi'  => $student['birth_date'] ? date('d.m.Y', strtotime($student['birth_date'])) : null,
@@ -657,7 +657,7 @@ if (photoInput) {
 
 <div class="d-flex align-center justify-between mb-3">
     <h2 style="font-size:1rem;font-weight:600;margin:0">Rehberlik Notları</h2>
-    <?php if (Auth::hasRole(['admin', 'rehberlik'])): ?>
+    <?php if (Auth::can('guidance_create')): ?>
     <a href="<?= $base ?>/panel/rehberlik/ogrenci/<?= $student['id'] ?>" class="btn btn-primary btn-sm">+ Yeni Görüşme</a>
     <?php endif; ?>
 </div>
@@ -727,7 +727,7 @@ if (photoInput) {
 <div class="card card-head-color head-green">
     <div class="card-header">
         <h2 class="card-title">Ödeme Planı</h2>
-        <?php if (Auth::hasRole(['admin', 'yonetici', 'muhasebe'])): ?>
+        <?php if (Auth::can('finance_create')): ?>
         <a href="<?= $base ?>/panel/sozlesme/yeni/<?= $student['id'] ?>" class="btn btn-secondary btn-sm">+ Sözleşme</a>
         <?php endif; ?>
     </div>

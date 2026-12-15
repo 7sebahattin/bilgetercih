@@ -37,18 +37,26 @@ class PrintController extends PanelController
 
         switch ($type) {
             case 'receipt':
+                Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu']);
+                Auth::requirePermission('finance_receipt');
                 $data += $this->dataReceipt($db);
                 $tpl = 'receipt';
                 break;
             case 'ekstre':
+                Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu']);
+                Auth::requirePermission('finance_read');
                 $data += $this->dataEkstre($db);
                 $tpl = 'ekstre';
                 break;
             case 'yoklama':
+                Auth::requireRole(['admin', 'yonetici', 'ogretmen', 'rehberlik']);
+                Auth::requirePermission('attendance_read');
                 $data += $this->dataYoklama($db);
                 $tpl = 'yoklama';
                 break;
             case 'kasa':
+                Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu']);
+                Auth::requirePermission('finance_read');
                 $data += $this->dataKasa($db);
                 $tpl = 'kasa';
                 break;

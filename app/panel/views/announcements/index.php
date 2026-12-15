@@ -5,7 +5,7 @@
         <h1 style="font-size:1.375rem;font-weight:700;margin:0">Duyurular</h1>
         <div class="text-sm text-muted"><?= $total ?> duyuru</div>
     </div>
-    <?php if ($isAdmin): ?>
+    <?php if (!empty($canCreate)): ?>
     <a href="<?= $base ?>/panel/duyuru/yeni" class="btn btn-primary btn-sm">+ Yeni Duyuru</a>
     <?php endif; ?>
 </div>
@@ -43,7 +43,7 @@
         <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
     </svg>
     <h3>Duyuru bulunamadı</h3>
-    <?php if ($isAdmin): ?>
+    <?php if (!empty($canCreate)): ?>
     <p><a href="<?= $base ?>/panel/duyuru/yeni" class="btn btn-primary btn-sm">İlk duyuruyu ekle</a></p>
     <?php endif; ?>
 </div></div>

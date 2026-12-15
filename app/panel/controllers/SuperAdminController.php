@@ -16,6 +16,9 @@ if (!class_exists('AuditService', false) && file_exists(APP_ROOT . '/core/AuditS
 if (!class_exists('Portal', false) && file_exists(APP_ROOT . '/core/Portal.php')) {
     require_once APP_ROOT . '/core/Portal.php';
 }
+if (!class_exists('PermissionCatalog', false) && file_exists(APP_ROOT . '/core/PermissionCatalog.php')) {
+    require_once APP_ROOT . '/core/PermissionCatalog.php';
+}
 
 class SuperAdminController extends PanelController
 {
@@ -1160,14 +1163,17 @@ class SuperAdminController extends PanelController
                 $missingPerms[] = $slug;
             }
         }
-        $totalCatalog = count($catalog);
-        $presentCount = $totalCatalog - count($missingPerms);
-        $permsApplied = count($missingPerms) === 0;
-        $permsDetail  = $permsApplied
-            ? "{$presentCount} / {$totalCatalog} izin tanımı veritabanında mevcut."
-            : "{$presentCount} / {$totalCatalog} izin mevcut. Eksik (" . count($missingPerms) . "): "
-              . implode(', ', array_slice($missingPerms, 0, 6))
-              . (count($missingPerms) > 6 ? '…' : '');
+        $v59DefaultsOk = class_exists('PermissionCatalog', false) ? PermissionCatalog::isV59DefaultsApplied($db) : true;
+        $totalCatalog  = count($catalog);
+        $presentCount  = $totalCatalog - count($missingPerms);
+        $permsApplied  = count($missingPerms) === 0 && $v59DefaultsOk;
+        $permsDetail   = $permsApplied
+            ? "{$presentCount} / {$totalCatalog} izin tanımı ve v59 varsayılan rol eşlemeleri güncel."
+            : "{$presentCount} / {$totalCatalog} izin mevcut."
+              . (!empty($missingPerms)
+                  ? ' Eksik (' . count($missingPerms) . '): ' . implode(', ', array_slice($missingPerms, 0, 6)) . (count($missingPerms) > 6 ? '…' : '') . '.'
+                  : '')
+              . (!$v59DefaultsOk ? ' v59 rol varsayılanları (Etüt, Öğretmenler, SMS, Öğrenci/Veli portal, Öğretmen Bursluluk kapalı) henüz senkronize edilmedi.' : '');
 
         // 3. audit_extended
         $auditCols     = $this->getTableColumns($db, 'audit_logs');
@@ -2121,29 +2127,7 @@ class SuperAdminController extends PanelController
 
     private function applyFullPermissionsMigration(PDO $db): string
     {
-        $catalog       = $this->permissionCatalog();
-        $existingSlugs = array_flip(
-            $db->query("SELECT CONCAT(module, '_', action) FROM permissions")->fetchAll(\PDO::FETCH_COLUMN)
-        );
-
-        $stmt  = $db->prepare("INSERT IGNORE INTO permissions (module, action, label) VALUES (?, ?, ?)");
-        $added = 0;
-
-        foreach ($catalog as [$mod, $act, $lbl]) {
-            $slug = $mod . '_' . $act;
-            if (isset($existingSlugs[$slug])) {
-                continue;
-            }
-            $stmt->execute([$mod, $act, $lbl]);
-            if ($stmt->rowCount() > 0) {
-                $added++;
-            }
-            $existingSlugs[$slug] = true;
-        }
-
-        return $added > 0
-            ? "{$added} yeni izin kaydı eklendi."
-            : 'Tüm izinler zaten güncel.';
+        return PermissionCatalog::applyMigration($db);
     }
 
     private function applyAuditExtendedMigration(PDO $db): string
@@ -2565,16 +2549,7 @@ class SuperAdminController extends PanelController
 
     private function permissionCatalog(): array
     {
-        $items = [];
-        foreach (self::PERM_MODULES as $mod => $modLabel) {
-            foreach (self::STD_ACTIONS as $act => $actLabel) {
-                $items[] = [$mod, $act, "{$modLabel} — {$actLabel}"];
-            }
-        }
-        foreach (self::EXTRA_PERMS as $extra) {
-            $items[] = $extra;
-        }
-        return $items;
+        return PermissionCatalog::catalog();
     }
 
     // ================================================================

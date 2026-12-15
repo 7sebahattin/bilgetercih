@@ -397,7 +397,7 @@ class PaymentController extends PanelController
     public function receipt(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'muhasebe']);
-        Auth::requirePermission('finance_print');
+        Auth::requirePermission('finance_receipt');
 
         $paymentId = (int) ($params['id'] ?? 0);
         $db = Database::getInstance()->getConnection();

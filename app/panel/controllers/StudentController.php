@@ -289,6 +289,8 @@ class StudentController extends PanelController
             'filterTermId'       => $filterTermId,
             'canCreate'          => Auth::can('students_create'),
             'canUpdate'          => Auth::can('students_update'),
+            'canImport'          => Auth::can('students_import'),
+            'canExport'          => Auth::can('students_export'),
             'modalErrors'        => $modalErrors,
             'modalOld'           => $modalOld,
             'openNewModal'       => $openNewModal,
@@ -706,8 +708,8 @@ class StudentController extends PanelController
                     'pay'        => $staff && Auth::can('finance_create'),
                     'void'       => $staff && Auth::can('finance_payment_void'),
                     'refund'     => $staff && Auth::can('finance_refund'),
-                    'close'      => $staff && Auth::can('finance_update'),
-                    'print'      => Auth::can('finance_print') || Auth::can('finance_read'),
+                    'close'      => $staff && Auth::can('finance_close'),
+                    'print'      => Auth::can('finance_receipt'),
                 ],
                 'closed'      => $closed,
                 'pay'         => $pay,
@@ -1300,7 +1302,7 @@ class StudentController extends PanelController
     public function importExcel(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
-        Auth::requirePermission('students_create');
+        Auth::requirePermission('students_import');
         CSRF::verifyOrFail();
         @set_time_limit(300); // 1000 satırlık dosyalar varsayılan 30 sn sınırına takılmasın
         header('Content-Type: application/json; charset=utf-8');
@@ -1416,7 +1418,7 @@ class StudentController extends PanelController
     public function exportExcel(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
-        Auth::requirePermission('students_read');
+        Auth::requirePermission('students_export');
         require_once APP_ROOT . '/core/XlsxHelper.php';
 
         $db = Database::getInstance()->getConnection();
@@ -1442,7 +1444,7 @@ class StudentController extends PanelController
 
         foreach ($students as $s) {
             $rows[] = [
-                $s['id'], $s['tc_no'], $s['first_name'], $s['last_name'],
+                $s['id'], tc_display($s['tc_no'] ?? null), $s['first_name'], $s['last_name'],
                 Phone::display($s['phone'] ?? ''), $s['email'] ?? '',
                 $s['student_number'] ?? '', $s['school_grade'] ?? '',
                 $s['class_name'] ?? $s['sube'] ?? '', $s['school_name'] ?? '',
@@ -1462,7 +1464,7 @@ class StudentController extends PanelController
     public function updateFromExcel(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
-        Auth::requirePermission('students_update');
+        Auth::requirePermission('students_import');
         CSRF::verifyOrFail();
         @set_time_limit(300); // 1000 satırlık dosyalar varsayılan 30 sn sınırına takılmasın
         header('Content-Type: application/json; charset=utf-8');
@@ -1590,7 +1592,7 @@ class StudentController extends PanelController
     public function excelSyncPage(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
-        Auth::requirePermission('students_read');
+        Auth::requirePermission('students_import');
         $this->view('students/excel_sync', [
             'page_title' => 'Excel ile Eşleştir & Güncelle',
         ]);
@@ -1603,7 +1605,7 @@ class StudentController extends PanelController
     public function downloadSyncSample(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
-        Auth::requirePermission('students_read');
+        Auth::requirePermission('students_import');
         require_once APP_ROOT . '/core/XlsxHelper.php';
 
         $db = Database::getInstance()->getConnection();
@@ -1661,7 +1663,7 @@ class StudentController extends PanelController
             $subeDisplay = $s['class_name'] ?? $s['sube'] ?? '';
 
             $row = [
-                $s['tc_no'], $s['first_name'], $s['last_name'], Phone::display($s['phone'] ?? ''),
+                tc_display($s['tc_no'] ?? null), $s['first_name'], $s['last_name'], Phone::display($s['phone'] ?? ''),
                 $s['birth_date'] ?? '', $s['email'] ?? '', $gender,
                 $s['blood_type'] ?? '', $s['school_grade'] ?? '', $subeDisplay,
                 $s['school_name'] ?? '', $s['city'] ?? '', $s['district'] ?? '',
@@ -1696,7 +1698,7 @@ class StudentController extends PanelController
     public function excelSyncPreview(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
-        Auth::requirePermission('students_update');
+        Auth::requirePermission('students_import');
         CSRF::verifyOrFail();
         header('Content-Type: application/json; charset=utf-8');
 
@@ -1858,7 +1860,7 @@ class StudentController extends PanelController
     public function excelSyncApply(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
-        Auth::requirePermission('students_update');
+        Auth::requirePermission('students_import');
         CSRF::verifyOrFail();
         @set_time_limit(300); // 1000 satırlık dosyalar varsayılan 30 sn sınırına takılmasın
         header('Content-Type: application/json; charset=utf-8');
@@ -2105,7 +2107,7 @@ class StudentController extends PanelController
 
     private function fetchGuidanceNotes(\PDO $db, int $id): array
     {
-        $confFilter = Auth::hasRole(['admin', 'rehberlik'])
+        $confFilter = Auth::can('guidance_confidential')
             ? ''
             : ' AND (gn.is_confidential = 0 OR gn.is_confidential IS NULL)';
 

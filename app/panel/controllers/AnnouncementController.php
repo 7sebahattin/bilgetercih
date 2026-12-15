@@ -19,7 +19,7 @@ class AnnouncementController extends PanelController
 
     public function index(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'ogretmen', 'rehberlik',
+        Auth::requireRole(['admin', 'yonetici', 'kurucu', 'ogretmen', 'rehberlik',
                            'muhasebe', 'ogrenci', 'veli']);
         Auth::requirePermission('announcements_read');
         $db  = Database::getInstance()->getConnection();
@@ -90,6 +90,7 @@ class AnnouncementController extends PanelController
             'search'        => $search,
             'pinned'        => $pinned,
             'isAdmin'       => $isAdmin,
+            'canCreate'     => Auth::hasRole(['admin', 'yonetici', 'ogretmen']) && Auth::can('announcements_create'),
         ]);
     }
 
@@ -165,18 +166,20 @@ class AnnouncementController extends PanelController
 
     public function show(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'ogretmen', 'rehberlik',
+        Auth::requireRole(['admin', 'yonetici', 'kurucu', 'ogretmen', 'rehberlik',
                            'muhasebe', 'ogrenci', 'veli']);
         Auth::requirePermission('announcements_read');
         $id = (int) ($params['id'] ?? 0);
         $announcement = $this->fetchAnnouncement($id);
         $isAdmin = Auth::hasRole(['admin', 'yonetici', 'ogretmen']);
+        $isOwnerOrMgr = ((int) $announcement['author_id'] === Auth::id() || Auth::hasRole(['admin', 'yonetici']));
 
         $this->view('announcements/show', [
             'page_title'   => $announcement['title'],
             'announcement' => $announcement,
             'isAdmin'      => $isAdmin,
-            'canEdit'      => $isAdmin && ($announcement['author_id'] === Auth::id() || Auth::hasRole(['admin', 'yonetici'])),
+            'canEdit'      => $isAdmin && $isOwnerOrMgr && Auth::can('announcements_update'),
+            'canDelete'    => Auth::hasRole(['admin', 'yonetici']) && Auth::can('announcements_delete'),
         ]);
     }
 

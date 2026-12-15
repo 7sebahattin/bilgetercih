@@ -1,6 +1,7 @@
 <?php
 $base            = defined('APP_BASE') ? APP_BASE : '';
-$isAdmin         = !empty($is_burs_admin);
+$isAdmin         = Auth::can('bursluluk_update');
+$canDeleteRoom   = Auth::can('bursluluk_delete');
 $tableReady      = !empty($tableReady);
 $roomsReady      = !empty($roomsReady);
 $settings        = $settings ?? [];
@@ -316,6 +317,8 @@ $isPublished     = (($settings['rooms_published'] ?? '0') === '1');
                                     <?php endif; ?>
                                     <?php if ($isAdmin): ?>
                                         <button type="button" onclick="btbToggleRoomEdit(<?= $rid ?>)" class="burs-btn burs-btn-orange btn-xs">Düzenle</button>
+                                    <?php endif; ?>
+                                    <?php if ($canDeleteRoom): ?>
                                         <form method="POST" action="<?= $base ?>/panel/bursluluk/salonlar/<?= $rid ?>/sil" style="margin:0"
                                               onsubmit="return confirm('Bu salonu silmek istediğinize emin misiniz? İçindeki atamalar sıfırlanır.')">
                                             <?= CSRF::field() ?>

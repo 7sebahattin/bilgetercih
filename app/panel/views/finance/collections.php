@@ -14,7 +14,7 @@ $groups = ['by_method' => 'Ödeme yöntemine göre', 'by_account' => 'Hesaba gö
         <h1 style="font-size:1.375rem;font-weight:700;margin:0">Tahsilatlar</h1>
         <div class="text-sm text-muted"><?= $h(date('d.m.Y', strtotime($from))) ?> – <?= $h(date('d.m.Y', strtotime($to))) ?> arası tahsilat ve geri ödemeler</div>
     </div>
-    <?php if ($ready && $rows): ?>
+    <?php if ($ready && $rows && Auth::can('finance_export')): ?>
     <a class="btn btn-secondary btn-sm" href="<?= $base ?>/panel/finans/tahsilatlar?<?= $h($qs) ?>&amp;excel=1">Excel</a>
     <?php endif; ?>
 </div>

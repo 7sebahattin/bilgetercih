@@ -312,27 +312,9 @@
 const PERM_BASE  = '<?= $base ?>';
 const CSRF_TOKEN = '<?= CSRF::token() ?>';
 
-const MODULE_ICONS = {
-    students: '👤', classes: '🏫', finance: '💰', expenses: '🧾',
-    salaries: '💵', exams: '📝', bursluluk: '🎓', assignments: '📚', attendance: '✅',
-    schedule: '📅', guidance: '💙', announcements: '📢',
-    reports: '📊', settings: '⚙️', users: '👥', roles: '🔒',
-    messages: '✉️', website: '🌐'
-};
-const MODULE_LABELS = {
-    students:'Öğrenci Yönetimi', classes:'Sınıf Yönetimi', finance:'Finans & Tahsilat',
-    expenses:'Giderler', salaries:'Maaşlar', exams:'Sınavlar', bursluluk:'Bursluluk Sistemi',
-    assignments:'Ödevler', attendance:'Devamsızlık / Yoklama',
-    schedule:'Ders Programı', guidance:'Rehberlik', announcements:'Duyurular',
-    reports:'Raporlar', settings:'Sistem Ayarları', users:'Kullanıcı Yönetimi',
-    roles:'Rol Yönetimi', messages:'Mesajlar', website:'Web Sitesi'
-};
-const ACTION_LABELS = {
-    read:'Gör', create:'Ekle', update:'Düzenle',
-    delete:'Sil', export:'Dışa Aktar', print:'Yazdır',
-    import:'Excel', convert:'Kayda Aktar', sms:'SMS',
-    confidential:'Gizli Not', receipt:'Makbuz', publish:'Yayınla'
-};
+const MODULE_ICONS  = <?= json_encode(class_exists('PermissionCatalog', false) ? PermissionCatalog::MODULE_ICONS  : [], JSON_UNESCAPED_UNICODE) ?>;
+const MODULE_LABELS = <?= json_encode(class_exists('PermissionCatalog', false) ? PermissionCatalog::MODULE_LABELS : [], JSON_UNESCAPED_UNICODE) ?>;
+const ACTION_LABELS = <?= json_encode(class_exists('PermissionCatalog', false) ? PermissionCatalog::ACTION_LABELS : [], JSON_UNESCAPED_UNICODE) ?>;
 
 let currentUserId  = null;
 let permData       = null; // son fetch edilen veri

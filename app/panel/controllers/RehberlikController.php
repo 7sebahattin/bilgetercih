@@ -23,7 +23,7 @@ class RehberlikController extends PanelController
         Auth::requirePermission('guidance_read');
         $db = Database::getInstance()->getConnection();
 
-        $canSeeConfidential = Auth::hasRole(['admin', 'rehberlik']);
+        $canSeeConfidential = Auth::can('guidance_confidential');
         $confCond           = '(gn.is_confidential = 0 OR gn.is_confidential IS NULL)';
         $confAnd            = $canSeeConfidential ? '' : " AND {$confCond}";
         $confWhere          = $canSeeConfidential ? '' : "WHERE {$confCond}";
@@ -136,7 +136,7 @@ class RehberlikController extends PanelController
             $this->redirect('/panel/ogrenciler');
         }
 
-        $confAnd = Auth::hasRole(['admin', 'rehberlik'])
+        $confAnd = Auth::can('guidance_confidential')
             ? ''
             : ' AND (gn.is_confidential = 0 OR gn.is_confidential IS NULL)';
 
@@ -190,13 +190,16 @@ class RehberlikController extends PanelController
         $catStats = $catStmt->fetchAll(\PDO::FETCH_KEY_PAIR);
 
         $this->view('rehberlik/student', [
-            'page_title' => $student['first_name'] . ' ' . $student['last_name'] . ' — Rehberlik',
-            'student'    => $student,
-            'notes'      => $notes,
-            'attendance' => $attendance,
-            'guardians'  => $guardians,
-            'catStats'   => $catStats,
-            'canEdit'    => Auth::can('guidance_create'),
+            'page_title'      => $student['first_name'] . ' ' . $student['last_name'] . ' — Rehberlik',
+            'student'         => $student,
+            'notes'           => $notes,
+            'attendance'      => $attendance,
+            'guardians'       => $guardians,
+            'catStats'        => $catStats,
+            'canEdit'         => Auth::can('guidance_create'),
+            'canUpdate'       => Auth::can('guidance_update'),
+            'canDelete'       => Auth::can('guidance_delete'),
+            'canConfidential' => Auth::can('guidance_confidential'),
         ]);
     }
 
@@ -207,12 +210,10 @@ class RehberlikController extends PanelController
     public function storeNote(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']);
-        $isTeacher = Auth::hasRole(['ogretmen']);
-        if (!$isTeacher && !Auth::hasRole(['yonetici'])) {
-            Auth::requirePermission('guidance_create');
-        }
+        Auth::requirePermission('guidance_create');
         CSRF::verifyOrFail();
 
+        $isTeacher    = Auth::hasRole(['ogretmen']);
         $studentId    = (int) ($_POST['student_id'] ?? 0);
         $note         = trim((string) ($_POST['note'] ?? ''));
         $sessionDate  = trim((string) ($_POST['session_date'] ?? date('Y-m-d')));
@@ -222,10 +223,10 @@ class RehberlikController extends PanelController
         $followUpDate = trim((string) ($_POST['follow_up_date'] ?? '')) ?: null;
         $returnTo     = trim((string) ($_POST['return_to'] ?? ''));
 
-        // Öğretmen (ve gizli not yetkisi olmayan roller) için is_confidential her zaman 0 zorlanır
-        $confidential = ($isTeacher || !Auth::hasRole(['admin', 'rehberlik']))
-            ? 0
-            : (!empty($_POST['is_confidential']) ? 1 : 0);
+        // Gizli not yetkisi olmayan roller için is_confidential her zaman 0 zorlanır
+        $confidential = Auth::can('guidance_confidential')
+            ? (!empty($_POST['is_confidential']) ? 1 : 0)
+            : 0;
 
         $redirectUrl = ($isTeacher || $returnTo === '/panel/ogretmen')
             ? '/panel/ogretmen'
@@ -380,7 +381,7 @@ class RehberlikController extends PanelController
             trim($_POST['note'] ?? ''),
             trim($_POST['action_taken'] ?? '') ?: null,
             trim($_POST['follow_up_date'] ?? '') ?: null,
-            !empty($_POST['is_confidential']) ? 1 : 0,
+            Auth::can('guidance_confidential') ? (!empty($_POST['is_confidential']) ? 1 : 0) : 0,
             $noteId,
         ]);
 
@@ -438,8 +439,8 @@ class RehberlikController extends PanelController
         $where = [];
         $binds = [];
 
-        // Gizli notları sadece admin/rehberlik görebilir
-        if (!Auth::hasRole(['admin', 'rehberlik'])) {
+        // Gizli notları yalnızca guidance_confidential yetkisi olanlar görebilir
+        if (!Auth::can('guidance_confidential')) {
             $where[] = '(gn.is_confidential = 0 OR gn.is_confidential IS NULL)';
         }
 

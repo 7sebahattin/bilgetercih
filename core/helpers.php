@@ -131,3 +131,36 @@ function money_in(mixed $value): float
     }
     return round(($neg ? -1 : 1) * (float) $s, 2);
 }
+
+/**
+ * 11 haneli TC Kimlik Numarasını KVKK uyumlu maskeler (v59): 12345678901 → 123******01
+ */
+function mask_tc(?string $tc): string
+{
+    $raw = trim((string) $tc);
+    if ($raw === '') {
+        return '';
+    }
+    $d = preg_replace('/\D+/', '', $raw);
+    if ($d === '') {
+        return '';
+    }
+    if (strlen($d) < 6) {
+        return str_repeat('*', strlen($d));
+    }
+    return substr($d, 0, 3) . str_repeat('*', strlen($d) - 5) . substr($d, -2);
+}
+
+/**
+ * TC Kimlik No görüntüleme (v59): öğrenci ekleme/düzenleme yetkisi varsa tam, yoksa 123******45 maskeli.
+ */
+function tc_display(?string $tc, ?bool $allowFull = null): string
+{
+    $raw = trim((string) $tc);
+    if ($raw === '') {
+        return '';
+    }
+    $full = $allowFull ?? (class_exists('Auth', false) && Auth::canViewFullTc());
+    return $full ? $raw : mask_tc($raw);
+}
+

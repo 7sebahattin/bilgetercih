@@ -86,6 +86,7 @@ class KurucuController extends PanelController
     public function financials(array $params = []): void
     {
         Auth::requireRole(self::ALLOWED_ROLES);
+        Auth::requirePermission('finance_read');
         $db = Database::getInstance()->getConnection();
         FinanceHelper::syncOverdueInstallments($db);
 
@@ -118,6 +119,7 @@ class KurucuController extends PanelController
     public function statistics(array $params = []): void
     {
         Auth::requireRole(self::ALLOWED_ROLES);
+        Auth::requirePermission('reports_read');
         $db = Database::getInstance()->getConnection();
         FinanceHelper::syncOverdueInstallments($db);
 

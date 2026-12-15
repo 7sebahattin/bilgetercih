@@ -267,6 +267,7 @@ class FinanceCashController extends PanelController
         $rows = $ready ? FinanceCash::debtors($db, $termId, $f) : [];
 
         if ($ready && $this->query('excel', '') === '1') {
+            Auth::requirePermission('finance_export');
             AuditService::log('FINANCE_DEBTORS_EXPORT', 'finance', 'report', null, null, ['count' => count($rows)]);
             require_once APP_ROOT . '/core/XlsxHelper.php';
             $out = [['Öğrenci', 'Şube', 'Telefon', 'Ücret', 'Ödenen', 'Kalan', 'Geciken', 'En eski gecikme (gün)', 'Son ödeme']];
@@ -316,6 +317,7 @@ class FinanceCashController extends PanelController
         $res = $ready ? FinanceCash::collections($db, $from, $to, ['account_id' => $accountId]) : ['rows' => [], 'by_method' => [], 'by_account' => [], 'by_user' => [], 'totals' => FinanceCash::collectionTotals([])['totals']];
 
         if ($ready && $this->query('excel', '') === '1') {
+            Auth::requirePermission('finance_export');
             AuditService::log('FINANCE_COLLECTIONS_EXPORT', 'finance', 'report', null, null, ['from' => $from, 'to' => $to, 'count' => count($res['rows'])]);
             require_once APP_ROOT . '/core/XlsxHelper.php';
             $out = [['Tarih', 'Tür', 'Makbuz', 'Öğrenci', 'Yöntem', 'Hesap', 'Tutar', 'Durum', 'İşlemi yapan']];

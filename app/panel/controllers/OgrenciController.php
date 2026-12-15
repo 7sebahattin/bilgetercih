@@ -118,6 +118,7 @@ class OgrenciController extends PanelController
     public function attendance(array $params = []): void
     {
         Auth::requireRole(['admin', 'ogrenci']);
+        Auth::requirePermission('attendance_read');
         $db        = Database::getInstance()->getConnection();
         $studentId = Auth::id();
 
@@ -217,6 +218,7 @@ class OgrenciController extends PanelController
     public function myClass(array $params = []): void
     {
         Auth::requireRole(['admin', 'ogrenci']);
+        Auth::requirePermission('classes_read');
         $db        = Database::getInstance()->getConnection();
         $studentId = Auth::id();
 
@@ -280,6 +282,7 @@ class OgrenciController extends PanelController
     public function guidance(array $params = []): void
     {
         Auth::requireRole(['admin', 'ogrenci']);
+        Auth::requirePermission('guidance_read');
         $db        = Database::getInstance()->getConnection();
         $studentId = Auth::id();
 

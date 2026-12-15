@@ -277,8 +277,9 @@ $seansLines = static function (string $label): array {
                             <?php
                             $rid  = (int) $r['id'];
                             $cur  = (string) ($r['seans'] ?? '');
+                            $tcShown = tc_display((string) $r['tc_no']);
                             $json = json_encode([
-                                'id' => $rid, 'ad_soyad' => (string) $r['ad_soyad'], 'tc_no' => (string) $r['tc_no'], 'sinif' => (string) $r['sinif'],
+                                'id' => $rid, 'ad_soyad' => (string) $r['ad_soyad'], 'tc_no' => $tcShown, 'sinif' => (string) $r['sinif'],
                                 'sube' => (string) ($r['sube'] ?? ''), 'okul_adi' => (string) $r['okul_adi'],
                                 'ogrenci_telefon' => (string) $r['ogrenci_telefon'], 'veli_ad_soyad' => (string) $r['veli_ad_soyad'], 'veli_telefon' => (string) $r['veli_telefon'],
                             ], JSON_UNESCAPED_UNICODE | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP);
@@ -289,7 +290,7 @@ $seansLines = static function (string $label): array {
                                     <strong><?= $h($r['ad_soyad']) ?></strong>
                                     <div style="font-size:11px;color:#64748b"><?= $h($r['application_no']) ?></div>
                                 </td>
-                                <td data-label="TC"><?= $h($r['tc_no']) ?></td>
+                                <td data-label="TC"><?= $h($tcShown) ?></td>
                                 <td data-label="Sınıf"><?= $h($r['sinif']) ?></td>
                                 <td data-label="Şube"><?= $h($r['sube'] ?? '') ?></td>
                                 <td data-label="Öğrenci Tel"><?= $h(Phone::display($r['ogrenci_telefon'])) ?></td>

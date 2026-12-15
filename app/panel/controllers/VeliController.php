@@ -373,6 +373,7 @@ class VeliController extends PanelController
     public function student(array $params = []): void
     {
         Auth::requireRole(['admin', 'veli']);
+        Auth::requirePermission('students_read');
         $db  = Database::getInstance()->getConnection();
         $ctx = $this->resolveAuthorizedChild($db, (int) ($params['id'] ?? 0), '');
 
@@ -459,6 +460,7 @@ class VeliController extends PanelController
     public function schedule(array $params = []): void
     {
         Auth::requireRole(['admin', 'veli']);
+        Auth::requirePermission('schedule_read');
         $db  = Database::getInstance()->getConnection();
         $ctx = $this->resolveAuthorizedChild($db, (int) ($params['id'] ?? 0), '/program');
 
@@ -510,6 +512,7 @@ class VeliController extends PanelController
     public function attendance(array $params = []): void
     {
         Auth::requireRole(['admin', 'veli']);
+        Auth::requirePermission('attendance_read');
         $db  = Database::getInstance()->getConnection();
         $ctx = $this->resolveAuthorizedChild($db, (int) ($params['id'] ?? 0), '/devamsizlik');
 
@@ -610,6 +613,7 @@ class VeliController extends PanelController
     public function guidance(array $params = []): void
     {
         Auth::requireRole(['admin', 'veli']);
+        Auth::requirePermission('guidance_read');
         $db  = Database::getInstance()->getConnection();
         $ctx = $this->resolveAuthorizedChild($db, (int) ($params['id'] ?? 0), '/rehberlik');
 
@@ -657,6 +661,7 @@ class VeliController extends PanelController
     public function finance(array $params = []): void
     {
         Auth::requireRole(['admin', 'veli']);
+        Auth::requirePermission('finance_read');
         $db             = Database::getInstance()->getConnection();
         $guardianId     = (int) Auth::id();
         $isAdmin        = Auth::hasRole(['admin']);

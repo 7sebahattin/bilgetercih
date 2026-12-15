@@ -21,7 +21,7 @@ class AssignmentController extends PanelController
         $userId    = Auth::id();
         $isTeacher = Auth::hasRole(['admin', 'yonetici', 'ogretmen']);
         $canSeeAll = Auth::hasRole(['admin', 'yonetici']);
-        $canCreate = Auth::hasRole(['admin', 'ogretmen']);
+        $canCreate = Auth::hasRole(['admin', 'yonetici', 'ogretmen']) && Auth::can('assignments_create');
         $pag       = $this->paginate(25);
 
         $classId = (int) $this->query('sinif', 0);
@@ -301,6 +301,8 @@ class AssignmentController extends PanelController
             'mySubmission' => $mySubmission,
             'isTeacher'    => $isTeacher,
             'canManage'    => $canManage,
+            'canUpdate'    => $canManage && Auth::can('assignments_update'),
+            'canDelete'    => $canManage && Auth::can('assignments_delete'),
             'classes'      => $classes,
             'courses'      => $courses,
         ]);
@@ -312,7 +314,7 @@ class AssignmentController extends PanelController
     public function gradeSubmission(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'ogretmen']);
-        Auth::requirePermission('assignments_read');
+        Auth::requirePermission('assignments_update');
         CSRF::verifyOrFail();
 
         $id = (int) ($params['id'] ?? 0);
@@ -445,7 +447,7 @@ class AssignmentController extends PanelController
     public function update(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'ogretmen']);
-        Auth::requirePermission('assignments_read');
+        Auth::requirePermission('assignments_update');
         CSRF::verifyOrFail();
 
         $id = (int) ($params['id'] ?? 0);
@@ -516,7 +518,7 @@ class AssignmentController extends PanelController
     public function destroy(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'ogretmen']);
-        Auth::requirePermission('assignments_read');
+        Auth::requirePermission('assignments_delete');
         CSRF::verifyOrFail();
 
         $id = (int) ($params['id'] ?? 0);

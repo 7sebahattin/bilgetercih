@@ -34,6 +34,7 @@ class EtutController extends PanelController
     public function index(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen', 'ogrenci', 'veli', 'kurucu']);
+        Auth::requirePermission('etut_read');
 
         $db = Database::getInstance()->getConnection();
 
@@ -71,6 +72,7 @@ class EtutController extends PanelController
     public function createSlot(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']);
+        Auth::requirePermission('etut_create');
         CSRF::verifyOrFail();
 
         $db = Database::getInstance()->getConnection();
@@ -200,6 +202,7 @@ class EtutController extends PanelController
     public function deleteSlot(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']);
+        Auth::requirePermission('etut_delete');
         CSRF::verifyOrFail();
 
         $db = Database::getInstance()->getConnection();
@@ -282,6 +285,7 @@ class EtutController extends PanelController
     public function book(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen', 'ogrenci']);
+        Auth::requirePermission('etut_create');
         CSRF::verifyOrFail();
 
         $db = Database::getInstance()->getConnection();
@@ -506,6 +510,7 @@ class EtutController extends PanelController
     public function updateStatus(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']);
+        Auth::requirePermission('etut_update');
         CSRF::verifyOrFail();
 
         $db = Database::getInstance()->getConnection();
@@ -618,6 +623,9 @@ class EtutController extends PanelController
     public function cancelBooking(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen', 'ogrenci']);
+        if (!Auth::can('etut_delete') && !(Auth::hasRole('ogrenci') && Auth::can('etut_create'))) {
+            Auth::requirePermission('etut_delete');
+        }
         CSRF::verifyOrFail();
 
         $db = Database::getInstance()->getConnection();
