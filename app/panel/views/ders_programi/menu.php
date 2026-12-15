@@ -2,7 +2,8 @@
 /**
  * Ders Programı — Menü ekranı (1. aşama tanımlar, 2. aşama ders dağıtımı, 3. aşama program ızgarası,
  * 4. aşama otomat, 5. aşama yayınlama + yedekleme)
- * Üstte araçlar (Geri al, Yinele, İşlem geçmişi, Ayarlar), altında 3 satırda 11 düğme.
+ * Üstte araçlar (Kaydet ve yayınla, Ayarlar), altında 3 grupta düğmeler. Geri al · Yinele · İşlem geçmişi
+ * Ders Programı penceresinin başlığında (× yanında) durur; Ctrl+Z / Ctrl+Y her yerde çalışır.
  * Pencerelerin içi assets/panel/js/ders-programi.js ile çizilir; veri #dpBoot içinde.
  * Değişkenler: $sections, $institution, $boot
  */
@@ -10,7 +11,7 @@ $base = defined('APP_BASE') ? APP_BASE : '';
 $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 
 /** Pencere kabuğu: başlık + JS'in dolduracağı gövde. */
-$window = static function (string $id, string $title, string $size, string $icon) use ($h): void { ?>
+$window = static function (string $id, string $title, string $size, string $icon, string $headTools = '') use ($h): void { ?>
 <div id="<?= $h($id) ?>" class="modal-backdrop dp-win-backdrop" role="dialog" aria-modal="true" aria-labelledby="<?= $h($id) ?>Title" data-static-backdrop="1">
     <div class="modal dp-win dp-win-<?= $h($size) ?>">
         <div class="modal-header dp-win-head">
@@ -18,6 +19,7 @@ $window = static function (string $id, string $title, string $size, string $icon
                 <span class="dp-win-title-icon"><?= DersProgramiController::icon($icon, 20) ?></span>
                 <?= $h($title) ?>
             </h3>
+            <?php if ($headTools !== ''): ?><div class="dp-win-head-tools" role="toolbar" aria-label="Geri al, yinele ve işlem geçmişi"><?= $headTools ?></div><?php endif; ?>
             <button type="button" class="modal-close" data-dp-close aria-label="Kapat">
                 <svg viewBox="0 0 24 24" fill="none" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
@@ -34,18 +36,6 @@ $window = static function (string $id, string $title, string $size, string $icon
             <span class="dp-term-name"><?= $h($boot['term']['name'] ?: '—') ?></span>
         </div>
         <div class="dp-tools" role="toolbar" aria-label="Ders programı araçları">
-            <button type="button" class="dp-tool" data-dp-action="geri_al" title="Geri al (Ctrl+Z)" disabled>
-                <span class="dp-tool-icon"><?= DersProgramiController::icon('undo', 22) ?></span>
-                <span class="dp-tool-label">Geri al</span>
-            </button>
-            <button type="button" class="dp-tool" data-dp-action="yinele" title="Yinele (Ctrl+Y)" disabled>
-                <span class="dp-tool-icon"><?= DersProgramiController::icon('redo', 22) ?></span>
-                <span class="dp-tool-label">Yinele</span>
-            </button>
-            <button type="button" class="dp-tool" data-dp-open="gecmis" title="Yapılan değişikliklerin listesi">
-                <span class="dp-tool-icon"><?= DersProgramiController::icon('history', 22) ?></span>
-                <span class="dp-tool-label">İşlem geçmişi</span>
-            </button>
             <?php if (!empty($boot['yayin']['ready'])): ?>
             <button type="button" class="dp-tool dp-tool-publish" data-dp-open="yayinla" title="Programı kaydedip öğretmen, öğrenci ve velilere yayınla">
                 <span class="dp-tool-icon"><?= DersProgramiController::icon('publish', 22) ?></span>
@@ -57,11 +47,6 @@ $window = static function (string $id, string $title, string $size, string $icon
                 <span class="dp-tool-label">Ayarlar</span>
             </button>
         </div>
-    </div>
-
-    <div class="dp-heading">
-        <h1 class="dp-title">HAFTALIK DERS PROGRAMI</h1>
-        <div class="dp-subtitle"><?= $h($institution) ?></div>
     </div>
 
     <div class="dp-presence" id="dpPresence" hidden role="status"></div>
@@ -107,7 +92,14 @@ $window('dpWinGunluk', 'Günlük Ders Sayıları', 'lg', 'clock');
 $window('dpWinSaatler', 'Günler ve Saatler', 'md', 'bell');
 $window('dpWinOkutulan', 'Sınıflarda Okutulan Dersler', 'xl', 'board');
 $window('dpWinAtama', 'Öğretmenlere Ders Atanması', 'xl', 'assign');
-$window('dpWinProgram', 'Ders Programları', 'xl', 'tgrid');
+// Ders Programı penceresinin başlığında (× yanında) Geri al · Yinele · İşlem geçmişi
+$progTools = '<button type="button" class="dp-head-tool" data-dp-action="geri_al" title="Geri al (Ctrl+Z)" disabled>'
+    . DersProgramiController::icon('undo', 18) . '<span>Geri al</span></button>'
+    . '<button type="button" class="dp-head-tool" data-dp-action="yinele" title="Yinele (Ctrl+Y)" disabled>'
+    . DersProgramiController::icon('redo', 18) . '<span>Yinele</span></button>'
+    . '<button type="button" class="dp-head-tool" data-dp-open="gecmis" title="Yapılan değişikliklerin listesi">'
+    . DersProgramiController::icon('history', 18) . '<span>İşlem geçmişi</span></button>';
+$window('dpWinProgram', 'Ders Programı', 'xl', 'tgrid', $progTools);
 $window('dpWinYeniTablo', 'Yeni Tablo Oluşturulması', 'sm', 'newtable');
 $window('dpWinPano', 'Bilgi Panosu', 'xl', 'pin');
 // Alt pencereler (üsttekilerin önünde açılır; DOM sırası katmanı belirler)
@@ -115,7 +107,7 @@ $window('dpWinKopyala', 'Ders Kopyala', 'md', 'board');
 $window('dpWinOrtak', 'Ortak Ders Tanımlama', 'xl', 'group');
 $window('dpWinBos', 'Boş Dersler', 'md', 'assign');
 $window('dpWinOzel', 'Öğretmene Özel Ayarlar', 'sm', 'teacher');
-$window('dpWinSil', 'Programı Sil', 'sm', 'tgrid');
+$window('dpWinSil', 'Tümünü Temizle', 'sm', 'tgrid');
 $window('dpWinOtomat', 'Otomat', 'md', 'bolt');
 $window('dpWinRapor', 'Yerleşmeyen Dersler', 'lg', 'report');
 $window('dpWinOtomatAyar', 'Otomat Ayarları', 'md', 'settings');

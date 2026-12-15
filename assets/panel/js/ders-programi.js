@@ -228,8 +228,8 @@
     const h = S.history || [];
     const canUndo = CAN && h.some((x) => !x.undone);
     const canRedo = CAN && h.some((x) => x.undone);
-    app.querySelector('[data-dp-action="geri_al"]')?.toggleAttribute('disabled', !canUndo);
-    app.querySelector('[data-dp-action="yinele"]')?.toggleAttribute('disabled', !canRedo);
+    document.querySelectorAll('[data-dp-action="geri_al"]').forEach((b) => b.toggleAttribute('disabled', !canUndo));
+    document.querySelectorAll('[data-dp-action="yinele"]').forEach((b) => b.toggleAttribute('disabled', !canRedo));
     document.querySelectorAll('[data-dp-hist="geri_al"]').forEach((b) => b.toggleAttribute('disabled', !canUndo));
     document.querySelectorAll('[data-dp-hist="yinele"]').forEach((b) => b.toggleAttribute('disabled', !canRedo));
     const p = document.getElementById('dpPresence');
@@ -257,7 +257,7 @@
   /** Telefonda da açılan (yalnız okuyan) pencereler. */
   const MOBILE_WINS = ['gecmis', 'bilgi-panosu'];
   function openWin(name) {
-    if (PROG_OPEN[name]) { ui.program.tab = PROG_OPEN[name]; ui.program.lesson = null; ui.program.block = null; name = 'program'; }
+    if (name in PROG_OPEN) { if (PROG_OPEN[name]) ui.program.tab = PROG_OPEN[name]; ui.program.lesson = null; ui.program.block = null; name = 'program'; }
     if (!WIN[name]) return;
     if (mobile() && !MOBILE_WINS.includes(name)) {
       toast('Bu pencere bilgisayarda açılır.', 'info');
@@ -1003,6 +1003,8 @@
   const mapOf = (arr) => new Map((arr || []).map((x) => [x.id, x]));
   const tName = (t) => (t ? `${t.first} ${t.last}` : '');
   const classTop = (cid) => lessons().filter((l) => l.class === cid).reduce((a, l) => a + l.hours, 0);
+  /** Program penceresinde sınıfın toplamı: yalnız öğretmeni atanmış dersler. */
+  const classTopAssigned = (cid) => lessons().filter((l) => l.class === cid && l.teacher).reduce((a, l) => a + l.hours, 0);
   /** Öğretmenin toplam saati: ortak ders (aynı grup) bir kez sayılır (sunucudaki teacherTotals ile aynı). */
   function teacherTop(tid) {
     let n = 0;
@@ -1476,10 +1478,11 @@
   // 3. AŞAMA — PROGRAM IZGARASI
   // Öğretmenlerin / Sınıfların Ders Programı (tek pencere, iki sekme) ·
   // elle yerleştirme (tıkla, sürükle-bırak) · renkli uygunluk · kilit ·
-  // F8 kapat / aç · Sil · Öğretmene Özel Ayarlar · Yeni Tablo
+  // F8 kapat / aç · Tümünü temizle · Öğretmene Özel Ayarlar · Yeni Tablo
   // Uygunluk kuralları sunucudaki DersProgrami::cellState / remainingBlocks ile aynı.
   // ════════════════════════════════════════════════════════════════
-  const PROG_OPEN = { 'ogretmen-programlari': 'ogretmen', 'sinif-programlari': 'sinif' };
+  // Ana ekranda tek «Ders Programı» düğmesi; pencere son kullanılan sekmede açılır (eski adlar da çalışır)
+  const PROG_OPEN = { 'ders-programi': '', 'ogretmen-programlari': 'ogretmen', 'sinif-programlari': 'sinif' };
   const STATE_TITLE = {
     ok: 'Uygun: öğretmen ve sınıf boş',
     one: 'Öğretmenin bu saatte başka dersi var, sınıf boş',
@@ -1629,6 +1632,7 @@
     let total = 0;
     let placed = 0;
     lessons().forEach((l) => {
+      if (!l.teacher) return; // öğretmeni atanmamış ders programda gösterilmez (Rapor'da listelenir)
       const k = unitKey(l);
       if (seen.has(k)) return;
       seen.add(k);
@@ -1653,7 +1657,7 @@
 
     // Seçili ders bu sekmenin sahibine ait değilse bırakılır
     let sel = u.lesson ? X.lMap.get(u.lesson) || null : null;
-    if (sel && (isT ? sel.teacher !== u.teacher : sel.class !== u.cls)) sel = null;
+    if (sel && (isT ? sel.teacher !== u.teacher : sel.class !== u.cls || !sel.teacher)) sel = null;
     if (sel && isT) sel = repOf(sel);
     u.lesson = sel ? sel.id : null;
     if (!sel || !(X.byLesson.get(sel.id) || new Map()).has(u.block)) u.block = null;
@@ -1689,11 +1693,12 @@
       ownerList = panel('Sınıflar', 'po',
         '<th class="dp-c-no">No</th><th>Sınıfın Adı</th><th class="dp-c-num" title="Toplam ders saati">Top.</th><th class="dp-c-num" title="Yerleşmemiş saat">K</th>',
         classes.map((c, i) => {
-          const tot = classTop(c.id);
+          const tot = classTopAssigned(c.id);
           const k = Math.max(0, tot - ((X.cBusy.get(c.id) || new Map()).size));
           return `<tr class="dp-row${c.id === u.cls ? ' is-sel' : ''}" data-id="${c.id}" tabindex="0"><td class="dp-c-no">${i + 1}</td><td>${esc(c.name)}</td><td class="dp-c-num">${tot || ''}</td><td class="dp-c-num${k ? ' dp-num-rest' : ''}">${tot ? k : ''}</td></tr>`;
         }).join(''), 'Şube yok. Önce Sınıflar penceresinden ekleyin.');
-      const mine = lessons().filter((l) => l.class === u.cls);
+      // Öğretmeni atanmamış dersler sınıf programında gösterilmez (yerleşemezler; Rapor'da listelenir)
+      const mine = lessons().filter((l) => l.class === u.cls && l.teacher);
       lessonRows = panel('Sınıfın dersleri', 'pl',
         '<th>Dersin Adı</th><th class="dp-c-num">H</th><th>Öğretmen</th><th class="dp-c-num" title="Yerleşmemiş saat">K</th><th title="Yerleşmemiş bloklar">Kalan blok</th>',
         mine.map((l) => {
@@ -1704,11 +1709,11 @@
             <td>${esc(crsMap.get(l.course)?.name || '')} ${ortakTag(l)}</td><td class="dp-c-num">${l.hours}</td>
             <td>${t ? esc(tName(t)) : '<span class="dp-num-over">Atanmadı</span>'}</td>
             <td class="dp-c-num${k > 0 ? ' dp-num-rest' : ''}">${Math.max(0, k)}</td><td class="dp-mono dp-muted">${rest.join('+') || '✓'}</td></tr>`;
-        }).join(''), u.cls ? 'Bu sınıfa ders verilmedi (Sınıflarda Okutulan Dersler).' : 'Sınıf seçin.');
+        }).join(''), u.cls ? 'Bu sınıfın öğretmeni atanmış dersi yok (Öğretmenlere Ders Atanması).' : 'Sınıf seçin.');
     }
 
     // ── Sağ: özet + renkler ──
-    const own = isT ? teacherTop(ownerId || 0) : classTop(ownerId || 0);
+    const own = isT ? teacherTop(ownerId || 0) : classTopAssigned(ownerId || 0);
     const ownPlaced = ownerBusy.size;
     const all = programTotals(X);
     const legend = [
@@ -1762,24 +1767,34 @@
         ${!sel.teacher ? '<span class="dp-pg-warn">Bu derse öğretmen atanmamış; yerleştirmek için önce Öğretmenlere Ders Atanması\'ndan öğretmen verin.</span>'
           : rest.length ? `<span class="dp-pg-rest">Yerleşecek blok: <b class="dp-mono">${rest.join(' + ')}</b> saat</span>` : '<span class="dp-pg-rest is-done">Tüm saatleri yerleşti</span>'}`;
     } else {
-      barText = `<span class="dp-muted">${ownerId ? 'Listeden bir ders seçin: ızgara uygun kutuları renkle gösterir. Uygun kutuya tıklayınca dersin bir bloğu yerleşir; dolu kutuyu sürükleyerek taşıyın, çift tıkla kaldırın.' : (isT ? 'Öğretmen yok.' : 'Şube yok.')}</span>`;
+      barText = `<span class="dp-muted">${ownerId ? 'Listeden bir ders seçin; uygun kutular renklenir. Tıkla: yerleştir · sürükle: taşı · çift tık: kaldır.' : (isT ? 'Öğretmen yok.' : 'Şube yok.')}</span>`;
     }
     const selBlock = sel && u.block != null ? (X.byLesson.get(sel.id) || new Map()).get(u.block) : null;
+    // Üst düğme satırı: Kilitle · Programdan kaldır · Kapat / Aç | Öğretmen · Otomat · Rapor · Otomat Ayarları · Özel Ayarlar
+    const acts = [];
+    if (CAN) {
+      acts.push(`<button type="button" class="btn btn-secondary btn-sm" data-a="lock"${selBlock ? '' : ' disabled'}>${icon(I.lock)} ${selBlock && selBlock.locked ? 'Kilidi aç' : 'Kilitle'} ${kbd('F6')}</button>`,
+        `<button type="button" class="btn btn-danger-soft btn-sm" data-a="unplace"${selBlock ? '' : ' disabled'}>${icon(I.out)} Programdan kaldır ${kbd('F7')}</button>`,
+        `<button type="button" class="btn btn-secondary btn-sm" data-a="f8"${ownerId ? '' : ' disabled'} title="Imlecin bulunduğu kutuyu ${isT ? 'öğretmen' : 'sınıf'} için kapatır / açar">${icon(I.ban)} Kapat / Aç ${kbd('F8')}</button>`,
+        '<span class="dp-pg-acts-sep" aria-hidden="true"></span>');
+      if (isT) acts.push(`<button type="button" class="btn btn-secondary btn-sm" data-a="auto-t"${u.teacher ? '' : ' disabled'} title="Seçili öğretmenin yerleşmemiş derslerini yerleştirir">${icon(I.user)} Öğretmen</button>`);
+      acts.push(`<button type="button" class="btn btn-primary btn-sm" data-a="auto" title="Tüm yerleşmemiş dersleri yerleştirir; kilitsiz dersler yer açmak için kayabilir">${icon(I.bolt)} Otomat</button>`);
+    }
+    acts.push(`<button type="button" class="btn btn-secondary btn-sm" data-a="rapor" title="Yerleşmeyen dersler ve nedenleri">${icon(I.list)} Rapor</button>`,
+      `<button type="button" class="btn btn-secondary btn-sm" data-a="auto-set" title="Otomatın genel ayarları">${icon(I.gear)} Otomat Ayarları</button>`);
+    if (isT && CAN) acts.push(`<button type="button" class="btn btn-secondary btn-sm" data-a="ozel"${u.teacher ? '' : ' disabled'} title="Seçili öğretmene özel otomat ayarları">${icon(I.gear)} Özel Ayarlar</button>`);
     const bar = `<div class="dp-pg-bar" role="status">
       <div class="dp-pg-bar-text">${barText}</div>
-      ${CAN ? `<div class="dp-pg-bar-acts">
-        <button type="button" class="btn btn-secondary btn-sm" data-a="lock"${selBlock ? '' : ' disabled'}>${icon(I.lock)} ${selBlock && selBlock.locked ? 'Kilidi aç' : 'Kilitle'} ${kbd('F6')}</button>
-        <button type="button" class="btn btn-danger-soft btn-sm" data-a="unplace"${selBlock ? '' : ' disabled'}>${icon(I.out)} Programdan kaldır ${kbd('F7')}</button>
-      </div>` : ''}
+      <div class="dp-pg-bar-acts" role="toolbar" aria-label="Program düğmeleri">${acts.join('')}</div>
     </div>`;
 
     b.innerHTML = `
       <div class="modal-body dp-pg">
         ${readOnlyNote()}
         <div class="dp-pg-top">
-          <div class="dp-mode" role="tablist" aria-label="Program türü">
-            <button type="button" class="dp-seg${isT ? ' is-on' : ''}" role="tab" aria-selected="${isT}" data-tab="ogretmen">${icon(I.user)} Öğretmenlerin Ders Programı</button>
-            <button type="button" class="dp-seg${!isT ? ' is-on' : ''}" role="tab" aria-selected="${!isT}" data-tab="sinif">${icon(I.grid)} Sınıfların Ders Programı</button>
+          <div class="dp-mode dp-pg-mode" role="tablist" aria-label="Program türü">
+            <button type="button" class="dp-seg${isT ? ' is-on' : ''}" role="tab" aria-selected="${isT}" data-tab="ogretmen">${icon(I.user, 20)} Öğretmenlerin Ders Programı</button>
+            <button type="button" class="dp-seg${!isT ? ' is-on' : ''}" role="tab" aria-selected="${!isT}" data-tab="sinif">${icon(I.grid, 20)} Sınıfların Ders Programı</button>
           </div>
           <div class="dp-pg-owner">${esc(ownerName || '—')}</div>
         </div>
@@ -1793,8 +1808,8 @@
         <div class="dp-pg-bottom">${ownerList}${lessonRows}${summary}</div>
       </div>
       ${footer(
-        `${isT && CAN ? `<button type="button" class="btn btn-secondary" data-a="auto-t"${u.teacher ? '' : ' disabled'} title="Seçili öğretmenin yerleşmemiş derslerini yerleştirir">${icon(I.user)} Öğretmen</button>` : ''}${CAN ? `<button type="button" class="btn btn-primary" data-a="auto" title="Tüm yerleşmemiş dersleri yerleştirir; kilitsiz dersler yer açmak için kayabilir">${icon(I.bolt)} Otomat</button>` : ''}<button type="button" class="btn btn-secondary" data-a="rapor" title="Yerleşmeyen dersler ve nedenleri">${icon(I.list)} Rapor</button><button type="button" class="btn btn-secondary" data-a="auto-set" title="Otomatın genel ayarları">${icon(I.gear)} Otomat Ayarları</button>${isT && CAN ? `<button type="button" class="btn btn-secondary" data-a="ozel"${u.teacher ? '' : ' disabled'}>${icon(I.gear)} Özel Ayarlar</button>` : ''}`,
-        `${CAN ? `<button type="button" class="btn btn-secondary" data-a="f8"${ownerId ? '' : ' disabled'}>${icon(I.ban)} Kapat / Aç ${kbd('F8')}</button><button type="button" class="btn btn-danger-soft" data-a="sil"${ownerId ? '' : ' disabled'}>${icon(I.out)} Sil</button>` : ''}<button type="button" class="btn btn-secondary" data-a="excel" title="Programı Excel dosyası olarak indirir">${icon(I.list)} Excel'e aktar</button><button type="button" class="btn btn-secondary" data-a="print" title="Baskı önizleme: seçili öğretmen / sınıf; önizlemede başkaları da seçilebilir">${icon(I.print)} Yazdır ${kbd('F2')}</button><button type="button" class="btn btn-secondary" data-dp-close>Kapat</button>`
+        CAN ? `<button type="button" class="btn btn-danger-soft" data-a="sil" title="Programdaki tüm yerleşimleri kaldırır">${icon(I.out)} Tümünü temizle</button>` : '',
+        `<button type="button" class="btn btn-secondary" data-a="excel" title="Programı Excel dosyası olarak indirir">${icon(I.list)} Excel'e aktar</button><button type="button" class="btn btn-secondary" data-a="print" title="Baskı önizleme: seçili öğretmen / sınıf; önizlemede başkaları da seçilebilir">${icon(I.print)} Yazdır ${kbd('F2')}</button><button type="button" class="btn btn-secondary" data-dp-close>Kapat</button>`
       )}`;
 
     const N = 'program';
@@ -2053,17 +2068,14 @@
     return false;
   }
 
-  // ── Programı Sil (seçili öğretmen / şube) ────────────────────
+  // ── Tümünü temizle (tüm programın yerleşimleri) ──────────────
   function renderSil(b) {
     const u = ui.program;
-    const isT = u.tab === 'ogretmen';
-    const id = isT ? u.teacher : u.cls;
     const X = progIndex();
-    const name = isT ? tName(mapOf(S.teachers).get(id)) : (mapOf(S.classes).get(id)?.name || '');
     let hours = 0;
     let locked = 0;
     const seen = new Set();
-    lessons().filter((l) => (isT ? l.teacher === id : l.class === id)).forEach((l) => {
+    lessons().forEach((l) => {
       (X.byLesson.get(l.id) || new Map()).forEach((bl) => {
         const k = `${unitKey(l)}-${bl.block}`;
         if (seen.has(k)) return;
@@ -2074,14 +2086,15 @@
     });
     b.innerHTML = `
       <div class="modal-body">
-        <p class="dp-sil-lead"><strong>${esc(name)}</strong> ${isT ? 'öğretmeninin' : 'sınıfının'} programındaki yerleşimler kaldırılır; dersler listeye döner. Dersler, öğretmen atamaları ve kapalı kutular silinmez. Geri al ile dönülür.</p>
+        <div class="dp-sil-warn" role="alert">${icon(I.out, 22)}<div><strong>Tüm program temizlenecek.</strong> Bütün öğretmen ve sınıfların ızgaradaki yerleşimleri kaldırılır; dersler listeye döner.</div></div>
+        <p class="dp-sil-lead">Dersler, öğretmen atamaları, kapalı kutular ve ayarlar silinmez. Yanlışlıkla temizlerseniz Geri al ile dönebilirsiniz.</p>
         <dl class="dp-pg-sum dp-sil-sum"><div><dt>Yerleşmiş</dt><dd>${hours} saat</dd></div><div><dt>Kilitli</dt><dd>${locked} saat</dd></div></dl>
-        ${locked ? `<label class="dp-check"><input type="checkbox" name="with_locked" value="1"> Kilitli dersleri de sil</label>` : ''}
+        ${locked ? `<label class="dp-check"><input type="checkbox" name="with_locked" value="1"> Kilitli dersleri de temizle</label>` : ''}
       </div>
-      ${footer('', `<button type="button" class="btn btn-danger" data-a="run"${hours ? '' : ' disabled'} data-autofocus>${icon(I.out)} Sil</button><button type="button" class="btn btn-secondary" data-dp-close>Vazgeç</button>`)}`;
+      ${footer('', `<button type="button" class="btn btn-secondary" data-dp-close data-autofocus>Vazgeç</button><button type="button" class="btn btn-danger" data-a="run"${hours ? '' : ' disabled'}>${icon(I.out)} Tümünü temizle</button>`)}`;
     b.querySelector('[data-a="run"]').addEventListener('click', async () => {
       const wl = b.querySelector('[name="with_locked"]')?.checked ? '1' : '';
-      const j = await post('toplu_sil', { owner_type: isT ? 'ogretmen' : 'sinif', owner_id: id, with_locked: wl });
+      const j = await post('toplu_sil', { with_locked: wl });
       if (j) { u.block = null; closeWin('program-sil', true); render('program'); }
     });
   }
@@ -2550,6 +2563,14 @@
     if (later) { toast(`Bu bölüm ${later.dataset.dpLater}. aşamada gelecek.`, 'info'); return; }
     const action = e.target.closest('[data-dp-action]');
     if (action && !action.disabled) undoRedo(action.dataset.dpAction);
+  });
+
+  // Ders Programı penceresinin başlığındaki Geri al · Yinele · İşlem geçmişi (pencereler #dpApp dışında)
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('.dp-win-head-tools [data-dp-action], .dp-win-head-tools [data-dp-open]');
+    if (!t || t.disabled) return;
+    if (t.dataset.dpOpen) openWin(t.dataset.dpOpen);
+    else undoRedo(t.dataset.dpAction);
   });
 
   // Pencerelerin içindeki «sonraki aşama» düğmeleri (pencereler #dpApp dışında)

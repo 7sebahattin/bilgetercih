@@ -41,8 +41,7 @@ class DersProgramiController extends PanelController
             'items' => [
                 'siniflarda-okutulan-dersler' => ['title' => 'Sınıflarda Okutulan Dersler', 'lines' => ['Sınıflarda', 'Okutulan Dersler'], 'icon' => 'board',  'tone' => 'cyan',   'stage' => 2, 'key' => ''],
                 'ogretmenlere-ders-atanmasi'  => ['title' => 'Öğretmenlere Ders Atanması',  'lines' => ['Öğretmenlere', 'Ders Atanması'],  'icon' => 'assign', 'tone' => 'blue',   'stage' => 2, 'key' => ''],
-                'ogretmen-programlari'        => ['title' => 'Öğretmenlerin Ders Programı', 'lines' => ['Öğretmenlerin', 'Ders Programı'], 'icon' => 'tgrid',  'tone' => 'green',  'stage' => 3, 'key' => ''],
-                'sinif-programlari'           => ['title' => 'Sınıfların Ders Programı',    'lines' => ['Sınıfların', 'Ders Programı'],    'icon' => 'grid',   'tone' => 'amber',  'stage' => 3, 'key' => ''],
+                'ders-programi'               => ['title' => 'Ders Programı',               'lines' => ['Ders Programı'],                  'icon' => 'tgrid',  'tone' => 'green',  'stage' => 3, 'key' => ''],
             ],
         ],
         'araclar' => [
@@ -1469,45 +1468,48 @@ class DersProgramiController extends PanelController
         return ['label' => "Kutu kapatıldı: {$who} · {$slot}", 'message' => "{$who} için {$slot} kapatıldı."];
     }
 
-    /** Sil: seçili öğretmenin ya da şubenin programını boşaltır (kilitliler isteğe bağlı). */
+    /**
+     * Tümünü temizle: programdaki TÜM yerleşimleri kaldırır (kilitliler isteğe bağlı);
+     * dersler, öğretmen atamaları, kapalı kutular ve ayarlar silinmez. Tek geri alınabilir adım.
+     */
     private function opClearProgram(\PDO $db, array $table, int $termId, array &$ops): array
     {
         $tid = (int) $table['id'];
-        [$type, $name, $id] = $this->owner($db, $tid);
         $withLocked = (string) ($_POST['with_locked'] ?? '') === '1';
-        $col  = $type === 'ogretmen' ? 'teacher_id' : 'class_id';
-        $own  = $this->lessonRows($db, $tid, "l.{$col} = ?", [$id]);
-        $removed = 0;
-        $kept    = 0;
-        $done    = [];
-        foreach ($own as $l) {
-            $members = $this->lessonMembers($db, $tid, $l);
-            $blocks  = $this->blocksOf($db, array_map(static fn ($m) => $m['id'], $members));
-            foreach ($blocks[$l['id']] ?? [] as $no => $b) {
-                $gk = ($l['group'] > 0 ? 'g' . $l['group'] : 'l' . $l['id']) . '-' . $no;
-                if (isset($done[$gk])) {
-                    continue;
-                }
-                $done[$gk] = true;
-                if ($b['locked'] && !$withLocked) {
-                    $kept += count($b['periods']);
-                    continue;
-                }
-                $removed += count($b['periods']);
-                foreach ($members as $m) {
-                    $mb = $blocks[$m['id']][$no] ?? null;
-                    foreach ($mb['periods'] ?? [] as $p) {
-                        DersProgrami::set($db, 'dp_placements', ['lesson_id' => $m['id'], 'day_no' => $mb['day'], 'period_no' => $p], null, $ops);
-                    }
-                }
+        $st = $db->prepare("SELECT p.lesson_id, p.day_no, p.period_no, p.locked, l.group_id, p.block_no
+            FROM dp_placements p JOIN dp_lessons l ON l.id = p.lesson_id
+            WHERE l.table_id = ? ORDER BY p.lesson_id, p.block_no, p.day_no, p.period_no");
+        $st->execute([$tid]);
+        $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
+        // Kilit blok bazındadır: bloğun bir saati kilitliyse blok kilitli sayılır
+        $lockedBlock = [];
+        foreach ($rows as $r) {
+            if ((int) $r['locked'] === 1) {
+                $lockedBlock[(int) $r['lesson_id'] . '-' . (int) $r['block_no']] = true;
             }
         }
-        $who = $type === 'ogretmen' ? "{$name} öğretmeninin" : "{$name} sınıfının";
-        $msg = $removed > 0 ? "{$who} programından {$removed} saat kaldırıldı." : "{$who} programında kaldırılacak ders yok.";
+        $removed = 0;
+        $kept    = 0;
+        $seen    = [];
+        foreach ($rows as $r) {
+            $lid  = (int) $r['lesson_id'];
+            $isLk = isset($lockedBlock[$lid . '-' . (int) $r['block_no']]);
+            // Ortak derste her saat tek sayılır (grubun tüm sınıfları aynı kutuyu tutar)
+            $unit = ((int) ($r['group_id'] ?? 0) > 0 ? 'g' . (int) $r['group_id'] : 'l' . $lid) . '-' . (int) $r['day_no'] . '-' . (int) $r['period_no'];
+            $count = !isset($seen[$unit]);
+            $seen[$unit] = true;
+            if ($isLk && !$withLocked) {
+                $kept += $count ? 1 : 0;
+                continue;
+            }
+            $removed += $count ? 1 : 0;
+            DersProgrami::set($db, 'dp_placements', ['lesson_id' => $lid, 'day_no' => (int) $r['day_no'], 'period_no' => (int) $r['period_no']], null, $ops);
+        }
+        $msg = $removed > 0 ? "Programdan {$removed} saat kaldırıldı." : 'Programda kaldırılacak ders yok.';
         if ($kept > 0) {
             $msg .= " Kilitli {$kept} saat yerinde kaldı.";
         }
-        return ['label' => "Program silindi: {$who} ({$removed} saat)", 'message' => $msg];
+        return ['label' => "Tüm program temizlendi ({$removed} saat)", 'message' => $msg];
     }
 
     /** Öğretmene Özel Ayarlar (Otomat kullanır; genel ayarı ezer). */
