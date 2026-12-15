@@ -10,6 +10,8 @@ $cardTabs = $cardTabs ?? [
 ];
 $statusMap = ['active' => ['Aktif','green'], 'passive' => ['Pasif','gray'], 'inactive' => ['Pasif','gray'], 'suspended' => ['Askıda','amber']];
 [$sl, $sc] = $statusMap[$student['status']] ?? ['—','gray'];
+// v49: «Düzenle» bu sayfada pencere açar (bağlantı yedek: /duzenle sayfası)
+$editOpenAttr = !empty($editForm) ? ' data-modal-open="studentEditModal"' : '';
 $initials  = strtoupper(mb_substr($student['first_name'], 0, 1) . mb_substr($student['last_name'], 0, 1));
 ?>
 
@@ -85,7 +87,7 @@ $initials  = strtoupper(mb_substr($student['first_name'], 0, 1) . mb_substr($stu
             <div class="sp-hero-actions-row">
                 <span class="badge badge-<?= $sc ?> no-dot"><?= $sl ?></span>
                 <?php if ($canUpdate): ?>
-                <a href="<?= $base ?>/panel/ogrenci/<?= $student['id'] ?>/duzenle" class="btn btn-sm sp-hero-btn">
+                <a href="<?= $base ?>/panel/ogrenci/<?= $student['id'] ?>/duzenle"<?= $editOpenAttr ?> class="btn btn-sm sp-hero-btn">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                     Düzenle
                 </a>
@@ -354,7 +356,7 @@ if (photoInput) {
             <div class="card-header">
                 <h2 class="card-title">Veli / Vasi Bilgileri</h2>
                 <?php if ($canUpdate): ?>
-                <a href="<?= $base ?>/panel/ogrenci/<?= $student['id'] ?>/duzenle" class="btn btn-secondary btn-sm">Düzenle</a>
+                <a href="<?= $base ?>/panel/ogrenci/<?= $student['id'] ?>/duzenle"<?= $editOpenAttr ?> class="btn btn-secondary btn-sm">Düzenle</a>
                 <?php endif; ?>
             </div>
             <?php if (!empty($guardians)): ?>
@@ -392,7 +394,7 @@ if (photoInput) {
                     <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="margin-bottom:.75rem;opacity:.6"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                     <p style="margin:0 0 .75rem">Veli bilgisi girilmemiş.</p>
                     <?php if ($canUpdate): ?>
-                    <a href="<?= $base ?>/panel/ogrenci/<?= $student['id'] ?>/duzenle" class="btn btn-secondary btn-sm">+ Veli Ekle</a>
+                    <a href="<?= $base ?>/panel/ogrenci/<?= $student['id'] ?>/duzenle"<?= $editOpenAttr ?> class="btn btn-secondary btn-sm">+ Veli Ekle</a>
                     <?php endif; ?>
                 </div>
             <?php endif; ?>
@@ -636,3 +638,11 @@ if (photoInput) {
 </div>
 
 <?php endif; ?>
+
+<?php if (!empty($editForm)):
+    // v49: Düzenle penceresi; form.php kendi kapsamında çizilir (sayfa değişkenleriyle karışmasın)
+    (static function (array $__v, string $base): void {
+        extract($__v, EXTR_SKIP);
+        require __DIR__ . '/form.php';
+    })($editForm, (string) $base);
+endif; ?>

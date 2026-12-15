@@ -534,7 +534,7 @@ class StudentController extends PanelController
             'tab'        => $tab,
             'canUpdate'  => $this->canEditStudents(),
             'cardTabs'   => $this->cardTabs(),
-        ], $tabData));
+        ], $tabData, $this->editWindow($db, $id, $student, $tab)));
     }
 
     /** GET /panel/ogrenci/{id}/finans — Finans sekmesi (v2: anlaşılan fiyat + peşinat/taksit planı) */
@@ -571,7 +571,7 @@ class StudentController extends PanelController
             'tab'        => $tab,
             'canUpdate'  => $this->canEditStudents(),
             'cardTabs'   => $this->cardTabs(),
-        ], $data));
+        ], $data, $this->editWindow($db, $id, $student, $tab)));
     }
 
     private function canSeeFinance(): bool
@@ -636,14 +636,14 @@ class StudentController extends PanelController
             $this->redirect(Auth::can('students_read') ? '/panel/ogrenciler' : '/panel');
         }
 
-        $this->view('students/show', [
+        $this->view('students/show', array_merge([
             'page_title' => $student['first_name'] . ' ' . $student['last_name'],
             'student'    => $student,
             'tab'        => 'gecmis',
             'canUpdate'  => $this->canEditStudents(),
             'cardTabs'   => $this->cardTabs(),
             'history'    => StudentHistory::entries($db, $id),
-        ]);
+        ], $this->editWindow($db, $id, $student, 'gecmis')));
     }
 
     /** Finans v2 verisi: bu dönemin ücret planı, satırlar, özet, geçmiş, dosyalar. */
@@ -721,6 +721,15 @@ class StudentController extends PanelController
         $student = $this->fetchStudentFull($db, $id);
         if (!$student) $this->redirect('/panel/ogrenciler');
 
+        $this->view('students/form', array_merge(['page_title' => 'Öğrenci Düzenle'], $this->editFormData($db, $id, $student, true)));
+    }
+
+    /**
+     * Düzenle formunun verisi (v49): hem ayrı sayfa (/duzenle) hem öğrenci kartındaki «Düzenle» penceresi kullanır.
+     * $withErrors: oturumdaki form hatası / eski veri forma konur ve silinir (pencerede yalnız ?duzenle=1 ile).
+     */
+    private function editFormData(\PDO $db, int $id, array $student, bool $withErrors): array
+    {
         // Veliler (prepared statement — SQL injection yok)
         $guardStmt = $db->prepare("
             SELECT u.id AS guardian_id, u.first_name, u.last_name, u.phone,
@@ -746,9 +755,14 @@ class StudentController extends PanelController
         $enrolled    = $enrolledRow && $enrolledRow['class_id'] ? [$enrolledRow['class_id']] : [];
         $formTermId  = $enrolledRow && $enrolledRow['term_id'] ? (int) $enrolledRow['term_id'] : $workTermId;
 
-        $this->view('students/form', [
+        $errors = $withErrors ? ($_SESSION['form_errors'] ?? []) : [];
+        $old    = $withErrors ? ($_SESSION['form_old'] ?? []) : [];
+        if ($withErrors) {
+            unset($_SESSION['form_errors'], $_SESSION['form_old']);
+        }
+
+        return [
             'finClose'   => $this->finCloseData($db, $id),
-            'page_title' => 'Öğrenci Düzenle',
             'student'    => $student,
             'profile'    => $student,
             'classes'    => $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll(),
@@ -757,10 +771,45 @@ class StudentController extends PanelController
             'enrolled'   => $enrolled,
             'guardians'  => $guardians,
             'branches'   => [],
-            'errors'     => $_SESSION['form_errors'] ?? [],
-            'old'        => $_SESSION['form_old'] ?? [],
-        ]);
-        unset($_SESSION['form_errors'], $_SESSION['form_old']);
+            'errors'     => $errors,
+            'old'        => $old,
+        ];
+    }
+
+    /** Pencere açılan sekmeler (v49): «Düzenle» penceresinden kayıt sonrası / hata halinde aynı sekmeye dönülür. */
+    public const EDIT_WINDOW_TABS = ['genel', 'devamsizlik', 'odevler', 'sinavlar', 'rehberlik', 'finans', 'sozlesme', 'gecmis'];
+
+    /** Öğrenci kartında bir sekmenin adresi (ör. genel → /panel/ogrenci/12, finans → /panel/ogrenci/12/finans). */
+    public static function cardTabPath(int $id, string $tab, bool $openEdit = false): string
+    {
+        $path = '/panel/ogrenci/' . $id;
+        if (in_array($tab, ['finans', 'sozlesme', 'gecmis'], true)) {
+            return $path . '/' . $tab . ($openEdit ? '?duzenle=1' : '');
+        }
+        if ($tab !== 'genel' && in_array($tab, self::EDIT_WINDOW_TABS, true)) {
+            return $path . '?sekme=' . $tab . ($openEdit ? '&duzenle=1' : '');
+        }
+        return $path . ($openEdit ? '?duzenle=1' : '');
+    }
+
+    /**
+     * Öğrenci kartı «Düzenle» penceresi (v49): düzenleyebilen kullanıcıya form verisi; yoksa boş dizi.
+     * Pencere yalnız ?duzenle=1 ile kendiliğinden açılır (kayıt hatasından dönüşte hatalarla birlikte).
+     */
+    private function editWindow(\PDO $db, int $id, array $student, string $tab): array
+    {
+        if (!$this->canEditStudents()) return [];
+        $open = (string) $this->query('duzenle', '') === '1';
+        try {
+            $data = $this->editFormData($db, $id, $student, $open);
+        } catch (\Throwable $e) {
+            error_log('StudentController editWindow: ' . $e->getMessage());
+            return [];
+        }
+        $data['inWindow']  = true;
+        $data['windowTab'] = in_array($tab, self::EDIT_WINDOW_TABS, true) ? $tab : 'genel';
+        $data['openNow']   = $open;
+        return ['editForm' => $data];
     }
 
     /**
@@ -799,6 +848,12 @@ class StudentController extends PanelController
         $id = (int) ($params['id'] ?? 0);
         $db = Database::getInstance()->getConnection();
         $this->requireStudent($db, $id);
+
+        // v49: öğrenci kartındaki «Düzenle» penceresinden gelindiyse hata/başarıda aynı sekmeye dönülür
+        $winTab   = (string) ($_POST['_pencere'] ?? '');
+        $fromWin  = in_array($winTab, self::EDIT_WINDOW_TABS, true);
+        $errorUrl = $fromWin ? self::cardTabPath($id, $winTab, true) : '/panel/ogrenci/' . $id . '/duzenle';
+        $doneUrl  = $fromWin ? self::cardTabPath($id, $winTab) : '/panel/ogrenci/' . $id;
 
         $errors    = [];
         $firstName = trim($_POST['first_name'] ?? '');
@@ -841,7 +896,7 @@ class StudentController extends PanelController
         if ($errors) {
             $_SESSION['form_errors'] = $errors;
             $_SESSION['form_old']    = $_POST;
-            $this->redirect('/panel/ogrenci/' . $id . '/duzenle');
+            $this->redirect($errorUrl);
         }
 
         $before = StudentHistory::snapshot($db, $id);
@@ -942,13 +997,13 @@ class StudentController extends PanelController
             $db->commit();
             StudentHistory::logUpdate($id, $before, StudentHistory::snapshot($db, $id), 'form');
             $this->flash('success', "Öğrenci $firstName $lastName başarıyla güncellendi.");
-            $this->redirect('/panel/ogrenci/' . $id);
+            $this->redirect($doneUrl);
 
         } catch (\Exception $e) {
             $db->rollBack();
             $_SESSION['form_errors'] = ['general' => 'Güncelleme sırasında hata oluştu: ' . $e->getMessage()];
             $_SESSION['form_old']    = $_POST;
-            $this->redirect('/panel/ogrenci/' . $id . '/duzenle');
+            $this->redirect($errorUrl);
         }
     }
 
