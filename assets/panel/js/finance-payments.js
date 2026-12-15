@@ -171,6 +171,13 @@
     renderRows();
   }
 
+  // ── v50: «Ödeme al» penceresinin sol altındaki Geri ödeme düğmesi ──
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-fin-refund-open]')) return;
+    window.btModal.close('finPayModal');
+    window.btModal.open('finRefundModal');
+  });
+
   // ── İptal penceresi ──────────────────────────────────────────────
   const voidForm = document.getElementById('finVoidForm');
   document.addEventListener('click', (e) => {

@@ -3,7 +3,7 @@
  * Öğrenci kartı → Finans → Ödemeler (Finans v2, Aşama 5b)
  * _finance_v2.php içinden çağrılır. Beklenen: $fin, $pay, $contract, $can, $sid, $base, $h, $money, $isClosed, $isFinal
  *
- * Ödeme al (çoklu satıra dağıtım, fazlası avans) · Geri ödeme · Makbuz yazdır (A5) · WhatsApp'ta resim · Hesap ekstresi
+ * Ödeme al (çoklu satıra dağıtım, fazlası avans; v50: sol altta turuncu Geri ödeme) · Geri ödeme · Makbuz yazdır (A5) · WhatsApp'ta resim · Hesap ekstresi
  */
 $ledger     = $pay['ledger'];
 $accounts   = $pay['accounts'];
@@ -86,7 +86,8 @@ $accountOptions = static function (array $accounts) use ($h): string {
             <?php if ($canPay && $hasAcc): ?>
             <button type="button" class="btn btn-primary btn-sm" data-modal-open="finPayModal">Ödeme al</button>
             <?php endif; ?>
-            <?php if ($canRefund && $hasAcc): ?>
+            <?php if ($canRefund && $hasAcc && !$canPay): ?>
+            <?php /* v50: Geri ödeme «Ödeme al» penceresinin sol altında; ödeme alma yetkisi olmayan iade yetkilisi için burada kalır */ ?>
             <button type="button" class="btn btn-secondary btn-sm" data-modal-open="finRefundModal">Geri ödeme</button>
             <?php endif; ?>
             <a class="btn btn-secondary btn-sm" href="<?= $h($finBase) ?>/ekstre" target="_blank" rel="noopener">Hesap ekstresi</a>
@@ -239,7 +240,10 @@ $accountOptions = static function (array $accounts) use ($h): string {
                 <?php endif; ?>
                 <div class="fin-balance" id="finAllocInfo" role="status" aria-live="polite"></div>
             </div>
-            <div class="modal-footer">
+            <div class="modal-footer fin-pay-footer">
+                <?php if ($canRefund): ?>
+                <button type="button" class="btn fin-refund-open" data-fin-refund-open>Geri ödeme</button>
+                <?php endif; ?>
                 <button type="button" class="btn btn-secondary" data-modal-close>Vazgeç</button>
                 <button type="submit" class="btn btn-primary" id="finPaySubmit">Ödemeyi kaydet</button>
             </div>

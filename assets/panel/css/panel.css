@@ -32,6 +32,8 @@
   --primary-h:  #1d4ed8;
   --success:    #16a34a;
   --warning:    #d97706;
+  --orange:     #ea580c;   /* v50: Geri ödeme düğmesi */
+  --orange-h:   #c2410c;
   --danger:     #dc2626;
   --info:       #0891b2;
   --purple:     #7c3aed;
@@ -2523,6 +2525,15 @@ img.sp-avatar { display: block; cursor: pointer; }
     .fin-share-actions .btn { flex: 1 1 calc(50% - .4rem); justify-content: center; }
 }
 #finCloseRefund[hidden] { display: none !important; }
+/* v50: «Ödeme al» alt çubuğunda solda turuncu Geri ödeme; telefonda kendi satırında, altında Vazgeç + Kaydet */
+.fin-pay-footer { flex-wrap: wrap; }
+.fin-refund-open { margin-right: auto; background: var(--orange); border-color: var(--orange); color: var(--on-accent); }
+.fin-refund-open:hover { background: var(--orange-h); border-color: var(--orange-h); color: var(--on-accent); }
+.fin-refund-open:focus-visible { outline: 3px solid var(--t-amber-bd); outline-offset: 2px; }
+@media (max-width: 480px) {
+    .fin-pay-footer .btn { flex: 1 1 auto; justify-content: center; }
+    .fin-pay-footer .fin-refund-open { flex-basis: 100%; margin-right: 0; }
+}
 /* v39: Ödenen · Kalan · Geciken döküm pencereleri (Yazdır ile A4) */
 .fin-doc-modal { max-width: 860px; }
 .fin-doc-head .fin-doc-inst, .fin-doc-head .fin-doc-title, .fin-doc-head .fin-doc-printed { display: none; }
