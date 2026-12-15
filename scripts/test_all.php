@@ -4315,6 +4315,55 @@ $runSection(35, 'Koyu Tema Renk Denetimi & Mobil Taşma (v45)', function (): arr
     return ['errors' => $errors, 'note' => 'sabit açık zemin/koyu yazı, tırnaklı renk, tanımsız token, koyu token\'lar, bursluluk koyu tema, tablo kaydırma kabı denetlendi'];
 });
 
+$runSection(36, 'Ders Programı Menü Ekranı (v46)', function (): array {
+    $errors = [];
+    $ctrlFile = APP_ROOT . '/app/panel/controllers/DersProgramiController.php';
+    if (!is_file($ctrlFile)) return ['errors' => ['DersProgramiController.php yok.'], 'note' => ''];
+    if (!class_exists('PanelController', false)) require_once APP_ROOT . '/core/PanelController.php';
+    require_once $ctrlFile;
+    $secs = DersProgramiController::SECTIONS;
+    if (count($secs) !== 15) $errors[] = 'Menüde 15 bölüm olmalı, ' . count($secs) . ' var.';
+    $expect = ['dersler', 'siniflar', 'derslikler', 'ogretmenler', 'gunluk-ders-sayilari', 'siniflarda-okutulan-dersler',
+        'ogretmenlere-ders-atanmasi', 'ogretmen-programlari', 'sinif-programlari', 'derslik-programlari',
+        'yeni-tablo', 'nobet-cizelgesi', 'ek-ders-hesaplama', 'bilgi-panosu', 'yedekleme'];
+    if (array_keys($secs) !== $expect) $errors[] = 'Bölüm sırası değişmiş (3 satır × 5 düzeni).';
+    foreach ($secs as $slug => $s) {
+        if (!preg_match('/^[a-z0-9-]+$/', $slug)) $errors[] = "Bölüm adresi geçersiz: {$slug}";
+        if (!isset(DersProgramiController::ICONS[$s['icon']])) $errors[] = "{$slug}: simge tanımlı değil.";
+        if (!in_array($s['tone'], ['blue', 'green', 'amber', 'red', 'purple', 'cyan'], true)) $errors[] = "{$slug}: ton geçersiz.";
+        if (implode(' ', $s['lines']) !== $s['title']) $errors[] = "{$slug}: satırlar başlıkla aynı olmalı.";
+    }
+    $routes = (string) file_get_contents(APP_ROOT . '/config/routes.php');
+    foreach (["'/panel/ders-programi',", "'/panel/ders-programi/{bolum}',", "'/panel/program',"] as $r) {
+        if (strpos($routes, $r) === false) $errors[] = "Rota eksik: {$r}";
+    }
+    foreach (['menu', 'section', '_ayarlar_modal'] as $v) {
+        if (!is_file(APP_ROOT . "/app/panel/views/ders_programi/{$v}.php")) $errors[] = "Görünüm yok: ders_programi/{$v}";
+    }
+    $menu = (string) file_get_contents(APP_ROOT . '/app/panel/views/ders_programi/menu.php');
+    if (strpos($menu, 'data-modal-open="dpAyarlarModal"') === false) $errors[] = 'Ayarlar pencere olarak açılmalı.';
+    if (strpos($menu, '/panel/program') === false) $errors[] = 'Menü mevcut Haftalık Program ekranına bağlanmalı.';
+    $modal = (string) file_get_contents(APP_ROOT . '/app/panel/views/ders_programi/_ayarlar_modal.php');
+    foreach (['Kurum Kodu', 'Okul Adı', 'Ünvan (1)', 'Ünvan (2)', 'Bir Haftadaki Gün Sayısı', 'Bir Gündeki Saat Sayısı', 'Kısa Kod Karakter Sayısı', 'Derslere Göre', 'Sınıflara Göre', 'Tamam', 'İptal'] as $f) {
+        if (strpos($modal, $f) === false) $errors[] = "Ayarlar penceresinde «{$f}» yok.";
+    }
+    $rm = (string) file_get_contents(APP_ROOT . '/middleware/RoleMiddleware.php');
+    if (strpos($rm, "'/panel/ders-programi'") === false) $errors[] = 'RoleMiddleware modül yetkisi eşlemesi eksik.';
+    if (!is_file(APP_ROOT . '/assets/panel/css/ders-programi.css')) $errors[] = 'ders-programi.css yok.';
+    if (function_exists('get_navigation')) {
+        foreach (['admin', 'yonetici'] as $role) {
+            $found = false;
+            foreach (get_navigation($role) as $sec) {
+                foreach ($sec['items'] as $it) {
+                    if (($it['url'] ?? '') === '/panel/ders-programi' && $sec['section'] === 'Ders Programı') $found = true;
+                }
+            }
+            if ($role === 'admin' && !$found) $errors[] = 'Sol menüde (admin) Ders Programı bölümü yok.';
+        }
+    }
+    return ['errors' => $errors, 'note' => '15 bölüm sırası, simgeler, rotalar, Ayarlar penceresi alanları, menü bağlantısı denetlendi'];
+});
+
 // =========================================================================
 // ÖZET
 // =========================================================================
