@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bilgetercih-v51';
+const CACHE_NAME = 'bilgetercih-v53';
 const STATIC_ASSETS = [
   './offline.html',
   './assets/panel/css/panel.css',
@@ -20,14 +20,19 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
 });
 
-// Activate: delete old caches
+// Activate: delete old caches; v52: navigation preload (sayfa isteği service worker uyanırken başlar)
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
-      )
-    )
+    Promise.all([
+      caches.keys().then((keys) =>
+        Promise.all(
+          keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
+        )
+      ),
+      self.registration.navigationPreload
+        ? self.registration.navigationPreload.enable().catch(() => null)
+        : null,
+    ])
   );
   self.clients.claim();
 });
@@ -45,7 +50,10 @@ self.addEventListener('fetch', (event) => {
   // Navigation requests: network-first, offline.html on network failure
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(async () => {
+      (async () => {
+        const preloaded = await event.preloadResponse;
+        return preloaded || fetch(request);
+      })().catch(async () => {
         const cache = await caches.open(CACHE_NAME);
         return (
           (await cache.match('./offline.html')) ||
@@ -63,18 +71,31 @@ self.addEventListener('fetch', (event) => {
   const scopePath = new URL(self.registration.scope).pathname;
   const assetsPrefix = (scopePath.endsWith('/') ? scopePath : `${scopePath}/`) + 'assets/';
 
-  // Static assets under assets/: stale-while-revalidate
+  // Static assets under assets/
+  //  - ?v= ile sürümlenmiş dosya (dosya değişince adres değişir): önbellekten, ağa hiç gitmeden.
+  //    v52'ye kadar her sayfa geçişinde ~12 dosya arka planda yeniden indiriliyordu; sayfa isteğiyle yarışıyordu.
+  //  - Sürümsüz dosya: stale-while-revalidate (eskisi gibi).
   if (
     url.pathname.startsWith(assetsPrefix) &&
     /\.(css|js|png|jpe?g|svg|webp|ico|woff2?)$/i.test(url.pathname)
   ) {
+    const versioned = url.searchParams.has('v');
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         const cached = await cache.match(request);
+        if (cached && versioned) return cached;
+
         const networkFetch = fetch(request)
-          .then((response) => {
+          .then(async (response) => {
             if (response && response.ok && response.type === 'basic') {
-              cache.put(request, response.clone());
+              if (versioned) {
+                // aynı dosyanın eski sürümlerini at (önbellek şişmesin)
+                const olds = await cache.keys();
+                await Promise.all(olds
+                  .filter((k) => { try { const u = new URL(k.url); return u.pathname === url.pathname && u.search !== url.search; } catch (e) { return false; } })
+                  .map((k) => cache.delete(k)));
+              }
+              await cache.put(request, response.clone());
             }
             return response;
           })

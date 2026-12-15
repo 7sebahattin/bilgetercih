@@ -14,8 +14,12 @@
  * derslerine «N dakika kala» panel bildirimi (+ Web Push) yazar. Art arda aynı dersin yalnız ilk saati.
  * Her ders/gün bir kez (dp_reminder_log UNIQUE).
  *
- * Saf yardımcılar test_all.php 41. bölümde denetlenir.
+ * Saf yardımcılar test_all.php 42. bölümde denetlenir.
  */
+if (!class_exists('DersProgrami', false)) {
+    require_once __DIR__ . '/DersProgrami.php';   // saat biçimi (normTime) ve sınırlar buradan
+}
+
 final class DersProgramiYayin
 {
     public const FORMAT       = 'bilgetercih-ders-programi';

@@ -342,8 +342,20 @@ function updateNotifBadge(count) {
     .catch(() => {}); // sessiz hata
   }
 
-  fetch_notifs();
-  setInterval(fetch_notifs, 60_000);
+  /* v52: sayfa açılır açılmaz istek atılmaz — sayı zaten sayfayla birlikte gelir. Açılıştaki bu
+     istek oturum kilidini tutup hemen ardından tıklanan sekmeyi bekletiyordu. 60 sn'de bir yoklanır;
+     sekme arkadan öne gelince son yoklamadan 60 sn geçtiyse hemen yoklanır. Gizli sekmede yoklanmaz. */
+  let last = Date.now();
+  function tick(force) {
+    if (document.visibilityState === 'hidden') return;
+    if (!force && Date.now() - last < 55_000) return;
+    last = Date.now();
+    fetch_notifs();
+  }
+  setInterval(() => tick(false), 60_000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && Date.now() - last >= 60_000) tick(true);
+  });
 })();
 
 /* ── ACTIVE NAV ITEM ────────────────────────────────────────────── */

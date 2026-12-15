@@ -4744,7 +4744,74 @@ $runSection(40, 'Öğrenci Düzenle Penceresi & İki Sütun (v51)', function ():
     return ['errors' => $errors, 'note' => 'pencere kabı, window işlevleri, iki sütun sırası, kart düğmeleri, kayıt dönüş adresleri denetlendi'];
 });
 
-$runSection(41, 'Ders Programı — 5. Aşama: Yayınlama, Yedekleme & Ders Öncesi Bildirim', function (): array {
+$runSection(41, 'Öğrenci Kartı Sekmeleri: Büyük Düğme, Kayan Hap & Hızlı Geçiş (v52)', function (): array {
+    $errors = [];
+    $show = (string) file_get_contents(APP_ROOT . '/app/panel/views/students/show.php');
+    $css  = (string) file_get_contents(APP_ROOT . '/assets/panel/css/panel.css');
+    $dark = (string) file_get_contents(APP_ROOT . '/assets/panel/css/theme.css');
+    $js   = (string) file_get_contents(APP_ROOT . '/assets/panel/js/panel.js');
+    $sw   = (string) file_get_contents(APP_ROOT . '/sw.js');
+    $pin  = (string) file_get_contents(APP_ROOT . '/core/PinLock.php');
+    $auth = (string) file_get_contents(APP_ROOT . '/middleware/AuthMiddleware.php');
+    $ntf  = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/NotificationController.php');
+
+    // Sekmeler: simge + ad, hap, içerik kabı; her sekme için simge tanımlı
+    foreach (['class="sp-tabs-pill"', 'class="sp-tab-ico"', 'class="sp-tab-label"', 'data-sekme=', 'id="spBody"',
+              "'bt_sp_tab'", 'prerenderingchange', "'speculationrules'", "prefers-reduced-motion: reduce", 'pageshow'] as $n) {
+        if (strpos($show, $n) === false) $errors[] = "show.php içinde «{$n}» yok.";
+    }
+    foreach (['genel', 'devamsizlik', 'odevler', 'sinavlar', 'rehberlik', 'finans', 'sozlesme', 'gecmis'] as $k) {
+        if (!preg_match("/'{$k}'\s*=>\s*'</", $show)) $errors[] = "show.php: «{$k}» sekmesinin simgesi yok.";
+    }
+    // İçerik kabı sekme içeriğinin tamamını sarmalı, Düzenle penceresi dışarıda kalmalı (kayan kap fixed pencereyi bozmasın)
+    $b = strpos($show, 'id="spBody"'); $g = strpos($show, "<?php if (\$tab === 'genel'): ?>");
+    $e = strpos($show, '</div><!-- /#spBody -->'); $f = strpos($show, "require __DIR__ . '/form.php';");
+    if ($b === false || $g === false || $e === false || $f === false || !($b < $g && $g < $e && $e < $f)) {
+        $errors[] = 'show.php: #spBody sekme içeriğini sarmalı, Düzenle penceresi kabın dışında olmalı.';
+    }
+    // Boyut: en az 60px yükseklik (eskisi ~32px), simge 20-22px; telefonda yatay kayma korunur
+    if (!preg_match('/\.sp-tab \{[^}]*min-height:\s*64px/s', $css)) $errors[] = 'panel.css: .sp-tab min-height 64px olmalı.';
+    if (!preg_match('/\.sp-tabs \{[^}]*overflow-x:\s*auto/s', $css)) $errors[] = 'panel.css: .sp-tabs yatay kaymalı.';
+    foreach (['.sp-tabs-pill', '.sp-tabs.js-pill .sp-tab.is-on', 'html.sp-cikis', '@keyframes sp-in-ileri', '@keyframes sp-in-geri', 'html.sp-giris.sp-ileri .sp-body'] as $n) {
+        if (strpos($css, $n) === false) $errors[] = "panel.css içinde «{$n}» yok.";
+    }
+    if (!preg_match('/@media \(prefers-reduced-motion: reduce\) \{[^@]*\.sp-tabs-pill/s', $css)) $errors[] = 'panel.css: hareket azaltma tercihinde hap/animasyon kapanmalı.';
+    // Giriş animasyonu kalıcı transform bırakmamalı (fill: backwards; forwards/both yasak)
+    if (preg_match('/animation:\s*sp-in-[a-z]+[^;]*(forwards|both)/', $css)) $errors[] = 'panel.css: sp-in animasyonu forwards/both kullanmamalı.';
+    foreach (['--sp-pill-bg', '--sp-pill-ring', '--sp-pill-shadow'] as $t) {
+        if (strpos($css, $t . ':') === false) $errors[] = "panel.css :root içinde {$t} yok.";
+        if (strpos($dark, $t . ':') === false) $errors[] = "theme.css içinde {$t} (koyu) yok.";
+    }
+    // Hız: açılışta bildirim isteği yok, sayaç isteği oturum kilidini bırakır
+    if (preg_match('/\n\s*fetch_notifs\(\);\s*\n\s*setInterval\(fetch_notifs/', $js)) $errors[] = 'panel.js: bildirim sayısı sayfa açılır açılmaz istenmemeli.';
+    if (strpos($js, 'visibilitychange') === false) $errors[] = 'panel.js: bildirim yoklaması görünürlüğe bağlı olmalı.';
+    if (!preg_match("/'count'\) \{\s*\/\/[^\n]*\n\s*if \(session_status\(\) === PHP_SESSION_ACTIVE\) \{\s*session_write_close\(\);/", $ntf)) {
+        $errors[] = 'NotificationController: ?ajax=count sorgudan önce session_write_close() çağırmalı.';
+    }
+    // Service worker: navigation preload + sürümlü dosyalar ağa gitmeden önbellekten
+    foreach (['navigationPreload', 'event.preloadResponse', "url.searchParams.has('v')", 'if (cached && versioned) return cached;'] as $n) {
+        if (strpos($sw, $n) === false) $errors[] = "sw.js içinde «{$n}» yok.";
+    }
+    // Önceden yükleme istekleri PIN/kilit/giriş durumunu değiştirmemeli
+    if (strpos($pin, 'function isSpeculative()') === false || substr_count($pin, 'self::refuseSpeculative();') < 3) {
+        $errors[] = 'PinLock: önceden yükleme isteği PIN/kilit yönlendirmesinde 503 ile reddedilmeli (3 yer).';
+    }
+    if (strpos($pin, '!$isAjax && !self::isSpeculative()') === false) $errors[] = 'PinLock: önceden yükleme etkinlik zamanını uzatmamalı.';
+    $ip = strpos($auth, 'HTTP_SEC_PURPOSE'); $iu = strpos($auth, "\$_SESSION['intended_url']");
+    if ($ip === false || $iu === false || $ip > $iu) $errors[] = 'AuthMiddleware: önceden yükleme isteği intended_url yazmadan reddedilmeli.';
+
+    if (!class_exists('PinLock', false)) require_once APP_ROOT . '/core/PinLock.php';
+    $keep = $_SERVER['HTTP_SEC_PURPOSE'] ?? null;
+    $_SERVER['HTTP_SEC_PURPOSE'] = 'prefetch;prerender';
+    if (!PinLock::isSpeculative()) $errors[] = 'PinLock::isSpeculative: «prefetch;prerender» tanınmadı.';
+    unset($_SERVER['HTTP_SEC_PURPOSE']);
+    if (PinLock::isSpeculative()) $errors[] = 'PinLock::isSpeculative: başlık yokken true döndü.';
+    if ($keep !== null) $_SERVER['HTTP_SEC_PURPOSE'] = $keep;
+
+    return ['errors' => $errors, 'note' => 'büyük sekme + simge, kayan hap, yönlü geçiş, koyu tema token, hareket azaltma, bildirim yoklaması, SW önbellek, önceden yükleme koruması'];
+});
+
+$runSection(42, 'Ders Programı — 5. Aşama: Yayınlama, Yedekleme & Ders Öncesi Bildirim (v53)', function (): array {
     $errors = [];
     if (!class_exists('DersProgrami', false)) require_once APP_ROOT . '/core/DersProgrami.php';
     if (!class_exists('DersProgramiYayin', false)) require_once APP_ROOT . '/core/DersProgramiYayin.php';

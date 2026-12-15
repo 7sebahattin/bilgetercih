@@ -143,21 +143,124 @@ $initials  = strtoupper(mb_substr($student['first_name'], 0, 1) . mb_substr($stu
     </div>
 </div>
 
-<!-- Sekme Navigasyonu (mobilde yatay kaydırılır) -->
+<!-- Sekme Navigasyonu (v52: büyük düğmeler, kayan hap, yönlü geçiş; mobilde yatay kaydırılır) -->
+<?php
+$spTabIcons = [
+    'genel'       => '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>',
+    'devamsizlik' => '<rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M10 13.5l4 4M14 13.5l-4 4"/>',
+    'odevler'     => '<rect x="5" y="3.5" width="14" height="18" rx="2"/><path d="M9 3.5h6v3H9zM8.5 12l2 2 4.5-4.5M8.5 17.5h7"/>',
+    'sinavlar'    => '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    'rehberlik'   => '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+    'finans'      => '<rect x="2.5" y="6" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M16 15h2.5M6 6l9-3 1.5 3"/>',
+    'sozlesme'    => '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M8.5 13h7M8.5 17c1.2-1.5 2-1.5 2.6 0s1.4 1.5 2.6 0 1.6-1 2.3.5"/>',
+    'gecmis'      => '<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 3.5V8h4.5M12 7.5V12l3 2"/>',
+];
+?>
 <nav class="sp-tabs" aria-label="Öğrenci sekmeleri" id="spTabs">
+    <span class="sp-tabs-pill" aria-hidden="true"></span>
     <?php foreach ($cardTabs as $tk => [$tl, $tSuffix]): ?>
     <a href="<?= $base ?>/panel/ogrenci/<?= (int) $student['id'] ?><?= htmlspecialchars($tSuffix) ?>"
-       class="sp-tab<?= $tab === $tk ? ' active' : '' ?>"<?= $tab === $tk ? ' aria-current="page"' : '' ?>>
-        <span class="sp-tab-dot" aria-hidden="true"></span><?= $tl ?>
+       class="sp-tab<?= $tab === $tk ? ' active' : '' ?>" data-sekme="<?= htmlspecialchars($tk) ?>"<?= $tab === $tk ? ' aria-current="page"' : '' ?>>
+        <svg class="sp-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><?= $spTabIcons[$tk] ?? '<circle cx="12" cy="12" r="3"/>' ?></svg>
+        <span class="sp-tab-label"><?= $tl ?></span>
     </a>
     <?php endforeach; ?>
 </nav>
 <script>
-/* Seçili sekme mobilde görünür alana kaysın */
-(function(){
-    var t = document.querySelector('#spTabs .sp-tab.active');
-    if (t && t.scrollIntoView && window.innerWidth < 768) {
-        try { t.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) {}
+/* v52: Öğrenci kartı sekmeleri — kayan hap + yönlü içerik geçişi + önceden yükleme.
+   Her sekme yine ayrı sayfadır (adresler aynı); geçiş sırasında tıklanan sekme hemen seçili
+   görünür, yeni sayfa tıklanan yönden kayarak gelir. Desteklenen tarayıcılarda (Chrome/Edge)
+   sekmenin üzerine gelince sayfa önceden hazırlanır, tıklayınca anında açılır. */
+(function () {
+    var nav = document.getElementById('spTabs');
+    if (!nav) return;
+    var pill = nav.querySelector('.sp-tabs-pill');
+    var tabs = Array.prototype.slice.call(nav.querySelectorAll('a.sp-tab'));
+    var cur  = nav.querySelector('a.sp-tab.active');
+    var root = document.documentElement;
+    var KEY  = 'bt_sp_tab';
+    var az   = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function pathOf(a) { try { var u = new URL(a.href, location.href); return u.pathname + u.search; } catch (e) { return ''; } }
+    function place(a, animate) {
+        if (!pill || !a) return;
+        if (!animate) pill.style.transition = 'none';
+        pill.style.width  = a.offsetWidth + 'px';
+        pill.style.height = a.offsetHeight + 'px';
+        pill.style.transform = 'translate(' + a.offsetLeft + 'px,' + a.offsetTop + 'px)';
+        pill.style.opacity = '1';
+        if (!animate) { void pill.offsetWidth; pill.style.transition = ''; }
+    }
+    function setOn(a) {
+        tabs.forEach(function (t) { t.classList.toggle('is-on', t === a); });
+    }
+    function edges() {
+        var max = nav.scrollWidth - nav.clientWidth;
+        nav.classList.toggle('fade-left',  max > 2 && nav.scrollLeft > 4);
+        nav.classList.toggle('fade-right', max > 2 && nav.scrollLeft < max - 4);
+    }
+    function center(a, smooth) {
+        if (!a || nav.scrollWidth <= nav.clientWidth) return;
+        var x = a.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2;
+        try { nav.scrollTo({ left: Math.max(0, x), behavior: smooth && !az ? 'smooth' : 'auto' }); } catch (e) { nav.scrollLeft = x; }
+    }
+
+    if (pill && cur) { nav.classList.add('js-pill'); place(cur, false); setOn(cur); }
+    center(cur, false);
+    edges();
+    nav.addEventListener('scroll', edges, { passive: true });
+    window.addEventListener('resize', function () { place(nav.querySelector('a.sp-tab.is-on') || cur, false); edges(); });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { place(nav.querySelector('a.sp-tab.is-on') || cur, false); });
+
+    /* Tıklama: hap hemen yeni sekmeye kayar, içerik soluklaşır; bilgi yeni sayfaya aktarılır */
+    nav.addEventListener('click', function (e) {
+        var a = e.target.closest ? e.target.closest('a.sp-tab') : null;
+        if (!a || a === cur || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        var dir = tabs.indexOf(a) > tabs.indexOf(cur) ? 'ileri' : 'geri';
+        try { sessionStorage.setItem(KEY, JSON.stringify({ to: pathOf(a), from: cur ? cur.getAttribute('data-sekme') : '', dir: dir, t: Date.now() })); } catch (err) {}
+        setOn(a); place(a, true); center(a, true);
+        root.classList.add('sp-cikis');
+    });
+
+    /* Geri tuşuyla önbellekten dönülürse soluk görünüm kalmasın */
+    window.addEventListener('pageshow', function (e) {
+        if (!e.persisted) return;
+        root.classList.remove('sp-cikis', 'sp-giris', 'sp-ileri', 'sp-geri');
+        if (cur) { setOn(cur); place(cur, false); }
+    });
+
+    /* Yeni sayfa: tıklanan sekmeden geldiysek hap eski yerden kayar, içerik yönünden girer */
+    function arrive() {
+        var info = null;
+        try { info = JSON.parse(sessionStorage.getItem(KEY) || 'null'); sessionStorage.removeItem(KEY); } catch (e) {}
+        if (!info || !cur || info.to !== pathOf(cur) || Date.now() - info.t > 8000) return;
+        if (az) return;
+        var prev = null;
+        tabs.forEach(function (t) { if (t.getAttribute('data-sekme') === info.from) prev = t; });
+        if (prev && pill && Date.now() - info.t < 300) {
+            place(prev, false); setOn(prev);
+            requestAnimationFrame(function () { setOn(cur); place(cur, true); });
+        }
+        if (location.hash) return; /* adres bir pencereyi açıyorsa içerik kaymasın */
+        root.classList.add('sp-giris', info.dir === 'geri' ? 'sp-geri' : 'sp-ileri');
+        setTimeout(function () { root.classList.remove('sp-giris', 'sp-ileri', 'sp-geri'); }, 450);
+    }
+    if (document.prerendering) {
+        document.addEventListener('prerenderingchange', arrive, { once: true });
+    } else {
+        arrive();
+    }
+
+    /* Önceden yükleme (Speculation Rules): fareyle üzerine gelince, dokunmatikte basınca */
+    if (!az && window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports('speculationrules')) {
+        var fine = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+        var sr = document.createElement('script');
+        sr.type = 'speculationrules';
+        sr.textContent = JSON.stringify({ prerender: [{
+            where: { selector_matches: '#spTabs a.sp-tab:not(.active)' },
+            eagerness: fine ? 'moderate' : 'conservative'
+        }] });
+        document.head.appendChild(sr);
     }
 })();
 </script>
@@ -261,6 +364,7 @@ if (photoInput) {
 </script>
 <?php endif; ?>
 
+<div class="sp-body" id="spBody">
 <!-- ═══════════════════════════════════════════════════════
      SEKME: GENEL BİLGİLER
 ═══════════════════════════════════════════════════════ -->
@@ -638,6 +742,7 @@ if (photoInput) {
 </div>
 
 <?php endif; ?>
+</div><!-- /#spBody -->
 
 <?php if (!empty($editForm)):
     // v49: Düzenle penceresi; form.php kendi kapsamında çizilir (sayfa değişkenleriyle karışmasın)
