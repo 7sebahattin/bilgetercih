@@ -63,6 +63,9 @@
   /* v45 tema sözlüğü (panel.css :root karşılıkları) */
   --input-bg:      #0f182b;
   --on-accent:     #ffffff;   /* renkli zemin üstündeki yazı iki temada da beyaz */
+  --sp-pill-bg:     #2f5fae;
+  --sp-pill-ring:   #93c5fd;
+  --sp-pill-shadow: 0 6px 18px -6px rgba(47,95,174,.7);
   --brand-navy-text:     #93c5fd;
   --brand-burgundy-text: #f19ab3;
   --primary-faint: rgba(59,130,246,.16);

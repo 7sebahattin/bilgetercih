@@ -17,6 +17,10 @@ class NotificationController extends PanelController
         $userId = Auth::id();
 
         if (($_GET['ajax'] ?? '') === 'count') {
+            // v52: oturum kilidini hemen bırak; arka plandaki sayaç isteği aynı anda açılan sayfayı bekletmesin
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();
+            }
             $unreadStmt = $db->prepare("SELECT COUNT(*) FROM notifications WHERE user_id=? AND is_read=0");
             $unreadStmt->execute([$userId]);
             $unreadCount = (int) $unreadStmt->fetchColumn();

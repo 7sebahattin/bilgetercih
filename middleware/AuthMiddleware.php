@@ -23,6 +23,12 @@ class AuthMiddleware
                 exit;
             }
 
+            // v52: tarayıcının önceden yükleme isteği giriş sonrası adresi değiştirmesin
+            if (str_contains(strtolower((string) ($_SERVER['HTTP_SEC_PURPOSE'] ?? $_SERVER['HTTP_PURPOSE'] ?? '')), 'prefetch')) {
+                http_response_code(503);
+                header('Cache-Control: no-store');
+                exit;
+            }
             $_SESSION['intended_url'] = $_SERVER['REQUEST_URI'] ?? '';
             $base = defined('APP_BASE') ? APP_BASE : '';
             header('Location: ' . $base . '/panel/giris');
