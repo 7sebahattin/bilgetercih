@@ -107,6 +107,9 @@ $window('dpWinOrtak', 'Ortak Ders Tanımlama', 'xl', 'group');
 $window('dpWinBos', 'Boş Dersler', 'md', 'assign');
 $window('dpWinOzel', 'Öğretmene Özel Ayarlar', 'sm', 'teacher');
 $window('dpWinSil', 'Programı Sil', 'sm', 'tgrid');
+$window('dpWinOtomat', 'Otomat', 'md', 'bolt');
+$window('dpWinRapor', 'Yerleşmeyen Dersler', 'lg', 'report');
+$window('dpWinOtomatAyar', 'Otomat Ayarları', 'md', 'settings');
 $window('dpWinGecmis', 'İşlem Geçmişi', 'md', 'history');
 ?>
 <script type="application/json" id="dpBoot"><?= json_encode($boot, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>

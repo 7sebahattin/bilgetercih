@@ -21,7 +21,7 @@ class DersProgramiController extends PanelController
      * Menü ekranındaki 11 düğme, 3 satır. stage: hangi aşamada çalışır hâle gelir;
      * stage ≤ STAGE olan düğme pencere açar, ötekiler «N. aşamada gelecek» der.
      */
-    public const STAGE = 3;
+    public const STAGE = 4;
 
     public const SECTIONS = [
         'tanimlar' => [
@@ -70,6 +70,8 @@ class DersProgramiController extends PanelController
         'redo'     => '<polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/>',
         'history'  => '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/><polyline points="12 7 12 12 15 14"/>',
         'bell'     => '<rect x="3" y="4" width="18" height="17" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
+        'bolt'     => '<polygon points="13 2 4 14 12 14 11 22 20 10 12 10 13 2"/>',
+        'report'   => '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
     ];
 
     /** Kimler girer: yönetim personeli (özel roller base_role ile geçer). */
@@ -185,6 +187,9 @@ class DersProgramiController extends PanelController
         'toplu_sil'         => 'opClearProgram',
         'ozel_ayar'         => 'opTeacherSettings',
         'yeni_tablo'        => 'opNewTable',
+        // 4. aşama: Otomat (yerleştirme tarayıcıda; sonuç burada denetlenip tek adımda yazılır)
+        'otomat_ayar'       => 'opAutoSettings',
+        'otomat_uygula'     => 'opAutoApply',
     ];
 
     public function islem(array $params = []): void
@@ -1175,19 +1180,22 @@ class DersProgramiController extends PanelController
         return implode(', ', array_map(static fn ($m) => $m['class_name'], $members)) . ' · ' . $lesson['course_name'];
     }
 
-    /** Öğretmenin günlük saat sınırı uyarısı (özel ayar; Otomat 4. aşamada uyar). */
+    /** Öğretmenin günlük saat sınırı uyarısı (özel ayar, yoksa genel Otomat ayarı; elle yerleştirmede yalnız uyarır). */
     private function dailyWarning(\PDO $db, array $table, int $teacher, int $day): string
     {
         $st = $db->prepare("SELECT settings FROM dp_teachers WHERE table_id = ? AND user_id = ?");
         $st->execute([(int) $table['id'], $teacher]);
-        $max = DersProgrami::decodeTeacherSettings((string) ($st->fetchColumn() ?: ''))['gunluk_max'];
+        $own = DersProgrami::decodeTeacherSettings((string) ($st->fetchColumn() ?: ''));
+        $auto = DersProgrami::decodeAutoSettings((string) ($table['auto_settings'] ?? ''), (int) $table['period_count']);
+        $max = DersProgrami::teacherDailyMax($own, $auto);
+        $src = $own['gunluk_max'] > 0 ? 'özel ayardaki' : 'Otomat ayarındaki';
         if ($max < 1) {
             return '';
         }
         $st = $db->prepare("SELECT COUNT(DISTINCT p.period_no) FROM dp_placements p JOIN dp_lessons l ON l.id = p.lesson_id WHERE l.table_id = ? AND l.teacher_id = ? AND p.day_no = ?");
         $st->execute([(int) $table['id'], $teacher, $day]);
         $n = (int) $st->fetchColumn();
-        return $n > $max ? " Öğretmenin bu günkü dersi {$n} saat oldu; özel ayardaki sınır {$max} saat." : '';
+        return $n > $max ? " Öğretmenin bu günkü dersi {$n} saat oldu; {$src} sınır {$max} saat." : '';
     }
 
     /** Uygun kutuya dersin bir bloğunu yerleştirir (tıkla / Enter). */
@@ -1415,7 +1423,7 @@ class DersProgramiController extends PanelController
         return ['label' => "Program silindi: {$who} ({$removed} saat)", 'message' => $msg];
     }
 
-    /** Öğretmene Özel Ayarlar (Otomat 4. aşamada kullanır; genel ayarı ezer). */
+    /** Öğretmene Özel Ayarlar (Otomat kullanır; genel ayarı ezer). */
     private function opTeacherSettings(\PDO $db, array $table, int $termId, array &$ops): array
     {
         $tid = (int) $table['id'];
@@ -1431,6 +1439,164 @@ class DersProgramiController extends PanelController
         }
         DersProgrami::set($db, 'dp_teachers', ['id' => $dpId], ['settings' => DersProgrami::encodeTeacherSettings($in)], $ops);
         return ['label' => 'Özel ayarlar: ' . $name, 'message' => $name . ' için özel ayarlar kaydedildi.', 'select' => $uid];
+    }
+
+    // ── Otomat (4. aşama) ───────────────────────────────────────────
+
+    /** Otomat Ayarları (genel; öğretmene özel ayarlar bunları ezer). */
+    private function opAutoSettings(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $pc = (int) $table['period_count'];
+        $in = [];
+        foreach (['bosluk', 'farkli_gun', 'bol', 'grup_farkli', 'gun_ara'] as $k) {
+            $v = (string) ($_POST[$k] ?? '');
+            if (!in_array($v, ['E', 'H'], true)) {
+                throw new DersProgramiInput('Geçersiz seçim.', $k);
+            }
+            $in[$k] = $v;
+        }
+        $in['hafta_bosluk'] = $this->intField('hafta_bosluk', 0, 99, 'Haftada en çok boşluk');
+        $in['ara_bosluk']   = $this->intField('ara_bosluk', 0, $pc, 'İki ders arasında en çok boşluk');
+        $in['gunluk_max']   = $this->intField('gunluk_max', 0, $pc, 'Öğretmene günde en çok ders');
+        DersProgrami::set($db, 'dp_tables', ['id' => (int) $table['id']], ['auto_settings' => DersProgrami::encodeAutoSettings($in, $pc)], $ops);
+        return ['label' => 'Otomat ayarları değiştirildi', 'message' => 'Otomat ayarları kaydedildi.'];
+    }
+
+    /**
+     * Otomat / Öğretmen sonucunu yazar. Tarayıcı programın son hâlini gönderir
+     * (plan = [[ders, gün, saat, blok, kilit], ...]); sunucu kuralları yeniden denetler,
+     * farkı tek geri alınabilir adım olarak yazar.
+     */
+    private function opAutoApply(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $tid  = (int) $table['id'];
+        $mode = (string) ($_POST['mode'] ?? '') === 'ogretmen' ? 'ogretmen' : 'otomat';
+        $plan = json_decode((string) ($_POST['plan'] ?? ''), true);
+        if (!is_array($plan) || count($plan) > 20000) {
+            throw new DersProgramiInput('Otomat sonucu okunamadı; ekranı yenileyip yeniden deneyin.');
+        }
+        $teacherName = '';
+        if ($mode === 'ogretmen') {
+            [, $teacherName] = $this->dpTeacher($db, $tid, (int) ($_POST['teacher_id'] ?? 0));
+        }
+
+        $ctx = $this->autoCtx($db, $table);
+        $st = $db->prepare("SELECT lesson_id, day_no, period_no, block_no, locked FROM dp_placements WHERE table_id = ?");
+        $st->execute([$tid]);
+        $before = array_map(static fn ($r) => [(int) $r['lesson_id'], (int) $r['day_no'], (int) $r['period_no'], (int) $r['block_no'], (int) $r['locked']], $st->fetchAll(\PDO::FETCH_ASSOC));
+        $after = [];
+        foreach ($plan as $row) {
+            if (!is_array($row) || count($row) < 4) {
+                throw new DersProgramiInput('Otomat sonucu bozuk; ekranı yenileyip yeniden deneyin.');
+            }
+            $after[] = [(int) $row[0], (int) $row[1], (int) $row[2], (int) $row[3], !empty($row[4]) ? 1 : 0];
+        }
+        $errs = DersProgrami::autoCheck($ctx, $before, $after);
+        if ($errs) {
+            throw new DersProgramiInput('Otomat sonucu kurallara uymuyor, kaydedilmedi: ' . implode(' ', array_slice($errs, 0, 3)));
+        }
+
+        $old = [];
+        foreach ($before as $r) {
+            $old[$r[0] . ':' . $r[1] . ':' . $r[2]] = $r;
+        }
+        $new = [];
+        foreach ($after as $r) {
+            $new[$r[0] . ':' . $r[1] . ':' . $r[2]] = $r;
+        }
+        $added = 0;
+        $removed = 0;
+        foreach ($old as $k => $r) {
+            if (!isset($new[$k])) {
+                DersProgrami::set($db, 'dp_placements', ['lesson_id' => $r[0], 'day_no' => $r[1], 'period_no' => $r[2]], null, $ops);
+                $removed++;
+            }
+        }
+        foreach ($new as $k => $r) {
+            $o = $old[$k] ?? null;
+            if ($o !== null && $o[3] === $r[3] && $o[4] === $r[4]) {
+                continue;
+            }
+            DersProgrami::set($db, 'dp_placements', ['lesson_id' => $r[0], 'day_no' => $r[1], 'period_no' => $r[2]],
+                ['table_id' => $tid, 'block_no' => $r[3], 'locked' => $r[4]], $ops);
+            if ($o === null) {
+                $added++;
+            }
+        }
+
+        // Saat sayısı birim başına (ortak ders bir kez): yerleşen / kalan.
+        $unitHours = static function (array $rows) use ($ctx): int {
+            $seen = [];
+            foreach ($rows as $r) {
+                $g = (int) ($ctx['lessons'][$r[0]]['group'] ?? 0);
+                $seen[($g > 0 ? 'g' . $g : 'l' . $r[0]) . ':' . $r[1] . ':' . $r[2]] = true;
+            }
+            return count($seen);
+        };
+        $net = $unitHours($after) - $unitHours($before);
+        $who = $mode === 'ogretmen' ? $teacherName . ' öğretmeni' : 'Otomat';
+        $label = $mode === 'ogretmen' ? "Öğretmen: {$teacherName} ({$net} saat yerleşti)" : "Otomat: {$net} saat yerleşti";
+        $message = $ops ? "{$who}: {$net} saat yerleşti." : "{$who}: yerleştirilecek uygun ders bulunamadı.";
+        return [
+            'label'   => $label,
+            'message' => $message,
+            'audit'   => $ops ? [['DP_AUTO', 'ders_programi', 'dp_table', $tid, null, [
+                'kip' => $mode, 'ogretmen' => $mode === 'ogretmen' ? (int) ($_POST['teacher_id'] ?? 0) : null,
+                'yerlesen_saat' => $net, 'eklenen' => $added, 'kaldirilan' => $removed, 'donem' => $termId,
+            ]]] : [],
+        ];
+    }
+
+    /** autoCheck() bağlamı: programdaki dersler, sınıf saatleri, kapalı kutular, günlük sınırlar. */
+    private function autoCtx(\PDO $db, array $table): array
+    {
+        $tid = (int) $table['id'];
+        $pc  = (int) $table['period_count'];
+        $lessons = [];
+        $st = $db->prepare("SELECT id, class_id, teacher_id, group_id, hours FROM dp_lessons WHERE table_id = ?");
+        $st->execute([$tid]);
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $l) {
+            $lessons[(int) $l['id']] = [
+                'class' => (int) $l['class_id'], 'teacher' => (int) ($l['teacher_id'] ?? 0),
+                'group' => (int) ($l['group_id'] ?? 0), 'hours' => (int) $l['hours'],
+            ];
+        }
+        $classDays = [];
+        $st = $db->prepare("SELECT class_id, day_no, first_period, last_period FROM dp_class_days WHERE table_id = ?");
+        $st->execute([$tid]);
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+            $classDays[(int) $r['class_id']][(int) $r['day_no']] = [(int) $r['first_period'], (int) $r['last_period']];
+        }
+        $closed = ['ogretmen' => [], 'sinif' => []];
+        $st = $db->prepare("SELECT owner_type, owner_id, day_no, period_no FROM dp_closed WHERE table_id = ?");
+        $st->execute([$tid]);
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $c) {
+            if (isset($closed[$c['owner_type']])) {
+                $closed[$c['owner_type']][(int) $c['owner_id']][] = [(int) $c['day_no'], (int) $c['period_no']];
+            }
+        }
+        $live = static function (\PDO $db, string $sql, int $tid): array {
+            $st = $db->prepare($sql);
+            $st->execute([$tid]);
+            return array_fill_keys(array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN)), true);
+        };
+        $auto  = DersProgrami::decodeAutoSettings((string) ($table['auto_settings'] ?? ''), $pc);
+        $daily = [];
+        $st = $db->prepare("SELECT user_id, settings FROM dp_teachers WHERE table_id = ?");
+        $st->execute([$tid]);
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $t) {
+            $daily[(int) $t['user_id']] = DersProgrami::teacherDailyMax(DersProgrami::decodeTeacherSettings((string) ($t['settings'] ?? '')), $auto);
+        }
+        return [
+            'day_count'     => (int) $table['day_count'],
+            'period_count'  => $pc,
+            'lessons'       => $lessons,
+            'class_days'    => $classDays,
+            'closed'        => $closed,
+            'daily_max'     => $daily,
+            'live_classes'  => $live($db, "SELECT class_id FROM dp_classes WHERE table_id = ? AND removed = 0", $tid),
+            'live_teachers' => $live($db, "SELECT user_id FROM dp_teachers WHERE table_id = ? AND removed = 0", $tid),
+        ];
     }
 
     /** Yeni Tablo: işaretlenenleri siler (program, kapalı alanlar, özel ayarlar); veriyi silmez, tek adım. */
@@ -1705,6 +1871,7 @@ class DersProgramiController extends PanelController
 
     private function extraJs(): string
     {
-        return '<script src="' . $this->asset('assets/panel/js/ders-programi.js') . '"></script>';
+        return '<script src="' . $this->asset('assets/panel/js/dp-otomat.js') . '"></script>'
+            . '<script src="' . $this->asset('assets/panel/js/ders-programi.js') . '"></script>';
     }
 }
