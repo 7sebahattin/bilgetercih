@@ -498,7 +498,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -532,6 +532,7 @@ class SuperAdminController extends PanelController
                 'phone_format'           => $this->applyPhoneFormatMigration($db),
                 'student_history'        => StudentHistory::apply($db),
                 'school_list'            => SchoolList::apply($db),
+                'ders_programi'          => DersProgrami::apply($db),
             };
 
             SchemaCache::forget(); // yeni tablo/kolonlar bir sonraki istekte hemen görülsün
@@ -1508,6 +1509,34 @@ class SuperAdminController extends PanelController
             $this->phoneFormatCard($db),
             $this->studentHistoryCard($db),
             $this->schoolListCard($db),
+            $this->dersProgramiCard($db),
+        ];
+    }
+
+    /** Ders Programı modülü kartı (v46, core/DersProgrami.php): tablolar, ders kolonları, yetkiler. */
+    private function dersProgramiCard(PDO $db): array
+    {
+        $in      = DersProgrami::inspect($db);
+        $applied = DersProgrami::isApplied($in);
+        $missing = [];
+        foreach ($in['tables'] as $t => $ok) {
+            if (!$ok) $missing[] = $t;
+        }
+        foreach ($in['columns'] as $c => $ok) {
+            if (!$ok) $missing[] = 'courses.' . $c;
+        }
+        foreach ($in['perms'] as $a => $ok) {
+            if (!$ok) $missing[] = 'dp_' . $a . ' yetkisi';
+        }
+        $detail = $applied
+            ? 'Ders Programı modülü hazır.'
+            : 'Eksik: ' . implode(', ', $missing) . '. Kart çalışana kadar Ders Programı menüsü kurulum notunu gösterir.';
+        return [
+            'key'         => 'ders_programi',
+            'title'       => 'Ders Programı Modülü — Temel ve Tanımlar (v46)',
+            'description' => 'Ders Programı modülünün tablolarını oluşturur (' . count(DersProgrami::TABLES) . ' tablo: dönem başına program, gün/saat tanımları, programdaki ders/şube/öğretmen seçimi ve sırası, şubelerin günlük ders saatleri, geri al / yinele işlem geçmişi ve sonraki aşamalar için boş ders/yerleşim tabloları). Dersler tablosuna «Yerleşme Biçimi» ve «Grubu» kolonlarını ekler. dp_read (Gör), dp_update (Düzenle), dp_publish (Yayınla) yetkilerini ekler; yalnız ilk oluşturulduğunda yönetici rolüne verilir (sonra Roller ekranından değiştirilir). Mevcut haftalık program kayıtlarına, derslere, şubelere ve öğretmenlere dokunmaz, veri silmez. Tekrar çalıştırılabilir.',
+            'applied'     => $applied,
+            'detail'      => $detail,
         ];
     }
 

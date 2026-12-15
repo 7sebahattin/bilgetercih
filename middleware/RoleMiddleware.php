@@ -86,6 +86,7 @@ class RoleMiddleware
             '/panel/kurucu'         => 'finance_read',
             '/panel/ogretmenler'    => 'settings_update',   // toplu öğretmen (v23)
             '/panel/kullanici'      => 'settings_update',   // şifre paylaş (v23)
+            '/panel/ders-programi'  => 'dp_read',           // Ders Programı modülü (v46; düzenleme ayrıca dp_update)
         ];
         foreach ($map as $prefix => $perm) {
             if ($path === $prefix || str_starts_with($path, $prefix . '/')
