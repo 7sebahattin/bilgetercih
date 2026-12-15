@@ -47,7 +47,7 @@
 .dp-tool-link .dp-tool-icon { color: var(--text-muted); }
 .dp-tool-link { font-weight: 500; color: var(--text-secondary); }
 
-/* ── Başlık ───────────────────────────────────────────────────── */
+/* ── Başlık (yalnız kurulum sayfası; v55'te menüden kaldırıldı) ── */
 .dp-heading { text-align: center; margin-bottom: 1.75rem; }
 .dp-title {
     display: inline-block;
@@ -172,9 +172,6 @@
     .dp-tile-icon { width: 66px; height: 66px; border-radius: 20px; }
     .dp-tile-icon svg { width: 34px; height: 34px; }
     .dp-tile-label { font-size: .8rem; }
-    .dp-title { font-size: 1.125rem; }
-    .dp-subtitle { font-size: .8125rem; }
-    .dp-heading { margin-bottom: 1.25rem; }
 }
 @media (max-width: 420px) {
     .dp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -674,7 +671,9 @@
     font-size: .8125rem;
 }
 .dp-pg-bar-text { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .6rem; min-width: 0; color: var(--text-primary); }
-.dp-pg-bar-acts { display: flex; gap: .4rem; flex-wrap: wrap; }
+.dp-pg-bar-text { flex: 1 1 260px; }
+.dp-pg-bar-acts { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; justify-content: flex-end; flex: 0 1 auto; }
+.dp-pg-acts-sep { align-self: stretch; width: 1px; margin: .15rem .2rem; background: var(--border); }
 .dp-pg-bar-acts .btn { display: inline-flex; align-items: center; gap: .35rem; }
 .dp-pg-sel-dot { width: 14px; height: 14px; border-radius: 4px; background: var(--dp-c); box-shadow: inset 0 0 0 1px var(--dp-stripe); flex-shrink: 0; }
 .dp-pg-rest { color: var(--t-blue-fg); }
@@ -1000,4 +999,86 @@ tbody .dp-pg-day { top: auto; }
     background: var(--input-bg);
     color: var(--text-primary);
     font-size: .75rem;
+}
+
+/* ── v55: tek «Ders Programı» penceresi ───────────────────────────
+   Başlıkta Geri al · Yinele · İşlem geçmişi (× yanında), belirgin geniş sekme,
+   düğmeler üst satırda, Tümünü temizle uyarısı. */
+.dp-win-head { gap: .75rem; }
+.dp-win-head .dp-win-title { flex: 1 1 auto; min-width: 0; }
+.dp-win-head-tools { display: flex; align-items: center; gap: .35rem; margin-left: auto; }
+.dp-head-tool {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    height: 36px;
+    padding: 0 .75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--card-bg);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: .8125rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+}
+.dp-head-tool svg { color: var(--brand-navy-text); flex-shrink: 0; }
+.dp-head-tool:hover { border-color: var(--border-focus); background: var(--surface-2); }
+.dp-head-tool:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.dp-head-tool:disabled { opacity: .45; cursor: default; }
+.dp-head-tool:disabled:hover { border-color: var(--border); background: var(--card-bg); }
+
+.dp-pg-top { align-items: stretch; }
+.dp-pg-mode {
+    flex: 1 1 560px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    max-width: 760px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface-2);
+}
+.dp-pg-top .dp-pg-mode .dp-seg {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+    min-height: 44px;
+    padding: .5rem 1rem;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: .9375rem;
+    font-weight: 700;
+    transition: background .18s, color .18s, box-shadow .18s;
+}
+.dp-pg-top .dp-pg-mode .dp-seg:hover:not(.is-on) { background: var(--card-bg); color: var(--text-primary); }
+.dp-pg-top .dp-pg-mode .dp-seg.is-on {
+    background: var(--sp-pill-bg);
+    border-color: var(--sp-pill-bg);
+    color: var(--on-accent);
+    box-shadow: var(--sp-pill-shadow);
+}
+.dp-pg-top .dp-pg-mode .dp-seg:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.dp-pg-top .dp-pg-owner { display: inline-flex; align-items: center; }
+
+.dp-sil-warn {
+    display: flex;
+    align-items: flex-start;
+    gap: .65rem;
+    margin-bottom: .75rem;
+    padding: .75rem .85rem;
+    border: 1px solid var(--t-red-bd);
+    border-radius: var(--r-md);
+    background: var(--t-red-bg);
+    color: var(--t-red-fg);
+    font-size: .9rem;
+}
+.dp-sil-warn svg { flex-shrink: 0; margin-top: .05rem; }
+@media (prefers-reduced-motion: reduce) {
+    .dp-pg-top .dp-pg-mode .dp-seg { transition: none; }
 }

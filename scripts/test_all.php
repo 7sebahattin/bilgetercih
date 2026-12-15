@@ -4337,8 +4337,8 @@ $runSection(36, 'Ders Programı 1. Aşama: Menü, Tanımlar, Geri Al (v46)', fun
         }
     }
     $expect = ['dersler', 'siniflar', 'ogretmenler', 'gunluk-ders-sayilari', 'siniflarda-okutulan-dersler',
-        'ogretmenlere-ders-atanmasi', 'ogretmen-programlari', 'sinif-programlari', 'yeni-tablo', 'bilgi-panosu', 'yedekleme'];
-    if ($slugs !== $expect) $errors[] = 'Menü düğmeleri/sırası değişmiş (11 düğme bekleniyor).';
+        'ogretmenlere-ders-atanmasi', 'ders-programi', 'yeni-tablo', 'bilgi-panosu', 'yedekleme'];
+    if ($slugs !== $expect) $errors[] = 'Menü düğmeleri/sırası değişmiş (10 düğme bekleniyor; v55: tek «Ders Programı»).';
     if ($stage1 !== ['dersler', 'siniflar', 'ogretmenler', 'gunluk-ders-sayilari']) $errors[] = '1. aşama düğmeleri yanlış.';
     foreach (['derslik', 'nobet', 'ek-ders', 'secmeli'] as $no) {
         foreach ($slugs as $sl) if (str_contains($sl, $no)) $errors[] = "Kullanıcı kararıyla çıkarılan bölüm geri gelmiş: {$sl}";
@@ -4521,7 +4521,7 @@ $runSection(38, 'Ders Programı 3. Aşama: Program Izgarası (v48)', function ()
             if ($it['stage'] <= DersProgramiController::STAGE) $open[] = $slug;
         }
     }
-    foreach (['ogretmen-programlari', 'sinif-programlari', 'yeni-tablo'] as $sl) {
+    foreach (['ders-programi', 'yeni-tablo'] as $sl) {
         if (!in_array($sl, $open, true)) $errors[] = "{$sl} 3. aşamada açılmalı.";
     }
     foreach ($all as $slug => $st) if ($st > DersProgramiController::STAGE && in_array($slug, $open, true)) $errors[] = "{$slug} henüz açılmamalı.";
@@ -5024,6 +5024,69 @@ $runSection(43, 'Ders Programı — 6. Aşama: Baskı Önizleme, Excel & Bilgi P
     if (!is_file(APP_ROOT . '/assets/panel/css/dp-cikti.css')) $errors[] = 'assets/panel/css/dp-cikti.css yok.';
 
     return ['errors' => $errors, 'note' => 'Excel seçenekleri, 4 sayfalık .xlsx, yayın kopyasından pano verisi, uçlar ve pencereler denetlendi' . $note];
+});
+
+$runSection(44, 'Ders Programı — Tek Pencere, Üst Düğmeler & Tümünü Temizle (v55)', function (): array {
+    $errors = [];
+    $menu = (string) file_get_contents(APP_ROOT . '/app/panel/views/ders_programi/menu.php');
+    $js   = (string) file_get_contents(APP_ROOT . '/assets/panel/js/ders-programi.js');
+    $css  = (string) file_get_contents(APP_ROOT . '/assets/panel/css/ders-programi.css');
+    $ctrl = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/DersProgramiController.php');
+
+    // 1) Ana ekranda tek «Ders Programı» düğmesi; eski iki düğme yok
+    $slugs = [];
+    foreach (DersProgramiController::SECTIONS as $g) foreach ($g['items'] as $sl => $it) $slugs[$sl] = $it;
+    if (!isset($slugs['ders-programi']) || $slugs['ders-programi']['title'] !== 'Ders Programı') $errors[] = 'Ana ekranda tek «Ders Programı» düğmesi olmalı.';
+    if (isset($slugs['ogretmen-programlari']) || isset($slugs['sinif-programlari'])) $errors[] = 'Öğretmenlerin / Sınıfların Ders Programı ayrı düğmeleri kalkmalı.';
+    if (strpos($js, "'ders-programi': ''") === false) $errors[] = 'ders-programi düğmesi program penceresini açmalı (PROG_OPEN).';
+
+    // 2) Menüde başlık yazısı ve Geri al / Yinele / İşlem geçmişi yok; bunlar program penceresinin başlığında
+    if (strpos($menu, 'HAFTALIK DERS PROGRAMI') !== false || strpos($menu, 'class="dp-heading"') !== false) $errors[] = 'Ana menüde «HAFTALIK DERS PROGRAMI» başlığı kaldırılmalı.';
+    $top = substr($menu, (int) strpos($menu, 'class="dp-topbar"'), 2000);
+    $top = substr($top, 0, (int) strpos($top, 'dp-presence'));
+    if (strpos($top, 'data-dp-action="geri_al"') !== false || strpos($top, 'data-dp-open="gecmis"') !== false) $errors[] = 'Geri al / İşlem geçmişi ana ekrandan kaldırılmalı.';
+    $pw = (int) strpos($menu, "\$window('dpWinProgram'");
+    $tools = substr($menu, (int) strpos($menu, '$progTools'), max(0, $pw - (int) strpos($menu, '$progTools')));
+    foreach (['data-dp-action="geri_al"', 'data-dp-action="yinele"', 'data-dp-open="gecmis"'] as $n) {
+        if (strpos($tools, $n) === false) $errors[] = "Ders Programı penceresi başlığında «{$n}» olmalı.";
+    }
+    if (strpos($menu, 'dp-win-head-tools') === false || strpos($menu, '$headTools') === false) $errors[] = 'Pencere kabuğu başlık araçlarını × yanında çizmeli.';
+    if (strpos($js, ".dp-win-head-tools [data-dp-action]") === false) $errors[] = 'Başlıktaki Geri al / Yinele düğmeleri pencere dışında da tıklanmalı.';
+    if (strpos($js, "document.querySelectorAll('[data-dp-action=\"geri_al\"]')") === false) $errors[] = 'refreshTools başlıktaki düğmeleri de güncellemeli.';
+
+    // 3) Düğmeler üst satırda; alt çubukta Tümünü temizle
+    $rp = substr($js, (int) strpos($js, 'function renderProgram('), 20000);
+    $rp = substr($rp, 0, (int) strpos($rp, 'function focusGrid('));
+    $barAt  = (int) strpos($rp, 'const acts = [];');
+    $footAt = (int) strpos($rp, '${footer(');
+    if (!$barAt || !$footAt) $errors[] = 'renderProgram üst düğme satırı ve alt çubuk bulunamadı.';
+    $barPart = substr($rp, $barAt, max(0, (int) strpos($rp, 'const bar = ') - $barAt));
+    foreach (['data-a="lock"', 'data-a="unplace"', 'data-a="f8"', 'data-a="auto-t"', 'data-a="auto"', 'data-a="rapor"', 'data-a="auto-set"', 'data-a="ozel"'] as $n) {
+        if (strpos($barPart, $n) === false) $errors[] = "Üst düğme satırında «{$n}» olmalı.";
+    }
+    $foot = substr($rp, $footAt);
+    $foot = substr($foot, 0, (int) (strpos($foot, '`;') ?: strlen($foot)));
+    foreach (['data-a="auto"', 'data-a="rapor"', 'data-a="f8"', 'data-a="ozel"'] as $n) {
+        if (strpos($foot, $n) !== false) $errors[] = "Alt çubukta «{$n}» kalmamalı.";
+    }
+    if (strpos($foot, 'Tümünü temizle') === false || preg_match('/data-a="sil"[^`]*>\$\{icon\(I\.out\)\} Sil</', $foot)) $errors[] = 'Alt çubuktaki Sil düğmesinin adı «Tümünü temizle» olmalı.';
+    if (strpos($css, '.dp-pg-mode') === false || strpos($css, 'var(--sp-pill-bg)') === false) $errors[] = 'Öğretmen / Sınıf geçiş sekmesi belirgin ve geniş olmalı (.dp-pg-mode).';
+
+    // 4) Tümünü temizle: uyarı + tüm program
+    $sil = substr($js, (int) strpos($js, 'function renderSil('), 4000);
+    if (strpos($sil, 'Tüm program temizlenecek') === false) $errors[] = 'Tümünü temizle penceresi «Tüm program temizlenecek» uyarısı göstermeli.';
+    if (strpos($sil, "post('toplu_sil', { with_locked: wl })") === false) $errors[] = 'Tümünü temizle sahip göndermeden tüm programı temizlemeli.';
+    $op = substr($ctrl, (int) strpos($ctrl, 'private function opClearProgram('), 3000);
+    if (strpos($op, '$this->owner(') !== false) $errors[] = 'opClearProgram öğretmen/şube seçimine bağlı olmamalı (tüm program).';
+    if (strpos($op, "WHERE l.table_id = ?") === false || strpos($op, 'with_locked') === false) $errors[] = 'opClearProgram tablonun tüm yerleşimlerini kilit seçeneğiyle temizlemeli.';
+    if (strpos($menu, "\$window('dpWinSil', 'Tümünü Temizle'") === false) $errors[] = 'Sil penceresinin adı «Tümünü Temizle» olmalı.';
+
+    // 5) Sınıf programında öğretmeni atanmamış dersler gösterilmez
+    if (strpos($rp, 'l.class === u.cls && l.teacher') === false) $errors[] = 'Sınıfın dersleri listesi öğretmeni atanmamış dersleri göstermemeli.';
+    if (strpos($rp, 'classTopAssigned(') === false) $errors[] = 'Sınıf toplamları program penceresinde yalnız atanmış dersleri saymalı.';
+    if (strpos($js, "if (!l.teacher) return; // öğretmeni atanmamış") === false) $errors[] = 'Tüm program toplamı atanmamış dersleri saymamalı.';
+
+    return ['errors' => $errors, 'note' => 'Tek Ders Programı düğmesi, başlıkta Geri al/Yinele/İşlem geçmişi, üst düğme satırı, Tümünü temizle uyarısı ve atanmamış derslerin gizlenmesi denetlendi'];
 });
 
 // =========================================================================
