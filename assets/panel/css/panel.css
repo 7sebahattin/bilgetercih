@@ -91,6 +91,10 @@
      yazmayın; bunları kullanın (denetim: php scripts/theme_check.php). */
   --input-bg:       #ffffff;
   --on-accent:      #ffffff;   /* renkli (koyu) zemin üstündeki yazı */
+  /* v52 öğrenci kartı sekmeleri: kayan hap */
+  --sp-pill-bg:     #1A2B4C;
+  --sp-pill-ring:   #3b82f6;
+  --sp-pill-shadow: 0 6px 16px -6px rgba(26,43,76,.55);
   --brand-navy-text:     #1A2B4C;  /* lacivert YAZI (koyu temada açılır) */
   --brand-burgundy-text: #8B1538;  /* bordo YAZI */
   --primary-faint:  #eff6ff;   /* okunmamış satır vb. */
@@ -2246,13 +2250,18 @@ img.sp-avatar { display: block; cursor: pointer; }
 .sp-hero-btn { background: rgba(255,255,255,.18); color: #fff; border-color: rgba(255,255,255,.3); }
 .sp-hero-btn:hover { background: rgba(255,255,255,.28); color: #fff; }
 
+/* v52: öğrenci kartı sekmeleri — büyük düğmeler (simge üstte, ad altta), kayan hap göstergesi,
+   içerik yönlü giriş animasyonu. Hap ve animasyonlar students/show.php içindeki betikle çalışır;
+   betik yoksa (eski tarayıcı) seçili sekme kendi zeminiyle görünür. */
 .sp-tabs {
+  position: relative;
   display: flex;
-  gap: .25rem;
+  gap: .375rem;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
-  padding: .5rem;
+  overscroll-behavior-x: contain;
+  padding: .625rem;
   background: var(--card-bg);
   border-radius: 0 0 var(--card-radius) var(--card-radius);
   box-shadow: var(--card-shadow);
@@ -2261,24 +2270,84 @@ img.sp-avatar { display: block; cursor: pointer; }
 }
 .sp-tabs::-webkit-scrollbar { display: none; }
 .sp-tab {
-  flex-shrink: 0;
-  scroll-snap-align: start;
+  position: relative;
+  z-index: 1;
+  flex: 1 0 auto;
+  min-width: 96px;
+  scroll-snap-align: center;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
-  gap: .4rem;
-  padding: .55rem .95rem;
-  border-radius: 999px;
-  font-size: .8125rem;
+  justify-content: center;
+  gap: .375rem;
+  min-height: 64px;
+  padding: .625rem 1.125rem;
+  border-radius: 14px;
+  font-size: .9375rem;
   font-weight: 600;
+  line-height: 1.15;
   white-space: nowrap;
   color: var(--text-muted);
   text-decoration: none;
-  transition: background var(--tr-fast), color var(--tr-fast);
+  -webkit-tap-highlight-color: transparent;
+  transition: background var(--tr-fast), color .26s ease, transform .12s ease;
 }
-.sp-tab:hover { background: var(--content-bg); color: var(--text-primary); text-decoration: none; }
-.sp-tab.active { background: var(--brand-navy); color: #fff; }
-.sp-tab .sp-tab-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; opacity: .55; }
-.sp-tab.active .sp-tab-dot { opacity: 1; background: var(--brand-yellow); }
+.sp-tab-ico { width: 22px; height: 22px; flex-shrink: 0; transition: transform .26s ease, color .26s ease; }
+.sp-tab:hover { background: var(--surface-2); color: var(--text-primary); text-decoration: none; }
+.sp-tab:active { transform: scale(.97); }
+.sp-tab:focus-visible { outline: 2px solid var(--sp-pill-ring); outline-offset: 2px; }
+.sp-tab.active { background: var(--sp-pill-bg); color: var(--on-accent); }
+.sp-tab.active .sp-tab-ico { color: var(--brand-yellow); }
+
+/* Kayan hap: betik etkinse seçili zemini hap çizer, metin rengi .is-on ile değişir */
+.sp-tabs-pill {
+  position: absolute;
+  top: 0; left: 0;
+  width: 0; height: 0;
+  z-index: 0;
+  border-radius: 14px;
+  background: var(--sp-pill-bg);
+  box-shadow: var(--sp-pill-shadow);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, width;
+  transition: transform .32s cubic-bezier(.3, .8, .25, 1), width .32s cubic-bezier(.3, .8, .25, 1),
+              height .32s cubic-bezier(.3, .8, .25, 1), opacity .15s ease;
+}
+.sp-tabs.js-pill .sp-tab.active { background: transparent; color: var(--text-muted); }
+.sp-tabs.js-pill .sp-tab.active .sp-tab-ico { color: inherit; }
+.sp-tabs.js-pill .sp-tab.is-on,
+.sp-tabs.js-pill .sp-tab.is-on:hover { background: transparent; color: var(--on-accent); }
+.sp-tabs.js-pill .sp-tab.is-on .sp-tab-ico { color: var(--brand-yellow); transform: translateY(-1px) scale(1.08); }
+
+/* Telefonda kaydırma ipucu: kenarda devamı olduğunu gösteren yumuşak geçiş */
+.sp-tabs.fade-right { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); } /*sabit*/
+.sp-tabs.fade-left { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px); mask-image: linear-gradient(90deg, transparent, #000 36px); } /*sabit*/
+.sp-tabs.fade-left.fade-right { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); } /*sabit*/
+
+/* Sekmeden çıkarken: içerik soluklaşır, hap yeni sayfa gelene kadar hafifçe nabız atar */
+.sp-body { min-width: 0; }
+html.sp-cikis .sp-body { opacity: .45; transition: opacity .18s ease; pointer-events: none; }
+html.sp-cikis .sp-tabs-pill { animation: sp-nabiz .8s ease-in-out .32s infinite alternate; }
+@keyframes sp-nabiz { from { filter: brightness(1); } to { filter: brightness(1.35); } }
+
+/* Yeni sekme içeriği tıklanan yönden kayarak gelir */
+@keyframes sp-in-ileri { from { opacity: 0; transform: translateX(32px); } to { opacity: 1; transform: none; } }
+@keyframes sp-in-geri  { from { opacity: 0; transform: translateX(-32px); } to { opacity: 1; transform: none; } }
+html.sp-giris.sp-ileri .sp-body { animation: sp-in-ileri .3s cubic-bezier(.2, .75, .25, 1) backwards; }
+html.sp-giris.sp-geri  .sp-body { animation: sp-in-geri  .3s cubic-bezier(.2, .75, .25, 1) backwards; }
+
+@media (max-width: 767px) {
+  .sp-tabs { gap: .25rem; padding: .5rem; }
+  .sp-tab { flex: 0 0 auto; min-width: 88px; min-height: 60px; padding: .55rem .85rem; font-size: .875rem; }
+  .sp-tab-ico { width: 20px; height: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sp-tabs-pill, .sp-tab, .sp-tab-ico { transition: none; }
+  .sp-tab:active { transform: none; }
+  html.sp-giris .sp-body { animation: none; }
+  html.sp-cikis .sp-tabs-pill { animation: none; }
+}
 
 .card-head-color { border: none; overflow: hidden; }
 .card-head-color > .card-header {

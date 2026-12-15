@@ -299,6 +299,25 @@ class PinLock
     // Middleware kancası
     // ----------------------------------------------------------------
 
+    /**
+     * v52: Tarayıcının önceden yükleme isteği mi (Speculation Rules / prefetch)?
+     * Öğrenci kartı sekmeleri fareyle üzerine gelince önceden hazırlanır; bu istekler
+     * kullanıcı tıklamadan gelir, kilit/PIN durumunu ya da etkinlik zamanını değiştirmemeli.
+     */
+    public static function isSpeculative(): bool
+    {
+        $p = strtolower((string) ($_SERVER['HTTP_SEC_PURPOSE'] ?? $_SERVER['HTTP_PURPOSE'] ?? ''));
+        return $p !== '' && str_contains($p, 'prefetch');
+    }
+
+    /** Önceden yüklemeyi iptal ettir: yönlendirme yerine 503 (tarayıcı tıklamada normal ister). */
+    public static function refuseSpeculative(): void
+    {
+        http_response_code(503);
+        header('Cache-Control: no-store');
+        exit;
+    }
+
     /** AuthMiddleware'den çağrılır: kilit, PIN belirleme ve finans korumasını uygular. */
     public static function guard(): void
     {
@@ -318,6 +337,9 @@ class PinLock
 
         // 1) PIN henüz belirlenmemiş → belirleme ekranı
         if (!self::hasPin()) {
+            if (self::isSpeculative()) {
+                self::refuseSpeculative();
+            }
             if ($isAjax) {
                 self::jsonBlock(['pin_setup' => true, 'redirect' => $base . '/panel/pin-belirle', 'error' => 'Önce PIN belirlemelisiniz.']);
             }
@@ -330,6 +352,9 @@ class PinLock
 
         // 2) Kilitli → kilit ekranı
         if (self::isLocked()) {
+            if (self::isSpeculative()) {
+                self::refuseSpeculative();
+            }
             if ($isAjax) {
                 self::jsonBlock(['locked' => true, 'redirect' => $base . '/panel/kilit', 'error' => 'Panel kilitli.']);
             }
@@ -342,6 +367,9 @@ class PinLock
 
         // 3) Finans ekranı → PIN bu kilit döneminde girilmiş olmalı
         if (self::isFinancePath($path) && !self::financeUnlocked()) {
+            if (self::isSpeculative()) {
+                self::refuseSpeculative();
+            }
             if ($isAjax) {
                 self::jsonBlock(['pin_required' => 'finance', 'redirect' => $base . '/panel/kilit?neden=finans', 'error' => 'Finans ekranı için PIN gerekli.']);
             }
@@ -353,7 +381,7 @@ class PinLock
         }
 
         // 4) Etkinlik: yalnızca sayfa yüklemeleri (bildirim yoklaması gibi AJAX istekleri sayılmaz)
-        if (!$isAjax) {
+        if (!$isAjax && !self::isSpeculative()) {
             self::touch();
         }
     }
