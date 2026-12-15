@@ -144,14 +144,17 @@ class DersProgrami
         foreach (array_keys(self::PERMISSIONS) as $a) {
             $perms[$a] = isset($have[$a]);
         }
-        return ['tables' => $tables, 'columns' => $cols, 'perms' => $perms];
+        require_once __DIR__ . '/DersProgramiYayin.php';
+        $yayin = ($tables['dp_versions'] ?? false) && ($tables['dp_tables'] ?? false) ? DersProgramiYayin::inspect($db) : ['dp_versions.status' => false];
+        return ['tables' => $tables, 'columns' => $cols, 'perms' => $perms, 'yayin' => $yayin];
     }
 
     public static function isApplied(array $in): bool
     {
         return !in_array(false, $in['tables'], true)
             && !in_array(false, $in['columns'], true)
-            && !in_array(false, $in['perms'], true);
+            && !in_array(false, $in['perms'], true)
+            && !in_array(false, $in['yayin'] ?? [], true);
     }
 
     /** Modül kullanılabilir mi (tablolar + courses kolonları). */
@@ -363,6 +366,10 @@ class DersProgrami
             }
         }
         $done[] = $newPerms ? "{$newPerms} yetki eklendi" . ($roleId ? ' (yönetici rolüne verildi)' : '') : 'yetkiler zaten vardı';
+
+        // 5. aşama (v52+): sürüm durumu, hatırlatma ayarı, class_schedules.dp_table_id, hatırlatma günlüğü
+        require_once __DIR__ . '/DersProgramiYayin.php';
+        $done[] = DersProgramiYayin::applySchema($db);
 
         SchemaCache::forget();
         return implode('; ', $done);

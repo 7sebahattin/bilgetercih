@@ -200,6 +200,10 @@ Router::get( '/panel/ders-programi',            'DersProgramiController@index', 
 Router::get( '/panel/ders-programi/veri',       'DersProgramiController@veri',      ['auth', 'role:admin,yonetici']);
 Router::post('/panel/ders-programi/islem',      'DersProgramiController@islem',     ['auth', 'role:admin,yonetici']);
 Router::post('/panel/ders-programi/nabiz',      'DersProgramiController@nabiz',     ['auth', 'role:admin,yonetici']);
+// 5. aşama: sürümler (yedek), «Kaydet ve yayınla», ders öncesi bildirim ayarı
+Router::get( '/panel/ders-programi/surumler',          'DersProgramiController@surumler',   ['auth', 'role:admin,yonetici']);
+Router::post('/panel/ders-programi/surum',             'DersProgramiController@surum',      ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/ders-programi/surum/{id}/indir',  'DersProgramiController@surumIndir', ['auth', 'role:admin,yonetici']);
 
 // ================================================================
 // BİREBİR / ETÜT RANDEVU SİSTEMİ

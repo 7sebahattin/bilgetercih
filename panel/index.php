@@ -138,6 +138,7 @@ require_once APP_ROOT . '/core/StudentHistory.php';
 require_once APP_ROOT . '/core/IlIlce.php';
 require_once APP_ROOT . '/core/SchoolList.php';
 require_once APP_ROOT . '/core/DersProgrami.php';
+require_once APP_ROOT . '/core/DersProgramiYayin.php';
 
 // ── Ortak Controller'lar (diğer controller'lar tarafından kullanılır) ──
 require_once APP_ROOT . '/app/panel/controllers/TermController.php';

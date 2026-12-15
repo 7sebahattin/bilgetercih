@@ -1528,13 +1528,21 @@ class SuperAdminController extends PanelController
         foreach ($in['perms'] as $a => $ok) {
             if (!$ok) $missing[] = 'dp_' . $a . ' yetkisi';
         }
-        $detail = $applied
-            ? 'Ders Programı modülü hazır.'
-            : 'Eksik: ' . implode(', ', $missing) . '. Kart çalışana kadar Ders Programı menüsü kurulum notunu gösterir.';
+        $yayinMissing = [];
+        foreach ($in['yayin'] ?? [] as $y => $ok) {
+            if (!$ok) $yayinMissing[] = $y;
+        }
+        if ($applied) {
+            $detail = 'Ders Programı modülü hazır (yayınlama ve ders öncesi bildirim dahil).';
+        } elseif (!$missing) {
+            $detail = 'Yayınlama parçaları eksik: ' . implode(', ', $yayinMissing) . '. Kart çalışana kadar «Kaydet ve yayınla», Yedekleme ve ders öncesi bildirim kapalıdır; programın düzenlenmesi çalışır.';
+        } else {
+            $detail = 'Eksik: ' . implode(', ', array_merge($missing, $yayinMissing)) . '. Kart çalışana kadar Ders Programı menüsü kurulum notunu gösterir.';
+        }
         return [
             'key'         => 'ders_programi',
-            'title'       => 'Ders Programı Modülü — Temel ve Tanımlar (v46)',
-            'description' => 'Ders Programı modülünün tablolarını oluşturur (' . count(DersProgrami::TABLES) . ' tablo: dönem başına program, gün/saat tanımları, programdaki ders/şube/öğretmen seçimi ve sırası, şubelerin günlük ders saatleri, geri al / yinele işlem geçmişi ve sonraki aşamalar için boş ders/yerleşim tabloları). Dersler tablosuna «Yerleşme Biçimi» ve «Grubu» kolonlarını ekler. dp_read (Gör), dp_update (Düzenle), dp_publish (Yayınla) yetkilerini ekler; yalnız ilk oluşturulduğunda yönetici rolüne verilir (sonra Roller ekranından değiştirilir). Mevcut haftalık program kayıtlarına, derslere, şubelere ve öğretmenlere dokunmaz, veri silmez. Tekrar çalıştırılabilir.',
+            'title'       => 'Ders Programı Modülü — Tanımlar, Yayınlama ve Ders Öncesi Bildirim',
+            'description' => 'Ders Programı modülünün tablolarını oluşturur (' . count(DersProgrami::TABLES) . ' tablo: dönem başına program, gün/saat tanımları, programdaki ders/şube/öğretmen seçimi ve sırası, şubelerin günlük ders saatleri, geri al / yinele işlem geçmişi ve sonraki aşamalar için boş ders/yerleşim tabloları). Dersler tablosuna «Yerleşme Biçimi» ve «Grubu» kolonlarını ekler. dp_read (Gör), dp_update (Düzenle), dp_publish (Yayınla) yetkilerini ekler; yalnız ilk oluşturulduğunda yönetici rolüne verilir (sonra Roller ekranından değiştirilir). 5. aşama: sürümlere durum (yedek / bekliyor / yayında / eski / iptal) kolonlarını, programa «ders öncesi bildirim» ayarını, haftalık program (class_schedules) tablosuna hangi programdan yayınlandığını gösteren dp_table_id kolonunu ve hatırlatma günlüğü (dp_reminder_log) ile dp_meta tablolarını ekler. Mevcut haftalık program kayıtlarına, derslere, şubelere ve öğretmenlere dokunmaz, veri silmez. Tekrar çalıştırılabilir.',
             'applied'     => $applied,
             'detail'      => $detail,
         ];

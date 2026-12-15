@@ -1,6 +1,7 @@
 <?php
 /**
- * Ders Programı — Menü ekranı (1. aşama tanımlar, 2. aşama ders dağıtımı, 3. aşama program ızgarası)
+ * Ders Programı — Menü ekranı (1. aşama tanımlar, 2. aşama ders dağıtımı, 3. aşama program ızgarası,
+ * 4. aşama otomat, 5. aşama yayınlama + yedekleme)
  * Üstte araçlar (Geri al, Yinele, İşlem geçmişi, Ayarlar), altında 3 satırda 11 düğme.
  * Pencerelerin içi assets/panel/js/ders-programi.js ile çizilir; veri #dpBoot içinde.
  * Değişkenler: $sections, $institution, $boot
@@ -45,6 +46,12 @@ $window = static function (string $id, string $title, string $size, string $icon
                 <span class="dp-tool-icon"><?= DersProgramiController::icon('history', 22) ?></span>
                 <span class="dp-tool-label">İşlem geçmişi</span>
             </button>
+            <?php if (!empty($boot['yayin']['ready'])): ?>
+            <button type="button" class="dp-tool dp-tool-publish" data-dp-open="yayinla" title="Programı kaydedip öğretmen, öğrenci ve velilere yayınla">
+                <span class="dp-tool-icon"><?= DersProgramiController::icon('publish', 22) ?></span>
+                <span class="dp-tool-label">Kaydet ve yayınla</span>
+            </button>
+            <?php endif; ?>
             <button type="button" class="dp-tool dp-tool-main" data-dp-open="ayarlar" title="Programın genel ayarları">
                 <span class="dp-tool-icon"><?= DersProgramiController::icon('settings', 22) ?></span>
                 <span class="dp-tool-label">Ayarlar</span>
@@ -85,8 +92,9 @@ $window = static function (string $id, string $title, string $size, string $icon
     <?php endforeach; ?>
 
     <p class="dp-foot">
-        Şubelere tek tek ders girilen mevcut ekran:
+        Yayındaki programın şube ve öğretmen görünümü:
         <a href="<?= $h($base) ?>/panel/program">Haftalık Program</a>
+        <span class="dp-muted">(ilk yayından sonra oradaki tek tek ders girişi kapanır)</span>
     </p>
 </div>
 
@@ -111,5 +119,7 @@ $window('dpWinOtomat', 'Otomat', 'md', 'bolt');
 $window('dpWinRapor', 'Yerleşmeyen Dersler', 'lg', 'report');
 $window('dpWinOtomatAyar', 'Otomat Ayarları', 'md', 'settings');
 $window('dpWinGecmis', 'İşlem Geçmişi', 'md', 'history');
+$window('dpWinYayinla', 'Kaydet ve Yayınla', 'md', 'publish');
+$window('dpWinYedekleme', 'Yedekleme', 'lg', 'backup');
 ?>
 <script type="application/json" id="dpBoot"><?= json_encode($boot, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
