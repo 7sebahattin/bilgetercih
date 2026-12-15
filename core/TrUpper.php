@@ -30,7 +30,7 @@ final class TrUpper
         'guardian_name', 'veli_first_name', 'veli_last_name', 'ad_soyad', 'veli_ad_soyad',
         'course_name', 'code', 'title', 'address', 'city', 'district', 'school_name', 'okul_adi',
         'sube', 'classroom', 'floor', 'vendor', 'receipt_no', 'bank_name', 'iban', 'yeni_ad',
-        'topic', 'reason', 'teacher_name', 'payer_name',
+        'topic', 'reason', 'teacher_name', 'payer_name', 'short_name',
     ];
 
     /** Çok satırlı not alanları (satır sonları korunur). */
@@ -66,7 +66,9 @@ final class TrUpper
                                      'address' => true, 'health_notes' => true, 'notes' => true],
         'classes'                => ['name' => false],
         'class_schedules'        => ['classroom' => false],
-        'courses'                => ['name' => false, 'code' => false],
+        'courses'                => ['name' => false, 'code' => false, 'group_name' => false],
+        'dp_teachers'            => ['short_name' => false],
+        'dp_periods'             => ['long_name' => false, 'short_name' => false],
         'terms'                  => ['name' => false],
         'expense_categories'     => ['name' => false],
         'expenses'               => ['description' => true, 'vendor' => false],

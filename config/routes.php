@@ -195,9 +195,11 @@ Router::get( '/panel/program',                  'ScheduleController@index',     
 Router::post('/panel/program/kaydet',           'ScheduleController@store',         ['auth', 'role:admin,yonetici']);
 Router::post('/panel/program/{id}/sil',         'ScheduleController@destroy',       ['auth', 'role:admin,yonetici']);
 
-// Ders Programı modülü (v46): menü ekranı + bölüm sayfaları (şimdilik yapım aşamasında)
+// Ders Programı modülü (v46, 1. aşama): menü + pencereler (veri JSON, tek kayıt ucu, «şu an çalışıyor» nabzı)
 Router::get( '/panel/ders-programi',            'DersProgramiController@index',     ['auth', 'role:admin,yonetici']);
-Router::get( '/panel/ders-programi/{bolum}',    'DersProgramiController@section',   ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/ders-programi/veri',       'DersProgramiController@veri',      ['auth', 'role:admin,yonetici']);
+Router::post('/panel/ders-programi/islem',      'DersProgramiController@islem',     ['auth', 'role:admin,yonetici']);
+Router::post('/panel/ders-programi/nabiz',      'DersProgramiController@nabiz',     ['auth', 'role:admin,yonetici']);
 
 // ================================================================
 // BİREBİR / ETÜT RANDEVU SİSTEMİ

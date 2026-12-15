@@ -160,7 +160,7 @@ function get_navigation(string $role, ?string $portalType = null): array
             [
                 'section' => 'Ders Programı',
                 'items'   => [
-                    ['label' => 'Ders Programı Menüsü', 'url' => '/panel/ders-programi', 'icon' => 'calendar', 'perm' => 'schedule_read'],
+                    ['label' => 'Ders Programı Menüsü', 'url' => '/panel/ders-programi', 'icon' => 'calendar', 'perm' => 'dp_read'],
                     ['label' => 'Haftalık Program',     'url' => '/panel/program',       'icon' => 'class',    'perm' => 'schedule_read'],
                 ],
             ],
@@ -411,7 +411,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 [
                     'section' => 'Ders Programı',
                     'items'   => [
-                        ['label' => 'Ders Programı Menüsü', 'url' => '/panel/ders-programi', 'icon' => 'calendar', 'perm' => 'schedule_read'],
+                        ['label' => 'Ders Programı Menüsü', 'url' => '/panel/ders-programi', 'icon' => 'calendar', 'perm' => 'dp_read'],
                         ['label' => 'Haftalık Program',     'url' => '/panel/program',       'icon' => 'class',    'perm' => 'schedule_read'],
                     ],
                 ],

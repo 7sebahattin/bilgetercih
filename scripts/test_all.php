@@ -4315,53 +4315,115 @@ $runSection(35, 'Koyu Tema Renk Denetimi & Mobil Taşma (v45)', function (): arr
     return ['errors' => $errors, 'note' => 'sabit açık zemin/koyu yazı, tırnaklı renk, tanımsız token, koyu token\'lar, bursluluk koyu tema, tablo kaydırma kabı denetlendi'];
 });
 
-$runSection(36, 'Ders Programı Menü Ekranı (v46)', function (): array {
+$runSection(36, 'Ders Programı 1. Aşama: Menü, Tanımlar, Geri Al (v46)', function (): array {
     $errors = [];
     $ctrlFile = APP_ROOT . '/app/panel/controllers/DersProgramiController.php';
     if (!is_file($ctrlFile)) return ['errors' => ['DersProgramiController.php yok.'], 'note' => ''];
     if (!class_exists('PanelController', false)) require_once APP_ROOT . '/core/PanelController.php';
+    if (!class_exists('DersProgrami', false)) require_once APP_ROOT . '/core/DersProgrami.php';
     require_once $ctrlFile;
-    $secs = DersProgramiController::SECTIONS;
-    if (count($secs) !== 15) $errors[] = 'Menüde 15 bölüm olmalı, ' . count($secs) . ' var.';
-    $expect = ['dersler', 'siniflar', 'derslikler', 'ogretmenler', 'gunluk-ders-sayilari', 'siniflarda-okutulan-dersler',
-        'ogretmenlere-ders-atanmasi', 'ogretmen-programlari', 'sinif-programlari', 'derslik-programlari',
-        'yeni-tablo', 'nobet-cizelgesi', 'ek-ders-hesaplama', 'bilgi-panosu', 'yedekleme'];
-    if (array_keys($secs) !== $expect) $errors[] = 'Bölüm sırası değişmiş (3 satır × 5 düzeni).';
-    foreach ($secs as $slug => $s) {
-        if (!preg_match('/^[a-z0-9-]+$/', $slug)) $errors[] = "Bölüm adresi geçersiz: {$slug}";
-        if (!isset(DersProgramiController::ICONS[$s['icon']])) $errors[] = "{$slug}: simge tanımlı değil.";
-        if (!in_array($s['tone'], ['blue', 'green', 'amber', 'red', 'purple', 'cyan'], true)) $errors[] = "{$slug}: ton geçersiz.";
-        if (implode(' ', $s['lines']) !== $s['title']) $errors[] = "{$slug}: satırlar başlıkla aynı olmalı.";
+
+    // Menü: 3 grup, 11 düğme, sıra sabit; 1. aşama düğmeleri pencere açar
+    $slugs = [];
+    $stage1 = [];
+    foreach (DersProgramiController::SECTIONS as $g) {
+        foreach ($g['items'] as $slug => $s) {
+            $slugs[] = $slug;
+            if ($s['stage'] === 1) $stage1[] = $slug;
+            if (!isset(DersProgramiController::ICONS[$s['icon']])) $errors[] = "{$slug}: simge tanımlı değil.";
+            if (!in_array($s['tone'], ['blue', 'green', 'amber', 'red', 'purple', 'cyan'], true)) $errors[] = "{$slug}: ton geçersiz.";
+            if (implode(' ', $s['lines']) !== $s['title']) $errors[] = "{$slug}: satırlar başlıkla aynı olmalı.";
+            if ($s['stage'] < 1 || $s['stage'] > 6) $errors[] = "{$slug}: aşama 1–6 olmalı.";
+        }
     }
+    $expect = ['dersler', 'siniflar', 'ogretmenler', 'gunluk-ders-sayilari', 'siniflarda-okutulan-dersler',
+        'ogretmenlere-ders-atanmasi', 'ogretmen-programlari', 'sinif-programlari', 'yeni-tablo', 'bilgi-panosu', 'yedekleme'];
+    if ($slugs !== $expect) $errors[] = 'Menü düğmeleri/sırası değişmiş (11 düğme bekleniyor).';
+    if ($stage1 !== ['dersler', 'siniflar', 'ogretmenler', 'gunluk-ders-sayilari']) $errors[] = '1. aşama düğmeleri yanlış.';
+    foreach (['derslik', 'nobet', 'ek-ders', 'secmeli'] as $no) {
+        foreach ($slugs as $sl) if (str_contains($sl, $no)) $errors[] = "Kullanıcı kararıyla çıkarılan bölüm geri gelmiş: {$sl}";
+    }
+
+    // Saf çekirdek denetimleri
+    $pp = DersProgrami::parsePattern('2 + 2 + 1', 5, 14);
+    if (!$pp['ok'] || $pp['value'] !== '2+2+1') $errors[] = 'parsePattern 2+2+1 kabul etmeli.';
+    if (DersProgrami::parsePattern('2+2', 5, 14)['ok']) $errors[] = 'parsePattern toplam HDS tutmazsa reddetmeli.';
+    if (DersProgrami::parsePattern('2+a', 4, 14)['ok']) $errors[] = 'parsePattern harf kabul etmemeli.';
+    if (!DersProgrami::parsePattern('', 4, 14)['ok']) $errors[] = 'parsePattern boş değeri kabul etmeli.';
+    if (DersProgrami::suggestShort('mehmet demir', 6, true) !== 'DEMİR') $errors[] = 'Öğretmen kısa adı soyadı olmalı (DEMİR).';
+    if (DersProgrami::suggestShort('Türk Dili ve Edebiyatı', 6) !== 'TÜRKDİ') $errors[] = 'Ders kısa adı önerisi yanlış: ' . DersProgrami::suggestShort('Türk Dili ve Edebiyatı', 6);
+    if (DersProgrami::uniqueShort('DEMİR', [DersProgrami::key('DEMİR') => true], 6) !== 'DEMİR2') $errors[] = 'uniqueShort çakışmada sayı eklemeli.';
+    foreach (['9.00' => '09:00', '1545' => '15:45', '9' => '09:00', '' => ''] as $in => $out) {
+        if (DersProgrami::normTime((string) $in) !== $out) $errors[] = "normTime({$in}) → {$out} olmalı.";
+    }
+    if (DersProgrami::normTime('25:00') !== null || DersProgrami::normTime('abc') !== null) $errors[] = 'normTime geçersiz saati reddetmeli.';
+    if (DersProgrami::addMinutes('09:00', 40) !== '09:40') $errors[] = 'addMinutes yanlış.';
+    if (DersProgrami::periodErrors([1 => ['start' => '09:00', 'end' => '09:40'], 2 => ['start' => '09:30', 'end' => '10:10']]) === []) $errors[] = 'periodErrors çakışan saatleri yakalamalı.';
+    if (DersProgrami::periodErrors([1 => ['start' => '09:00', 'end' => '09:40'], 2 => ['start' => '09:45', 'end' => '']]) !== []) $errors[] = 'periodErrors boş bitişi kabul etmeli.';
+    if (DersProgrami::dayRangeError(0, 0, 14) !== null) $errors[] = 'Kapalı gün (0,0) geçerli olmalı.';
+    if (DersProgrami::dayRangeError(5, 3, 14) === null || DersProgrami::dayRangeError(1, 15, 14) === null) $errors[] = 'dayRangeError ters/aşan aralığı reddetmeli.';
+    if (DersProgrami::openBoxes([1 => [1, 8], 2 => [0, 0]], 3, 14) !== 8 + 0 + 14) $errors[] = 'openBoxes yanlış (eksik gün tam açık sayılır).';
+    $op = DersProgrami::diffOp('dp_courses', ['id' => 3], ['sort_order' => 1, 'removed' => 0], ['sort_order' => 1, 'removed' => 1]);
+    if ($op === null || $op['a'] !== ['removed' => 1] || $op['b'] !== ['removed' => 0]) $errors[] = 'diffOp yalnız değişen kolonu yazmalı.';
+    if (DersProgrami::diffOp('dp_courses', ['id' => 3], ['removed' => 0], ['removed' => 0]) !== null) $errors[] = 'diffOp değişiklik yoksa null dönmeli.';
+    $inv = DersProgrami::invertOps([['t' => 'a', 'k' => [], 'b' => ['x' => 1], 'a' => ['x' => 2]], ['t' => 'b', 'k' => [], 'b' => null, 'a' => ['y' => 1]]]);
+    if ($inv[0]['t'] !== 'b' || $inv[0]['a'] !== null || $inv[1]['a'] !== ['x' => 1]) $errors[] = 'invertOps sırayı ve önce/sonrayı çevirmeli.';
+    try { DersProgrami::validateOp(['t' => 'users', 'k' => ['id' => 1], 'b' => ['password_hash' => 'x'], 'a' => ['password_hash' => 'y']]); $errors[] = 'validateOp şifre kolonunu reddetmeli.'; } catch (\InvalidArgumentException $e) {}
+    try { DersProgrami::validateOp(['t' => 'payments', 'k' => ['id' => 1], 'b' => [], 'a' => []]); $errors[] = 'validateOp izinsiz tabloyu reddetmeli.'; } catch (\InvalidArgumentException $e) {}
+    try { DersProgrami::validateOp(['t' => 'dp_courses', 'k' => ['id' => 1], 'b' => null, 'a' => ['removed' => 0]]); $errors[] = 'validateOp dp_courses satır eklemeyi reddetmeli.'; } catch (\InvalidArgumentException $e) {}
+    try { DersProgrami::validateOp(['t' => 'dp_class_days', 'k' => ['table_id' => 1, 'class_id' => 2, 'day_no' => 3], 'b' => null, 'a' => ['first_period' => 1, 'last_period' => 8]]); } catch (\InvalidArgumentException $e) { $errors[] = 'validateOp dp_class_days eklemeyi kabul etmeli.'; }
+    $sql = DersProgrami::schemaSql();
+    foreach (DersProgrami::TABLES as $t) {
+        if (!isset($sql[$t])) $errors[] = "schemaSql {$t} tablosunu kurmalı.";
+    }
+    foreach ($sql as $t => $q) {
+        if (!str_starts_with($q, 'CREATE TABLE IF NOT EXISTS')) $errors[] = "{$t}: IF NOT EXISTS olmalı.";
+        if (stripos($q, 'DROP ') !== false || stripos($q, 'FOREIGN KEY') !== false) $errors[] = "{$t}: DROP/FOREIGN KEY olmamalı.";
+    }
+    if (array_keys(DersProgrami::PERMISSIONS) !== ['read', 'update', 'publish']) $errors[] = 'Yetkiler dp_read/dp_update/dp_publish olmalı.';
+
+    // Bağlantılar: rotalar, görünümler, betik, yetki, migrasyon kartı, çekirdek yükleme
     $routes = (string) file_get_contents(APP_ROOT . '/config/routes.php');
-    foreach (["'/panel/ders-programi',", "'/panel/ders-programi/{bolum}',", "'/panel/program',"] as $r) {
+    foreach (["'/panel/ders-programi',", "'/panel/ders-programi/veri',", "'/panel/ders-programi/islem',", "'/panel/ders-programi/nabiz',", "'/panel/program',"] as $r) {
         if (strpos($routes, $r) === false) $errors[] = "Rota eksik: {$r}";
     }
-    foreach (['menu', 'section', '_ayarlar_modal'] as $v) {
+    if (strpos($routes, "'/panel/ders-programi/{bolum}'") !== false) $errors[] = 'Eski «yapım aşamasında» bölüm rotası kalmamalı.';
+    foreach (['menu', 'kurulum'] as $v) {
         if (!is_file(APP_ROOT . "/app/panel/views/ders_programi/{$v}.php")) $errors[] = "Görünüm yok: ders_programi/{$v}";
     }
     $menu = (string) file_get_contents(APP_ROOT . '/app/panel/views/ders_programi/menu.php');
-    if (strpos($menu, 'data-modal-open="dpAyarlarModal"') === false) $errors[] = 'Ayarlar pencere olarak açılmalı.';
-    if (strpos($menu, '/panel/program') === false) $errors[] = 'Menü mevcut Haftalık Program ekranına bağlanmalı.';
-    $modal = (string) file_get_contents(APP_ROOT . '/app/panel/views/ders_programi/_ayarlar_modal.php');
-    foreach (['Kurum Kodu', 'Okul Adı', 'Ünvan (1)', 'Ünvan (2)', 'Bir Haftadaki Gün Sayısı', 'Bir Gündeki Saat Sayısı', 'Kısa Kod Karakter Sayısı', 'Derslere Göre', 'Sınıflara Göre', 'Tamam', 'İptal'] as $f) {
-        if (strpos($modal, $f) === false) $errors[] = "Ayarlar penceresinde «{$f}» yok.";
+    foreach (['dpWinAyarlar', 'dpWinDersler', 'dpWinSiniflar', 'dpWinOgretmenler', 'dpWinGunluk', 'dpWinSaatler', 'dpWinGecmis', 'id="dpBoot"', 'data-dp-action="geri_al"', 'data-dp-action="yinele"', '/panel/program'] as $m) {
+        if (strpos($menu, $m) === false) $errors[] = "Menü görünümünde «{$m}» yok.";
     }
+    $js = (string) @file_get_contents(APP_ROOT . '/assets/panel/js/ders-programi.js');
+    foreach (["'ders_kaydet'", "'sinif_kaydet'", "'ogretmen_kaydet'", "'gunler_kaydet'", "'saatler_kaydet'", "'geri_don'", "'F4'", "'F7'", "'F5'", '/panel/ders-programi/nabiz', 'esc(msg)'] as $m) {
+        if (strpos($js, $m) === false) $errors[] = "ders-programi.js içinde «{$m}» yok.";
+    }
+    $ctrl = (string) file_get_contents($ctrlFile);
+    foreach (["'ayarlar'", "'ders_kaydet'", "'ders_sil'", "'ders_geri'", "'sinif_kaydet'", "'sinif_sira'", "'ogretmen_kaydet'", "'ogretmen_sira'", "'gunler_kaydet'", "'saatler_kaydet'"] as $o) {
+        if (strpos($ctrl, $o) === false) $errors[] = "Kayıt ucunda {$o} işlemi yok.";
+    }
+    if (substr_count($ctrl, 'CSRF::verifyOrFail()') < 2) $errors[] = 'Ders Programı POST uçları CSRF denetlemeli.';
+    if (strpos($ctrl, "Auth::can('dp_update')") === false) $errors[] = 'Düzenleme dp_update yetkisi istemeli.';
+    if (preg_match('/password_hash\'\s*=>|AuditService::log\([^;]*password/', $ctrl)) $errors[] = 'Denetim kaydına şifre yazılmamalı.';
     $rm = (string) file_get_contents(APP_ROOT . '/middleware/RoleMiddleware.php');
-    if (strpos($rm, "'/panel/ders-programi'") === false) $errors[] = 'RoleMiddleware modül yetkisi eşlemesi eksik.';
+    if (strpos($rm, "'/panel/ders-programi'  => 'dp_read'") === false) $errors[] = 'RoleMiddleware Ders Programı için dp_read istemeli.';
+    $sa = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/SuperAdminController.php');
+    if (strpos($sa, "'ders_programi'          => DersProgrami::apply(\$db)") === false || strpos($sa, "'school_list', 'ders_programi']") === false) $errors[] = 'Migrasyon kartı ders_programi bağlı değil.';
+    if (strpos($sa, 'dersProgramiCard($db)') === false) $errors[] = 'Migrasyon kartı listede yok.';
+    $idx = (string) file_get_contents(APP_ROOT . '/panel/index.php');
+    if (strpos($idx, "require_once APP_ROOT . '/core/DersProgrami.php';") === false) $errors[] = 'panel/index.php DersProgrami.php yüklemeli.';
     if (!is_file(APP_ROOT . '/assets/panel/css/ders-programi.css')) $errors[] = 'ders-programi.css yok.';
     if (function_exists('get_navigation')) {
-        foreach (['admin', 'yonetici'] as $role) {
-            $found = false;
-            foreach (get_navigation($role) as $sec) {
-                foreach ($sec['items'] as $it) {
-                    if (($it['url'] ?? '') === '/panel/ders-programi' && $sec['section'] === 'Ders Programı') $found = true;
-                }
+        $found = false;
+        foreach (get_navigation('admin') as $sec) {
+            foreach ($sec['items'] as $it) {
+                if (($it['url'] ?? '') === '/panel/ders-programi' && $sec['section'] === 'Ders Programı') $found = true;
             }
-            if ($role === 'admin' && !$found) $errors[] = 'Sol menüde (admin) Ders Programı bölümü yok.';
         }
+        if (!$found) $errors[] = 'Sol menüde (admin) Ders Programı bölümü yok.';
     }
-    return ['errors' => $errors, 'note' => '15 bölüm sırası, simgeler, rotalar, Ayarlar penceresi alanları, menü bağlantısı denetlendi'];
+    return ['errors' => $errors, 'note' => '11 düğme + aşama, kısa ad/yerleşme biçimi/saat denetimleri, geri al op\'ları ve beyaz liste, şema, rotalar, pencereler, CSRF/yetki, migrasyon kartı denetlendi'];
 });
 
 // =========================================================================

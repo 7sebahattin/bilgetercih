@@ -889,6 +889,7 @@ class AdminController extends PanelController
             'students'      => 'Öğrenci Yönetimi',
             'classes'       => 'Sınıf Yönetimi',
             'schedule'      => 'Ders Programı',
+            'dp'            => 'Ders Programı Modülü',
             'attendance'    => 'Devamsızlık / Yoklama',
             'assignments'   => 'Ödevler',
             'exams'         => 'Sınavlar',
