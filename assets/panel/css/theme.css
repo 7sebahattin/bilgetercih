@@ -80,6 +80,13 @@
   --puff-base:   rgba(0,0,0,.45);
   --puff-drop:   rgba(0,0,0,.45);
   --puff-drop-far: rgba(0,0,0,.40);
+  --dp-ok-bg:      rgba(34,197,94,.38);  --dp-ok-bd:      #22c55e;
+  --dp-tclosed-bg: rgba(239,68,68,.45);  --dp-tclosed-bd: #ef4444;
+  --dp-cbusy-bg:   #475569;  --dp-cclosed-bg: #1e293b;
+  --dp-stripe:     rgba(255,255,255,.22);
+  --dp-cell-ink:   #0f172a;
+  --dp-pal-1: #fca5a5;  --dp-pal-2: #fdba74;  --dp-pal-3: #fcd34d;  --dp-pal-4: #bef264;
+  --dp-pal-5: #6ee7b7;  --dp-pal-6: #67e8f9;  --dp-pal-7: #a5b4fc;  --dp-pal-8: #f0abfc;
 }
 
 [data-theme="dark"] body { background: var(--content-bg); color: var(--text-primary); }

@@ -21,7 +21,7 @@ class DersProgramiController extends PanelController
      * Menü ekranındaki 11 düğme, 3 satır. stage: hangi aşamada çalışır hâle gelir;
      * stage ≤ STAGE olan düğme pencere açar, ötekiler «N. aşamada gelecek» der.
      */
-    public const STAGE = 2;
+    public const STAGE = 3;
 
     public const SECTIONS = [
         'tanimlar' => [
@@ -176,6 +176,15 @@ class DersProgramiController extends PanelController
         'ogretmen_ver'      => 'opAssign',
         'ogretmen_birak'    => 'opUnassign',
         'atama_bicimi'      => 'opAssignMode',
+        // 3. aşama: program ızgarası
+        'yerlestir'         => 'opPlace',
+        'kaldir'            => 'opUnplace',
+        'tasi'              => 'opPlaceMove',
+        'kilit'             => 'opLock',
+        'kapat_ac'          => 'opCloseToggle',
+        'toplu_sil'         => 'opClearProgram',
+        'ozel_ayar'         => 'opTeacherSettings',
+        'yeni_tablo'        => 'opNewTable',
     ];
 
     public function islem(array $params = []): void
@@ -284,6 +293,12 @@ class DersProgramiController extends PanelController
         $mode   = (string) ($_POST['assign_mode'] ?? 'ders') === 'sinif' ? 'sinif' : 'ders';
         $lesson = $this->intField('lesson_minutes', DersProgrami::MIN_LESSON, DersProgrami::MAX_LESSON, 'Ders süresi');
         $tid    = (int) $table['id'];
+
+        $st = $db->prepare("SELECT COUNT(*) FROM dp_placements WHERE table_id = ? AND (day_no > ? OR period_no > ?)");
+        $st->execute([$tid, $day, $period]);
+        if ((int) $st->fetchColumn() > 0) {
+            throw new DersProgramiInput('Programda bu gün/saat sınırının dışında yerleşmiş ders var; önce o dersleri kaldırın.', 'day_count');
+        }
 
         DersProgrami::set($db, 'dp_tables', ['id' => $tid], [
             'day_count' => $day, 'period_count' => $period, 'short_len' => $short, 'assign_mode' => $mode,
@@ -631,6 +646,13 @@ class DersProgramiController extends PanelController
             if ($cur === [$first, $last]) {
                 continue;
             }
+            // Yerleşmiş ders yeni aralığın dışında kalamaz
+            $st = $db->prepare("SELECT MIN(p.period_no) AS f, MAX(p.period_no) AS l FROM dp_placements p JOIN dp_lessons l ON l.id = p.lesson_id WHERE l.table_id = ? AND l.class_id = ? AND p.day_no = ?");
+            $st->execute([$tid, $cid, $d]);
+            $used = $st->fetch(\PDO::FETCH_ASSOC);
+            if ($used && $used['f'] !== null && ($first < 1 || (int) $used['f'] < $first || (int) $used['l'] > $last)) {
+                throw new DersProgramiInput(DersProgrami::DAY_NAMES[$d][0] . ": {$used['f']}–{$used['l']}. saatlerde yerleşmiş ders var; önce programdan kaldırın.", "days[{$d}]");
+            }
             DersProgrami::set($db, 'dp_class_days', ['table_id' => $tid, 'class_id' => $cid, 'day_no' => $d],
                 ['first_period' => $first, 'last_period' => $last], $ops);
         }
@@ -802,6 +824,14 @@ class DersProgramiController extends PanelController
         $st = $db->prepare("SELECT COALESCE(MAX(sort_order), 0) FROM dp_lessons WHERE table_id = ? AND class_id = ?");
         $st->execute([$tid, $cid]);
         return (int) $st->fetchColumn() + 1;
+    }
+
+    /** Öğretmenin ya da şubenin programın gün/saat sınırı içindeki kapalı kutu sayısı. */
+    private function closedCount(\PDO $db, array $table, string $type, int $id): int
+    {
+        $st = $db->prepare("SELECT COUNT(*) FROM dp_closed WHERE table_id = ? AND owner_type = ? AND owner_id = ? AND day_no <= ? AND period_no <= ?");
+        $st->execute([(int) $table['id'], $type, $id, (int) $table['day_count'], (int) $table['period_count']]);
+        return (int) $st->fetchColumn();
     }
 
     private function noPlacements(\PDO $db, array $ids): void
@@ -1003,6 +1033,7 @@ class DersProgramiController extends PanelController
         if ($lesson['teacher'] === $uid) {
             return ['label' => '', 'message' => 'Bu ders zaten ' . $tname . ' öğretmeninde.', 'select' => $lesson['id']];
         }
+        $this->noPlacements($db, array_map(static fn ($m) => $m['id'], $members));
         // Öğretmenin boş yeri: Top. + bu ders ≤ açık kutu
         $mine = $this->lessonRows($db, $tid, 'l.teacher_id = ?', [$uid]);
         $memberIds = array_map(static fn ($m) => $m['id'], $members);
@@ -1011,7 +1042,7 @@ class DersProgramiController extends PanelController
             array_map(static fn ($m) => array_merge($m, ['teacher' => $uid]), $members)
         );
         $total = DersProgrami::teacherTotals($after)[$uid] ?? 0;
-        $area  = DersProgrami::teacherArea((int) $table['day_count'], (int) $table['period_count']);
+        $area  = DersProgrami::teacherArea((int) $table['day_count'], (int) $table['period_count'], $this->closedCount($db, $table, 'ogretmen', $uid));
         if ($total > $area) {
             throw new DersProgramiInput("{$tname} öğretmeninin boş yeri yok (açık {$area} saat, bu dersle {$total} saat olur).");
         }
@@ -1035,6 +1066,7 @@ class DersProgramiController extends PanelController
             return ['label' => '', 'message' => 'Bu dersin öğretmeni yok.'];
         }
         $members = $this->lessonMembers($db, $tid, $lesson);
+        $this->noPlacements($db, array_map(static fn ($m) => $m['id'], $members));
         foreach ($members as $m) {
             DersProgrami::set($db, 'dp_lessons', ['id' => $m['id']], ['teacher_id' => null], $ops);
         }
@@ -1048,6 +1080,418 @@ class DersProgramiController extends PanelController
         $mode = (string) ($_POST['assign_mode'] ?? '') === 'sinif' ? 'sinif' : 'ders';
         DersProgrami::set($db, 'dp_tables', ['id' => (int) $table['id']], ['assign_mode' => $mode], $ops);
         return ['label' => 'Atama biçimi: ' . ($mode === 'sinif' ? 'Sınıflara göre' : 'Derslere göre'), 'message' => 'Ekran ' . ($mode === 'sinif' ? 'sınıflara' : 'derslere') . ' göre gösteriliyor.'];
+    }
+
+    // ── Program ızgarası (3. aşama) ─────────────────────────────────
+
+    /** Yerleşim satırları: lesson_id → [blok no → ['day','periods'=>[...], 'locked'=>bool]]. */
+    private function blocksOf(\PDO $db, array $lessonIds): array
+    {
+        if (!$lessonIds) {
+            return [];
+        }
+        $ph = implode(',', array_fill(0, count($lessonIds), '?'));
+        $st = $db->prepare("SELECT lesson_id, day_no, period_no, block_no, locked FROM dp_placements WHERE lesson_id IN ({$ph}) ORDER BY lesson_id, block_no, day_no, period_no");
+        $st->execute(array_values($lessonIds));
+        $out = [];
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+            $b = &$out[(int) $r['lesson_id']][(int) $r['block_no']];
+            $b['day'] = (int) $r['day_no'];
+            $b['periods'][] = (int) $r['period_no'];
+            $b['locked'] = !empty($b['locked']) || (int) $r['locked'] === 1;
+            unset($b);
+        }
+        return $out;
+    }
+
+    /**
+     * Uygunluk bağlamı (DersProgrami::cellProblem için). $exclude = [lesson ids, blok no]:
+     * taşınan bloğun kendi hücreleri dolu sayılmaz.
+     */
+    private function placeCtx(\PDO $db, array $table, array $members, int $teacher, ?array $exclude = null): array
+    {
+        $tid = (int) $table['id'];
+        $busy = function (string $col, int $id) use ($db, $tid, $exclude): array {
+            $st = $db->prepare("SELECT p.lesson_id, p.block_no, p.day_no, p.period_no FROM dp_placements p JOIN dp_lessons l ON l.id = p.lesson_id WHERE l.table_id = ? AND l.{$col} = ?");
+            $st->execute([$tid, $id]);
+            $out = [];
+            foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+                if ($exclude !== null && in_array((int) $r['lesson_id'], $exclude[0], true) && (int) $r['block_no'] === $exclude[1]) {
+                    continue;
+                }
+                $out[$r['day_no'] . '-' . $r['period_no']] = true;
+            }
+            return $out;
+        };
+        $closed = function (string $type, int $id) use ($db, $tid): array {
+            $st = $db->prepare("SELECT day_no, period_no FROM dp_closed WHERE table_id = ? AND owner_type = ? AND owner_id = ?");
+            $st->execute([$tid, $type, $id]);
+            $out = [];
+            foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+                $out[$r['day_no'] . '-' . $r['period_no']] = true;
+            }
+            return $out;
+        };
+        $classes = [];
+        foreach ($members as $m) {
+            $st = $db->prepare("SELECT day_no, first_period, last_period FROM dp_class_days WHERE table_id = ? AND class_id = ?");
+            $st->execute([$tid, $m['class']]);
+            $range = [];
+            foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+                $range[(int) $r['day_no']] = [(int) $r['first_period'], (int) $r['last_period']];
+            }
+            $classes[] = ['name' => $m['class_name'], 'range' => $range, 'closed' => $closed('sinif', $m['class']), 'busy' => $busy('class_id', $m['class'])];
+        }
+        return [
+            'days'    => (int) $table['day_count'],
+            'periods' => (int) $table['period_count'],
+            'teacher' => ['closed' => $closed('ogretmen', $teacher), 'busy' => $busy('teacher_id', $teacher)],
+            'classes' => $classes,
+        ];
+    }
+
+    /** Yerleştirilecek dersi ve grubunu doğrular. @return array{0:array,1:list<array>} */
+    private function placeableLesson(\PDO $db, int $tid, int $id): array
+    {
+        $lesson  = $this->lessonOrFail($db, $tid, $id);
+        if ($lesson['teacher'] === 0) {
+            throw new DersProgramiInput('Önce bu derse öğretmen atayın (Öğretmenlere Ders Atanması).');
+        }
+        $members = $this->lessonMembers($db, $tid, $lesson);
+        if (count(array_unique(array_map(static fn ($m) => $m['hours'], $members))) > 1) {
+            throw new DersProgramiInput('Ortak dersteki sınıfların haftalık saatleri farklı; önce Sınıflarda Okutulan Dersler\'den saatleri eşitleyin.');
+        }
+        return [$lesson, $members];
+    }
+
+    private function slotLabel(int $day, int $from, int $size): string
+    {
+        $d = DersProgrami::DAY_NAMES[$day][0] ?? ($day . '. gün');
+        return $size > 1 ? "{$d} {$from}–" . ($from + $size - 1) . '. saat' : "{$d} {$from}. saat";
+    }
+
+    private function lessonTitle(array $lesson, array $members): string
+    {
+        return implode(', ', array_map(static fn ($m) => $m['class_name'], $members)) . ' · ' . $lesson['course_name'];
+    }
+
+    /** Öğretmenin günlük saat sınırı uyarısı (özel ayar; Otomat 4. aşamada uyar). */
+    private function dailyWarning(\PDO $db, array $table, int $teacher, int $day): string
+    {
+        $st = $db->prepare("SELECT settings FROM dp_teachers WHERE table_id = ? AND user_id = ?");
+        $st->execute([(int) $table['id'], $teacher]);
+        $max = DersProgrami::decodeTeacherSettings((string) ($st->fetchColumn() ?: ''))['gunluk_max'];
+        if ($max < 1) {
+            return '';
+        }
+        $st = $db->prepare("SELECT COUNT(DISTINCT p.period_no) FROM dp_placements p JOIN dp_lessons l ON l.id = p.lesson_id WHERE l.table_id = ? AND l.teacher_id = ? AND p.day_no = ?");
+        $st->execute([(int) $table['id'], $teacher, $day]);
+        $n = (int) $st->fetchColumn();
+        return $n > $max ? " Öğretmenin bu günkü dersi {$n} saat oldu; özel ayardaki sınır {$max} saat." : '';
+    }
+
+    /** Uygun kutuya dersin bir bloğunu yerleştirir (tıkla / Enter). */
+    private function opPlace(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $tid = (int) $table['id'];
+        [$lesson, $members] = $this->placeableLesson($db, $tid, (int) ($_POST['lesson_id'] ?? 0));
+        $day    = $this->intField('day', 1, (int) $table['day_count'], 'Gün');
+        $period = $this->intField('period', 1, (int) $table['period_count'], 'Saat');
+
+        $ids    = array_map(static fn ($m) => $m['id'], $members);
+        $blocks = $this->blocksOf($db, $ids);
+        $mine   = $blocks[$lesson['id']] ?? [];
+        $remaining = DersProgrami::remainingBlocks($lesson['pattern'], $lesson['hours'], array_map(static fn ($b) => count($b['periods']), $mine));
+        if (!$remaining) {
+            throw new DersProgramiInput('Bu dersin tüm saatleri yerleşmiş.');
+        }
+        $want = (int) ($_POST['size'] ?? 0);
+        if ($want > 0) {
+            if (!in_array($want, $remaining, true)) {
+                throw new DersProgramiInput("Bu dersin yerleşmemiş {$want} saatlik bloğu yok.");
+            }
+            $remaining = [$want];
+        }
+        $fit = DersProgrami::fitBlock($this->placeCtx($db, $table, $members, $lesson['teacher']), $day, $period, $remaining);
+        if ($fit['size'] === 0) {
+            throw new DersProgramiInput((string) $fit['error']);
+        }
+        $size = $fit['size'];
+        $no = 0;
+        foreach ($blocks as $bs) {
+            $no = max($no, ...array_keys($bs));
+        }
+        $no++;
+        $sameDay = false;
+        foreach ($mine as $b) {
+            $sameDay = $sameDay || $b['day'] === $day;
+        }
+        foreach ($members as $m) {
+            for ($i = 0; $i < $size; $i++) {
+                DersProgrami::set($db, 'dp_placements', ['lesson_id' => $m['id'], 'day_no' => $day, 'period_no' => $period + $i],
+                    ['table_id' => $tid, 'block_no' => $no, 'locked' => 0], $ops);
+            }
+        }
+        $title = $this->lessonTitle($lesson, $members);
+        $slot  = $this->slotLabel($day, $period, $size);
+        $warn  = ($sameDay ? ' Bu dersin aynı günde başka bloğu da var.' : '') . $this->dailyWarning($db, $table, $lesson['teacher'], $day);
+        return ['label' => "Yerleştirildi: {$title} ({$slot})", 'message' => "{$title} → {$slot}." . $warn, 'select' => $lesson['id']];
+    }
+
+    /** Bloğu programdan kaldırır (çift tık / F7); ders listeye döner. */
+    private function opUnplace(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $tid     = (int) $table['id'];
+        $lesson  = $this->lessonOrFail($db, $tid, (int) ($_POST['lesson_id'] ?? 0));
+        $members = $this->lessonMembers($db, $tid, $lesson);
+        $blockNo = (int) ($_POST['block'] ?? 0);
+        $blocks  = $this->blocksOf($db, array_map(static fn ($m) => $m['id'], $members));
+        $b = $blocks[$lesson['id']][$blockNo] ?? null;
+        if ($b === null) {
+            throw new DersProgramiInput('Bu yerleşim bulunamadı; ekran yenilendi.');
+        }
+        foreach ($members as $m) {
+            foreach ($blocks[$m['id']][$blockNo]['periods'] ?? [] as $p) {
+                DersProgrami::set($db, 'dp_placements', ['lesson_id' => $m['id'], 'day_no' => $blocks[$m['id']][$blockNo]['day'], 'period_no' => $p], null, $ops);
+            }
+        }
+        $title = $this->lessonTitle($lesson, $members);
+        $slot  = $this->slotLabel($b['day'], min($b['periods']), count($b['periods']));
+        return ['label' => "Programdan kaldırıldı: {$title} ({$slot})", 'message' => "{$title} ({$slot}) programdan kaldırıldı.", 'select' => $lesson['id']];
+    }
+
+    /** Bloğu başka kutuya taşır (sürükle-bırak). Kilit korunur. */
+    private function opPlaceMove(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $tid = (int) $table['id'];
+        [$lesson, $members] = $this->placeableLesson($db, $tid, (int) ($_POST['lesson_id'] ?? 0));
+        $blockNo = (int) ($_POST['block'] ?? 0);
+        $day     = $this->intField('day', 1, (int) $table['day_count'], 'Gün');
+        $period  = $this->intField('period', 1, (int) $table['period_count'], 'Saat');
+        $ids     = array_map(static fn ($m) => $m['id'], $members);
+        $blocks  = $this->blocksOf($db, $ids);
+        $b = $blocks[$lesson['id']][$blockNo] ?? null;
+        if ($b === null) {
+            throw new DersProgramiInput('Bu yerleşim bulunamadı; ekran yenilendi.');
+        }
+        $size = count($b['periods']);
+        if ($b['day'] === $day && min($b['periods']) === $period) {
+            return ['label' => '', 'message' => 'Ders aynı yerde kaldı.', 'select' => $lesson['id']];
+        }
+        $why = DersProgrami::blockProblem($this->placeCtx($db, $table, $members, $lesson['teacher'], [$ids, $blockNo]), $day, $period, $size);
+        if ($why !== null) {
+            throw new DersProgramiInput($why);
+        }
+        foreach ($members as $m) {
+            $mb = $blocks[$m['id']][$blockNo] ?? null;
+            foreach ($mb['periods'] ?? [] as $p) {
+                DersProgrami::set($db, 'dp_placements', ['lesson_id' => $m['id'], 'day_no' => $mb['day'], 'period_no' => $p], null, $ops);
+            }
+        }
+        foreach ($members as $m) {
+            $locked = !empty($blocks[$m['id']][$blockNo]['locked']) ? 1 : 0;
+            for ($i = 0; $i < $size; $i++) {
+                DersProgrami::set($db, 'dp_placements', ['lesson_id' => $m['id'], 'day_no' => $day, 'period_no' => $period + $i],
+                    ['table_id' => $tid, 'block_no' => $blockNo, 'locked' => $locked], $ops);
+            }
+        }
+        $title = $this->lessonTitle($lesson, $members);
+        $from  = $this->slotLabel($b['day'], min($b['periods']), $size);
+        $to    = $this->slotLabel($day, $period, $size);
+        return ['label' => "Taşındı: {$title} ({$from} → {$to})", 'message' => "{$title} {$to} kutusuna taşındı." . $this->dailyWarning($db, $table, $lesson['teacher'], $day), 'select' => $lesson['id']];
+    }
+
+    /** Bloğu kilitler / kilidini açar (kilit Otomat'tan ve Öğretmen düğmesinden korur). */
+    private function opLock(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $tid     = (int) $table['id'];
+        $lesson  = $this->lessonOrFail($db, $tid, (int) ($_POST['lesson_id'] ?? 0));
+        $members = $this->lessonMembers($db, $tid, $lesson);
+        $blockNo = (int) ($_POST['block'] ?? 0);
+        $blocks  = $this->blocksOf($db, array_map(static fn ($m) => $m['id'], $members));
+        $b = $blocks[$lesson['id']][$blockNo] ?? null;
+        if ($b === null) {
+            throw new DersProgramiInput('Bu yerleşim bulunamadı; ekran yenilendi.');
+        }
+        $lock = $b['locked'] ? 0 : 1;
+        foreach ($members as $m) {
+            $mb = $blocks[$m['id']][$blockNo] ?? null;
+            foreach ($mb['periods'] ?? [] as $p) {
+                DersProgrami::set($db, 'dp_placements', ['lesson_id' => $m['id'], 'day_no' => $mb['day'], 'period_no' => $p], ['locked' => $lock], $ops);
+            }
+        }
+        $title = $this->lessonTitle($lesson, $members);
+        $slot  = $this->slotLabel($b['day'], min($b['periods']), count($b['periods']));
+        return [
+            'label'   => ($lock ? 'Kilitlendi: ' : 'Kilit açıldı: ') . "{$title} ({$slot})",
+            'message' => $lock ? "{$title} ({$slot}) kilitlendi." : "{$title} ({$slot}) kilidi açıldı.",
+            'select'  => $lesson['id'],
+        ];
+    }
+
+    /** @return array{0:string,1:string,2:int} [tür, ad, id] öğretmen ya da şube */
+    private function owner(\PDO $db, int $tid): array
+    {
+        $type = (string) ($_POST['owner_type'] ?? '');
+        $id   = (int) ($_POST['owner_id'] ?? 0);
+        if ($type === 'ogretmen') {
+            [, $name] = $this->dpTeacher($db, $tid, $id);
+            return [$type, $name, $id];
+        }
+        if ($type === 'sinif') {
+            [, $name] = $this->dpRow($db, $tid, 'dp_classes', 'class_id', 'classes', $id, 'Şube');
+            return [$type, $name, $id];
+        }
+        throw new DersProgramiInput('Öğretmen ya da şube seçin.');
+    }
+
+    /** F8: seçili öğretmenin ya da şubenin kutusunu kapatır / açar. */
+    private function opCloseToggle(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $tid = (int) $table['id'];
+        [$type, $name, $id] = $this->owner($db, $tid);
+        $day    = $this->intField('day', 1, (int) $table['day_count'], 'Gün');
+        $period = $this->intField('period', 1, (int) $table['period_count'], 'Saat');
+        $key = ['table_id' => $tid, 'owner_type' => $type, 'owner_id' => $id, 'day_no' => $day, 'period_no' => $period];
+
+        $st = $db->prepare("SELECT COUNT(*) FROM dp_closed WHERE table_id = ? AND owner_type = ? AND owner_id = ? AND day_no = ? AND period_no = ?");
+        $st->execute(array_values($key));
+        $isClosed = (int) $st->fetchColumn() > 0;
+        $slot = $this->slotLabel($day, $period, 1);
+        $who  = $type === 'ogretmen' ? "{$name} öğretmeni" : "{$name} sınıfı";
+
+        if ($isClosed) {
+            DersProgrami::set($db, 'dp_closed', $key, null, $ops);
+            return ['label' => "Kutu açıldı: {$who} · {$slot}", 'message' => "{$who} için {$slot} açıldı."];
+        }
+        $col = $type === 'ogretmen' ? 'teacher_id' : 'class_id';
+        $st = $db->prepare("SELECT COUNT(*) FROM dp_placements p JOIN dp_lessons l ON l.id = p.lesson_id WHERE l.table_id = ? AND l.{$col} = ? AND p.day_no = ? AND p.period_no = ?");
+        $st->execute([$tid, $id, $day, $period]);
+        if ((int) $st->fetchColumn() > 0) {
+            throw new DersProgramiInput("{$slot} kutusunda ders var; kapatmak için önce dersi kaldırın.");
+        }
+        DersProgrami::set($db, 'dp_closed', $key, [], $ops);
+        return ['label' => "Kutu kapatıldı: {$who} · {$slot}", 'message' => "{$who} için {$slot} kapatıldı."];
+    }
+
+    /** Sil: seçili öğretmenin ya da şubenin programını boşaltır (kilitliler isteğe bağlı). */
+    private function opClearProgram(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $tid = (int) $table['id'];
+        [$type, $name, $id] = $this->owner($db, $tid);
+        $withLocked = (string) ($_POST['with_locked'] ?? '') === '1';
+        $col  = $type === 'ogretmen' ? 'teacher_id' : 'class_id';
+        $own  = $this->lessonRows($db, $tid, "l.{$col} = ?", [$id]);
+        $removed = 0;
+        $kept    = 0;
+        $done    = [];
+        foreach ($own as $l) {
+            $members = $this->lessonMembers($db, $tid, $l);
+            $blocks  = $this->blocksOf($db, array_map(static fn ($m) => $m['id'], $members));
+            foreach ($blocks[$l['id']] ?? [] as $no => $b) {
+                $gk = ($l['group'] > 0 ? 'g' . $l['group'] : 'l' . $l['id']) . '-' . $no;
+                if (isset($done[$gk])) {
+                    continue;
+                }
+                $done[$gk] = true;
+                if ($b['locked'] && !$withLocked) {
+                    $kept += count($b['periods']);
+                    continue;
+                }
+                $removed += count($b['periods']);
+                foreach ($members as $m) {
+                    $mb = $blocks[$m['id']][$no] ?? null;
+                    foreach ($mb['periods'] ?? [] as $p) {
+                        DersProgrami::set($db, 'dp_placements', ['lesson_id' => $m['id'], 'day_no' => $mb['day'], 'period_no' => $p], null, $ops);
+                    }
+                }
+            }
+        }
+        $who = $type === 'ogretmen' ? "{$name} öğretmeninin" : "{$name} sınıfının";
+        $msg = $removed > 0 ? "{$who} programından {$removed} saat kaldırıldı." : "{$who} programında kaldırılacak ders yok.";
+        if ($kept > 0) {
+            $msg .= " Kilitli {$kept} saat yerinde kaldı.";
+        }
+        return ['label' => "Program silindi: {$who} ({$removed} saat)", 'message' => $msg];
+    }
+
+    /** Öğretmene Özel Ayarlar (Otomat 4. aşamada kullanır; genel ayarı ezer). */
+    private function opTeacherSettings(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $tid = (int) $table['id'];
+        $uid = (int) ($_POST['teacher_id'] ?? 0);
+        [$dpId, $name] = $this->dpTeacher($db, $tid, $uid);
+        $pc  = (int) $table['period_count'];
+        $max = $this->intField('gunluk_max', 0, $pc, 'Günde en çok ders saati');
+        $in  = ['bosluk' => (string) ($_POST['bosluk'] ?? ''), 'farkli_gun' => (string) ($_POST['farkli_gun'] ?? ''), 'gunluk_max' => $max];
+        foreach (['bosluk', 'farkli_gun'] as $k) {
+            if (!in_array($in[$k], ['', 'E', 'H'], true)) {
+                throw new DersProgramiInput('Geçersiz seçim.', $k);
+            }
+        }
+        DersProgrami::set($db, 'dp_teachers', ['id' => $dpId], ['settings' => DersProgrami::encodeTeacherSettings($in)], $ops);
+        return ['label' => 'Özel ayarlar: ' . $name, 'message' => $name . ' için özel ayarlar kaydedildi.', 'select' => $uid];
+    }
+
+    /** Yeni Tablo: işaretlenenleri siler (program, kapalı alanlar, özel ayarlar); veriyi silmez, tek adım. */
+    private function opNewTable(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $tid    = (int) $table['id'];
+        $prog   = (string) ($_POST['sil_program'] ?? '') === '1';
+        $keep   = (string) ($_POST['kilitli_kalsin'] ?? '') === '1';
+        $closed = (string) ($_POST['sil_kapali'] ?? '') === '1';
+        $spec   = (string) ($_POST['sil_ozel'] ?? '') === '1';
+        if (!$prog && !$closed && !$spec) {
+            throw new DersProgramiInput('Silinecek en az bir seçeneği işaretleyin.');
+        }
+        $n = ['program' => 0, 'kilitli_korunan' => 0, 'kapali' => 0, 'ozel' => 0];
+        if ($prog) {
+            $st = $db->prepare("SELECT lesson_id, day_no, period_no, locked FROM dp_placements WHERE table_id = ?");
+            $st->execute([$tid]);
+            foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+                if ($keep && (int) $r['locked'] === 1) {
+                    $n['kilitli_korunan']++;
+                    continue;
+                }
+                DersProgrami::set($db, 'dp_placements', ['lesson_id' => (int) $r['lesson_id'], 'day_no' => (int) $r['day_no'], 'period_no' => (int) $r['period_no']], null, $ops);
+                $n['program']++;
+            }
+        }
+        if ($closed) {
+            $st = $db->prepare("SELECT owner_type, owner_id, day_no, period_no FROM dp_closed WHERE table_id = ?");
+            $st->execute([$tid]);
+            foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+                DersProgrami::set($db, 'dp_closed', [
+                    'table_id' => $tid, 'owner_type' => (string) $r['owner_type'], 'owner_id' => (int) $r['owner_id'],
+                    'day_no' => (int) $r['day_no'], 'period_no' => (int) $r['period_no'],
+                ], null, $ops);
+                $n['kapali']++;
+            }
+        }
+        if ($spec) {
+            $st = $db->prepare("SELECT id FROM dp_teachers WHERE table_id = ? AND settings IS NOT NULL");
+            $st->execute([$tid]);
+            foreach ($st->fetchAll(\PDO::FETCH_COLUMN) as $dpId) {
+                DersProgrami::set($db, 'dp_teachers', ['id' => (int) $dpId], ['settings' => null], $ops);
+                $n['ozel']++;
+            }
+        }
+        $parts = [];
+        if ($prog) {
+            $parts[] = "{$n['program']} yerleşim silindi" . ($n['kilitli_korunan'] ? " ({$n['kilitli_korunan']} kilitli kaldı)" : '');
+        }
+        if ($closed) {
+            $parts[] = "{$n['kapali']} kapalı kutu açıldı";
+        }
+        if ($spec) {
+            $parts[] = "{$n['ozel']} öğretmenin özel ayarı silindi";
+        }
+        $summary = implode(', ', $parts);
+        return [
+            'label'   => 'Yeni tablo: ' . $summary,
+            'message' => 'Yeni tablo hazır: ' . $summary . '. Geri al ile geri dönebilirsiniz.',
+            'audit'   => [['DP_NEW_TABLE', 'ders_programi', 'dp_table', $tid, null, $n + ['donem' => $termId]]],
+        ];
     }
 
 

@@ -105,9 +105,13 @@ class DersProgrami
         'dp_periods'       => ['key' => ['id'], 'cols' => ['start_time', 'end_time', 'long_name', 'short_name']],
         'dp_courses'       => ['key' => ['id'], 'cols' => ['sort_order', 'removed']],
         'dp_classes'       => ['key' => ['id'], 'cols' => ['sort_order', 'removed']],
-        'dp_teachers'      => ['key' => ['id'], 'cols' => ['short_name', 'sort_order', 'removed']],
+        'dp_teachers'      => ['key' => ['id'], 'cols' => ['short_name', 'sort_order', 'removed', 'settings']],
         'dp_class_days'    => ['key' => ['table_id', 'class_id', 'day_no'], 'cols' => ['first_period', 'last_period'], 'insert' => true],
         'dp_lessons'       => ['key' => ['id'], 'cols' => ['table_id', 'class_id', 'course_id', 'hours', 'pattern', 'teacher_id', 'group_id', 'sort_order'], 'insert' => true],
+        // 3. aşama: program ızgarası (ders saati başına bir satır; ortak derste grubun her sınıfına aynı hücre)
+        'dp_placements'    => ['key' => ['lesson_id', 'day_no', 'period_no'], 'cols' => ['table_id', 'block_no', 'locked'], 'insert' => true],
+        // Kapalı saatler (F8): owner_type 'ogretmen' | 'sinif'
+        'dp_closed'        => ['key' => ['table_id', 'owner_type', 'owner_id', 'day_no', 'period_no'], 'cols' => [], 'insert' => true],
         'courses'          => ['key' => ['id'], 'cols' => ['name', 'code', 'weekly_hours', 'placement_pattern', 'group_name']],
         'classes'          => ['key' => ['id'], 'cols' => ['name']],
         'users'            => ['key' => ['id'], 'cols' => ['first_name', 'last_name']],
@@ -867,7 +871,7 @@ class DersProgrami
 
         $cond = self::teacherRoleCond($db);
         $st = $db->prepare("
-            SELECT d.removed, d.short_name, u.id, u.first_name, u.last_name, u.phone
+            SELECT d.removed, d.short_name, d.settings, u.id, u.first_name, u.last_name, u.phone
             FROM dp_teachers d JOIN users u ON u.id = d.user_id JOIN roles r ON r.id = u.role_id
             WHERE d.table_id = ? AND u.status = 'active' AND {$cond}
             ORDER BY d.removed, d.sort_order, d.id
@@ -889,6 +893,7 @@ class DersProgrami
                 'phone'    => class_exists('Phone') ? Phone::display((string) ($t['phone'] ?? '')) : (string) ($t['phone'] ?? ''),
                 'branches' => array_map('intval', array_keys($branches[$uid] ?? [])),
                 'removed'  => (int) $t['removed'] === 1,
+                'settings' => self::decodeTeacherSettings((string) ($t['settings'] ?? '')),
             ];
         }
 
@@ -907,6 +912,26 @@ class DersProgrami
             ];
         }
 
+        // 3. aşama: yerleşimler ve kapalı saatler
+        $placements = [];
+        $st = $db->prepare("SELECT lesson_id, day_no, period_no, block_no, locked FROM dp_placements WHERE table_id = ? ORDER BY lesson_id, day_no, period_no");
+        $st->execute([$tid]);
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $p) {
+            $placements[] = [
+                'lesson' => (int) $p['lesson_id'], 'day' => (int) $p['day_no'], 'period' => (int) $p['period_no'],
+                'block' => (int) $p['block_no'], 'locked' => (int) $p['locked'] === 1,
+            ];
+        }
+        $closed = ['ogretmen' => [], 'sinif' => []];
+        $st = $db->prepare("SELECT owner_type, owner_id, day_no, period_no FROM dp_closed WHERE table_id = ? ORDER BY owner_type, owner_id, day_no, period_no");
+        $st->execute([$tid]);
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $c) {
+            $type = (string) $c['owner_type'];
+            if (isset($closed[$type])) {
+                $closed[$type][(int) $c['owner_id']][] = [(int) $c['day_no'], (int) $c['period_no']];
+            }
+        }
+
         return [
             'rev'        => (int) $table['rev'],
             'settings'   => [
@@ -923,6 +948,8 @@ class DersProgrami
             'class_days' => (object) $classDays,
             'teachers'   => $teachers,
             'lessons'    => $lessons,
+            'placements' => $placements,
+            'closed'     => ['ogretmen' => (object) $closed['ogretmen'], 'sinif' => (object) $closed['sinif']],
             'history'    => self::history($db, $tid),
             'editor'     => self::otherEditor($db, $table, $userId),
         ];
@@ -974,10 +1001,223 @@ class DersProgrami
         return $out;
     }
 
-    /** Öğretmenin haftalık açık kutu sayısı (kapalı saatler 3. aşamada düşülür). */
+    /** Öğretmenin haftalık açık kutu sayısı (gün × saat − kapalı saatler). */
     public static function teacherArea(int $dayCount, int $periodCount, int $closed = 0): int
     {
         return max(0, $dayCount * $periodCount - $closed);
+    }
+
+    // ================================================================
+    // PROGRAM IZGARASI (3. aşama): bloklar, uygunluk, öğretmene özel ayarlar (saf yardımcılar)
+    // ================================================================
+
+    /** Öğretmene özel ayarların varsayılanı ('' = genel ayar geçerli; gunluk_max 0 = genel ayar). */
+    public const TEACHER_SETTINGS_DEFAULT = ['bosluk' => '', 'farkli_gun' => '', 'gunluk_max' => 0];
+
+    /** dp_teachers.settings JSON'unu okur (bozuk/boş → varsayılan). */
+    public static function decodeTeacherSettings(string $json): array
+    {
+        $d = $json !== '' ? json_decode($json, true) : null;
+        return self::normTeacherSettings(is_array($d) ? $d : [], self::MAX_PERIODS);
+    }
+
+    /** Öğretmene özel ayarları beyaz listeye göre düzeltir. */
+    public static function normTeacherSettings(array $in, int $periodCount): array
+    {
+        $yn = static function ($v): string {
+            $v = is_string($v) ? trim($v) : '';
+            return ['E' => 'E', 'e' => 'E', 'H' => 'H', 'h' => 'H'][$v] ?? '';
+        };
+        $max = $in['gunluk_max'] ?? 0;
+        $max = is_numeric($max) ? (int) $max : 0;
+        return [
+            'bosluk'     => $yn($in['bosluk'] ?? ''),
+            'farkli_gun' => $yn($in['farkli_gun'] ?? ''),
+            'gunluk_max' => max(0, min($periodCount, $max)),
+        ];
+    }
+
+    /** Kayda yazılacak JSON (hepsi varsayılansa null). */
+    public static function encodeTeacherSettings(array $s): ?string
+    {
+        $s = self::normTeacherSettings($s, self::MAX_PERIODS);
+        return $s === self::TEACHER_SETTINGS_DEFAULT ? null : json_encode($s, JSON_UNESCAPED_UNICODE);
+    }
+
+    /**
+     * Dersin blokları (büyükten küçüğe). Yerleşim biçimi geçerli değilse 1'er saat.
+     * @return list<int>
+     */
+    public static function patternBlocks(string $pattern, int $hours): array
+    {
+        if ($hours < 1) {
+            return [];
+        }
+        $parts = [];
+        foreach (explode('+', $pattern) as $p) {
+            $p = trim($p);
+            if ($p === '' || !ctype_digit($p) || (int) $p < 1) {
+                $parts = [];
+                break;
+            }
+            $parts[] = (int) $p;
+        }
+        if (!$parts || array_sum($parts) !== $hours) {
+            $parts = array_fill(0, $hours, 1);
+        }
+        rsort($parts);
+        return $parts;
+    }
+
+    /**
+     * Henüz yerleşmemiş bloklar (büyükten küçüğe). Yerleşmiş bir blok biçimdeki bir parçayla
+     * eşleşmiyorsa (biçim sonradan değişti) saatleri en küçük parçalardan düşülür.
+     * @param list<int> $placedSizes yerleşmiş blokların saat sayıları
+     * @return list<int>
+     */
+    public static function remainingBlocks(string $pattern, int $hours, array $placedSizes): array
+    {
+        $rest = self::patternBlocks($pattern, $hours);
+        $unmatched = [];
+        foreach ($placedSizes as $s) {
+            $i = array_search((int) $s, $rest, true);
+            if ($i === false) {
+                $unmatched[] = (int) $s;
+            } else {
+                array_splice($rest, (int) $i, 1);
+            }
+        }
+        foreach ($unmatched as $s) {
+            sort($rest);
+            while ($s > 0 && $rest) {
+                if ($rest[0] <= $s) {
+                    $s -= array_shift($rest);
+                } else {
+                    $rest[0] -= $s;
+                    $s = 0;
+                }
+            }
+        }
+        $rest = array_values(array_filter($rest, static fn ($v) => $v > 0));
+        rsort($rest);
+        return $rest;
+    }
+
+    /**
+     * Bir hücreye seçili dersin konulamama nedeni (konulabiliyorsa null). Saf.
+     * $ctx = ['days'=>int, 'periods'=>int,
+     *         'teacher'=>['closed'=>['g-s'=>true], 'busy'=>['g-s'=>true]],
+     *         'classes'=>[['name'=>string, 'range'=>[gün=>[ilk,son]], 'closed'=>[...], 'busy'=>[...]]]]
+     * range'de olmayan gün tam açıktır; [0,0] o gün ders yok demektir.
+     */
+    public static function cellProblem(array $ctx, int $day, int $period): ?string
+    {
+        if ($day < 1 || $day > (int) $ctx['days'] || $period < 1 || $period > (int) $ctx['periods']) {
+            return 'Bu saat programın dışında.';
+        }
+        $k = $day . '-' . $period;
+        $t = $ctx['teacher'] ?? [];
+        if (!empty($t['closed'][$k])) {
+            return 'Öğretmen bu saatte kapalı.';
+        }
+        if (!empty($t['busy'][$k])) {
+            return 'Öğretmenin bu saatte başka dersi var.';
+        }
+        foreach ($ctx['classes'] ?? [] as $c) {
+            if (!self::classOpen($c, $day, $period)) {
+                return $c['name'] . ' sınıfı bu saatte ders almıyor (Günlük Ders Sayıları).';
+            }
+            if (!empty($c['closed'][$k])) {
+                return $c['name'] . ' sınıfı bu saatte kapalı.';
+            }
+            if (!empty($c['busy'][$k])) {
+                return $c['name'] . ' sınıfının bu saatte başka dersi var.';
+            }
+        }
+        return null;
+    }
+
+    /** Şubenin gün aralığı bu saati içeriyor mu. */
+    public static function classOpen(array $class, int $day, int $period): bool
+    {
+        if (!isset($class['range'][$day])) {
+            return true;
+        }
+        [$f, $l] = [(int) $class['range'][$day][0], (int) $class['range'][$day][1]];
+        return $f >= 1 && $period >= $f && $period <= $l;
+    }
+
+    /** $size saatlik bloğun $start saatinden başlayarak konulamama nedeni (null = konulur). */
+    public static function blockProblem(array $ctx, int $day, int $start, int $size): ?string
+    {
+        if ($size > 1 && $start + $size - 1 > (int) $ctx['periods']) {
+            return "{$size} saatlik blok günün son saatini aşıyor.";
+        }
+        for ($i = 0; $i < $size; $i++) {
+            $p = $start + $i;
+            $why = self::cellProblem($ctx, $day, $p);
+            if ($why !== null) {
+                return $size > 1 ? "{$p}. saat: {$why}" : $why;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Boş hücrenin renk durumu (seçili ders için). Saf; JS aynı kuralı uygular.
+     * ok = öğretmen ve şube uygun · one = yalnız şube uygun (öğretmen dolu) ·
+     * both = ikisi de dolu · t_closed = öğretmen kapalı · c_busy = şube dolu · c_closed = şube kapalı/aralık dışı
+     */
+    public static function cellState(array $ctx, int $day, int $period): string
+    {
+        $k = $day . '-' . $period;
+        $t = $ctx['teacher'] ?? [];
+        if (!empty($t['closed'][$k])) {
+            return 't_closed';
+        }
+        $cClosed = false;
+        $cBusy   = false;
+        foreach ($ctx['classes'] ?? [] as $c) {
+            if (!self::classOpen($c, $day, $period) || !empty($c['closed'][$k])) {
+                $cClosed = true;
+            } elseif (!empty($c['busy'][$k])) {
+                $cBusy = true;
+            }
+        }
+        if ($cClosed) {
+            return 'c_closed';
+        }
+        $tBusy = !empty($t['busy'][$k]);
+        if ($tBusy && $cBusy) {
+            return 'both';
+        }
+        if ($tBusy) {
+            return 'one';
+        }
+        return $cBusy ? 'c_busy' : 'ok';
+    }
+
+    /**
+     * Verilen başlangıç saatine sığan en büyük kalan blok. @return array{size:int,error:?string}
+     * size 0 ise error neden konulamadığını söyler (en büyük bloğun nedeni).
+     * @param list<int> $remaining
+     */
+    public static function fitBlock(array $ctx, int $day, int $start, array $remaining): array
+    {
+        $sizes = array_values(array_unique(array_map('intval', $remaining)));
+        rsort($sizes);
+        if (!$sizes) {
+            return ['size' => 0, 'error' => 'Bu dersin tüm saatleri yerleşmiş.'];
+        }
+        $first = null;
+        foreach ($sizes as $s) {
+            $why = self::blockProblem($ctx, $day, $start, $s);
+            if ($why === null) {
+                return ['size' => $s, 'error' => null];
+            }
+            $first ??= $why;
+        }
+        return ['size' => 0, 'error' => $first];
     }
 
     /**
