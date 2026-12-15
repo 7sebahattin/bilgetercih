@@ -8,6 +8,10 @@ $err       = fn($key) => isset($errors[$key]) ? '<div class="form-error">' . htm
 $req       = '<span class="req">*</span>';
 $enrolled0 = $enrolled[0] ?? 0;
 
+// v49: öğrenci kartında «Düzenle» penceresi olarak mı (show.php), ayrı sayfa olarak mı (/duzenle) çiziliyor
+$inWindow  = $isEdit && !empty($inWindow);
+$windowTab = (string) ($windowTab ?? 'genel');
+
 // Dönem: aktif dönem otomatik seç
 $selTermId = (int)($o['term_id'] ?? $o['current_term_id'] ?? $termId ?? 0);
 
@@ -27,22 +31,42 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
 }
 ?>
 
-<div id="sfp" class="sf-page">
-
-<?php if (!empty($errors['general'])): ?>
-<div class="alert alert-danger mb-3">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
-    <span><?= $errors['general'] ?></span>
-</div>
+<?php if ($inWindow): ?>
+<!-- v49: «Düzenle» penceresi (öğrenci kartında); ayrı /duzenle sayfası yedek olarak durur -->
+<div id="studentEditModal" class="modal-backdrop sf-window-backdrop" data-static-backdrop="1" aria-hidden="true">
+<div class="modal sf-window" role="dialog" aria-modal="true" aria-labelledby="sfWinTitle">
+    <div class="modal-header sf-window-head">
+        <div class="sf-window-title-wrap">
+            <h3 class="sf-window-title" id="sfWinTitle">Öğrenci Düzenle</h3>
+            <div class="sf-window-sub"><?= htmlspecialchars(trim(($student['first_name'] ?? '') . ' ' . ($student['last_name'] ?? ''))) ?></div>
+        </div>
+        <button type="button" class="modal-close" data-modal-close="studentEditModal" aria-label="Pencereyi kapat" title="Kapat">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+    </div>
 <?php endif; ?>
+
+<div id="sfp" class="sf-page<?= $inWindow ? ' sf-in-window' : '' ?>">
 
 <form method="POST" action="<?= $action ?>" id="studentForm" enctype="multipart/form-data" novalidate>
     <?= CSRF::field() ?>
+    <?php if ($inWindow): ?>
+    <input type="hidden" name="_pencere" value="<?= htmlspecialchars($windowTab) ?>">
+    <?php endif; ?>
 
-    <!-- v37: «Yeni ekle» penceresi gibi sade renkli kartlar; ≥1280px 3 sütun, ≥900px 2 sütun -->
+    <div class="<?= $inWindow ? 'modal-body sf-window-body' : 'sf-page-body' ?>">
+
+    <?php if (!empty($errors['general'])): ?>
+    <div class="alert alert-danger mb-3">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+        <span><?= $errors['general'] ?></span>
+    </div>
+    <?php endif; ?>
+
+    <!-- v49: masaüstünde 2 sütun — solda Kişisel + Okul, sağda Adres & Sağlık + Veli; telefonda alt alta -->
     <div class="sf-grid">
 
-    <!-- ─── SÜTUN 1: KİŞİSEL ─── -->
+    <!-- ─── SOL SÜTUN: KİŞİSEL + OKUL ─── -->
     <div class="sf-col">
         <div class="ns-card">
             <div class="ns-card-head blue">
@@ -143,10 +167,7 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
                 </div>
             </div>
         </div>
-    </div>
 
-    <!-- ─── SÜTUN 2: OKUL + ADRES & SAĞLIK ─── -->
-    <div class="sf-col">
         <div class="ns-card">
             <div class="ns-card-head teal">
                 <span class="ns-card-head-title">
@@ -207,6 +228,10 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
             </div>
         </div>
 
+    </div>
+
+    <!-- ─── SAĞ SÜTUN: ADRES & SAĞLIK + VELİ (+ yeni kayıtta giriş bilgisi) ─── -->
+    <div class="sf-col">
         <div class="ns-card">
             <div class="ns-card-head orange">
                 <span class="ns-card-head-title">
@@ -240,10 +265,7 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
                 </div>
             </div>
         </div>
-    </div>
 
-    <!-- ─── SÜTUN 3: VELİ + GİRİŞ ─── -->
-    <div class="sf-col">
         <div class="ns-card">
             <div class="ns-card-head purple">
                 <span class="ns-card-head-title">
@@ -285,9 +307,11 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
 
     </div><!-- /.sf-grid -->
 
-    <!-- ─── BUTONLAR ─── (solda kırmızı «Kaydı kapat», sağda İptal + yeşil Kaydet; alta yapışık) -->
+    </div><!-- /gövde -->
+
+    <!-- ─── BUTONLAR ─── (solda kırmızı «Kaydı kapat», sağda İptal + yeşil Kaydet; sayfada alta yapışık, pencerede alt çubuk) -->
     <?php $finCloseOk = $isEdit && !empty($finClose); ?>
-    <div class="sf-actions sf-actions-sticky">
+    <div class="sf-actions <?= $inWindow ? 'modal-footer sf-window-foot' : 'sf-actions-sticky' ?>">
         <div class="sf-actions-left">
             <?php if ($finCloseOk): ?>
             <button type="button" class="btn btn-danger" data-modal-open="finCloseModal">
@@ -297,8 +321,12 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
             <?php endif; ?>
         </div>
         <div class="sf-actions-right">
+            <?php if ($inWindow): ?>
+            <button type="button" class="btn btn-secondary" data-modal-close="studentEditModal">İptal</button>
+            <?php else: ?>
             <a href="<?= $isEdit ? $base.'/panel/ogrenci/' . $student['id'] : $base.'/panel/ogrenciler' ?>"
                class="btn btn-secondary">İptal</a>
+            <?php endif; ?>
             <button type="submit" class="btn btn-success" id="submitBtn">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
                 <?= $isEdit ? 'Kaydet' : 'Öğrenci Ekle' ?>
@@ -357,6 +385,10 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
 </template>
 
 </div><!-- /#sfp -->
+<?php if ($inWindow): ?>
+</div><!-- /.sf-window -->
+</div><!-- /#studentEditModal -->
+<?php endif; ?>
 
 <?php if (!empty($finCloseOk)):
     // «Kaydı kapat» penceresi öğrenci formunun dışında (iç içe form olmaz); gönderim finans kartına döner.
@@ -396,6 +428,9 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
 <?php endif; ?>
 
 <script>
+(function () {
+// v49: öğrenci kartında pencere olarak da açıldığı için betik kendi kapsamında; satır içi
+// onclick'lerin çağırdığı dört işlev window'a verilir.
 const BASE     = '<?= $base ?>';
 const CSRF_TOK = document.querySelector('meta[name="csrf-token"]')?.content || '';
 
@@ -543,6 +578,45 @@ if (EXISTING_GUARDIANS.length > 0) {
     addGuardianCard({ is_primary: 1 });
 }
 
+
+window.addGuardianCard    = addGuardianCard;
+window.removeGuardianCard = removeGuardianCard;
+window.setPrimary         = setPrimary;
+window.lookupGuardian     = lookupGuardian;
+<?php if ($inWindow): ?>
+
+// ── Düzenle penceresi (öğrenci kartı) ─────────────────────────────
+// İptal / × kaydedilmemiş değişiklikleri geri alır; kayıt hatasında pencere kendiliğinden açılır.
+(function () {
+    const modal = document.getElementById('studentEditModal');
+    const form  = document.getElementById('studentForm');
+    if (!modal || !form) return;
+    const ilceSel  = form.querySelector('select[data-il-sec]');
+    const ilceHedef = ilceSel ? document.getElementById(ilceSel.getAttribute('data-ilce-hedef') || '') : null;
+    const ilceHtml = ilceHedef ? ilceHedef.innerHTML : '';
+    const ilceVal  = ilceHedef ? ilceHedef.value : '';
+    const ilceOff  = ilceHedef ? ilceHedef.disabled : false;
+
+    function resetForm() {
+        form.reset();
+        if (ilceHedef) { ilceHedef.innerHTML = ilceHtml; ilceHedef.value = ilceVal; ilceHedef.disabled = ilceOff; }
+        document.getElementById('guardianContainer').innerHTML = '';
+        guardianCount = 0;
+        EXISTING_GUARDIANS.forEach(g => addGuardianCard(g));
+        if (!EXISTING_GUARDIANS.length) addGuardianCard({ is_primary: 1 });
+        updateAddBtn();
+    }
+    modal.addEventListener('click', e => {
+        if (e.target.closest('[data-modal-close="studentEditModal"]')) setTimeout(resetForm, 0);
+    });
+<?php if (!empty($openNow)): ?>
+    // panel.js (btModal) sayfa sonunda yüklenir: açmayı sayfa hazır olunca yap
+    const openWin = () => { if (window.btModal) window.btModal.open('studentEditModal'); else modal.classList.add('open'); };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', openWin); else openWin();
+<?php endif; ?>
+})();
+<?php endif; ?>
+})();
 
 // ── TC ile kayıt yenileme ────────────────────────────────────────
 (function () {

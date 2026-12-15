@@ -4687,6 +4687,63 @@ $runSection(39, 'Ders Programı 4. Aşama: Otomat (v49)', function (): array {
     return ['errors' => $errors, 'note' => 'otomat ayarları, sunucu denetimi (çift kayıt, kapalı saat, kilit, blok, günlük sınır), uçlar, 3 pencere; ' . $note];
 });
 
+$runSection(40, 'Öğrenci Düzenle Penceresi & İki Sütun (v51)', function (): array {
+    $errors = [];
+    $form = (string) file_get_contents(APP_ROOT . '/app/panel/views/students/form.php');
+    $show = (string) file_get_contents(APP_ROOT . '/app/panel/views/students/show.php');
+    $ctrl = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/StudentController.php');
+    $css  = (string) file_get_contents(APP_ROOT . '/assets/panel/css/panel.css');
+
+    // Pencere kabı: statik arka plan (kaydedilmemiş veri Esc/arka tıkla kaybolmasın), gövde + alt çubuk
+    foreach (['id="studentEditModal" class="modal-backdrop sf-window-backdrop" data-static-backdrop="1"', 'class="modal sf-window"',
+              'modal-body sf-window-body', 'modal-footer sf-window-foot', 'name="_pencere"', 'data-modal-close="studentEditModal">İptal</button>'] as $n) {
+        if (strpos($form, $n) === false) $errors[] = "form.php içinde «{$n}» yok.";
+    }
+    // Satır içi onclick işlevleri betik kapsamına alınınca window'a verilmeli
+    foreach (['addGuardianCard', 'removeGuardianCard', 'setPrimary', 'lookupGuardian'] as $fn) {
+        if (!preg_match('/window\.' . $fn . '\s*=\s*' . $fn . ';/', $form)) $errors[] = "form.php: window.{$fn} verilmiyor.";
+    }
+    if (strpos($form, "addEventListener('DOMContentLoaded', openWin)") === false) {
+        $errors[] = 'form.php: hata dönüşünde pencere sayfa hazır olunca açılmalı (panel.js sonra yüklenir).';
+    }
+    // Masaüstü iki sütun: solda Kişisel + Okul, sağda Adres & Sağlık + Veli
+    $order = ['ns-card-head blue', 'ns-card-head teal', 'ns-card-head orange', 'ns-card-head purple'];
+    $pos = array_map(fn($n) => strpos($form, $n), $order);
+    if (in_array(false, $pos, true) || $pos !== array_values(array_filter($pos)) || $pos[0] > $pos[1] || $pos[1] > $pos[2] || $pos[2] > $pos[3]) {
+        $errors[] = 'form.php: kart sırası Kişisel → Okul → Adres & Sağlık → Veli olmalı.';
+    }
+    if (substr_count($form, '<div class="sf-col">') !== 2) $errors[] = 'form.php: tam iki .sf-col olmalı.';
+    elseif (!preg_match('/<div class="sf-col">.*?ns-card-head blue.*?ns-card-head teal.*?<div class="sf-col">.*?ns-card-head orange.*?ns-card-head purple/s', $form)) {
+        $errors[] = 'form.php: sol sütunda Kişisel + Okul, sağ sütunda Adres & Sağlık + Veli olmalı.';
+    }
+    if (strpos($css, 'grid-template-columns: 1.05fr 1fr .95fr') !== false) $errors[] = 'panel.css: eski üç sütun kuralı kalmış.';
+    foreach (['.modal.sf-window', '.sf-in-window > form', '.sf-window-body', '.sf-window-foot'] as $c) {
+        if (strpos($css, $c) === false) $errors[] = "panel.css içinde «{$c}» yok.";
+    }
+    // Öğrenci kartı: üç düğme pencereyi açar, bağlantı (/duzenle) yedek; form kendi kapsamında çizilir
+    if (substr_count($show, '/duzenle"<?= $editOpenAttr ?>') !== 3) $errors[] = 'show.php: Düzenle / Veli Düzenle / + Veli Ekle pencereyi açmalı.';
+    if (strpos($show, "require __DIR__ . '/form.php';") === false || strpos($show, '})($editForm, (string) $base);') === false) {
+        $errors[] = 'show.php: form.php ayrı kapsamda $editForm ile çizilmeli.';
+    }
+    // Denetleyici: kart sayfaları pencere verisi alır; kayıt sonrası aynı sekmeye döner
+    foreach (['function editFormData(', 'function editWindow(', 'EDIT_WINDOW_TABS', '$errorUrl', '$doneUrl'] as $n) {
+        if (strpos($ctrl, $n) === false) $errors[] = "StudentController içinde «{$n}» yok.";
+    }
+    if (substr_count($ctrl, '$this->editWindow($db, $id, $student,') < 3) $errors[] = 'StudentController: show/finans/geçmiş pencere verisi almalı.';
+    if (!class_exists('PanelController', false)) require_once APP_ROOT . '/core/PanelController.php';
+    if (!class_exists('StudentController', false)) require_once APP_ROOT . '/app/panel/controllers/StudentController.php';
+    $cases = [
+        [12, 'genel', false, '/panel/ogrenci/12'], [12, 'genel', true, '/panel/ogrenci/12?duzenle=1'],
+        [12, 'odevler', false, '/panel/ogrenci/12?sekme=odevler'], [12, 'odevler', true, '/panel/ogrenci/12?sekme=odevler&duzenle=1'],
+        [12, 'finans', true, '/panel/ogrenci/12/finans?duzenle=1'], [12, 'gecmis', false, '/panel/ogrenci/12/gecmis'],
+    ];
+    foreach ($cases as [$id, $tab, $open, $want]) {
+        $got = StudentController::cardTabPath($id, $tab, $open);
+        if ($got !== $want) $errors[] = "cardTabPath({$id}, {$tab}): «{$got}» (beklenen «{$want}»).";
+    }
+    return ['errors' => $errors, 'note' => 'pencere kabı, window işlevleri, iki sütun sırası, kart düğmeleri, kayıt dönüş adresleri denetlendi'];
+});
+
 // =========================================================================
 // ÖZET
 // =========================================================================

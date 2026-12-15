@@ -2626,12 +2626,34 @@ img.sp-avatar { display: block; cursor: pointer; }
 }
 
 /* v37: öğrenci düzenleme formu — «Yeni ekle» penceresi gibi sıkı renkli kartlar.
-   ≥1280px üç sütun (Kişisel | Okul + Adres | Veli), ≥900px iki sütun, altında tek sütun. */
+   v49: ≥900px iki sütun (solda Kişisel + Okul, sağda Adres & Sağlık + Veli), altında tek sütun. */
 .sf-page { max-width: 1480px; }
 .sf-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: .85rem; align-items: start; margin-bottom: .85rem; }
 .sf-col { display: flex; flex-direction: column; gap: .85rem; min-width: 0; }
-@media (min-width: 900px)  { .sf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sf-grid > .sf-col:nth-child(3) { grid-column: 1 / -1; } }
-@media (min-width: 1280px) { .sf-grid { grid-template-columns: 1.05fr 1fr .95fr; } .sf-grid > .sf-col:nth-child(3) { grid-column: auto; } }
+@media (min-width: 900px)  { .sf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* v49: öğrenci kartında «Düzenle» penceresi (form.php, $inWindow). Gövde kayar, alt çubuk hep görünür;
+   telefonda tam ekran. */
+.modal.sf-window { max-width: 1180px; width: min(1180px, 100%); height: calc(94 * var(--vh100) / 100); max-height: calc(94 * var(--vh100) / 100); overflow: hidden; }
+.sf-window-head { padding: .75rem 1rem; gap: .75rem; }
+.sf-window-title-wrap { min-width: 0; }
+.sf-window-title { font-size: 1.05rem; font-weight: 700; margin: 0; color: var(--text-primary); }
+.sf-window-sub { font-size: .8rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sf-page.sf-in-window { max-width: none; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.sf-in-window > form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.sf-window-body { background: var(--surface-2); padding: .85rem 1rem; }
+.sf-window-body .sf-grid { margin-bottom: 0; }
+.sf-window-foot { justify-content: space-between; padding: .65rem 1rem; background: var(--card-bg); }
+@media (max-width: 767px) {
+    .sf-window-backdrop { padding: 0; }
+    .modal.sf-window { width: 100%; max-width: none; height: var(--vh100); max-height: none; border-radius: 0; }
+    @supports (height: 100dvh) { .modal.sf-window { height: 100dvh; } }
+    .sf-window-body { padding: .65rem; }
+    .sf-window-foot { flex-direction: row; flex-wrap: wrap; padding: .55rem .65rem calc(.55rem + env(safe-area-inset-bottom, 0px)); }
+    .sf-window-foot .sf-actions-left, .sf-window-foot .sf-actions-right { width: auto; }
+    .sf-window-foot .sf-actions-right { flex: 1 1 auto; justify-content: flex-end; }
+    .sf-window-foot .btn { flex: 0 1 auto; }
+}
 .sf-page .ns-card-head { padding: .5rem .85rem; }
 .sf-page .ns-card-body { padding: .75rem .85rem; }
 .sf-page .ns-card-body .form-row { gap: .55rem .7rem; }
