@@ -271,11 +271,32 @@ class DersProgramiController extends PanelController
         $period = $this->intField('period_count', 1, DersProgrami::MAX_PERIODS, 'Gündeki ders saati sayısı');
         $short  = $this->intField('short_len', DersProgrami::MIN_SHORTLEN, DersProgrami::MAX_SHORTLEN, 'Kısa ad uzunluğu');
         $mode   = (string) ($_POST['assign_mode'] ?? 'ders') === 'sinif' ? 'sinif' : 'ders';
+        $lesson = $this->intField('lesson_minutes', DersProgrami::MIN_LESSON, DersProgrami::MAX_LESSON, 'Ders süresi');
+        $tid    = (int) $table['id'];
 
-        DersProgrami::set($db, 'dp_tables', ['id' => (int) $table['id']], [
+        DersProgrami::set($db, 'dp_tables', ['id' => $tid], [
             'day_count' => $day, 'period_count' => $period, 'short_len' => $short, 'assign_mode' => $mode,
+            'lesson_minutes' => $lesson,
         ], $ops);
-        return ['label' => 'Ayarlar değiştirildi', 'message' => 'Ayarlar kaydedildi.'];
+
+        $msg = 'Ayarlar kaydedildi.';
+        if ($lesson !== (int) ($table['lesson_minutes'] ?? DersProgrami::DEFAULT_LESSON)) {
+            // Ders süresi değişince bitiş saatleri yeni süreyle yeniden yazılır (aynı adımda; geri alınabilir).
+            $st = $db->prepare("SELECT id, no, start_time FROM dp_periods WHERE table_id = ? AND kind = 'saat'");
+            $st->execute([$tid]);
+            $rows = [];
+            $starts = [];
+            foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+                $no = (int) $r['no'];
+                $rows[$no] = (int) $r['id'];
+                $starts[$no] = DersProgrami::normTime(substr((string) ($r['start_time'] ?? ''), 0, 5)) ?? '';
+            }
+            foreach (DersProgrami::fillEnds($starts, $lesson) as $no => $end) {
+                DersProgrami::set($db, 'dp_periods', ['id' => $rows[$no]], ['end_time' => $end !== '' ? $end : null], $ops);
+            }
+            $msg = "Ayarlar kaydedildi; bitiş saatleri {$lesson} dakikalık derse göre güncellendi.";
+        }
+        return ['label' => 'Ayarlar değiştirildi', 'message' => $msg];
     }
 
     // ── Dersler ─────────────────────────────────────────────────────

@@ -65,7 +65,7 @@
   };
   const kbd = (k) => `<kbd class="dp-kbd">${esc(k)}</kbd>`;
 
-  const settings = () => S.settings || { day_count: 6, period_count: 14, short_len: 6, assign_mode: 'ders' };
+  const settings = () => S.settings || { day_count: 6, period_count: 14, short_len: 6, assign_mode: 'ders', lesson_minutes: 40 };
   const dayName = (no) => (S.days || []).find((d) => d.no === no) || { long: String(no), short: String(no) };
 
   /** Bir şubenin gün aralığı: satır yoksa gün tam açık. */
@@ -302,6 +302,7 @@
             ${field('Haftadaki gün sayısı', `<select class="form-control" name="day_count" data-autofocus${dis}>${options(1, 7, s.day_count)}</select>`)}
             ${field('Gündeki ders saati sayısı', `<select class="form-control" name="period_count"${dis}>${options(1, 18, s.period_count)}</select>`)}
             ${field('Kısa ad karakter sayısı', `<select class="form-control" name="short_len"${dis}>${options(2, 12, s.short_len)}</select>`, 'Ders ve öğretmen kısa adları en çok bu kadar karakter olur.', true)}
+            ${field('Ders süresi (dakika)', `<input class="form-control dp-w-dur" type="number" name="lesson_minutes" min="20" max="90" step="1" inputmode="numeric" value="${esc(String(s.lesson_minutes || 40))}"${dis}>`, 'Kışın ya da ramazanda kısaltabilirsiniz (ör. 30). Değiştirince Günler ve Saatler\'deki bitiş saatleri yeni süreye göre yazılır; Geri al ile dönülür.', true)}
           </div>
           <fieldset class="dp-radio-group">
             <legend class="dp-field-label">Öğretmenlere ders atanması</legend>
@@ -324,6 +325,7 @@
     const f = body('ayarlar').querySelector('form');
     const j = await post('ayarlar', {
       day_count: f.day_count.value, period_count: f.period_count.value, short_len: f.short_len.value,
+      lesson_minutes: f.lesson_minutes.value,
       assign_mode: f.querySelector('[name=assign_mode]:checked')?.value || 'ders',
     });
     if (j) { ui.ayarlar.dirty = false; closeWin('ayarlar', true); }
@@ -796,7 +798,7 @@
               ${CAN ? `
               <div class="dp-fill">
                 <label class="dp-fill-label" for="dpDur">Ders süresi</label>
-                <input id="dpDur" class="form-control form-control-sm dp-w-dur" type="number" min="5" max="180" step="5" value="40" inputmode="numeric">
+                <input id="dpDur" class="form-control form-control-sm dp-w-dur" type="number" min="20" max="90" step="1" value="${esc(String(s.lesson_minutes || 40))}" inputmode="numeric">
                 <span class="dp-muted">dk</span>
                 <button type="button" class="btn btn-secondary btn-sm" data-fill>Bitişleri doldur</button>
               </div>` : ''}
@@ -836,10 +838,18 @@
     }));
     b.querySelector('[data-fill]')?.addEventListener('click', () => {
       const n = parseInt(b.querySelector('#dpDur').value, 10);
-      if (!(n >= 5 && n <= 180)) { toast('Ders süresini 5 ile 180 dakika arasında yazın.', 'warning'); return; }
-      form.querySelectorAll('tr[data-no]').forEach((tr) => {
-        const a = normTime(form[`ps_${tr.dataset.no}`].value);
-        if (a) { form[`pe_${tr.dataset.no}`].value = addMin(a, n); refreshDur(tr); }
+      if (!(n >= 20 && n <= 90)) { toast('Ders süresini 20 ile 90 dakika arasında yazın.', 'warning'); return; }
+      // Bitiş = başlangıç + süre; sonraki saatin başlangıcını geçerse orada kesilir (sunucudaki fillEnds ile aynı).
+      const rows = [...form.querySelectorAll('tr[data-no]')];
+      const starts = rows.map((tr) => normTime(form[`ps_${tr.dataset.no}`].value) || '');
+      rows.forEach((tr, i) => {
+        const a = starts[i];
+        if (!a) return;
+        let e = addMin(a, n);
+        const next = starts.slice(i + 1).find((x) => x);
+        if (next && minutes(next) > minutes(a) && minutes(next) < minutes(e)) e = next;
+        form[`pe_${tr.dataset.no}`].value = e;
+        refreshDur(tr);
       });
       ui.saatler.dirty = true;
     });

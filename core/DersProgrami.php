@@ -57,7 +57,7 @@ class DersProgrami
         'publish' => 'Ders Programı — Yayınla',
     ];
 
-    /** Kurumun zil saatleri (başlangıç). Bitişler bilerek boş: ders süresi kullanıcıdan gelecek. */
+    /** Kurumun zil saatleri (başlangıç). Bitişler ders süresiyle hesaplanır (fillEnds). */
     public const DEFAULT_STARTS = [
         '09:00', '09:45', '10:30', '11:15', '12:00', '12:45', '13:30',
         '14:15', '15:00', '15:45', '16:20', '17:05', '17:50', '18:30',
@@ -82,6 +82,9 @@ class DersProgrami
     public const MIN_SHORTLEN     = 2;
     public const MAX_SHORTLEN     = 12;
     public const MAX_HOURS        = 40;
+    public const DEFAULT_LESSON   = 40;    // ders süresi (dk); kışın/ramazanda 30'a iner
+    public const MIN_LESSON       = 20;
+    public const MAX_LESSON       = 90;
     public const HISTORY_KEEP     = 1000;  // en çok adım
     public const HISTORY_DAYS     = 90;    // en eski adım (gün)
     public const HISTORY_SHOWN    = 200;   // pencerede listelenen
@@ -98,7 +101,7 @@ class DersProgrami
      * key: satırı bulan kolonlar; insert: satır ekleme/silme serbest mi; stamp: eklerken created_at.
      */
     private const WRITABLE = [
-        'dp_tables'        => ['key' => ['id'], 'cols' => ['day_count', 'period_count', 'short_len', 'assign_mode']],
+        'dp_tables'        => ['key' => ['id'], 'cols' => ['day_count', 'period_count', 'short_len', 'assign_mode', 'lesson_minutes']],
         'dp_periods'       => ['key' => ['id'], 'cols' => ['start_time', 'end_time', 'long_name', 'short_name']],
         'dp_courses'       => ['key' => ['id'], 'cols' => ['sort_order', 'removed']],
         'dp_classes'       => ['key' => ['id'], 'cols' => ['sort_order', 'removed']],
@@ -159,7 +162,7 @@ class DersProgrami
                 return false;
             }
         }
-        return true;
+        return SchemaCache::columnExists($db, 'dp_tables', 'lesson_minutes');
     }
 
     /**
@@ -177,6 +180,7 @@ class DersProgrami
                 period_count TINYINT UNSIGNED NOT NULL DEFAULT " . self::DEFAULT_PERIODS . ",
                 short_len TINYINT UNSIGNED NOT NULL DEFAULT " . self::DEFAULT_SHORTLEN . ",
                 assign_mode VARCHAR(10) NOT NULL DEFAULT 'ders',
+                lesson_minutes TINYINT UNSIGNED NOT NULL DEFAULT " . self::DEFAULT_LESSON . ",
                 auto_settings TEXT NULL,
                 rev INT UNSIGNED NOT NULL DEFAULT 0,
                 editor_id INT UNSIGNED NULL,
@@ -305,6 +309,11 @@ class DersProgrami
             }
         }
         $done[] = $made ? "{$made} tablo oluşturuldu" : 'tablolar zaten vardı';
+
+        if (!self::columnExistsFresh($db, 'dp_tables', 'lesson_minutes')) {
+            $db->exec("ALTER TABLE dp_tables ADD COLUMN lesson_minutes TINYINT UNSIGNED NOT NULL DEFAULT " . self::DEFAULT_LESSON . " AFTER assign_mode");
+            $done[] = 'dp_tables.lesson_minutes eklendi';
+        }
 
         foreach (self::COURSE_COLUMNS as $col => $def) {
             if (!self::columnExistsFresh($db, 'courses', $col)) {
@@ -490,6 +499,38 @@ class DersProgrami
     }
 
     /**
+     * Bitiş saatleri = başlangıç + ders süresi; bir sonraki dolu başlangıcı geçerse orada kesilir
+     * (ör. 15:45 + 40 dk = 16:25 > 16:20 → 16:20). Başlangıcı boş saatin bitişi boş kalır.
+     * @param array<int,string> $starts no => 'HH:MM'|''
+     * @return array<int,string> no => 'HH:MM'|''
+     */
+    public static function fillEnds(array $starts, int $min): array
+    {
+        ksort($starts);
+        $nos = array_keys($starts);
+        $out = [];
+        foreach ($nos as $i => $no) {
+            $s = (string) $starts[$no];
+            if ($s === '') {
+                $out[$no] = '';
+                continue;
+            }
+            $e = self::addMinutes($s, $min);
+            for ($j = $i + 1; $j < count($nos); $j++) {
+                $n = (string) $starts[$nos[$j]];
+                if ($n !== '') {
+                    if (self::minutes($n) > self::minutes($s) && self::minutes($n) < self::minutes($e)) {
+                        $e = $n;
+                    }
+                    break;
+                }
+            }
+            $out[$no] = $e;
+        }
+        return $out;
+    }
+
+    /**
      * Zil saatleri denetimi. $periods: no => ['start' => 'HH:MM'|'', 'end' => 'HH:MM'|''] (normTime'dan geçmiş).
      * Kural: bitiş varsa başlangıç da olmalı, bitiş başlangıçtan sonra, dolu başlangıçlar artan sırada,
      * bir saatin bitişi sonraki saatin başlangıcını geçmez.
@@ -657,8 +698,14 @@ class DersProgrami
         foreach (self::DAY_NAMES as $no => [$long, $short]) {
             $ins->execute([(int) $row['id'], 'gun', $no, null, null, $long, $short]);
         }
+        $starts = [];
         for ($no = 1; $no <= self::MAX_PERIODS; $no++) {
-            $ins->execute([(int) $row['id'], 'saat', $no, self::DEFAULT_STARTS[$no - 1] ?? null, null, null, null]);
+            $starts[$no] = self::DEFAULT_STARTS[$no - 1] ?? '';
+        }
+        $ends = self::fillEnds($starts, (int) ($row['lesson_minutes'] ?? self::DEFAULT_LESSON));
+        for ($no = 1; $no <= self::MAX_PERIODS; $no++) {
+            $ins->execute([(int) $row['id'], 'saat', $no, $starts[$no] !== '' ? $starts[$no] : null,
+                $ends[$no] !== '' ? $ends[$no] : null, null, null]);
         }
         return $row;
     }
@@ -851,6 +898,7 @@ class DersProgrami
                 'period_count' => (int) $table['period_count'],
                 'short_len'    => (int) $table['short_len'],
                 'assign_mode'  => (string) $table['assign_mode'] === 'sinif' ? 'sinif' : 'ders',
+                'lesson_minutes' => (int) ($table['lesson_minutes'] ?? self::DEFAULT_LESSON),
             ],
             'days'       => $days,
             'periods'    => $periods,

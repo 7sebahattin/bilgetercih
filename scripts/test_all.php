@@ -4360,6 +4360,21 @@ $runSection(36, 'Ders Programı 1. Aşama: Menü, Tanımlar, Geri Al (v46)', fun
     if (DersProgrami::addMinutes('09:00', 40) !== '09:40') $errors[] = 'addMinutes yanlış.';
     if (DersProgrami::periodErrors([1 => ['start' => '09:00', 'end' => '09:40'], 2 => ['start' => '09:30', 'end' => '10:10']]) === []) $errors[] = 'periodErrors çakışan saatleri yakalamalı.';
     if (DersProgrami::periodErrors([1 => ['start' => '09:00', 'end' => '09:40'], 2 => ['start' => '09:45', 'end' => '']]) !== []) $errors[] = 'periodErrors boş bitişi kabul etmeli.';
+    // Ders süresi: varsayılan 40, ayarlanabilir; bitişler sonraki başlangıçta kesilir, sonuç denetimden geçer
+    if (DersProgrami::DEFAULT_LESSON !== 40 || DersProgrami::MIN_LESSON > 30) $errors[] = 'Ders süresi varsayılanı 40 olmalı ve 30 dakikaya inebilmeli.';
+    $dpStarts = [];
+    foreach (DersProgrami::DEFAULT_STARTS as $i => $st) { $dpStarts[$i + 1] = $st; }
+    $dpStarts[15] = '';
+    $dpEnds = DersProgrami::fillEnds($dpStarts, 40);
+    if (($dpEnds[1] ?? '') !== '09:40' || ($dpEnds[10] ?? '') !== '16:20' || ($dpEnds[14] ?? '') !== '19:10' || ($dpEnds[15] ?? 'x') !== '') {
+        $errors[] = 'fillEnds 40 dk: 1. saat 09:40, 10. saat 16:20 (sonraki başlangıçta kesilir), 14. saat 19:10, boş saat boş olmalı.';
+    }
+    $dpEnds30 = DersProgrami::fillEnds($dpStarts, 30);
+    if (($dpEnds30[1] ?? '') !== '09:30' || ($dpEnds30[10] ?? '') !== '16:15') $errors[] = 'fillEnds 30 dk yanlış.';
+    $dpChk = [];
+    foreach ($dpStarts as $no => $st) { $dpChk[$no] = ['start' => $st, 'end' => $dpEnds[$no]]; }
+    if (DersProgrami::periodErrors($dpChk) !== []) $errors[] = 'fillEnds sonucu zil saati denetiminden geçmeli.';
+    if (!str_contains((string) file_get_contents(__DIR__ . '/../core/DersProgrami.php'), 'lesson_minutes')) $errors[] = 'dp_tables.lesson_minutes kolonu olmalı.';
     if (DersProgrami::dayRangeError(0, 0, 14) !== null) $errors[] = 'Kapalı gün (0,0) geçerli olmalı.';
     if (DersProgrami::dayRangeError(5, 3, 14) === null || DersProgrami::dayRangeError(1, 15, 14) === null) $errors[] = 'dayRangeError ters/aşan aralığı reddetmeli.';
     if (DersProgrami::openBoxes([1 => [1, 8], 2 => [0, 0]], 3, 14) !== 8 + 0 + 14) $errors[] = 'openBoxes yanlış (eksik gün tam açık sayılır).';
