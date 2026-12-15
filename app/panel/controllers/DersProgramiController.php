@@ -14,14 +14,17 @@
  *   GET  /panel/ders-programi/veri     → veri()   (güncel veri, JSON)
  *   POST /panel/ders-programi/islem    → islem()  (değişiklik / geri al / yinele, JSON)
  *   POST /panel/ders-programi/nabiz    → nabiz()  («şu an düzenliyor» işareti, JSON)
+ *   GET  /panel/ders-programi/excel    → excel()  (6. aşama: Excel'e aktar, .xlsx; core/DpExcel.php)
  */
+require_once APP_ROOT . '/core/DpExcel.php';
+
 class DersProgramiController extends PanelController
 {
     /**
      * Menü ekranındaki 11 düğme, 3 satır. stage: hangi aşamada çalışır hâle gelir;
      * stage ≤ STAGE olan düğme pencere açar, ötekiler «N. aşamada gelecek» der.
      */
-    public const STAGE = 5;
+    public const STAGE = 6;
 
     public const SECTIONS = [
         'tanimlar' => [
@@ -73,6 +76,8 @@ class DersProgramiController extends PanelController
         'bolt'     => '<polygon points="13 2 4 14 12 14 11 22 20 10 12 10 13 2"/>',
         'report'   => '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
         'publish'  => '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>',
+        'print'    => '<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+        'sheet'    => '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="16" y2="16"/><line x1="12" y1="12" x2="12" y2="20"/>',
     ];
 
     /** Kimler girer: yönetim personeli (özel roller base_role ile geçer). */
@@ -157,6 +162,76 @@ class DersProgramiController extends PanelController
             DersProgrami::touchPresence($db, (int) $table['id'], $uid);
         }
         $this->json(['success' => true, 'rev' => (int) $table['rev'], 'editor' => $other]);
+    }
+
+    /**
+     * GET: Excel'e aktar (6. aşama). Seçenekler DpExcel::options(); dosya .xlsx.
+     * Çalışma kopyası okunur (yayınlanmış sürüm 5. aşamadadır). Denetim DP_EXCEL
+     * (yalnız seçenekler ve sayılar).
+     */
+    public function excel(array $params = []): void
+    {
+        $db = $this->guardJson();
+        $termId = $this->termOrFail();
+        $opt = DpExcel::options($_GET);
+        if (!$opt['carsaf'] && !$opt['ogretmen'] && !$opt['sinif']) {
+            $this->jsonError('En az bir liste seçin.', 422);
+        }
+        try {
+            $data = $this->payload($db, $termId, false);
+            $out  = DpExcel::build($data, $opt);
+        } catch (\Throwable $e) {
+            $this->jsonError('Excel dosyası oluşturulamadı.' . $this->errorDetail($e, 'ders_programi_excel'), 500);
+        }
+        AuditService::log('DP_EXCEL', 'ders_programi', 'dp_tables', (int) DersProgrami::table($db, $termId)['id'], null, [
+            'sayfalar' => $out['sheets'], 'yon' => $opt['yon'], 'satir' => $opt['satir'], 'sutun' => $opt['sutun'], 'yazi' => $opt['font'],
+        ]);
+        $name = 'ders-programi-' . date('Ymd') . '.xlsx';
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment; filename="' . $name . '"');
+        header('Content-Length: ' . strlen($out['bytes']));
+        header('Cache-Control: no-store');
+        echo $out['bytes'];
+        exit;
+    }
+
+    /**
+     * GET: Bilgi Panosu verisi (6. aşama). Yayında bir sürüm varsa onun kopyası
+     * (öğretmenin gerçekte girdiği program), yoksa çalışma kopyası okunur.
+     * Yanıt: kaynak bilgisi + DpExcel::model() girdisi. Yalnız okur.
+     */
+    public function pano(array $params = []): void
+    {
+        $db = $this->guardJson();
+        $termId = $this->termOrFail();
+        try {
+            $data = $this->payload($db, $termId, false);
+            $source = ['kind' => 'calisma', 'no' => 0, 'name' => '', 'applies' => ''];
+            if (DersProgramiYayin::ready($db)) {
+                $tid = (int) DersProgrami::table($db, $termId)['id'];
+                $cur = DersProgramiYayin::current($db, $tid)['published'];
+                $row = $cur ? DersProgramiYayin::getVersion($db, $tid, (int) $cur['id']) : null;
+                if ($row && (string) ($row['snapshot'] ?? '') !== '') {
+                    $codes = [];
+                    foreach ($data['courses'] as $c) {
+                        $codes[(int) $c['id']] = (string) $c['code'];
+                    }
+                    $snap = DersProgramiYayin::decodeSnapshot((string) $row['snapshot']);
+                    $base = DpExcel::fromSnapshot($snap, $codes);
+                    $base['term'] = $data['term'] ?? null;
+                    $base['institution'] = $data['institution'] ?? '';
+                    $data = $base;
+                    $source = ['kind' => 'yayin', 'no' => (int) $cur['no'], 'name' => (string) $cur['name'], 'applies' => (string) $cur['applies']];
+                }
+            }
+        } catch (\Throwable $e) {
+            $this->jsonError('Bilgi panosu hazırlanamadı.' . $this->errorDetail($e, 'ders_programi_pano'), 500);
+        }
+        $this->json(['success' => true, 'source' => $source, 'data' => [
+            'settings' => $data['settings'] ?? [], 'days' => $data['days'] ?? [], 'periods' => $data['periods'] ?? [],
+            'courses' => $data['courses'] ?? [], 'classes' => $data['classes'] ?? [], 'teachers' => $data['teachers'] ?? [],
+            'lessons' => $data['lessons'] ?? [], 'placements' => $data['placements'] ?? [],
+        ]]);
     }
 
     // ────────────────────────────────────────────────────────────────
@@ -2174,12 +2249,14 @@ class DersProgramiController extends PanelController
 
     private function extraCss(): string
     {
-        return '<link rel="stylesheet" href="' . $this->asset('assets/panel/css/ders-programi.css') . '">';
+        return '<link rel="stylesheet" href="' . $this->asset('assets/panel/css/ders-programi.css') . '">'
+            . '<link rel="stylesheet" href="' . $this->asset('assets/panel/css/dp-cikti.css') . '">';
     }
 
     private function extraJs(): string
     {
         return '<script src="' . $this->asset('assets/panel/js/dp-otomat.js') . '"></script>'
+            . '<script src="' . $this->asset('assets/panel/js/dp-cikti.js') . '"></script>'
             . '<script src="' . $this->asset('assets/panel/js/ders-programi.js') . '"></script>';
     }
 }
