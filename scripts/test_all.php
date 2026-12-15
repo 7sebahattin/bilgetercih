@@ -4449,7 +4449,7 @@ $runSection(37, 'Ders Programı 2. Aşama: Ders Dağıtımı (v47)', function ()
     if (!class_exists('DersProgramiController', false)) require_once $ctrlFile;
 
     // Açık aşama: 2 → dağıtım düğmeleri pencere açar, sonraki aşamalar «gelecek» der
-    if (DersProgramiController::STAGE !== 2) $errors[] = 'DersProgramiController::STAGE 2 olmalı.';
+    if (DersProgramiController::STAGE < 2) $errors[] = 'DersProgramiController::STAGE en az 2 olmalı.';
     $open = [];
     foreach (DersProgramiController::SECTIONS as $g) {
         foreach ($g['items'] as $slug => $s) if ($s['stage'] <= DersProgramiController::STAGE) $open[] = $slug;
@@ -4457,7 +4457,6 @@ $runSection(37, 'Ders Programı 2. Aşama: Ders Dağıtımı (v47)', function ()
     foreach (['siniflarda-okutulan-dersler', 'ogretmenlere-ders-atanmasi'] as $sl) {
         if (!in_array($sl, $open, true)) $errors[] = "{$sl} 2. aşamada açılmalı.";
     }
-    if (in_array('ogretmen-programlari', $open, true)) $errors[] = 'Öğretmen programları henüz açılmamalı (3. aşama).';
 
     // Saf hesaplar
     $L = [
@@ -4503,6 +4502,103 @@ $runSection(37, 'Ders Programı 2. Aşama: Ders Dağıtımı (v47)', function ()
         if (strpos($css, $c) === false) $errors[] = "ders-programi.css içinde «{$c}» yok.";
     }
     return ['errors' => $errors, 'note' => 'açık aşama, sınıf/öğretmen toplamı (ortak ders bir kez), kopyalama planı, ortak ders kuralları, dp_lessons beyaz listesi, 9 işlem ucu, 5 pencere, yazdırma denetlendi'];
+});
+
+$runSection(38, 'Ders Programı 3. Aşama: Program Izgarası (v48)', function (): array {
+    $errors = [];
+    $ctrlFile = APP_ROOT . '/app/panel/controllers/DersProgramiController.php';
+    if (!class_exists('PanelController', false)) require_once APP_ROOT . '/core/PanelController.php';
+    if (!class_exists('DersProgrami', false)) require_once APP_ROOT . '/core/DersProgrami.php';
+    if (!class_exists('DersProgramiController', false)) require_once $ctrlFile;
+
+    // Açık aşama: 3 → program pencereleri ve Yeni Tablo açılır; Otomat (4) henüz değil
+    if (DersProgramiController::STAGE !== 3) $errors[] = 'DersProgramiController::STAGE 3 olmalı.';
+    $open = [];
+    $all = [];
+    foreach (DersProgramiController::SECTIONS as $g) {
+        foreach ($g['items'] as $slug => $it) {
+            $all[$slug] = $it['stage'];
+            if ($it['stage'] <= DersProgramiController::STAGE) $open[] = $slug;
+        }
+    }
+    foreach (['ogretmen-programlari', 'sinif-programlari', 'yeni-tablo'] as $sl) {
+        if (!in_array($sl, $open, true)) $errors[] = "{$sl} 3. aşamada açılmalı.";
+    }
+    foreach ($all as $slug => $st) if ($st > 3 && in_array($slug, $open, true)) $errors[] = "{$slug} henüz açılmamalı.";
+
+    // Bloklar
+    if (DersProgrami::patternBlocks('2+1', 3) !== [2, 1]) $errors[] = 'patternBlocks 2+1 → [2,1] olmalı.';
+    if (DersProgrami::patternBlocks('1+2+2', 5) !== [2, 2, 1]) $errors[] = 'patternBlocks büyükten küçüğe sıralamalı.';
+    if (DersProgrami::patternBlocks('2+2', 3) !== [1, 1, 1]) $errors[] = 'patternBlocks toplamı tutmayan biçimde 1\'er saat vermeli.';
+    if (DersProgrami::patternBlocks('x', 2) !== [1, 1] || DersProgrami::patternBlocks('', 0) !== []) $errors[] = 'patternBlocks geçersiz biçim/0 saat.';
+    if (DersProgrami::remainingBlocks('2+2+1', 5, [2]) !== [2, 1]) $errors[] = 'remainingBlocks yerleşen bloğu düşmeli.';
+    if (DersProgrami::remainingBlocks('2+2+1', 5, [2, 2, 1]) !== []) $errors[] = 'remainingBlocks tümü yerleşince boş olmalı.';
+    if (DersProgrami::remainingBlocks('2+1', 3, [3]) !== []) $errors[] = 'remainingBlocks eşleşmeyen büyük bloğu küçüklerden düşmeli.';
+    if (DersProgrami::remainingBlocks('2+2', 4, [1]) !== [2, 1]) $errors[] = 'remainingBlocks eşleşmeyen 1 saati bir parçadan kırpmalı.';
+
+    // Uygunluk
+    $ctx = [
+        'days' => 5, 'periods' => 8,
+        'teacher' => ['closed' => ['1-1' => true], 'busy' => ['1-2' => true]],
+        'classes' => [['name' => '9-A', 'range' => [2 => [0, 0], 3 => [2, 6]], 'closed' => ['1-4' => true], 'busy' => ['1-2' => true, '1-3' => true]]],
+    ];
+    $want = ['1-1' => 't_closed', '1-2' => 'both', '1-3' => 'c_busy', '1-4' => 'c_closed', '1-5' => 'ok', '2-1' => 'c_closed', '3-1' => 'c_closed', '3-2' => 'ok', '4-8' => 'ok'];
+    foreach ($want as $k => $st) {
+        [$d, $p] = array_map('intval', explode('-', $k));
+        $got = DersProgrami::cellState($ctx, $d, $p);
+        if ($got !== $st) $errors[] = "cellState {$k}: {$st} beklendi, {$got} geldi.";
+    }
+    $ctx2 = $ctx;
+    $ctx2['classes'][0]['busy'] = [];
+    if (DersProgrami::cellState($ctx2, 1, 2) !== 'one') $errors[] = 'cellState öğretmen dolu, sınıf boş → one olmalı.';
+    if (DersProgrami::cellProblem($ctx, 1, 5) !== null) $errors[] = 'cellProblem uygun kutuda null olmalı.';
+    if (DersProgrami::cellProblem($ctx, 6, 1) === null || DersProgrami::cellProblem($ctx, 1, 9) === null) $errors[] = 'cellProblem program dışını reddetmeli.';
+    if (!DersProgrami::classOpen(['range' => []], 4, 8) || DersProgrami::classOpen(['range' => [4 => [0, 0]]], 4, 1)) $errors[] = 'classOpen: satırsız gün açık, [0,0] kapalı.';
+    $f = DersProgrami::fitBlock($ctx, 1, 5, [2, 1]);
+    if ($f['size'] !== 2) $errors[] = 'fitBlock sığan en büyük bloğu seçmeli.';
+    $f = DersProgrami::fitBlock($ctx, 1, 8, [2, 1]);
+    if ($f['size'] !== 1) $errors[] = 'fitBlock gün sonunda küçük bloğa düşmeli.';
+    $f = DersProgrami::fitBlock($ctx, 1, 3, [2, 1]);
+    if ($f['size'] !== 0 || $f['error'] === null) $errors[] = 'fitBlock dolu kutuda hata vermeli.';
+    if (DersProgrami::fitBlock($ctx, 1, 5, [])['error'] === null) $errors[] = 'fitBlock kalan blok yoksa hata vermeli.';
+
+    // Öğretmene özel ayarlar
+    $ns = DersProgrami::normTeacherSettings(['bosluk' => 'e', 'farkli_gun' => 'X', 'gunluk_max' => 99], 8);
+    if ($ns !== ['bosluk' => 'E', 'farkli_gun' => '', 'gunluk_max' => 8]) $errors[] = 'normTeacherSettings beyaz liste/üst sınır uygulamalı.';
+    if (DersProgrami::encodeTeacherSettings(DersProgrami::TEACHER_SETTINGS_DEFAULT) !== null) $errors[] = 'encodeTeacherSettings varsayılanda null dönmeli.';
+    if (DersProgrami::decodeTeacherSettings('{bozuk') !== DersProgrami::TEACHER_SETTINGS_DEFAULT) $errors[] = 'decodeTeacherSettings bozuk JSON\'da varsayılan dönmeli.';
+    if (DersProgrami::decodeTeacherSettings((string) DersProgrami::encodeTeacherSettings(['bosluk' => 'H', 'gunluk_max' => 5])) !== ['bosluk' => 'H', 'farkli_gun' => '', 'gunluk_max' => 5]) $errors[] = 'Özel ayar JSON gidiş-dönüş bozuk.';
+
+    // Beyaz liste: yerleşim ve kapalı kutu yazılabilir, başka kolon yazılamaz
+    try { DersProgrami::validateOp(['t' => 'dp_placements', 'k' => ['lesson_id' => 1, 'day_no' => 1, 'period_no' => 1], 'b' => null, 'a' => ['table_id' => 1, 'block_no' => 1, 'locked' => 0]]); } catch (\InvalidArgumentException $e) { $errors[] = 'validateOp dp_placements eklemeyi kabul etmeli.'; }
+    try { DersProgrami::validateOp(['t' => 'dp_closed', 'k' => ['table_id' => 1, 'owner_type' => 'ogretmen', 'owner_id' => 2, 'day_no' => 1, 'period_no' => 1], 'b' => null, 'a' => []]); } catch (\InvalidArgumentException $e) { $errors[] = 'validateOp dp_closed eklemeyi kabul etmeli.'; }
+    try { DersProgrami::validateOp(['t' => 'dp_teachers', 'k' => ['id' => 1], 'b' => ['settings' => null], 'a' => ['settings' => '{}']]); } catch (\InvalidArgumentException $e) { $errors[] = 'validateOp dp_teachers.settings yazmayı kabul etmeli.'; }
+    try { DersProgrami::validateOp(['t' => 'dp_placements', 'k' => ['lesson_id' => 1, 'day_no' => 1, 'period_no' => 1], 'b' => ['locked' => 0], 'a' => ['created_by' => 9]]); $errors[] = 'validateOp dp_placements dışı kolonu reddetmeli.'; } catch (\InvalidArgumentException $e) {}
+
+    // Uçlar, pencereler, betik, stil
+    $ctrl = (string) file_get_contents($ctrlFile);
+    foreach (["'yerlestir'", "'kaldir'", "'tasi'", "'kilit'", "'kapat_ac'", "'toplu_sil'", "'ozel_ayar'", "'yeni_tablo'", 'DP_NEW_TABLE', 'Önce bu derse öğretmen atayın'] as $o) {
+        if (strpos($ctrl, $o) === false) $errors[] = "Kayıt ucunda «{$o}» yok.";
+    }
+    $menu = (string) file_get_contents(APP_ROOT . '/app/panel/views/ders_programi/menu.php');
+    foreach (['dpWinProgram', 'dpWinYeniTablo', 'dpWinOzel', 'dpWinSil'] as $m) {
+        if (strpos($menu, $m) === false) $errors[] = "Menü görünümünde «{$m}» yok.";
+    }
+    $js = (string) file_get_contents(APP_ROOT . '/assets/panel/js/ders-programi.js');
+    foreach (["'yerlestir'", "'kaldir'", "'tasi'", "'kilit'", "'kapat_ac'", "'toplu_sil'", "'ozel_ayar'", "'yeni_tablo'", 'renderProgram', 'renderYeniTablo', 'renderOzel', 'renderSil', 'PROG_KEYS', "'F8'", 'dragstart', 'data-dp-later="4"', 'data-dp-later="6"', "closedCount('ogretmen', tid)"] as $m) {
+        if (strpos($js, $m) === false) $errors[] = "ders-programi.js içinde «{$m}» yok.";
+    }
+    $css = (string) file_get_contents(APP_ROOT . '/assets/panel/css/ders-programi.css');
+    foreach (['.dp-pgrid', '.dp-cell[data-state="ok"]', '.dp-cell[data-state="one"]', '.dp-cell[data-state="both"]', '.dp-cell[data-state="t_closed"]', '.dp-cell[data-state="c_busy"]', '.dp-cell[data-state="c_closed"]', '#dpWinOzel'] as $c) {
+        if (strpos($css, $c) === false) $errors[] = "ders-programi.css içinde «{$c}» yok.";
+    }
+    foreach (['panel.css', 'theme.css'] as $f) {
+        $t = (string) file_get_contents(APP_ROOT . '/assets/panel/css/' . $f);
+        foreach (['--dp-ok-bg', '--dp-tclosed-bg', '--dp-cbusy-bg', '--dp-cclosed-bg', '--dp-stripe', '--dp-pal-8'] as $tok) {
+            if (strpos($t, $tok . ':') === false) $errors[] = "{$f} içinde {$tok} token'ı yok.";
+        }
+    }
+    return ['errors' => $errors, 'note' => 'açık aşama, blok/kalan blok, 6 renk durumu, uygun blok seçimi, özel ayarlar, yerleşim beyaz listesi, 8 işlem ucu, 4 pencere, renk token\'ları denetlendi'];
 });
 
 // =========================================================================

@@ -106,6 +106,14 @@
   --puff-base:   rgba(15,23,42,.10);
   --puff-drop:   rgba(15,23,42,.10);
   --puff-drop-far: rgba(15,23,42,.12);
+  /* Ders programı ızgarası: uygunluk renkleri, çizgi deseni, ders paleti */
+  --dp-ok-bg:      #bbf7d0;  --dp-ok-bd:      #4ade80;
+  --dp-tclosed-bg: #fca5a5;  --dp-tclosed-bd: #ef4444;
+  --dp-cbusy-bg:   #94a3b8;  --dp-cclosed-bg: #e5e7eb;
+  --dp-stripe:     rgba(15,23,42,.22);
+  --dp-cell-ink:   #0f172a;
+  --dp-pal-1: #fca5a5;  --dp-pal-2: #fdba74;  --dp-pal-3: #fcd34d;  --dp-pal-4: #bef264;
+  --dp-pal-5: #6ee7b7;  --dp-pal-6: #67e8f9;  --dp-pal-7: #a5b4fc;  --dp-pal-8: #f0abfc;
   /* Eski sayfaların kullandığı yedek adlar (artık her iki temada tanımlı) */
   --bg-secondary:  var(--surface-2);
   --border-color:  var(--border);

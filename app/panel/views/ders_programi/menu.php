@@ -1,6 +1,6 @@
 <?php
 /**
- * Ders Programı — Menü ekranı (1. aşama tanımlar, 2. aşama ders dağıtımı)
+ * Ders Programı — Menü ekranı (1. aşama tanımlar, 2. aşama ders dağıtımı, 3. aşama program ızgarası)
  * Üstte araçlar (Geri al, Yinele, İşlem geçmişi, Ayarlar), altında 3 satırda 11 düğme.
  * Pencerelerin içi assets/panel/js/ders-programi.js ile çizilir; veri #dpBoot içinde.
  * Değişkenler: $sections, $institution, $boot
@@ -99,10 +99,14 @@ $window('dpWinGunluk', 'Günlük Ders Sayıları', 'lg', 'clock');
 $window('dpWinSaatler', 'Günler ve Saatler', 'md', 'bell');
 $window('dpWinOkutulan', 'Sınıflarda Okutulan Dersler', 'xl', 'board');
 $window('dpWinAtama', 'Öğretmenlere Ders Atanması', 'xl', 'assign');
+$window('dpWinProgram', 'Ders Programları', 'xl', 'tgrid');
+$window('dpWinYeniTablo', 'Yeni Tablo Oluşturulması', 'sm', 'newtable');
 // Alt pencereler (üsttekilerin önünde açılır; DOM sırası katmanı belirler)
 $window('dpWinKopyala', 'Ders Kopyala', 'md', 'board');
 $window('dpWinOrtak', 'Ortak Ders Tanımlama', 'xl', 'group');
 $window('dpWinBos', 'Boş Dersler', 'md', 'assign');
+$window('dpWinOzel', 'Öğretmene Özel Ayarlar', 'sm', 'teacher');
+$window('dpWinSil', 'Programı Sil', 'sm', 'tgrid');
 $window('dpWinGecmis', 'İşlem Geçmişi', 'md', 'history');
 ?>
 <script type="application/json" id="dpBoot"><?= json_encode($boot, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
