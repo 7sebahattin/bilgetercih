@@ -67,11 +67,17 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Öğrenciler',    'url' => '/panel/ogrenciler',          'icon' => 'users'],
                     ['label' => 'Öğretmenler',   'url' => '/panel/ogretmenler',         'icon' => 'user'],
                     ['label' => 'Şubeler',       'url' => '/panel/siniflar',            'icon' => 'class'],
-                    ['label' => 'Ders Programı', 'url' => '/panel/program',             'icon' => 'calendar'],
                     ['label' => 'Birebir / Etüt','url' => '/panel/etut',                'icon' => 'calendar'],
                     ['label' => 'Devamsızlık',   'url' => '/panel/devamsizlik',         'icon' => 'attendance'],
                     ['label' => 'Ödevler',       'url' => '/panel/odevler',             'icon' => 'assignment'],
                     ['label' => 'Rehberlik',     'url' => '/panel/rehberlik',           'icon' => 'guidance'],
+                ],
+            ],
+            [
+                'section' => 'Ders Programı',
+                'items'   => [
+                    ['label' => 'Ders Programı Menüsü', 'url' => '/panel/ders-programi', 'icon' => 'calendar'],
+                    ['label' => 'Haftalık Program',     'url' => '/panel/program',       'icon' => 'class'],
                 ],
             ],
             [
@@ -149,7 +155,13 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Öğrenciler',   'url' => '/panel/ogrenciler',      'icon' => 'users',    'perm' => 'students_read'],
                     ['label' => 'Öğretmenler',  'url' => '/panel/ogretmenler',     'icon' => 'user'],
                     ['label' => 'Şubeler',      'url' => '/panel/siniflar',        'icon' => 'class',    'perm' => 'classes_read'],
-                    ['label' => 'Ders Programı','url' => '/panel/program',         'icon' => 'calendar', 'perm' => 'schedule_read'],
+                ],
+            ],
+            [
+                'section' => 'Ders Programı',
+                'items'   => [
+                    ['label' => 'Ders Programı Menüsü', 'url' => '/panel/ders-programi', 'icon' => 'calendar', 'perm' => 'schedule_read'],
+                    ['label' => 'Haftalık Program',     'url' => '/panel/program',       'icon' => 'class',    'perm' => 'schedule_read'],
                 ],
             ],
             [
@@ -394,7 +406,13 @@ function get_navigation(string $role, ?string $portalType = null): array
                         ['label' => 'Öğrenciler',        'url' => '/panel/ogrenciler',         'icon' => 'users',    'perm' => 'students_read'],
                         ['label' => 'Öğretmenler',       'url' => '/panel/ogretmenler',        'icon' => 'user',     'perm' => 'settings_update'],
                         ['label' => 'Şubeler',           'url' => '/panel/siniflar',           'icon' => 'class',    'perm' => 'classes_read'],
-                        ['label' => 'Ders Programı',     'url' => '/panel/program',            'icon' => 'calendar', 'perm' => 'schedule_read'],
+                    ],
+                ],
+                [
+                    'section' => 'Ders Programı',
+                    'items'   => [
+                        ['label' => 'Ders Programı Menüsü', 'url' => '/panel/ders-programi', 'icon' => 'calendar', 'perm' => 'schedule_read'],
+                        ['label' => 'Haftalık Program',     'url' => '/panel/program',       'icon' => 'class',    'perm' => 'schedule_read'],
                     ],
                 ],
                 [
