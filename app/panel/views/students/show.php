@@ -13,10 +13,12 @@ $statusMap = ['active' => ['Aktif','green'], 'passive' => ['Pasif','gray'], 'ina
 // v49: «Düzenle» bu sayfada pencere açar (bağlantı yedek: /duzenle sayfası)
 $editOpenAttr = !empty($editForm) ? ' data-modal-open="studentEditModal"' : '';
 $initials  = strtoupper(mb_substr($student['first_name'], 0, 1) . mb_substr($student['last_name'], 0, 1));
+$isFemale  = ($student['gender'] ?? '') === 'female';
+$hasLogo   = file_exists(APP_ROOT . '/assets/Logo.png');
 ?>
 
 <!-- Profil Başlık Kartı -->
-<div class="card mb-0 sp-hero">
+<div class="card mb-0 sp-hero<?= $isFemale ? ' sp-hero-female' : '' ?>">
     <div class="card-body">
 
         <!-- Avatar -->
@@ -25,6 +27,10 @@ $initials  = strtoupper(mb_substr($student['first_name'], 0, 1) . mb_substr($stu
                 <img id="profileAvatar" class="sp-avatar"
                      src="<?= $base ?>/<?= htmlspecialchars($student['photo_path']) ?>"
                      alt="" onclick="togglePhotoMenu(event)">
+            <?php elseif ($hasLogo): ?>
+                <img id="profileAvatar" class="sp-avatar sp-avatar-logo"
+                     src="<?= $base ?>/assets/Logo.png"
+                     alt="Bilge Tercih">
             <?php else: ?>
                 <div id="profileAvatar" class="sp-avatar"><?= $initials ?></div>
             <?php endif; ?>
@@ -69,7 +75,7 @@ $initials  = strtoupper(mb_substr($student['first_name'], 0, 1) . mb_substr($stu
         </div>
         <?php endif; ?>
 
-        <div style="flex:1;min-width:0">
+        <div class="sp-hero-info">
             <div class="sp-hero-name">
                 <?= htmlspecialchars($student['first_name'] . ' ' . $student['last_name']) ?>
             </div>
@@ -395,7 +401,13 @@ if (photoInput) {
         ?>
         <div class="sp-row">
             <span class="sp-row-label"><?= $label ?></span>
-            <span class="sp-row-value"><?= htmlspecialchars($val) ?></span>
+            <span class="sp-row-value">
+                <?php if ($label === 'Telefon'): ?>
+                    <a href="tel:<?= htmlspecialchars(Phone::telHref($val)) ?>" class="fw-600"><?= htmlspecialchars(Phone::display($val)) ?></a>
+                <?php else: ?>
+                    <?= htmlspecialchars($val) ?>
+                <?php endif; ?>
+            </span>
         </div>
         <?php endforeach; ?>
 

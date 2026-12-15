@@ -530,6 +530,8 @@
                             <?php if ($s['photo_path']): ?>
                                 <img src="<?= $base ?>/<?= htmlspecialchars($s['photo_path']) ?>"
                                      style="width:34px;height:34px;border-radius:50%;object-fit:cover;flex-shrink:0" alt="">
+                            <?php elseif (file_exists(APP_ROOT . '/assets/Logo.png')): ?>
+                                <img src="<?= $base ?>/assets/Logo.png" class="sp-list-avatar-logo" alt="Bilge Tercih">
                             <?php else: ?>
                                 <div class="avatar avatar-sm avatar-blue"><?= $initials ?></div>
                             <?php endif; ?>
@@ -544,7 +546,11 @@
                         <?php if ($s['tc_no']): ?>
                             <div><?= htmlspecialchars($s['tc_no']) ?></div>
                         <?php endif; ?>
-                        <div class="text-muted"><?= htmlspecialchars(($s['phone'] ?? '') !== '' ? Phone::display($s['phone']) : '—') ?></div>
+                        <?php if (($s['phone'] ?? '') !== ''): ?>
+                            <div><a href="tel:<?= htmlspecialchars(Phone::telHref($s['phone'])) ?>" class="text-muted fw-500"><?= htmlspecialchars(Phone::display($s['phone'])) ?></a></div>
+                        <?php else: ?>
+                            <div class="text-muted">—</div>
+                        <?php endif; ?>
                         </div>
                     </td>
                     <td class="text-sm text-muted nowrap" data-label="Doğum Tarihi"><?= htmlspecialchars($birthFormatted) ?></td>
@@ -564,7 +570,7 @@
                                     <?php endif; ?>
                                 </div>
                                 <?php if (!empty($primaryGuard['phone'])): ?>
-                                    <div class="text-muted text-xs"><?= htmlspecialchars(Phone::display($primaryGuard['phone'])) ?></div>
+                                    <div class="text-xs"><a href="tel:<?= htmlspecialchars(Phone::telHref($primaryGuard['phone'])) ?>" class="text-muted"><?= htmlspecialchars(Phone::display($primaryGuard['phone'])) ?></a></div>
                                 <?php endif; ?>
                             </div>
                         <?php elseif (!empty($s['anne_tlf']) || !empty($s['baba_tlf'])): ?>

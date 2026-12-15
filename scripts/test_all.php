@@ -5252,6 +5252,31 @@ $runSection(46, 'Ders Programı — Otomat, Parity, Kapasite, Yayın & Excel Dü
 });
 
 // =========================================================================
+// 47. ÖĞRENCİ KARTI MOBİL BAŞLIK, CİNSİYET RENGİ, LOGO AVATAR & TELEFON LİNKİ (v58)
+// =========================================================================
+$runSection(47, 'Öğrenci Kartı Mobil Başlık, Cinsiyet Rengi, Logo Avatar & Telefon (v58)', function (): array {
+    $errors = [];
+    $show = (string) file_get_contents(APP_ROOT . '/app/panel/views/students/show.php');
+    $idx  = (string) file_get_contents(APP_ROOT . '/app/panel/views/students/index.php');
+    $css  = (string) file_get_contents(APP_ROOT . '/assets/panel/css/panel.css');
+
+    foreach (['sp-hero-female', 'sp-hero-info', 'sp-avatar-logo', 'assets/Logo.png', 'Phone::telHref($val)'] as $n) {
+        if (!str_contains($show, $n)) $errors[] = "students/show.php «{$n}» içermeli.";
+    }
+    foreach (['sp-list-avatar-logo', 'assets/Logo.png', "Phone::telHref(\$s['phone'])"] as $n) {
+        if (!str_contains($idx, $n)) $errors[] = "students/index.php «{$n}» içermeli.";
+    }
+    foreach (['.sp-hero.sp-hero-female', '.sp-hero-info', 'img.sp-avatar.sp-avatar-logo', '.sp-list-avatar-logo'] as $n) {
+        if (!str_contains($css, $n)) $errors[] = "panel.css «{$n}» içermeli.";
+    }
+    if (!is_file(APP_ROOT . '/assets/Logo.png')) {
+        $errors[] = 'assets/Logo.png dosyası mevcut olmalı.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Mobil başlık düzeni, kız bordo geçişi, varsayılan logo avatarı ve tıklanabilir telefon bağlantıları denetlendi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";
