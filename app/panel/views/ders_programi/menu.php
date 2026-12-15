@@ -67,7 +67,7 @@ $window = static function (string $id, string $title, string $size, string $icon
     <div class="dp-presence" id="dpPresence" hidden role="status"></div>
     <div class="dp-mobile-note" role="note">
         <?= DersProgramiController::icon('board', 20) ?>
-        <span>Düzenleme pencereleri bilgisayarda açılır. Telefonda programı görme ekranları sonraki aşamalarda gelecek.</span>
+        <span>Düzenleme pencereleri bilgisayarda açılır. Bilgi Panosu ve İşlem Geçmişi telefonda da açılır.</span>
     </div>
 
     <?php foreach ($sections as $group): ?>
@@ -109,6 +109,7 @@ $window('dpWinOkutulan', 'Sınıflarda Okutulan Dersler', 'xl', 'board');
 $window('dpWinAtama', 'Öğretmenlere Ders Atanması', 'xl', 'assign');
 $window('dpWinProgram', 'Ders Programları', 'xl', 'tgrid');
 $window('dpWinYeniTablo', 'Yeni Tablo Oluşturulması', 'sm', 'newtable');
+$window('dpWinPano', 'Bilgi Panosu', 'xl', 'pin');
 // Alt pencereler (üsttekilerin önünde açılır; DOM sırası katmanı belirler)
 $window('dpWinKopyala', 'Ders Kopyala', 'md', 'board');
 $window('dpWinOrtak', 'Ortak Ders Tanımlama', 'xl', 'group');
@@ -121,5 +122,7 @@ $window('dpWinOtomatAyar', 'Otomat Ayarları', 'md', 'settings');
 $window('dpWinGecmis', 'İşlem Geçmişi', 'md', 'history');
 $window('dpWinYayinla', 'Kaydet ve Yayınla', 'md', 'publish');
 $window('dpWinYedekleme', 'Yedekleme', 'lg', 'backup');
+$window('dpWinBaski', 'Baskı Önizleme', 'xl', 'print');
+$window('dpWinExcel', "Excel'e Aktar", 'sm', 'sheet');
 ?>
 <script type="application/json" id="dpBoot"><?= json_encode($boot, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>

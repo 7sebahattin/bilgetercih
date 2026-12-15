@@ -4585,7 +4585,7 @@ $runSection(38, 'Ders Programı 3. Aşama: Program Izgarası (v48)', function ()
         if (strpos($menu, $m) === false) $errors[] = "Menü görünümünde «{$m}» yok.";
     }
     $js = (string) file_get_contents(APP_ROOT . '/assets/panel/js/ders-programi.js');
-    foreach (["'yerlestir'", "'kaldir'", "'tasi'", "'kilit'", "'kapat_ac'", "'toplu_sil'", "'ozel_ayar'", "'yeni_tablo'", 'renderProgram', 'renderYeniTablo', 'renderOzel', 'renderSil', 'PROG_KEYS', "'F8'", 'dragstart', 'data-dp-later="6"', "closedCount('ogretmen', tid)"] as $m) {
+    foreach (["'yerlestir'", "'kaldir'", "'tasi'", "'kilit'", "'kapat_ac'", "'toplu_sil'", "'ozel_ayar'", "'yeni_tablo'", 'renderProgram', 'renderYeniTablo', 'renderOzel', 'renderSil', 'PROG_KEYS', "'F8'", 'dragstart', "closedCount('ogretmen', tid)"] as $m) {
         if (strpos($js, $m) === false) $errors[] = "ders-programi.js içinde «{$m}» yok.";
     }
     $css = (string) file_get_contents(APP_ROOT . '/assets/panel/css/ders-programi.css');
@@ -4912,6 +4912,118 @@ $runSection(42, 'Ders Programı — 5. Aşama: Yayınlama, Yedekleme & Ders Önc
     if (strpos($Y::cronCommand(), 'scripts/dp_reminders_cron.php') === false || !str_starts_with($Y::cronCommand(), '* * * * * ')) $errors[] = 'cronCommand her dakika dp_reminders_cron.php çalıştırmalı.';
 
     return ['errors' => $errors, 'note' => 'hatırlatma ayarı, Türkçe saat eki, yaklaşan ders + blok devamı, satır farkı, kopya denetimi, uçlar, pencereler, cron, eski giriş kapanışı denetlendi'];
+});
+
+$runSection(43, 'Ders Programı — 6. Aşama: Baskı Önizleme, Excel & Bilgi Panosu (v54)', function (): array {
+    $errors = [];
+    if (!class_exists('DersProgrami', false)) require_once APP_ROOT . '/core/DersProgrami.php';
+    if (!class_exists('DersProgramiYayin', false)) require_once APP_ROOT . '/core/DersProgramiYayin.php';
+    if (!class_exists('DpExcel', false)) require_once APP_ROOT . '/core/DpExcel.php';
+    $fx = APP_ROOT . '/scripts/fixtures/dp_cikti_ornek.json';
+    $data = json_decode((string) @file_get_contents($fx), true);
+    if (!is_array($data)) return ['errors' => ['scripts/fixtures/dp_cikti_ornek.json okunamadı.']];
+
+    // Seçenekler: sınırlar ve varsayılanlar
+    $o = DpExcel::options([]);
+    if ($o['satir'] !== DpExcel::ROW_DEFAULT || $o['sutun'] !== DpExcel::COL_DEFAULT || $o['font'] !== DpExcel::FONT_DEFAULT || $o['yon'] !== 'yatay') $errors[] = 'DpExcel::options varsayılanları yanlış.';
+    $o = DpExcel::options(['satir' => '999', 'sutun' => '0', 'font' => 'x', 'yon' => 'dikey', 'carsaf' => '0', 'ogretmen' => '1', 'sinif' => '0']);
+    if ($o['satir'] !== DpExcel::ROW_MAX || $o['sutun'] !== DpExcel::COL_MIN || $o['font'] !== DpExcel::FONT_DEFAULT || $o['yon'] !== 'dikey' || $o['carsaf'] || !$o['ogretmen'] || $o['sinif']) $errors[] = 'DpExcel::options sınırlamayı yapmalı.';
+
+    // Model: yerleşen saat ≤ toplam, hücre metni ders kısa adı / sınıf
+    $m = DpExcel::model($data);
+    if ($m['D'] !== 6 || $m['P'] !== 11 || count($m['teachers']) === 0 || count($m['classes']) === 0) $errors[] = 'DpExcel::model örnek veriyi okumalı.';
+    foreach ($m['teachers'] as $t) {
+        if ($t['placed'] > $t['total']) { $errors[] = "model: {$t['name']} yerleşen saat toplamı aşıyor."; break; }
+    }
+
+    // Excel dosyası: 4 sayfa, geçerli zip, öğretmen adı ve sayfa başlıkları içeride
+    $note = '';
+    if (class_exists('ZipArchive')) {
+        $out = DpExcel::build($data, DpExcel::options(['carsaf' => '1', 'ogretmen' => '1', 'sinif' => '1']), '15.12.2026');
+        if (count($out['sheets']) !== 4) $errors[] = 'DpExcel::build tüm seçimle 4 sayfa üretmeli (' . count($out['sheets']) . ').';
+        $tmp = tempnam(sys_get_temp_dir(), 'dpx');
+        file_put_contents($tmp, $out['bytes']);
+        $z = new ZipArchive();
+        if ($z->open($tmp) !== true) {
+            $errors[] = 'DpExcel::build geçerli .xlsx (zip) üretmeli.';
+        } else {
+            $wb = (string) $z->getFromName('xl/workbook.xml');
+            foreach (DpExcel::SHEETS as $name) {
+                if (strpos($wb, htmlspecialchars($name, ENT_XML1)) === false) { $errors[] = "Excel: «{$name}» sayfası yok."; }
+            }
+            $all = '';
+            for ($i = 1; $i <= 4; $i++) $all .= (string) $z->getFromName("xl/worksheets/sheet{$i}.xml");
+            $first = $m['teachers'][0]['name'] ?? '';
+            if ($first !== '' && strpos($all, htmlspecialchars($first, ENT_XML1)) === false) $errors[] = 'Excel: öğretmen adı sayfada yok.';
+            if (strpos($all, '<mergeCell ') === false) $errors[] = 'Excel: başlıklar birleştirilmiş olmalı.';
+            $z->close();
+        }
+        @unlink($tmp);
+        $one = DpExcel::build($data, DpExcel::options(['carsaf' => '0', 'ogretmen' => '1', 'sinif' => '0']));
+        if (count($one['sheets']) !== 1) $errors[] = 'DpExcel::build yalnız seçilen sayfayı üretmeli.';
+        try {
+            DpExcel::build($data, DpExcel::options(['carsaf' => '0', 'ogretmen' => '0', 'sinif' => '0']));
+            $errors[] = 'DpExcel::build hiçbir liste seçilmeden hata vermeli.';
+        } catch (\InvalidArgumentException $e) { /* beklenen */ }
+    } else {
+        $note = '; ZipArchive yok, dosya testi atlandı';
+    }
+
+    // Yayındaki kopyadan pano verisi: aynı program aynı modeli vermeli
+    $codes = [];
+    foreach ($data['courses'] as $c) $codes[(int) $c['id']] = (string) $c['code'];
+    $snap = DersProgramiYayin::normalizeSnapshot([
+        'format' => DersProgramiYayin::FORMAT, 'v' => DersProgramiYayin::FORMAT_V, 'settings' => $data['settings'],
+        'days' => $data['days'], 'periods' => $data['periods'],
+        'courses' => array_map(static fn ($c) => ['id' => $c['id'], 'name' => $c['name'], 'removed' => !empty($c['removed'])], $data['courses']),
+        'classes' => array_map(static fn ($c) => ['id' => $c['id'], 'name' => $c['name'], 'removed' => !empty($c['removed'])], $data['classes']),
+        'teachers' => array_map(static fn ($t) => ['id' => $t['id'], 'name' => trim($t['first'] . ' ' . $t['last']), 'short' => $t['short'], 'removed' => !empty($t['removed'])], $data['teachers']),
+        'lessons' => $data['lessons'],
+        'placements' => array_map(static fn ($p) => [$p['lesson'], $p['day'], $p['period'], $p['block'] ?? 1, !empty($p['locked']) ? 1 : 0], $data['placements']),
+    ]);
+    $ms = DpExcel::model(DpExcel::fromSnapshot($snap, $codes));
+    $sum = static fn (array $x) => array_map(static fn ($o) => [$o['id'], $o['name'], $o['total'], $o['placed']], $x);
+    if ($sum($ms['teachers']) !== $sum($m['teachers']) || $sum($ms['classes']) !== $sum($m['classes'])) $errors[] = 'DpExcel::fromSnapshot yayın kopyasından aynı öğretmen/sınıf özetini üretmeli.';
+    if (json_encode($ms['teachers'][0]['cells'] ?? null) !== json_encode($m['teachers'][0]['cells'] ?? null)) $errors[] = 'DpExcel::fromSnapshot hücreleri (ders kısa adı) korumalı.';
+
+    // Tarayıcı modeli (dp-cikti.js) ile sunucu modeli birebir aynı; pano/konum testleri
+    $node = trim((string) @shell_exec('command -v node 2>/dev/null'));
+    if ($node !== '') {
+        $js = (string) @shell_exec(escapeshellarg($node) . ' ' . escapeshellarg(APP_ROOT . '/scripts/dp_cikti_test.js') . ' --model ' . escapeshellarg($fx) . ' 2>&1');
+        if ($js !== json_encode($m, JSON_UNESCAPED_UNICODE)) $errors[] = 'dp-cikti.js model() DpExcel::model ile aynı çıktıyı vermeli.';
+        $out = [];
+        $code = 0;
+        exec(escapeshellarg($node) . ' ' . escapeshellarg(APP_ROOT . '/scripts/dp_cikti_test.js') . ' 2>&1', $out, $code);
+        if ($code !== 0) $errors[] = 'dp_cikti_test.js başarısız: ' . implode(' / ', array_slice($out, -5));
+        $note .= '; tarayıcı modeli ve pano testi geçti';
+    } else {
+        $note .= '; node yok, tarayıcı testleri atlandı';
+    }
+
+    // Kod bağlantıları
+    $ctrl = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/DersProgramiController.php');
+    $routes = (string) file_get_contents(APP_ROOT . '/config/routes.php');
+    $menu = (string) file_get_contents(APP_ROOT . '/app/panel/views/ders_programi/menu.php');
+    $js = (string) file_get_contents(APP_ROOT . '/assets/panel/js/ders-programi.js');
+    $ck = (string) file_get_contents(APP_ROOT . '/assets/panel/js/dp-cikti.js');
+    if (!preg_match('/public const STAGE = (\d+);/', $ctrl, $mm) || (int) $mm[1] < 6) $errors[] = 'DersProgramiController::STAGE en az 6 olmalı.';
+    foreach (["require_once APP_ROOT . '/core/DpExcel.php';", 'function excel(', 'function pano(', "'DP_EXCEL'", 'dp-cikti.js', 'dp-cikti.css'] as $n) {
+        if (strpos($ctrl, $n) === false) $errors[] = "DersProgramiController içinde «{$n}» yok.";
+    }
+    foreach (["'/panel/ders-programi/excel'", "'/panel/ders-programi/pano'"] as $n) {
+        if (strpos($routes, $n) === false) $errors[] = "routes.php içinde {$n} yok.";
+    }
+    foreach (["\$window('dpWinBaski'", "\$window('dpWinExcel'", "\$window('dpWinPano'"] as $n) {
+        if (strpos($menu, $n) === false) $errors[] = "menu.php içinde «{$n}» yok.";
+    }
+    foreach (["baski: 'dpWinBaski'", "excel: 'dpWinExcel'", "'bilgi-panosu': 'dpWinPano'", 'window.dpCikti(', 'CK.openBaski(', 'CK.keys(name, e)', "'bilgi-panosu']"] as $n) {
+        if (strpos($js, $n) === false) $errors[] = "ders-programi.js içinde «{$n}» yok.";
+    }
+    if (strpos($js, 'data-dp-later="6"') !== false || strpos($js, '6. aşamada gelecek') !== false) $errors[] = 'Yazdır / F2 artık «6. aşamada» uyarısı vermemeli.';
+    if (strpos($ck, 'tema-sabit-basla') === false || strpos($ck, 'tema-sabit-bitir') === false) $errors[] = 'dp-cikti.js kâğıt renkleri tema-sabit işaretli olmalı.';
+    if (!is_file(APP_ROOT . '/assets/panel/css/dp-cikti.css')) $errors[] = 'assets/panel/css/dp-cikti.css yok.';
+
+    return ['errors' => $errors, 'note' => 'Excel seçenekleri, 4 sayfalık .xlsx, yayın kopyasından pano verisi, uçlar ve pencereler denetlendi' . $note];
 });
 
 // =========================================================================

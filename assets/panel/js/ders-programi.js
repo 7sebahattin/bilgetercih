@@ -42,6 +42,9 @@
     'otomat-ayar': 'dpWinOtomatAyar',
     yayinla: 'dpWinYayinla',
     yedekleme: 'dpWinYedekleme',
+    baski: 'dpWinBaski',
+    excel: 'dpWinExcel',
+    'bilgi-panosu': 'dpWinPano',
   };
 
   /** Pencere başına ekran durumu (seçili satır, form kirli mi…). */
@@ -67,6 +70,9 @@
     'otomat-ayar': { more: false, dirty: false },
     yayinla: { name: '', date: '', notify: true, confirm: false, dirty: false },
     yedekleme: { sel: null, name: '', dirty: false },
+    baski: { kind: 'ogretmen', sel: null, dirty: false },
+    excel: { dirty: false },
+    'bilgi-panosu': { mode: 'now', day: 1, period: 1, timer: null, data: null, source: null, err: '', at: 0, loading: false, dirty: false },
   };
   const stack = []; // açık pencereler (en üstteki sonda)
   let busy = false;
@@ -248,10 +254,12 @@
   }
 
   // ── Pencere aç / kapat ────────────────────────────────────────
+  /** Telefonda da açılan (yalnız okuyan) pencereler. */
+  const MOBILE_WINS = ['gecmis', 'bilgi-panosu'];
   function openWin(name) {
     if (PROG_OPEN[name]) { ui.program.tab = PROG_OPEN[name]; ui.program.lesson = null; ui.program.block = null; name = 'program'; }
     if (!WIN[name]) return;
-    if (mobile() && name !== 'gecmis') {
+    if (mobile() && !MOBILE_WINS.includes(name)) {
       toast('Bu pencere bilgisayarda açılır.', 'info');
       return;
     }
@@ -275,6 +283,7 @@
     const i = stack.indexOf(name);
     if (i >= 0) stack.splice(i, 1);
     window.btModal.close(WIN[name]);
+    if (name === 'bilgi-panosu') clearTimeout(ui[name].timer);
     if (name === 'saatler' && stack.includes('gunluk-ders-sayilari')) render('gunluk-ders-sayilari', true);
   }
 
@@ -311,6 +320,7 @@
       'otomat-ayar': renderOtomatAyar,
       yayinla: renderYayinla,
       yedekleme: renderYedekleme,
+      ...CK.render,
     })[name](b);
     refreshTools();
     if (activeName) b.querySelector(`[name="${CSS.escape(activeName)}"]`)?.focus();
@@ -321,6 +331,18 @@
   const field = (label, control, hint, wide) => `<label class="dp-field${wide ? ' dp-field-wide' : ''}"><span class="dp-field-label">${label}</span>${control}${hint ? `<span class="dp-field-hint">${hint}</span>` : ''}</label>`;
   const options = (from, to, sel, first) => (first ? `<option value="0"${sel === 0 ? ' selected' : ''}>${esc(first)}</option>` : '')
     + Array.from({ length: to - from + 1 }, (_, i) => from + i).map((n) => `<option value="${n}"${n === sel ? ' selected' : ''}>${n}</option>`).join('');
+
+  // Baskı önizleme, Excel'e aktar ve Bilgi Panosu (6. aşama, dp-cikti.js)
+  const CK = typeof window.dpCikti === 'function'
+    ? window.dpCikti({
+      esc, toast, icon, I, kbd, footer, field, BASE, ui,
+      S: () => S,
+      render: (name, keep) => render(name, keep),
+      openWin: (name) => openWin(name),
+      body: (name) => body(name),
+      isOpen: (name) => stack.includes(name),
+    })
+    : { render: {}, openBaski: () => toast('Sayfayı yenileyin; yazdırma dosyası yüklenmedi.', 'error'), keys: () => false };
 
   /** Liste satırlarında seçim + klavye (yukarı/aşağı, Enter). */
   function bindList(b, name, onPick) {
@@ -1772,7 +1794,7 @@
       </div>
       ${footer(
         `${isT && CAN ? `<button type="button" class="btn btn-secondary" data-a="auto-t"${u.teacher ? '' : ' disabled'} title="Seçili öğretmenin yerleşmemiş derslerini yerleştirir">${icon(I.user)} Öğretmen</button>` : ''}${CAN ? `<button type="button" class="btn btn-primary" data-a="auto" title="Tüm yerleşmemiş dersleri yerleştirir; kilitsiz dersler yer açmak için kayabilir">${icon(I.bolt)} Otomat</button>` : ''}<button type="button" class="btn btn-secondary" data-a="rapor" title="Yerleşmeyen dersler ve nedenleri">${icon(I.list)} Rapor</button><button type="button" class="btn btn-secondary" data-a="auto-set" title="Otomatın genel ayarları">${icon(I.gear)} Otomat Ayarları</button>${isT && CAN ? `<button type="button" class="btn btn-secondary" data-a="ozel"${u.teacher ? '' : ' disabled'}>${icon(I.gear)} Özel Ayarlar</button>` : ''}`,
-        `${CAN ? `<button type="button" class="btn btn-secondary" data-a="f8"${ownerId ? '' : ' disabled'}>${icon(I.ban)} Kapat / Aç ${kbd('F8')}</button><button type="button" class="btn btn-danger-soft" data-a="sil"${ownerId ? '' : ' disabled'}>${icon(I.out)} Sil</button>` : ''}<button type="button" class="btn btn-secondary" data-dp-later="6" title="Baskı önizleme ve Excel 6. aşamada">${icon(I.print)} Yazdır ${kbd('F2')}</button><button type="button" class="btn btn-secondary" data-dp-close>Kapat</button>`
+        `${CAN ? `<button type="button" class="btn btn-secondary" data-a="f8"${ownerId ? '' : ' disabled'}>${icon(I.ban)} Kapat / Aç ${kbd('F8')}</button><button type="button" class="btn btn-danger-soft" data-a="sil"${ownerId ? '' : ' disabled'}>${icon(I.out)} Sil</button>` : ''}<button type="button" class="btn btn-secondary" data-a="excel" title="Programı Excel dosyası olarak indirir">${icon(I.list)} Excel'e aktar</button><button type="button" class="btn btn-secondary" data-a="print" title="Baskı önizleme: seçili öğretmen / sınıf; önizlemede başkaları da seçilebilir">${icon(I.print)} Yazdır ${kbd('F2')}</button><button type="button" class="btn btn-secondary" data-dp-close>Kapat</button>`
       )}`;
 
     const N = 'program';
@@ -1789,6 +1811,8 @@
     b.querySelector('[data-a="auto"]')?.addEventListener('click', () => startAuto('otomat'));
     b.querySelector('[data-a="rapor"]')?.addEventListener('click', () => openWin('rapor'));
     b.querySelector('[data-a="auto-set"]')?.addEventListener('click', () => openWin('otomat-ayar'));
+    b.querySelector('[data-a="excel"]')?.addEventListener('click', () => openWin('excel'));
+    b.querySelector('[data-a="print"]')?.addEventListener('click', () => CK.openBaski(isT ? 'ogretmen' : 'sinif', ownerId));
     // Liste satırını ızgaraya sürükleyerek yerleştirme
     b.querySelectorAll('[data-col="pl"] .dp-row[draggable="true"]').forEach((tr) => {
       tr.addEventListener('dragstart', (e) => { startDrag(e, +tr.dataset.id, null); });
@@ -2010,7 +2034,7 @@
       render('program');
       return true;
     }
-    if (e.key === 'F2') { e.preventDefault(); toast('Yazdırma ve Excel 6. aşamada gelecek.', 'info'); return true; }
+    if (e.key === 'F2') { e.preventDefault(); CK.openBaski(u.tab === 'sinif' ? 'sinif' : 'ogretmen', u.tab === 'sinif' ? u.cls : u.teacher); return true; }
     if (e.key === 'F8') { e.preventDefault(); toggleClosed(); return true; }
     if (e.key === 'F6') { e.preventDefault(); lockBlock(); return true; }
     if (e.key === 'F7' || (e.key === 'Delete' && inGrid)) { e.preventDefault(); if (!inField) unplaceSelected(); return true; }
@@ -2555,6 +2579,7 @@
     }
     if (!name) return;
 
+    if (CK.keys(name, e)) return;
     if (PROG_KEYS(name, e)) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeWin(name, false); return; }
     if (DAGITIM_KEYS(name, e)) return;
