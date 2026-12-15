@@ -68,22 +68,25 @@ $pinIsSet = $pinReady && !empty($profile['pin_hash']);
                 <?php endif; ?>
             </div>
         <?php else: ?>
-        <form method="POST" action="<?= $base ?>/panel/profil/pin" autocomplete="off">
+        <form method="POST" action="<?= $base ?>/panel/profil/pin" autocomplete="off" data-buyuk-harf="hayir" data-pin-form>
             <?= CSRF::field() ?>
             <div class="form-row cols-3">
                 <div class="form-group mb-3">
                     <label class="form-label"><?= $pinIsSet ? 'Mevcut PIN veya şifre' : 'Şifreniz' ?> <span class="req">*</span></label>
-                    <input type="password" name="current_secret" class="form-control" required autocomplete="current-password">
+                    <input type="text" name="current_secret" class="form-control bt-pin-mask" required autocomplete="off"
+                           data-lpignore="true" data-1p-ignore="true" data-form-type="other" spellcheck="false" autocapitalize="off" autocorrect="off">
                 </div>
                 <div class="form-group mb-3">
                     <label class="form-label">Yeni PIN (4-6 rakam) <span class="req">*</span></label>
-                    <input type="password" name="pin" class="form-control" required inputmode="numeric"
-                           pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="new-password">
+                    <input type="text" name="pin" class="form-control bt-pin-mask" required inputmode="numeric"
+                           pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="off"
+                           data-lpignore="true" data-1p-ignore="true" data-form-type="other" spellcheck="false" autocapitalize="off" autocorrect="off">
                 </div>
                 <div class="form-group mb-3">
                     <label class="form-label">Yeni PIN (Tekrar) <span class="req">*</span></label>
-                    <input type="password" name="pin_confirm" class="form-control" required inputmode="numeric"
-                           pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="new-password">
+                    <input type="text" name="pin_confirm" class="form-control bt-pin-mask" required inputmode="numeric"
+                           pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="off"
+                           data-lpignore="true" data-1p-ignore="true" data-form-type="other" spellcheck="false" autocapitalize="off" autocorrect="off">
                 </div>
             </div>
             <div class="d-flex justify-end" style="gap:.75rem;align-items:center">

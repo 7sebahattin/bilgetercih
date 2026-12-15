@@ -39,6 +39,8 @@ $title = $mode === 'setup' ? 'PIN Belirleyin' : ($finance ? 'Finans Ekranı' : '
         label { display: block; text-align: left; font-size: .8125rem; font-weight: 600; color: #4b5563; margin: 0 0 .35rem; }
         .pin-input { width: 100%; padding: .8rem; font-size: 1.5rem; letter-spacing: .5em; text-align: center;
                      border: 1.5px solid #e5e7eb; border-radius: 10px; background: #f9fafb; outline: none; margin-bottom: 1rem; }
+        /* PIN tarayıcıya şifre olarak görünmesin (v49): metin kutusu + nokta maskesi */
+        .bt-pin-mask { -webkit-text-security: disc; text-security: disc; }
         .pin-input:focus { border-color: #2563eb; background: #fff; box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
         .btn { width: 100%; padding: .8rem; border: none; border-radius: 10px; font-size: .95rem; font-weight: 600;
                cursor: pointer; background: #2563eb; color: #fff; }
@@ -83,11 +85,11 @@ $title = $mode === 'setup' ? 'PIN Belirleyin' : ($finance ? 'Finans Ekranı' : '
         <form data-buyuk-harf="hayir" method="POST" action="<?= $base ?>/panel/pin-belirle" autocomplete="off">
             <?= $csrf_field ?>
             <label for="pin">Yeni PIN (4-6 rakam)</label>
-            <input class="pin-input" type="password" id="pin" name="pin" inputmode="numeric" pattern="[0-9]{4,6}"
-                   minlength="4" maxlength="6" required autofocus autocomplete="new-password">
+            <input class="pin-input bt-pin-mask" type="text" id="pin" name="pin" inputmode="numeric" pattern="[0-9]{4,6}"
+                   minlength="4" maxlength="6" required autofocus autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" spellcheck="false" autocapitalize="off" autocorrect="off">
             <label for="pinConfirm">PIN tekrar</label>
-            <input class="pin-input" type="password" id="pinConfirm" name="pin_confirm" inputmode="numeric" pattern="[0-9]{4,6}"
-                   minlength="4" maxlength="6" required autocomplete="new-password">
+            <input class="pin-input bt-pin-mask" type="text" id="pinConfirm" name="pin_confirm" inputmode="numeric" pattern="[0-9]{4,6}"
+                   minlength="4" maxlength="6" required autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" spellcheck="false" autocapitalize="off" autocorrect="off">
             <button type="submit" class="btn">PIN'i Kaydet ve Devam Et</button>
         </form>
         <p class="hint">1111 veya 1234 gibi kolay tahmin edilen PIN'ler kabul edilmez.</p>
@@ -99,8 +101,8 @@ $title = $mode === 'setup' ? 'PIN Belirleyin' : ($finance ? 'Finans Ekranı' : '
             <?= $csrf_field ?>
             <?php if ($finance): ?><input type="hidden" name="neden" value="finans"><?php endif; ?>
             <label for="pin">PIN</label>
-            <input class="pin-input" type="password" id="pin" name="pin" inputmode="numeric" pattern="[0-9]{4,6}"
-                   minlength="4" maxlength="6" required autofocus autocomplete="off">
+            <input class="pin-input bt-pin-mask" type="text" id="pin" name="pin" inputmode="numeric" pattern="[0-9]{4,6}"
+                   minlength="4" maxlength="6" required autofocus autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" spellcheck="false" autocapitalize="off" autocorrect="off">
             <button type="submit" class="btn"><?= $finance ? 'Devam Et' : 'Kilidi Aç' ?></button>
         </form>
         <?php if (isset($left) && (int) $left < 5): ?>

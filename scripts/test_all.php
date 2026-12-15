@@ -4602,6 +4602,42 @@ $runSection(38, 'Ders Programı 3. Aşama: Program Izgarası (v48)', function ()
 });
 
 // =========================================================================
+// 39. PIN kutuları tarayıcıya şifre olarak görünmez (v49)
+// =========================================================================
+$runSection(39, 'PIN Kutuları Şifre Alanı Değil (v49)', function (): array {
+    $errors = [];
+    // PIN girilen her kutu type="text" + nokta maskesi; type="password" olursa Chrome
+    // PIN'i hesabın şifresi sanıp «Şifre güncellensin mi?» diye sorar ve saklar.
+    $files = [
+        'app/panel/views/layouts/main.php'  => ['id="pinOverlayInput"'],
+        'app/panel/views/auth/pin.php'      => ['name="pin"', 'name="pin_confirm"'],
+        'app/panel/views/profile/index.php' => ['name="current_secret"', 'name="pin"', 'name="pin_confirm"'],
+    ];
+    foreach ($files as $f => $needles) {
+        $src = (string) file_get_contents(APP_ROOT . '/' . $f);
+        preg_match_all('/<input\b[^>]*>/s', $src, $m);
+        foreach ($needles as $needle) {
+            $found = 0;
+            foreach ($m[0] as $tag) {
+                if (strpos($tag, $needle) === false) continue;
+                $found++;
+                if (stripos($tag, 'type="password"') !== false) $errors[] = "{$f}: {$needle} şifre kutusu olmamalı.";
+                if (strpos($tag, 'type="text"') === false) $errors[] = "{$f}: {$needle} metin kutusu olmalı.";
+                if (strpos($tag, 'bt-pin-mask') === false) $errors[] = "{$f}: {$needle} bt-pin-mask ile maskelenmeli.";
+                if (strpos($tag, 'autocomplete="off"') === false) $errors[] = "{$f}: {$needle} autocomplete=\"off\" olmalı.";
+                if (preg_match('/autocomplete="(new|current)-password"/', $tag)) $errors[] = "{$f}: {$needle} şifre otomatik doldurma ipucu taşımamalı.";
+            }
+            if ($found === 0) $errors[] = "{$f}: {$needle} kutusu bulunamadı.";
+        }
+    }
+    if (strpos((string) file_get_contents(APP_ROOT . '/assets/panel/css/panel.css'), '.bt-pin-mask { -webkit-text-security: disc;') === false) $errors[] = 'panel.css içinde .bt-pin-mask maskesi yok.';
+    if (strpos((string) file_get_contents(APP_ROOT . '/app/panel/views/auth/pin.php'), '.bt-pin-mask { -webkit-text-security: disc;') === false) $errors[] = 'pin.php içinde .bt-pin-mask maskesi yok.';
+    // Giriş ekranının şifre kutusu şifre kutusu kalır (tarayıcı orada şifreyi hatırlayabilir)
+    if (strpos((string) file_get_contents(APP_ROOT . '/app/panel/views/auth/login.php'), 'type="password"') === false) $errors[] = 'Giriş ekranının şifre kutusu type="password" kalmalı.';
+    return ['errors' => $errors, 'note' => 'kilit katmanı, PIN belirleme/açma ve profil PIN kutuları metin + maske, giriş şifresi korunuyor'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";
