@@ -643,8 +643,10 @@ function btAccordion(titleEl, secId) {
         <h2 id="pinOverlayTitle">Panel Kilitli</h2>
         <p><?= (int) (PinLock::clientIdleSeconds() / 60) ?> dakika boşta kaldığınız için panel kilitlendi. Devam etmek için PIN'inizi girin.</p>
         <form id="pinOverlayForm" autocomplete="off" data-buyuk-harf="hayir">
-            <input type="password" id="pinOverlayInput" class="pin-overlay-input" inputmode="numeric"
-                   pattern="[0-9]{4,6}" minlength="4" maxlength="6" aria-label="PIN" autocomplete="off" required>
+            <input type="text" id="pinOverlayInput" class="pin-overlay-input" inputmode="numeric"
+                   pattern="[0-9]{4,6}" minlength="4" maxlength="6" aria-label="PIN" autocomplete="off"
+                   autocorrect="off" autocapitalize="off" spellcheck="false"
+                   data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" required>
             <div class="pin-overlay-error" id="pinOverlayError" role="alert"></div>
             <button type="submit" class="btn btn-primary" style="width:100%">Kilidi Aç</button>
         </form>

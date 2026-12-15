@@ -5392,6 +5392,63 @@ $runSection(48, 'TC Maskeleme, Menü Yetki Senkronu & Granüler RBAC (v59)', fun
 });
 
 // =========================================================================
+// 49. PIN Şifre Yöneticisi Uyarısını Engelleme (v60)
+// =========================================================================
+$runSection(49, 'PIN Şifre Yöneticisi Uyarısını Engelleme (v60)', function (): array {
+    $errors = [];
+
+    // 1) auth/pin.php — type="password" kullanmamalı, CSS maskeli type="text" + ignore öznitelikleri olmalı
+    $pinView = (string) file_get_contents(APP_ROOT . '/app/panel/views/auth/pin.php');
+    if (str_contains($pinView, 'type="password"')) {
+        $errors[] = 'auth/pin.php: PIN alanlarında type="password" kullanılmamalı (tarayıcı "Şifre güncellensin mi?" uyarısını tetikler).';
+    }
+    foreach (['-webkit-text-security: disc', 'type="text"', 'data-lpignore="true"', 'data-1p-ignore="true"', 'data-bwignore="true"'] as $needle) {
+        if (!str_contains($pinView, $needle)) {
+            $errors[] = "auth/pin.php içinde «{$needle}» bulunmalı.";
+        }
+    }
+
+    // 2) layouts/main.php — #pinOverlayInput type="text" + ignore öznitelikleri
+    $layoutSrc = (string) file_get_contents(APP_ROOT . '/app/panel/views/layouts/main.php');
+    if (!preg_match('/<input[^>]*id="pinOverlayInput"[^>]*>/s', $layoutSrc, $m)) {
+        $errors[] = 'layouts/main.php içinde #pinOverlayInput bulunamadı.';
+    } else {
+        if (str_contains($m[0], 'type="password"')) {
+            $errors[] = 'layouts/main.php #pinOverlayInput type="password" olmamalı.';
+        }
+        if (!str_contains($m[0], 'type="text"') || !str_contains($m[0], 'data-lpignore="true"')) {
+            $errors[] = 'layouts/main.php #pinOverlayInput type="text" ve data-lpignore="true" içermeli.';
+        }
+    }
+
+    // 3) profile/index.php — /panel/profil/pin formunda type="password" olmamalı, data-buyuk-harf="hayir" ve pin-masked olmalı
+    $profSrc = (string) file_get_contents(APP_ROOT . '/app/panel/views/profile/index.php');
+    if (!preg_match('~<form[^>]*action="[^"]*/panel/profil/pin"[^>]*>.*?</form>~s', $profSrc, $pm)) {
+        $errors[] = 'profile/index.php içinde /panel/profil/pin formu bulunamadı.';
+    } else {
+        if (str_contains($pm[0], 'type="password"')) {
+            $errors[] = 'profile/index.php /panel/profil/pin formunda type="password" kullanılmamalı.';
+        }
+        foreach (['data-buyuk-harf="hayir"', 'pin-masked', 'data-lpignore="true"'] as $needle) {
+            if (!str_contains($pm[0], $needle)) {
+                $errors[] = "profile/index.php PIN formunda «{$needle}» bulunmalı.";
+            }
+        }
+    }
+
+    // 4) panel.css — .pin-overlay-input ve .pin-masked maskelemesi
+    $cssSrc = (string) file_get_contents(APP_ROOT . '/assets/panel/css/panel.css');
+    if (!preg_match('/\.pin-overlay-input\s*\{[^}]*-webkit-text-security\s*:\s*disc/s', $cssSrc)) {
+        $errors[] = 'panel.css .pin-overlay-input -webkit-text-security: disc içermeli.';
+    }
+    if (!preg_match('/\.pin-masked\s*\{[^}]*-webkit-text-security\s*:\s*disc/s', $cssSrc)) {
+        $errors[] = 'panel.css .pin-masked -webkit-text-security: disc içermeli.';
+    }
+
+    return ['errors' => $errors, 'note' => 'PIN kilit, finans PIN ve profil PIN alanları CSS maskeli type="text" ile şifre yöneticisi uyarısından izole edildi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

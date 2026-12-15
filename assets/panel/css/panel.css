@@ -2097,6 +2097,12 @@ html.pin-locked, html.pin-locked body { overflow: hidden; }
   background: var(--surface-2);
   outline: none;
   margin-bottom: .5rem;
+  -webkit-text-security: disc;
+  text-security: disc;
+}
+.pin-masked {
+  -webkit-text-security: disc;
+  text-security: disc;
 }
 .pin-overlay-input:focus { border-color: #2563eb; background: var(--card-bg); box-shadow: 0 0 0 3px rgba(37, 99, 235, .15); }
 .pin-overlay-error { min-height: 1.2rem; font-size: .8125rem; color: var(--t-red-fg); margin-bottom: .6rem; }
