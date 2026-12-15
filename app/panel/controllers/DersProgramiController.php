@@ -18,9 +18,11 @@
 class DersProgramiController extends PanelController
 {
     /**
-     * Menü ekranındaki 11 düğme, 3 satır. stage: hangi aşamada çalışır hâle gelir
-     * (1 = bu sürümde açılan pencere). window: açılan pencerenin kimliği.
+     * Menü ekranındaki 11 düğme, 3 satır. stage: hangi aşamada çalışır hâle gelir;
+     * stage ≤ STAGE olan düğme pencere açar, ötekiler «N. aşamada gelecek» der.
      */
+    public const STAGE = 2;
+
     public const SECTIONS = [
         'tanimlar' => [
             'title' => 'Tanımlar',
@@ -165,6 +167,15 @@ class DersProgramiController extends PanelController
         'ogretmen_sira'  => 'opTeacherMove',
         'gunler_kaydet'  => 'opClassDays',
         'saatler_kaydet' => 'opPeriods',
+        'ders_ver'          => 'opLessonAdd',
+        'ders_satir_kaydet' => 'opLessonSave',
+        'ders_cikar'        => 'opLessonRemove',
+        'ders_kopyala'      => 'opLessonCopy',
+        'ortak_birlestir'   => 'opGroupMerge',
+        'ortak_coz'         => 'opGroupSplit',
+        'ogretmen_ver'      => 'opAssign',
+        'ogretmen_birak'    => 'opUnassign',
+        'atama_bicimi'      => 'opAssignMode',
     ];
 
     public function islem(array $params = []): void
@@ -685,6 +696,360 @@ class DersProgramiController extends PanelController
         }
         return ['label' => 'Günler ve saatler değiştirildi', 'message' => 'Günler ve saatler kaydedildi.'];
     }
+
+    // ── Ders dağıtımı (2. aşama) ────────────────────────────────────
+
+    /** Programdaki (çıkarılmamış) şube adı; yoksa hata. */
+    private function activeClass(\PDO $db, int $tid, int $cid): string
+    {
+        $st = $db->prepare("SELECT c.name, d.removed FROM dp_classes d JOIN classes c ON c.id = d.class_id WHERE d.table_id = ? AND d.class_id = ?");
+        $st->execute([$tid, $cid]);
+        $r = $st->fetch(\PDO::FETCH_ASSOC);
+        if (!$r) {
+            throw new DersProgramiInput('Şube bulunamadı.');
+        }
+        if ((int) $r['removed'] === 1) {
+            throw new DersProgramiInput('Bu şube programdan çıkarılmış.');
+        }
+        return (string) $r['name'];
+    }
+
+    /** Programdaki (çıkarılmamış) ders; yoksa hata. @return array{name:string,code:string,hours:int,pattern:string} */
+    private function activeCourse(\PDO $db, int $tid, int $courseId): array
+    {
+        $st = $db->prepare("SELECT c.name, c.code, c.weekly_hours, c.placement_pattern, d.removed FROM dp_courses d JOIN courses c ON c.id = d.course_id WHERE d.table_id = ? AND d.course_id = ?");
+        $st->execute([$tid, $courseId]);
+        $r = $st->fetch(\PDO::FETCH_ASSOC);
+        if (!$r) {
+            throw new DersProgramiInput('Ders bulunamadı.');
+        }
+        if ((int) $r['removed'] === 1) {
+            throw new DersProgramiInput('Bu ders programdan çıkarılmış.');
+        }
+        return [
+            'name' => (string) $r['name'], 'code' => (string) ($r['code'] ?? ''),
+            'hours' => (int) ($r['weekly_hours'] ?? 0), 'pattern' => (string) ($r['placement_pattern'] ?? ''),
+        ];
+    }
+
+    /** dp_lessons satırları (sınıf ve ders adıyla). @return list<array> */
+    private function lessonRows(\PDO $db, int $tid, string $where = '', array $args = []): array
+    {
+        $st = $db->prepare("
+            SELECT l.id, l.class_id, l.course_id, l.hours, l.pattern, l.teacher_id, l.group_id, l.sort_order,
+                   c.name AS class_name, k.name AS course_name
+            FROM dp_lessons l
+            JOIN classes c ON c.id = l.class_id
+            JOIN courses k ON k.id = l.course_id
+            WHERE l.table_id = ? " . ($where !== '' ? "AND {$where}" : '') . "
+            ORDER BY l.class_id, l.sort_order, l.id
+        ");
+        $st->execute(array_merge([$tid], $args));
+        return array_map(static fn ($r) => [
+            'id' => (int) $r['id'], 'class' => (int) $r['class_id'], 'course' => (int) $r['course_id'],
+            'hours' => (int) $r['hours'], 'pattern' => (string) ($r['pattern'] ?? ''),
+            'teacher' => (int) ($r['teacher_id'] ?? 0), 'group' => (int) ($r['group_id'] ?? 0),
+            'sort' => (int) $r['sort_order'], 'class_name' => (string) $r['class_name'], 'course_name' => (string) $r['course_name'],
+        ], $st->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
+    private function lessonOrFail(\PDO $db, int $tid, int $id): array
+    {
+        $rows = $this->lessonRows($db, $tid, 'l.id = ?', [$id]);
+        if (!$rows) {
+            throw new DersProgramiInput('Sınıftaki ders bulunamadı; ekran yenilendi.');
+        }
+        return $rows[0];
+    }
+
+    /** Satır ve (ortak dersse) grubun tüm satırları. */
+    private function lessonMembers(\PDO $db, int $tid, array $lesson): array
+    {
+        return $lesson['group'] > 0 ? $this->lessonRows($db, $tid, 'l.group_id = ?', [$lesson['group']]) : [$lesson];
+    }
+
+    /** Şubenin Alan değeri (açık kutu sayısı). */
+    private function classArea(\PDO $db, array $table, int $cid): int
+    {
+        $st = $db->prepare("SELECT day_no, first_period, last_period FROM dp_class_days WHERE table_id = ? AND class_id = ?");
+        $st->execute([(int) $table['id'], $cid]);
+        $days = [];
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+            $days[(int) $r['day_no']] = [(int) $r['first_period'], (int) $r['last_period']];
+        }
+        return DersProgrami::openBoxes($days, (int) $table['day_count'], (int) $table['period_count']);
+    }
+
+    private function classTotal(\PDO $db, int $tid, int $cid): int
+    {
+        $st = $db->prepare("SELECT COALESCE(SUM(hours), 0) FROM dp_lessons WHERE table_id = ? AND class_id = ?");
+        $st->execute([$tid, $cid]);
+        return (int) $st->fetchColumn();
+    }
+
+    /** Şubeye $add saat sığar mı (Alan = eklenebilecek en çok saat). */
+    private function assertClassRoom(\PDO $db, array $table, int $cid, string $name, int $add): void
+    {
+        $area  = $this->classArea($db, $table, $cid);
+        $total = $this->classTotal($db, (int) $table['id'], $cid);
+        if ($total + $add > $area) {
+            throw new DersProgramiInput("{$name}: açık saat yetmiyor (Alan {$area}, okutulan {$total} saat, eklenecek {$add} saat). Günlük Ders Sayıları'ndan açık saatleri artırabilirsiniz.");
+        }
+    }
+
+    private function nextLessonOrder(\PDO $db, int $tid, int $cid): int
+    {
+        $st = $db->prepare("SELECT COALESCE(MAX(sort_order), 0) FROM dp_lessons WHERE table_id = ? AND class_id = ?");
+        $st->execute([$tid, $cid]);
+        return (int) $st->fetchColumn() + 1;
+    }
+
+    private function noPlacements(\PDO $db, array $ids): void
+    {
+        if (!$ids) {
+            return;
+        }
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $st = $db->prepare("SELECT COUNT(*) FROM dp_placements WHERE lesson_id IN ({$ph})");
+        $st->execute(array_values($ids));
+        if ((int) $st->fetchColumn() > 0) {
+            throw new DersProgramiInput('Bu ders programa yerleştirilmiş; önce programdan kaldırın.');
+        }
+    }
+
+    /** Sınıfa ders ver (Enter). */
+    private function opLessonAdd(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $tid    = (int) $table['id'];
+        $cid    = (int) ($_POST['class_id'] ?? 0);
+        $course = (int) ($_POST['course_id'] ?? 0);
+        $cname  = $this->activeClass($db, $tid, $cid);
+        $c      = $this->activeCourse($db, $tid, $course);
+        if ($c['hours'] < 1) {
+            throw new DersProgramiInput($c['name'] . ' dersinin haftalık saati (HDS) 0; önce Dersler penceresinden saat girin.');
+        }
+        $pattern = DersProgrami::parsePattern($c['pattern'], $c['hours'], (int) $table['period_count']);
+        $this->assertClassRoom($db, $table, $cid, $cname, $c['hours']);
+        $id = DersProgrami::insertLesson($db, [
+            'table_id' => $tid, 'class_id' => $cid, 'course_id' => $course, 'hours' => $c['hours'],
+            'pattern' => $pattern['ok'] && $pattern['value'] !== '' ? $pattern['value'] : null,
+            'teacher_id' => null, 'group_id' => null, 'sort_order' => $this->nextLessonOrder($db, $tid, $cid),
+        ], $ops);
+        return ['label' => "Ders verildi: {$cname} · {$c['name']}", 'message' => "{$cname} sınıfına {$c['name']} ({$c['hours']} saat) verildi.", 'select' => $id];
+    }
+
+    /** Sınıftaki dersin saatini / yerleşme biçimini düzelt (ortak dersse tüm sınıflarında). */
+    private function opLessonSave(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $tid    = (int) $table['id'];
+        $lesson = $this->lessonOrFail($db, $tid, (int) ($_POST['id'] ?? 0));
+        $hours  = $this->intField('hours', 1, DersProgrami::MAX_HOURS, 'Haftalık ders saati');
+        $p      = DersProgrami::parsePattern((string) ($_POST['pattern'] ?? ''), $hours, (int) $table['period_count']);
+        if (!$p['ok']) {
+            throw new DersProgramiInput((string) $p['error'], 'pattern');
+        }
+        $members = $this->lessonMembers($db, $tid, $lesson);
+        $ids = array_map(static fn ($m) => $m['id'], $members);
+        if ($hours !== $lesson['hours']) {
+            $this->noPlacements($db, $ids);
+        }
+        foreach ($members as $m) {
+            if ($hours > $m['hours']) {
+                $this->assertClassRoom($db, $table, $m['class'], $m['class_name'], $hours - $m['hours']);
+            }
+            DersProgrami::set($db, 'dp_lessons', ['id' => $m['id']], ['hours' => $hours, 'pattern' => $p['value'] !== '' ? $p['value'] : null], $ops);
+        }
+        $where = count($members) > 1 ? ' (ortak dersin ' . count($members) . ' sınıfında)' : '';
+        return ['label' => "Ders düzeltildi: {$lesson['class_name']} · {$lesson['course_name']}", 'message' => 'Kaydedildi' . $where . '.', 'select' => $lesson['id']];
+    }
+
+    /** Sınıftan dersi kaldır (F7). */
+    private function opLessonRemove(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $tid    = (int) $table['id'];
+        $lesson = $this->lessonOrFail($db, $tid, (int) ($_POST['id'] ?? 0));
+        $this->noPlacements($db, [$lesson['id']]);
+        if ($lesson['group'] > 0) {
+            $rest = array_values(array_filter($this->lessonMembers($db, $tid, $lesson), static fn ($m) => $m['id'] !== $lesson['id']));
+            if (count($rest) === 1) {
+                DersProgrami::set($db, 'dp_lessons', ['id' => $rest[0]['id']], ['group_id' => null], $ops);
+            }
+        }
+        DersProgrami::set($db, 'dp_lessons', ['id' => $lesson['id']], null, $ops);
+        return ['label' => "Ders sınıftan kaldırıldı: {$lesson['class_name']} · {$lesson['course_name']}", 'message' => "{$lesson['course_name']} {$lesson['class_name']} sınıfından kaldırıldı."];
+    }
+
+    /** Bir sınıfın derslerini başka sınıflara kopyala (F4). Öğretmen ve ortak ders kopyalanmaz. */
+    private function opLessonCopy(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $tid  = (int) $table['id'];
+        $from = (int) ($_POST['from'] ?? 0);
+        $fromName = $this->activeClass($db, $tid, $from);
+        $targets = array_values(array_unique(array_filter(array_map('intval', (array) ($_POST['to'] ?? [])), static fn ($v) => $v > 0 && $v !== $from)));
+        if (!$targets) {
+            throw new DersProgramiInput('Derslerin kopyalanacağı sınıfı seçin.', 'to');
+        }
+        $source = $this->lessonRows($db, $tid, 'l.class_id = ?', [$from]);
+        if (!$source) {
+            throw new DersProgramiInput($fromName . ' sınıfında kopyalanacak ders yok.');
+        }
+        $added = 0;
+        $skipped = 0;
+        $names = [];
+        foreach ($targets as $cid) {
+            $name = $this->activeClass($db, $tid, $cid);
+            $plan = DersProgrami::copyPlan($source, $this->lessonRows($db, $tid, 'l.class_id = ?', [$cid]));
+            $skipped += count($source) - count($plan);
+            if (!$plan) {
+                continue;
+            }
+            $this->assertClassRoom($db, $table, $cid, $name, array_sum(array_map(static fn ($l) => $l['hours'], $plan)));
+            $order = $this->nextLessonOrder($db, $tid, $cid);
+            foreach ($plan as $l) {
+                DersProgrami::insertLesson($db, [
+                    'table_id' => $tid, 'class_id' => $cid, 'course_id' => $l['course'], 'hours' => $l['hours'],
+                    'pattern' => $l['pattern'] !== '' ? $l['pattern'] : null, 'teacher_id' => null, 'group_id' => null,
+                    'sort_order' => $order++,
+                ], $ops);
+                $added++;
+            }
+            $names[] = $name;
+        }
+        if ($added === 0) {
+            return ['label' => '', 'message' => 'Seçilen sınıflarda bu dersler zaten var; kopyalanacak ders kalmadı.'];
+        }
+        $msg = "{$added} ders kopyalandı" . ($skipped ? " ({$skipped} ders hedefte zaten vardı)" : '') . '. Öğretmenleri ayrıca atanır.';
+        return ['label' => "Dersler kopyalandı: {$fromName} → " . implode(', ', $names), 'message' => $msg];
+    }
+
+    /** Ortak ders: seçili sınıf-ders satırlarını birleştir. */
+    private function opGroupMerge(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $tid = (int) $table['id'];
+        $ids = array_values(array_unique(array_filter(array_map('intval', (array) ($_POST['ids'] ?? [])))));
+        if (count($ids) < 2) {
+            throw new DersProgramiInput('Birleştirmek için en az iki sınıf seçin.');
+        }
+        $ph   = implode(',', array_fill(0, count($ids), '?'));
+        $rows = $this->lessonRows($db, $tid, "l.id IN ({$ph})", $ids);
+        if (count($rows) !== count($ids)) {
+            throw new DersProgramiInput('Seçilen derslerden biri bulunamadı; ekran yenilendi.');
+        }
+        // Seçilen satırlardan biri zaten bir ortak dersteyse grubun öteki satırları da birleşmeye katılır.
+        $chk = DersProgrami::mergeCheck($rows);
+        if ($chk['error'] !== null) {
+            throw new DersProgramiInput($chk['error']);
+        }
+        if ($chk['group'] > 0) {
+            $all = $this->lessonRows($db, $tid, 'l.group_id = ?', [$chk['group']]);
+            $byId = [];
+            foreach (array_merge($all, $rows) as $r) {
+                $byId[$r['id']] = $r;
+            }
+            $rows = array_values($byId);
+            $chk = DersProgrami::mergeCheck($rows);
+            if ($chk['error'] !== null) {
+                throw new DersProgramiInput($chk['error']);
+            }
+        }
+        $this->noPlacements($db, array_map(static fn ($r) => $r['id'], $rows));
+        $gid = $chk['group'] ?: DersProgrami::nextGroup($db, $tid);
+        $teacher = $chk['teacher'] ?: null;
+        foreach ($rows as $r) {
+            DersProgrami::set($db, 'dp_lessons', ['id' => $r['id']], ['group_id' => $gid, 'teacher_id' => $teacher], $ops);
+        }
+        $classes = implode(', ', array_map(static fn ($r) => $r['class_name'], $rows));
+        $msg = "Ortak ders oluştu: {$rows[0]['course_name']} ({$classes}).";
+        if ($chk['hours_differ']) {
+            $msg .= ' Uyarı: sınıflardaki haftalık saatler farklı; programda birlikte yerleşmesi için saatleri eşitleyin.';
+        }
+        return ['label' => "Ortak ders: {$rows[0]['course_name']} ({$classes})", 'message' => $msg, 'select' => $rows[0]['id']];
+    }
+
+    /** Ortak dersi çöz (sınıflar ayrılır, öğretmen kalır). */
+    private function opGroupSplit(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $tid = (int) $table['id'];
+        $gid = (int) ($_POST['group'] ?? 0);
+        $rows = $gid > 0 ? $this->lessonRows($db, $tid, 'l.group_id = ?', [$gid]) : [];
+        if (!$rows) {
+            throw new DersProgramiInput('Ortak ders bulunamadı; ekran yenilendi.');
+        }
+        $this->noPlacements($db, array_map(static fn ($r) => $r['id'], $rows));
+        foreach ($rows as $r) {
+            DersProgrami::set($db, 'dp_lessons', ['id' => $r['id']], ['group_id' => null], $ops);
+        }
+        $classes = implode(', ', array_map(static fn ($r) => $r['class_name'], $rows));
+        return ['label' => "Ortak ders çözüldü: {$rows[0]['course_name']} ({$classes})", 'message' => 'Ortak ders çözüldü; sınıflar ayrı ders oldu.'];
+    }
+
+    /** Öğretmene ders ver (Enter): seçili sınıf-dersine öğretmen atar (ortak dersse tüm sınıflarına). */
+    private function opAssign(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $tid    = (int) $table['id'];
+        $uid    = (int) ($_POST['teacher_id'] ?? 0);
+        $lesson = $this->lessonOrFail($db, $tid, (int) ($_POST['lesson_id'] ?? 0));
+        $st = $db->prepare("SELECT d.removed, d.short_name, u.first_name, u.last_name FROM dp_teachers d JOIN users u ON u.id = d.user_id WHERE d.table_id = ? AND d.user_id = ? AND u.status = 'active'");
+        $st->execute([$tid, $uid]);
+        $t = $st->fetch(\PDO::FETCH_ASSOC);
+        if (!$t) {
+            throw new DersProgramiInput('Öğretmen bulunamadı.');
+        }
+        if ((int) $t['removed'] === 1) {
+            throw new DersProgramiInput('Bu öğretmen programdan çıkarılmış.');
+        }
+        $tname   = trim($t['first_name'] . ' ' . $t['last_name']);
+        $members = $this->lessonMembers($db, $tid, $lesson);
+        if ($lesson['teacher'] === $uid) {
+            return ['label' => '', 'message' => 'Bu ders zaten ' . $tname . ' öğretmeninde.', 'select' => $lesson['id']];
+        }
+        // Öğretmenin boş yeri: Top. + bu ders ≤ açık kutu
+        $mine = $this->lessonRows($db, $tid, 'l.teacher_id = ?', [$uid]);
+        $memberIds = array_map(static fn ($m) => $m['id'], $members);
+        $after = array_merge(
+            array_values(array_filter($mine, static fn ($r) => !in_array($r['id'], $memberIds, true))),
+            array_map(static fn ($m) => array_merge($m, ['teacher' => $uid]), $members)
+        );
+        $total = DersProgrami::teacherTotals($after)[$uid] ?? 0;
+        $area  = DersProgrami::teacherArea((int) $table['day_count'], (int) $table['period_count']);
+        if ($total > $area) {
+            throw new DersProgramiInput("{$tname} öğretmeninin boş yeri yok (açık {$area} saat, bu dersle {$total} saat olur).");
+        }
+        foreach ($members as $m) {
+            DersProgrami::set($db, 'dp_lessons', ['id' => $m['id']], ['teacher_id' => $uid], $ops);
+        }
+        $classes = implode(', ', array_map(static fn ($m) => $m['class_name'], $members));
+        return [
+            'label'   => "Öğretmen atandı: {$tname} → {$classes} · {$lesson['course_name']}",
+            'message' => "{$classes} · {$lesson['course_name']} dersi {$tname} öğretmenine verildi.",
+            'select'  => $lesson['id'],
+        ];
+    }
+
+    /** Öğretmenden dersi al (F7): ders öğretmensiz kalır. */
+    private function opUnassign(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $tid    = (int) $table['id'];
+        $lesson = $this->lessonOrFail($db, $tid, (int) ($_POST['lesson_id'] ?? 0));
+        if ($lesson['teacher'] === 0) {
+            return ['label' => '', 'message' => 'Bu dersin öğretmeni yok.'];
+        }
+        $members = $this->lessonMembers($db, $tid, $lesson);
+        foreach ($members as $m) {
+            DersProgrami::set($db, 'dp_lessons', ['id' => $m['id']], ['teacher_id' => null], $ops);
+        }
+        $classes = implode(', ', array_map(static fn ($m) => $m['class_name'], $members));
+        return ['label' => "Öğretmen ataması kaldırıldı: {$classes} · {$lesson['course_name']}", 'message' => "{$classes} · {$lesson['course_name']} dersi öğretmensiz kaldı."];
+    }
+
+    /** Öğretmenlere Ders Atanması ekranının biçimi (Derslere göre / Sınıflara göre). */
+    private function opAssignMode(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $mode = (string) ($_POST['assign_mode'] ?? '') === 'sinif' ? 'sinif' : 'ders';
+        DersProgrami::set($db, 'dp_tables', ['id' => (int) $table['id']], ['assign_mode' => $mode], $ops);
+        return ['label' => 'Atama biçimi: ' . ($mode === 'sinif' ? 'Sınıflara göre' : 'Derslere göre'), 'message' => 'Ekran ' . ($mode === 'sinif' ? 'sınıflara' : 'derslere') . ' göre gösteriliyor.'];
+    }
+
 
     // ────────────────────────────────────────────────────────────────
     // YARDIMCILAR
