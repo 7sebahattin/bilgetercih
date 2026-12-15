@@ -101,7 +101,7 @@ class DersProgrami
      * key: satırı bulan kolonlar; insert: satır ekleme/silme serbest mi; stamp: eklerken created_at.
      */
     private const WRITABLE = [
-        'dp_tables'        => ['key' => ['id'], 'cols' => ['day_count', 'period_count', 'short_len', 'assign_mode', 'lesson_minutes']],
+        'dp_tables'        => ['key' => ['id'], 'cols' => ['day_count', 'period_count', 'short_len', 'assign_mode', 'lesson_minutes', 'auto_settings']],
         'dp_periods'       => ['key' => ['id'], 'cols' => ['start_time', 'end_time', 'long_name', 'short_name']],
         'dp_courses'       => ['key' => ['id'], 'cols' => ['sort_order', 'removed']],
         'dp_classes'       => ['key' => ['id'], 'cols' => ['sort_order', 'removed']],
@@ -940,6 +940,7 @@ class DersProgrami
                 'short_len'    => (int) $table['short_len'],
                 'assign_mode'  => (string) $table['assign_mode'] === 'sinif' ? 'sinif' : 'ders',
                 'lesson_minutes' => (int) ($table['lesson_minutes'] ?? self::DEFAULT_LESSON),
+                'auto'         => self::decodeAutoSettings((string) ($table['auto_settings'] ?? ''), (int) $table['period_count']),
             ],
             'days'       => $days,
             'periods'    => $periods,
@@ -1042,6 +1043,307 @@ class DersProgrami
     {
         $s = self::normTeacherSettings($s, self::MAX_PERIODS);
         return $s === self::TEACHER_SETTINGS_DEFAULT ? null : json_encode($s, JSON_UNESCAPED_UNICODE);
+    }
+
+    // ================================================================
+    // OTOMAT (4. aşama): ayarlar ve sunucu tarafı denetim (saf yardımcılar)
+    // Yerleştirme tarayıcıda çalışır (assets/panel/js/dp-otomat.js); sunucu sonucu kaydetmeden
+    // önce autoCheck() ile kuralları yeniden denetler.
+    // ================================================================
+
+    /**
+     * Otomat ayarlarının varsayılanı (dp-otomat.js DEFAULTS ile aynı).
+     * bosluk: öğretmene boşluk verilsin mi · hafta_bosluk / ara_bosluk: 0 = sınır yok ·
+     * farkli_gun: aynı sınıfın dersleri farklı günlere · bol: 2 saatlik ders 1+1 bölünebilir ·
+     * gunluk_max: öğretmene günde en çok ders (0 = sınır yok) · grup_farkli / gun_ara: Ayrıntılar.
+     */
+    public const AUTO_DEFAULT = [
+        'bosluk' => 'H', 'hafta_bosluk' => 0, 'ara_bosluk' => 0, 'farkli_gun' => 'E',
+        'bol' => 'E', 'gunluk_max' => 0, 'grup_farkli' => 'H', 'gun_ara' => 'H',
+    ];
+
+    /** Otomat ayarlarını beyaz listeye göre düzeltir. */
+    public static function normAutoSettings(array $in, int $periodCount): array
+    {
+        $p = max(1, $periodCount);
+        $yn = static function ($v, string $d): string {
+            $v = is_string($v) ? strtoupper(trim($v)) : '';
+            return $v === 'E' || $v === 'H' ? $v : $d;
+        };
+        $num = static function ($v, int $hi): int {
+            $n = is_numeric($v) ? (int) $v : 0;
+            return max(0, min($hi, $n));
+        };
+        $d = self::AUTO_DEFAULT;
+        return [
+            'bosluk'       => $yn($in['bosluk'] ?? null, $d['bosluk']),
+            'hafta_bosluk' => $num($in['hafta_bosluk'] ?? 0, 99),
+            'ara_bosluk'   => $num($in['ara_bosluk'] ?? 0, $p),
+            'farkli_gun'   => $yn($in['farkli_gun'] ?? null, $d['farkli_gun']),
+            'bol'          => $yn($in['bol'] ?? null, $d['bol']),
+            'gunluk_max'   => $num($in['gunluk_max'] ?? 0, $p),
+            'grup_farkli'  => $yn($in['grup_farkli'] ?? null, $d['grup_farkli']),
+            'gun_ara'      => $yn($in['gun_ara'] ?? null, $d['gun_ara']),
+        ];
+    }
+
+    /** dp_tables.auto_settings JSON'unu okur (bozuk/boş → varsayılan). */
+    public static function decodeAutoSettings(string $json, int $periodCount = self::MAX_PERIODS): array
+    {
+        $d = $json !== '' ? json_decode($json, true) : null;
+        return self::normAutoSettings(is_array($d) ? $d : [], $periodCount > 0 ? $periodCount : self::MAX_PERIODS);
+    }
+
+    /** Kayda yazılacak JSON (hepsi varsayılansa null). */
+    public static function encodeAutoSettings(array $s, int $periodCount = self::MAX_PERIODS): ?string
+    {
+        $s = self::normAutoSettings($s, $periodCount);
+        return $s === self::AUTO_DEFAULT ? null : json_encode($s, JSON_UNESCAPED_UNICODE);
+    }
+
+    /**
+     * Öğretmenin geçerli günlük üst sınırı (özel ayar > genel Otomat ayarı; 0 = sınır yok).
+     */
+    public static function teacherDailyMax(array $teacherSettings, array $auto): int
+    {
+        $own = (int) ($teacherSettings['gunluk_max'] ?? 0);
+        return $own > 0 ? $own : (int) ($auto['gunluk_max'] ?? 0);
+    }
+
+    /**
+     * Otomat sonucunu kaydetmeden önce sert kurallara göre denetler.
+     *
+     * $ctx: day_count, period_count, lessons (id => [class, teacher, group, hours]),
+     *       class_days (class => day => [ilk, son]), closed (['ogretmen'|'sinif'][id][] = [gün, saat]),
+     *       daily_max (teacher => int), live_classes / live_teachers (id => true; programdan çıkarılmamış)
+     * $before / $after: list<[lesson, day, period, block, locked]>
+     *
+     * @return list<string> Bulunan sorunlar (boş = kaydedilebilir)
+     */
+    public static function autoCheck(array $ctx, array $before, array $after): array
+    {
+        $errs = [];
+        $add = static function (string $m) use (&$errs): void {
+            if (count($errs) < 20 && !in_array($m, $errs, true)) {
+                $errs[] = $m;
+            }
+        };
+        $D = (int) $ctx['day_count'];
+        $P = (int) $ctx['period_count'];
+        $lessons = $ctx['lessons'];
+        $closed = [];
+        foreach (['ogretmen', 'sinif'] as $type) {
+            foreach (($ctx['closed'][$type] ?? []) as $id => $cells) {
+                foreach ($cells as $c) {
+                    $closed[$type][(int) $id][(int) $c[0] . '-' . (int) $c[1]] = true;
+                }
+            }
+        }
+        $norm = static function (array $rows): array {
+            $out = [];
+            foreach ($rows as $r) {
+                $r = array_values((array) $r);
+                $out[] = [(int) ($r[0] ?? 0), (int) ($r[1] ?? 0), (int) ($r[2] ?? 0), (int) ($r[3] ?? 0), (int) (!empty($r[4]))];
+            }
+            return $out;
+        };
+        $before = $norm($before);
+        $after = $norm($after);
+        $key = static fn (array $r): string => $r[0] . ':' . $r[1] . ':' . $r[2];
+
+        $old = [];
+        foreach ($before as $r) {
+            $old[$key($r)] = $r;
+        }
+        $new = [];
+        foreach ($after as $r) {
+            $k = $key($r);
+            if (isset($new[$k])) {
+                $add('Aynı ders aynı kutuya iki kez yerleşmiş.');
+                continue;
+            }
+            if (!isset($lessons[$r[0]])) {
+                $add('Programda olmayan bir ders yerleşmiş.');
+                continue;
+            }
+            if ($r[1] < 1 || $r[1] > $D || $r[2] < 1 || $r[2] > $P || $r[3] < 1) {
+                $add('Gün ya da saat sınırın dışında.');
+                continue;
+            }
+            $new[$k] = $r;
+        }
+
+        // Kilitli satırlar olduğu gibi kalmalı; yeni kilit konmaz.
+        foreach ($old as $k => $r) {
+            if ($r[4] === 1 && (!isset($new[$k]) || $new[$k][3] !== $r[3] || $new[$k][4] !== 1)) {
+                $add('Kilitli bir ders yerinden oynamış.');
+            }
+        }
+        $added = [];
+        foreach ($new as $k => $r) {
+            if ($r[4] === 1 && (!isset($old[$k]) || $old[$k][4] !== 1)) {
+                $add('Otomat yeni kilit koyamaz.');
+            }
+            if (!isset($old[$k]) || $old[$k][3] !== $r[3]) {
+                $added[$k] = $r;
+            }
+        }
+
+        $unit = static function (int $lid) use ($lessons): string {
+            $g = (int) ($lessons[$lid]['group'] ?? 0);
+            return $g > 0 ? 'g' . $g : 'l' . $lid;
+        };
+
+        // Eklenen satırlar: kapalı kutu, sınıfın açık saatleri, programdan çıkarılmış sınıf/öğretmen.
+        $touchedLessons = [];
+        $touchedCells = [];
+        $touchedDays = [];
+        foreach ($added as $r) {
+            [$lid, $d, $p] = $r;
+            $l = $lessons[$lid];
+            $cid = (int) $l['class'];
+            $tid = (int) $l['teacher'];
+            $touchedLessons[$lid] = true;
+            $touchedCells[$d . '-' . $p] = true;
+            if ($tid > 0) {
+                $touchedDays[$tid][$d] = true;
+            }
+            if ($tid <= 0) {
+                $add('Öğretmeni olmayan ders yerleşmiş.');
+            }
+            if (isset($ctx['live_classes']) && empty($ctx['live_classes'][$cid])) {
+                $add('Programdan çıkarılmış sınıfa ders yerleşmiş.');
+            }
+            if ($tid > 0 && isset($ctx['live_teachers']) && empty($ctx['live_teachers'][$tid])) {
+                $add('Programdan çıkarılmış öğretmene ders yerleşmiş.');
+            }
+            if ($tid > 0 && isset($closed['ogretmen'][$tid][$d . '-' . $p])) {
+                $add('Öğretmenin kapalı saatine ders yerleşmiş.');
+            }
+            if (isset($closed['sinif'][$cid][$d . '-' . $p])) {
+                $add('Sınıfın kapalı saatine ders yerleşmiş.');
+            }
+            if (!self::classOpen(['range' => $ctx['class_days'][$cid] ?? []], $d, $p)) {
+                $add('Sınıfın ders saatleri dışına ders yerleşmiş.');
+            }
+        }
+
+        // Çakışma: aynı kutuda bir öğretmene / bir sınıfa en çok bir birim (ortak ders bir birim sayılır).
+        $tCell = [];
+        $cCell = [];
+        foreach ($new as $r) {
+            [$lid, $d, $p] = $r;
+            if (!isset($touchedCells[$d . '-' . $p])) {
+                continue;
+            }
+            $u = $unit($lid);
+            $tid = (int) $lessons[$lid]['teacher'];
+            if ($tid > 0) {
+                $tCell[$tid][$d . '-' . $p][$u] = true;
+            }
+            $cCell[(int) $lessons[$lid]['class']][$d . '-' . $p][$u] = true;
+        }
+        foreach ($tCell as $cells) {
+            foreach ($cells as $units) {
+                if (count($units) > 1) {
+                    $add('Bir öğretmene aynı saatte iki ders yerleşmiş.');
+                }
+            }
+        }
+        foreach ($cCell as $cells) {
+            foreach ($cells as $units) {
+                if (count($units) > 1) {
+                    $add('Bir sınıfa aynı saatte iki ders yerleşmiş.');
+                }
+            }
+        }
+
+        // Ders başına: saat sayısı, bloklar (aynı gün, ardışık), aynı güne ikinci parça yok.
+        $byLesson = [];
+        foreach ($new as $r) {
+            $byLesson[$r[0]][$r[3]][] = $r;
+        }
+        foreach ($touchedLessons as $lid => $_) {
+            $blocks = $byLesson[$lid] ?? [];
+            $hours = 0;
+            $days = [];
+            foreach ($blocks as $bno => $rows) {
+                $hours += count($rows);
+                $d0 = $rows[0][1];
+                $ps = [];
+                foreach ($rows as $r) {
+                    if ($r[1] !== $d0) {
+                        $add('Bir dersin parçası iki güne bölünmüş.');
+                    }
+                    $ps[] = $r[2];
+                }
+                sort($ps);
+                if (end($ps) - $ps[0] + 1 !== count($ps)) {
+                    $add('Bir dersin parçası ardışık saatlerde değil.');
+                }
+                $days[$d0][] = $bno;
+            }
+            if ($hours > (int) $lessons[$lid]['hours']) {
+                $add('Bir derse haftalık saatinden fazla yerleşmiş.');
+            }
+            foreach ($added as $r) {
+                if ($r[0] === $lid && count($days[$r[1]] ?? []) > 1) {
+                    $add('Bir dersin iki parçası aynı güne yerleşmiş.');
+                }
+            }
+        }
+
+        // Ortak ders: grubun bütün sınıfları aynı kutuları almalı.
+        $groups = [];
+        foreach ($touchedLessons as $lid => $_) {
+            $g = (int) $lessons[$lid]['group'];
+            if ($g > 0) {
+                $groups[$g] = true;
+            }
+        }
+        foreach (array_keys($groups) as $g) {
+            $sig = null;
+            foreach ($lessons as $lid => $l) {
+                if ((int) $l['group'] !== $g) {
+                    continue;
+                }
+                $cells = [];
+                foreach (($byLesson[$lid] ?? []) as $rows) {
+                    foreach ($rows as $r) {
+                        $cells[] = $r[1] . '-' . $r[2] . '-' . $r[3];
+                    }
+                }
+                sort($cells);
+                $s = implode(',', $cells);
+                if ($sig === null) {
+                    $sig = $s;
+                } elseif ($sig !== $s) {
+                    $add('Ortak dersin sınıfları farklı saatlere yerleşmiş.');
+                }
+            }
+        }
+
+        // Öğretmenin günlük üst sınırı (yalnız Otomat'ın ders eklediği günlerde).
+        $dayLoad = [];
+        foreach ($new as $r) {
+            $tid = (int) $lessons[$r[0]]['teacher'];
+            if ($tid > 0 && isset($touchedDays[$tid][$r[1]])) {
+                $dayLoad[$tid][$r[1]][$unit($r[0]) . '-' . $r[2]] = true;
+            }
+        }
+        foreach ($dayLoad as $tid => $days) {
+            $max = (int) ($ctx['daily_max'][$tid] ?? 0);
+            if ($max <= 0) {
+                continue;
+            }
+            foreach ($days as $set) {
+                if (count($set) > $max) {
+                    $add('Bir öğretmenin günlük ders sınırı aşılmış.');
+                }
+            }
+        }
+
+        return $errs;
     }
 
     /**
