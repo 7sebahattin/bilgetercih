@@ -391,7 +391,7 @@ class DersProgrami
      * Boş biçim serbesttir (ders tek tek saatlere dağılır).
      * @return array{ok:bool, value:string, error:?string}
      */
-    public static function parsePattern(string $raw, int $hours, int $periodCount): array
+    public static function parsePattern(string $raw, int $hours, int $periodCount, int $dayCount = self::MAX_DAYS): array
     {
         $s = (string) preg_replace('/\s+/u', '', $raw);
         if ($s === '') {
@@ -413,8 +413,9 @@ class DersProgrami
         if ($sum !== $hours) {
             return ['ok' => false, 'value' => $s, 'error' => "Yerleşme biçiminin toplamı ({$sum}) haftalık ders saatine ({$hours}) eşit olmalı."];
         }
-        if (count($parts) > self::MAX_DAYS) {
-            return ['ok' => false, 'value' => $s, 'error' => 'Yerleşme biçiminde en çok ' . self::MAX_DAYS . ' parça olur (her parça ayrı güne yerleşir).'];
+        $maxDays = $dayCount > 0 ? min($dayCount, self::MAX_DAYS) : self::MAX_DAYS;
+        if (count($parts) > $maxDays) {
+            return ['ok' => false, 'value' => $s, 'error' => 'Yerleşme biçiminde en çok ' . $maxDays . ' parça olur (her parça ayrı güne yerleşir).'];
         }
         return ['ok' => true, 'value' => implode('+', $parts), 'error' => null];
     }
@@ -566,14 +567,18 @@ class DersProgrami
             if ($e !== '' && self::minutes($e) <= self::minutes($s)) {
                 $err[$no] = "{$no}. saatin bitişi başlangıcından sonra olmalı.";
             }
+            $orderBad = false;
             if ($prev !== null) {
                 if (self::minutes($s) <= self::minutes($prev['start'])) {
                     $err[$no] = "{$no}. saatin başlangıcı {$prev['no']}. saatten sonra olmalı.";
+                    $orderBad = true;
                 } elseif ($prev['end'] !== '' && self::minutes($prev['end']) > self::minutes($s)) {
                     $err[$prev['no']] = "{$prev['no']}. saatin bitişi {$no}. saatin başlangıcını ({$s}) geçiyor.";
                 }
             }
-            $prev = ['no' => $no, 'start' => $s, 'end' => $e];
+            if (!$orderBad) {
+                $prev = ['no' => $no, 'start' => $s, 'end' => $e];
+            }
         }
         ksort($err);
         return $err;
@@ -1181,18 +1186,41 @@ class DersProgrami
         }
 
         // Kilitli satırlar olduğu gibi kalmalı; yeni kilit konmaz.
+        $scopeTeacher = (int) ($ctx['scope_teacher'] ?? 0);
+        $changedBlocks = [];
+        $touchedLessons = [];
+        $oldHours = [];
         foreach ($old as $k => $r) {
+            $oldHours[$r[0]] = ($oldHours[$r[0]] ?? 0) + 1;
             if ($r[4] === 1 && (!isset($new[$k]) || $new[$k][3] !== $r[3] || $new[$k][4] !== 1)) {
                 $add('Kilitli bir ders yerinden oynamış.');
             }
+            if (!isset($new[$k]) || $new[$k][3] !== $r[3]) {
+                $touchedLessons[$r[0]] = true;
+                $changedBlocks[$r[0] . ':' . $r[3]] = true;
+            }
         }
         $added = [];
+        $newHours = [];
         foreach ($new as $k => $r) {
+            $newHours[$r[0]] = ($newHours[$r[0]] ?? 0) + 1;
             if ($r[4] === 1 && (!isset($old[$k]) || $old[$k][4] !== 1)) {
                 $add('Otomat yeni kilit koyamaz.');
             }
             if (!isset($old[$k]) || $old[$k][3] !== $r[3]) {
                 $added[$k] = $r;
+                $touchedLessons[$r[0]] = true;
+                $changedBlocks[$r[0] . ':' . $r[3]] = true;
+            }
+        }
+        if ($scopeTeacher > 0) {
+            foreach ($touchedLessons as $lid => $_) {
+                if (!isset($lessons[$lid]) || (int) $lessons[$lid]['teacher'] === $scopeTeacher) {
+                    continue;
+                }
+                if (($newHours[$lid] ?? 0) !== ($oldHours[$lid] ?? 0)) {
+                    $add('Tek öğretmen kipinde başka öğretmenin dersi silinemez veya yeni yerleşemez (yalnız kayabilir).');
+                }
             }
         }
 
@@ -1202,7 +1230,6 @@ class DersProgrami
         };
 
         // Eklenen satırlar: kapalı kutu, sınıfın açık saatleri, programdan çıkarılmış sınıf/öğretmen.
-        $touchedLessons = [];
         $touchedCells = [];
         $touchedDays = [];
         foreach ($added as $r) {
@@ -1265,28 +1292,34 @@ class DersProgrami
             }
         }
 
-        // Ders başına: saat sayısı, bloklar (aynı gün, ardışık), aynı güne ikinci parça yok.
+        // Ders başına: saat sayısı, bloklar (aynı gün, ardışık — yalnız dokunulan bloklar), aynı güne ikinci parça yok.
         $byLesson = [];
         foreach ($new as $r) {
             $byLesson[$r[0]][$r[3]][] = $r;
         }
         foreach ($touchedLessons as $lid => $_) {
+            if (!isset($lessons[$lid])) {
+                continue;
+            }
             $blocks = $byLesson[$lid] ?? [];
             $hours = 0;
             $days = [];
             foreach ($blocks as $bno => $rows) {
                 $hours += count($rows);
                 $d0 = $rows[0][1];
+                $checkBlock = isset($changedBlocks[$lid . ':' . $bno]);
                 $ps = [];
                 foreach ($rows as $r) {
-                    if ($r[1] !== $d0) {
+                    if ($checkBlock && $r[1] !== $d0) {
                         $add('Bir dersin parçası iki güne bölünmüş.');
                     }
                     $ps[] = $r[2];
                 }
-                sort($ps);
-                if (end($ps) - $ps[0] + 1 !== count($ps)) {
-                    $add('Bir dersin parçası ardışık saatlerde değil.');
+                if ($checkBlock) {
+                    sort($ps);
+                    if (end($ps) - $ps[0] + 1 !== count($ps)) {
+                        $add('Bir dersin parçası ardışık saatlerde değil.');
+                    }
                 }
                 $days[$d0][] = $bno;
             }
@@ -1712,7 +1745,8 @@ class DersProgrami
                     $cols[] = 'created_at';
                 }
                 $ph = implode(', ', array_fill(0, count($vals), '?')) . (!empty($def['stamp']) ? ', NOW()' : '');
-                $db->prepare("INSERT INTO `{$op['t']}` (`" . implode('`, `', $cols) . "`) VALUES ({$ph})")->execute($vals);
+                $insKw = in_array($op['t'], ['teacher_branches', 'dp_closed'], true) ? 'INSERT IGNORE INTO' : 'INSERT INTO';
+                $db->prepare("{$insKw} `{$op['t']}` (`" . implode('`, `', $cols) . "`) VALUES ({$ph})")->execute($vals);
             } elseif ($target) {
                 $set = implode(', ', array_map(static fn ($c) => "`{$c}` = ?", array_keys($target)));
                 $db->prepare("UPDATE `{$op['t']}` SET {$set} WHERE {$where}")->execute(array_merge(array_values($target), $keyVals));

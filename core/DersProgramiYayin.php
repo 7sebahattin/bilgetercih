@@ -197,7 +197,7 @@ final class DersProgramiYayin
     /** «09:00» → «09:00'da», «13:40» → «13:40'ta» (okunuşa göre Türkçe ek). */
     public static function timeSuffix(string $hhmm): string
     {
-        if (!preg_match('/^(\d{1,2}):(\d{2})$/', $hhmm, $m)) {
+        if (!preg_match('/^(\d{1,2}):(\d{2})(?::\d{2})?$/', trim($hhmm), $m)) {
             return "'de";
         }
         $h = (int) $m[1];
@@ -237,6 +237,9 @@ final class DersProgramiYayin
     public static function dueReminders(array $rows, string $now, int $minutes): array
     {
         $nowM = self::mins($now);
+        if ($nowM < 0) {
+            return [];
+        }
         $out = [];
         foreach ($rows as $r) {
             $s = self::mins((string) $r['start']);
@@ -529,6 +532,9 @@ final class DersProgramiYayin
             $warn[] = "{$cc} saatte bir sınıfın aynı anda iki dersi var.";
         }
         $rows = self::scheduleRows($snap);
+        if ($placed > 0 && count($rows) === 0 && !$errors) {
+            $errors[] = 'Yayına girecek geçerli ders saati yok; yerleşmiş derslere öğretmen atayın veya gün/saat sınırlarını kontrol edin.';
+        }
         return [
             'errors' => $errors, 'warnings' => $warn, 'rows' => count($rows),
             'classes' => count(array_unique(array_column($rows, 'class'))),
@@ -800,6 +806,15 @@ final class DersProgramiYayin
                 DersProgrami::set($db, 'dp_class_days', ['table_id' => $tid, 'class_id' => $cid, 'day_no' => $day], ['first_period' => $first, 'last_period' => $last], $ops);
             }
         }
+        $groupSurviving = [];
+        foreach ($snap['lessons'] as $l) {
+            if (!isset($have['class'][$l['class']]) || !isset($have['course'][$l['course']])) {
+                continue;
+            }
+            if ($l['group'] > 0) {
+                $groupSurviving[$l['group']] = ($groupSurviving[$l['group']] ?? 0) + 1;
+            }
+        }
         $map = [];
         foreach ($snap['lessons'] as $l) {
             if (!isset($have['class'][$l['class']]) || !isset($have['course'][$l['course']])) {
@@ -810,10 +825,11 @@ final class DersProgramiYayin
             if ($l['teacher'] > 0 && $teacher === null) {
                 $n['ogretmensiz']++;
             }
+            $gid = ($l['group'] > 0 && ($groupSurviving[$l['group']] ?? 0) >= 2) ? $l['group'] : null;
             $map[$l['id']] = DersProgrami::insertLesson($db, [
                 'table_id' => $tid, 'class_id' => $l['class'], 'course_id' => $l['course'], 'hours' => $l['hours'],
                 'pattern' => $l['pattern'] !== '' ? $l['pattern'] : null, 'teacher_id' => $teacher,
-                'group_id' => $l['group'] > 0 ? $l['group'] : null, 'sort_order' => $l['sort'],
+                'group_id' => $gid, 'sort_order' => $l['sort'],
             ], $ops);
             $n['ders']++;
         }
@@ -1001,7 +1017,14 @@ final class DersProgramiYayin
         if (!$rows) {
             return 0;
         }
-        $teachers = array_values(array_unique(array_map(static fn ($r) => (int) $r['teacher'], $rows)));
+        $rawTeachers = array_values(array_unique(array_filter(array_map(static fn ($r) => (int) $r['teacher'], $rows), static fn ($id) => $id > 0)));
+        $teachers = [];
+        if ($rawTeachers) {
+            $ph = implode(',', array_fill(0, count($rawTeachers), '?'));
+            $st = $db->prepare("SELECT id FROM users WHERE id IN ({$ph}) AND status = 'active'");
+            $st->execute($rawTeachers);
+            $teachers = array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN));
+        }
         $classes = array_values(array_unique(array_map(static fn ($r) => (int) $r['class'], $rows)));
         $students = [];
         if ($classes) {

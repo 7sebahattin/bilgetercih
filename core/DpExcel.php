@@ -107,11 +107,30 @@ class DpExcel
                 'short' => (string) ($t['short'] ?? ''),
             ];
         }
+        $activeClass = [];
+        foreach ((array) ($data['classes'] ?? []) as $c) {
+            $c = (array) $c;
+            if (empty($c['removed'])) {
+                $activeClass[(int) $c['id']] = true;
+            }
+        }
+        $activeCourse = [];
+        foreach ((array) ($data['courses'] ?? []) as $c) {
+            $c = (array) $c;
+            if (empty($c['removed'])) {
+                $activeCourse[(int) $c['id']] = true;
+            }
+        }
         $lessons = [];
         foreach ((array) ($data['lessons'] ?? []) as $l) {
             $l = (array) $l;
+            $cid = (int) $l['class'];
+            $crid = (int) $l['course'];
+            if (!isset($activeClass[$cid]) || !isset($activeCourse[$crid])) {
+                continue;
+            }
             $lessons[(int) $l['id']] = [
-                'id' => (int) $l['id'], 'class' => (int) $l['class'], 'course' => (int) $l['course'],
+                'id' => (int) $l['id'], 'class' => $cid, 'course' => $crid,
                 'hours' => (int) $l['hours'], 'teacher' => (int) ($l['teacher'] ?? 0), 'group' => (int) ($l['group'] ?? 0),
             ];
         }
@@ -465,11 +484,18 @@ class DpExcel
             $merges[] = self::ref($r, 1) . ':' . self::ref($r, $last);
             $r++;
             $r++; // boş satır
-            // Liste: sınıf/ders adı geniş sütunlara yayılır
+            // Liste: sınıf/ders adı geniş sütunlara yayılır; HDS tek sütun kalır
             $span = max(1, intdiv($P, 3));
-            $c1 = 2;
-            $c2 = $c1 + $span;
-            $c3 = min($last, $c2 + $span);
+            if ($isT) {
+                $c1 = 2;
+                $c2 = $c1 + $span;
+                $c3 = min($last, $c2 + $span);
+            } else {
+                // Sınıfta: Dersin Adı (1..$c1-1), HDS ($c1), Öğretmen ($c2..$last)
+                $c1 = max(2, min($last - 1, 1 + $span));
+                $c2 = $c1 + 1;
+                $c3 = $last;
+            }
             $head = $isT ? ['Sınıf', 'Dersin Adı', 'HDS'] : ['Dersin Adı', 'HDS', 'Öğretmen'];
             $rows[$r] = [1 => [$head[0], self::ST_HEADL], $c1 => [$head[1], self::ST_HEADL], $c2 => [$head[2], self::ST_HEADL]];
             self::spanRow($rows, $merges, $r, $isT, $c1, $c2, $c3, $last, self::ST_HEADL);
@@ -487,30 +513,42 @@ class DpExcel
             $rows[1] = [1 => [$isT ? 'Öğretmene atanmış ders yok.' : 'Şube yok.', self::ST_BOLD]];
         }
         array_pop($breaks);
+        $maxCol = max($last, 3);
         $cols = [1 => 16];
-        for ($c = 2; $c <= $last; $c++) {
+        for ($c = 2; $c <= $maxCol; $c++) {
             $cols[$c] = max((float) $opt['sutun'], 9.0);
         }
         return self::sheetXml($rows, $merges, $cols, $heights, ['landscape' => false, 'fitWidth' => true, 'breaks' => $breaks]);
     }
 
-    /** Listede orta/son sütunların birleşimi (kalan hücreler aynı stille boş doldurulur). */
+    /** Listede geniş sütunların birleşimi (kalan hücreler aynı stille boş doldurulur). */
     private static function spanRow(array &$rows, array &$merges, int $r, bool $isT, int $c1, int $c2, int $c3, int $last, int $style): void
     {
-        for ($c = $c1 + 1; $c < $c2; $c++) {
-            $rows[$r][$c] = ['', $style];
-        }
-        if ($c2 - 1 > $c1) {
-            $merges[] = self::ref($r, $c1) . ':' . self::ref($r, $c2 - 1);
-        }
-        // HDS dar (öğretmende sonda), öğretmen adı geniş (sınıfta sonda)
-        $end = $isT ? $c2 : $last;
-        $st = $rows[$r][$c2][1] ?? $style;
-        for ($c = $c2 + 1; $c <= $end; $c++) {
-            $rows[$r][$c] = ['', $st];
-        }
-        if ($end > $c2) {
-            $merges[] = self::ref($r, $c2) . ':' . self::ref($r, $end);
+        if ($isT) {
+            // Öğretmen: Sınıf (1), Dersin Adı ($c1..$c2-1), HDS ($c2)
+            for ($c = $c1 + 1; $c < $c2; $c++) {
+                $rows[$r][$c] = ['', $style];
+            }
+            if ($c2 - 1 > $c1) {
+                $merges[] = self::ref($r, $c1) . ':' . self::ref($r, $c2 - 1);
+            }
+        } else {
+            // Sınıf: Dersin Adı (1..$c1-1), HDS ($c1, tek sütun), Öğretmen ($c2..$last)
+            $st0 = $rows[$r][1][1] ?? $style;
+            for ($c = 2; $c < $c1; $c++) {
+                $rows[$r][$c] = ['', $st0];
+            }
+            if ($c1 - 1 > 1) {
+                $merges[] = self::ref($r, 1) . ':' . self::ref($r, $c1 - 1);
+            }
+            $end = max($c2, $last);
+            $st2 = $rows[$r][$c2][1] ?? $style;
+            for ($c = $c2 + 1; $c <= $end; $c++) {
+                $rows[$r][$c] = ['', $st2];
+            }
+            if ($end > $c2) {
+                $merges[] = self::ref($r, $c2) . ':' . self::ref($r, $end);
+            }
         }
         unset($c3);
     }

@@ -231,6 +231,16 @@
     font-size: .875rem;
 }
 .dp-presence[hidden] { display: none; }
+.dp-presence.is-floating {
+    position: fixed;
+    top: .75rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1200;
+    width: min(calc(100vw - 2rem), 720px);
+    margin: 0;
+    box-shadow: var(--card-shadow);
+}
 .dp-presence svg { flex-shrink: 0; margin-top: .1rem; }
 .dp-mobile-note {
     display: none;

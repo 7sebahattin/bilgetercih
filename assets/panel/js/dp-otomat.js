@@ -254,17 +254,18 @@
       }
       const blocks = new Map();
       rowsOf(u.rep).forEach((r) => {
-        if (!blocks.has(r.block)) blocks.set(r.block, { day: r.day, periods: [], locked: false, rows: [] });
+        if (!blocks.has(r.block)) blocks.set(r.block, { day: r.day, periods: [], locked: false, rowLocked: new Map() });
         const x = blocks.get(r.block);
         x.periods.push(r.period);
         x.locked = x.locked || !!r.locked;
+        x.rowLocked.set(r.period, !!r.locked);
         if (x.day !== r.day) x.mixed = true;
       });
       Array.from(blocks.keys()).sort((a, b) => a - b).forEach((no) => {
         const x = blocks.get(no);
         x.periods.sort((a, b) => a - b);
         const consecutive = !x.mixed && x.periods.every((p, i) => i === 0 || p === x.periods[i - 1] + 1);
-        const b = newBlock(u, x.periods.length, { no, locked: x.locked, fixed: x.locked || !consecutive });
+        const b = newBlock(u, x.periods.length, { no, locked: x.locked, fixed: x.locked || !consecutive, rowLocked: x.rowLocked });
         if (!consecutive) {
           // Bozuk blok: kutuları sabit; satırları olduğu gibi kalır
           b.placed = true; b.broken = true; b.day = x.day;
@@ -273,7 +274,7 @@
             u.fixedRows.push(r);
             const c = cell(r.day, r.period);
             u.ci.forEach((ci) => { C[ci].occ[c] = -1; });
-            if (u.ti >= 0) { T[u.ti].occ[c] = -1; T[u.ti].day[r.day]++; }
+            if (u.ti >= 0 && !T[u.ti].occ[c]) { T[u.ti].occ[c] = -1; T[u.ti].day[r.day]++; }
           }));
           return;
         }
@@ -598,6 +599,27 @@
       return moved;
     }
 
+    /** Son süpürme: geçici tıkanma yüzünden dead olmuş bloklardan sonradan boşalan yerlere sığanları yerleştirir. */
+    function sweepDead() {
+      let placedAny = 0;
+      let again = true;
+      while (again) {
+        again = false;
+        for (let i = 1; i < B.length; i++) {
+          const b = B[i];
+          if (!b || b.gone || b.placed || !scopeOrMoved(b)) continue;
+          const list = feasible(b);
+          if (!list.length) continue;
+          b.dead = false;
+          const pos = bestPos(b, list);
+          put(b, pos.d, pos.p);
+          placedAny += b.size;
+          again = true;
+        }
+      }
+      return placedAny;
+    }
+
     // ── Çalıştırma ────────────────────────────────────────────
     let done = false;
     let stopped = false;
@@ -608,7 +630,11 @@
     function iterate() {
       const list = pending();
       if (!list.length) {
-        if (phase === 'yerlestir') { phase = 'iyilestir'; improve(); improveSwaps(); improve(); }
+        if (phase === 'yerlestir') {
+          sweepDead();
+          phase = 'iyilestir';
+          improve(); improveSwaps(); improve();
+        }
         snapshot(true);
         done = true;
         return;
@@ -627,8 +653,8 @@
       }
       b.fails++;
       if (b.fails > o.giveUp && !b.orig) { b.dead = true; return; } // dönüp duruyor: raporda nedeniyle görünür
-      const canSplit = G.bol === 'E' && b.size === 2 && !b.orig && !b.splitFrom;
-      if (canSplit && b.fails >= 3) { split(b); return; }
+      const canSplit = G.bol === 'E' && b.size === 2 && !b.orig && !b.splitFrom && (u.blocks.length + 1 <= D);
+      if (canSplit && b.fails >= 8) { split(b); return; }
       const r = repair(b);
       if (!r) {
         if (canSplit) { split(b); return; }
@@ -673,6 +699,13 @@
     function result() {
       if (finished) return finished;
       applyBest();
+      if (sweepDead() > 0) snapshot(false);
+      if (phase !== 'iyilestir') {
+        phase = 'iyilestir';
+        improve(); improveSwaps(); improve();
+        snapshot(true);
+        applyBest();
+      }
       const placements = [];
       const moved = [];
       U.forEach((u) => {
@@ -682,7 +715,13 @@
           if (b.broken) { u.fixedRows.filter((r) => r.block === b.no).forEach((r) => placements.push({ lesson: r.lesson, day: r.day, period: r.period, block: r.block, locked: !!r.locked })); return; }
           if (!b.placed) return;
           if (!b.no) b.no = ++no;
-          u.mem.forEach((m) => { for (let i = 0; i < b.size; i++) placements.push({ lesson: m.id, day: b.day, period: b.start + i, block: b.no, locked: !!b.locked }); });
+          const keepRowLock = !!(b.orig && b.orig.day === b.day && b.orig.start === b.start && b.rowLocked);
+          u.mem.forEach((m) => {
+            for (let i = 0; i < b.size; i++) {
+              const lk = keepRowLock ? !!b.rowLocked.get(b.start + i) : !!b.locked;
+              placements.push({ lesson: m.id, day: b.day, period: b.start + i, block: b.no, locked: lk });
+            }
+          });
           if (b.orig && (b.orig.day !== b.day || b.orig.start !== b.start)) moved.push({ lesson: u.id, teacher: u.teacher, size: b.size, from: [b.orig.day, b.orig.start], to: [b.day, b.start] });
         });
       });

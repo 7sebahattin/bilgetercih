@@ -236,10 +236,12 @@
     if (p) {
       if (S.editor && S.editor.name) {
         p.hidden = false;
+        p.classList.toggle('is-floating', stack.length > 0);
         p.innerHTML = icon('<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 12 0v1"/><circle cx="19" cy="8" r="2" fill="currentColor"/>', 18)
           + `<span><strong>${esc(S.editor.name)}</strong> şu an ders programında çalışıyor. Aynı anda değişiklik yaparsanız ekran yenilenip işleminizi tekrar yapmanız istenebilir.</span>`;
       } else {
         p.hidden = true;
+        p.classList.remove('is-floating');
         p.textContent = '';
       }
     }
@@ -266,6 +268,7 @@
     if (!stack.includes(name)) stack.push(name);
     render(name, false);
     window.btModal.open(WIN[name]);
+    refreshTools();
     setTimeout(() => focusFirst(name), 60);
     if (Y_WINS.includes(name)) loadYayin();
   }
@@ -283,6 +286,7 @@
     const i = stack.indexOf(name);
     if (i >= 0) stack.splice(i, 1);
     window.btModal.close(WIN[name]);
+    refreshTools();
     if (name === 'bilgi-panosu') clearTimeout(ui[name].timer);
     if (name === 'saatler' && stack.includes('gunluk-ders-sayilari')) render('gunluk-ders-sayilari', true);
   }
@@ -417,7 +421,21 @@
       lesson_minutes: f.lesson_minutes.value,
       assign_mode: f.querySelector('[name=assign_mode]:checked')?.value || 'ders',
     });
-    if (j) { ui.ayarlar.dirty = false; closeWin('ayarlar', true); }
+    if (!j) return;
+    const rOnEl = f.querySelector('[name="remind_on"]');
+    const rMinEl = f.querySelector('[name="remind_min"]');
+    if (rOnEl && rMinEl && Y && Y.can_publish && Y.remind && Y.remind.settings) {
+      const curOn = !!Y.remind.settings.on;
+      const curMin = Number(Y.remind.settings.minutes || 5);
+      const nextOn = !!rOnEl.checked;
+      const nextMin = Number(rMinEl.value || 5);
+      if (nextOn !== curOn || nextMin !== curMin) {
+        const rj = await surumPost('hatirlatma', { acik: nextOn ? '1' : '0', dakika: String(nextMin) });
+        if (!rj || !rj.success) return;
+      }
+    }
+    ui.ayarlar.dirty = false;
+    closeWin('ayarlar', true);
   }
 
   // ── Dersler ───────────────────────────────────────────────────
@@ -1748,9 +1766,10 @@
         const next = blk && blk.periods.includes(p + 1);
         const top = isT ? unitClasses(l).join(', ') : (crs?.code || '');
         const bottom = isT ? (crs?.code || '') : (t ? t.short : '');
-        const title = `${unitClasses(l).join(', ')} · ${crs?.name || ''}${t ? ' · ' + tName(t) : ''}${blk && blk.locked ? ' · kilitli' : ''}`;
-        cells.push(`<td class="dp-cell is-placed${prev ? ' j-l' : ''}${next ? ' j-r' : ''}" data-d="${d}" data-p="${p}" data-lesson="${lid}" data-block="${blk ? blk.block : 0}" style="--dp-c:${courseColor(l.course)}" title="${esc(title)}"${CAN ? ' draggable="true"' : ''}>
-          <span class="dp-cell-a">${esc(top)}</span><span class="dp-cell-b">${esc(bottom)}</span>${blk && blk.locked ? `<span class="dp-cell-lock" aria-label="Kilitli">${icon(I.lock, 11)}</span>` : ''}</td>`);
+        const isLk = !!(blk && blk.locked);
+        const title = `${unitClasses(l).join(', ')} · ${crs?.name || ''}${t ? ' · ' + tName(t) : ''}${isLk ? ' · kilitli' : ''}`;
+        cells.push(`<td class="dp-cell is-placed${prev ? ' j-l' : ''}${next ? ' j-r' : ''}" data-d="${d}" data-p="${p}" data-lesson="${lid}" data-block="${blk ? blk.block : 0}" style="--dp-c:${courseColor(l.course)}" title="${esc(title)}"${CAN && !isLk ? ' draggable="true"' : ' draggable="false"'}>
+          <span class="dp-cell-a">${esc(top)}</span><span class="dp-cell-b">${esc(bottom)}</span>${isLk ? `<span class="dp-cell-lock" aria-label="Kilitli">${icon(I.lock, 11)}</span>` : ''}</td>`);
       }
       const dn = dayName(d);
       rows.push(`<tr><th class="dp-pg-day" scope="row" title="${esc(dn.long)}"><span class="dp-pg-dl">${esc(dn.long)}</span><span class="dp-pg-ds">${esc(dn.short)}</span></th>${cells.join('')}</tr>`);
@@ -1788,6 +1807,13 @@
       <div class="dp-pg-bar-acts" role="toolbar" aria-label="Program düğmeleri">${acts.join('')}</div>
     </div>`;
 
+    const prevGrid = b.querySelector('[data-grid]');
+    const prevScroll = {
+      gTop: prevGrid ? prevGrid.scrollTop : 0,
+      gLeft: prevGrid ? prevGrid.scrollLeft : 0,
+      cols: Array.from(b.querySelectorAll('.dp-pg-bottom .dp-list-scroll')).map((el) => el.scrollTop),
+    };
+
     b.innerHTML = `
       <div class="modal-body dp-pg">
         ${readOnlyNote()}
@@ -1811,6 +1837,12 @@
         CAN ? `<button type="button" class="btn btn-danger-soft" data-a="sil" title="Programdaki tüm yerleşimleri kaldırır">${icon(I.out)} Tümünü temizle</button>` : '',
         `<button type="button" class="btn btn-secondary" data-a="excel" title="Programı Excel dosyası olarak indirir">${icon(I.list)} Excel'e aktar</button><button type="button" class="btn btn-secondary" data-a="print" title="Baskı önizleme: seçili öğretmen / sınıf; önizlemede başkaları da seçilebilir">${icon(I.print)} Yazdır ${kbd('F2')}</button><button type="button" class="btn btn-secondary" data-dp-close>Kapat</button>`
       )}`;
+
+    const newGrid = b.querySelector('[data-grid]');
+    if (newGrid) { newGrid.scrollTop = prevScroll.gTop; newGrid.scrollLeft = prevScroll.gLeft; }
+    b.querySelectorAll('.dp-pg-bottom .dp-list-scroll').forEach((el, idx) => {
+      if (prevScroll.cols[idx]) el.scrollTop = prevScroll.cols[idx];
+    });
 
     const N = 'program';
     const re = (col) => { render(N); if (col) focusCol(N, col); };
@@ -2383,13 +2415,24 @@
     b.querySelector('[data-a="print"]').addEventListener('click', () => printRapor(rep));
   }
 
-  /** Rapordaki dersi programda açar. */
+  /** Rapordaki dersi programda (öğretmensizse Öğretmenlere Ders Atanması'nda) açar. */
   function goLesson(lid) {
     const l = lessons().find((x) => x.id === lid);
     if (!l) return;
+    if (!l.teacher) {
+      const ua = ui['ogretmenlere-ders-atanmasi'];
+      ua.cls = l.class;
+      ua.course = l.course;
+      ua.lesson = repOf(l).id;
+      closeWin('rapor', true);
+      if (stack.includes('otomat')) closeWin('otomat', true);
+      openWin('ogretmenlere-ders-atanmasi');
+      return;
+    }
     const u = ui.program;
-    if (l.teacher) { u.tab = 'ogretmen'; u.teacher = l.teacher; u.lesson = repOf(l).id; }
-    else { u.tab = 'sinif'; u.cls = l.class; u.lesson = l.id; }
+    u.tab = 'ogretmen';
+    u.teacher = l.teacher;
+    u.lesson = repOf(l).id;
     u.block = null;
     closeWin('rapor', true);
     if (stack.includes('otomat')) closeWin('otomat', true);
@@ -2782,6 +2825,7 @@
     if (!u.date) { markField('tarih'); return; }
     const j = await surumPost('yayinla', { ad: u.name, tarih: u.date, bildirim: u.notify ? '1' : '0', onay: u.confirm ? '1' : '0' });
     if (j && j.success) {
+      if (CK && CK.invalidatePano) CK.invalidatePano();
       u.name = ''; u.confirm = false; u.date = '';
       closeWin('yayinla', true);
     }
@@ -2789,7 +2833,8 @@
 
   async function cancelPending(id) {
     if (!window.confirm('Bekleyen yayın iptal edilsin mi? Yayındaki program değişmez.')) return;
-    await surumPost('iptal', { id });
+    const j = await surumPost('iptal', { id });
+    if (j && j.success && CK && CK.invalidatePano) CK.invalidatePano();
   }
 
   // ── Yedekleme ─────────────────────────────────────────────────
@@ -2854,8 +2899,12 @@
     fileEl?.addEventListener('change', async () => {
       const f = fileEl.files && fileEl.files[0];
       if (!f) return;
-      if (f.size > 5 * 1024 * 1024) { toast('Dosya en çok 5 MB olabilir.', 'error'); return; }
-      await surumPost('dosya_yukle', { ad: u.name }, f);
+      if (f.size > 5 * 1024 * 1024) { fileEl.value = ''; toast('Dosya en çok 5 MB olabilir.', 'error'); return; }
+      try {
+        await surumPost('dosya_yukle', { ad: u.name }, f);
+      } finally {
+        fileEl.value = '';
+      }
     });
     b.querySelector('[data-a="restore"]')?.addEventListener('click', restoreVersion);
     b.querySelector('[data-a="cancel"]')?.addEventListener('click', () => cur && cancelPending(cur.id));

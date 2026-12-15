@@ -301,6 +301,9 @@ class DersProgramiController extends PanelController
 
         try {
             $db->beginTransaction();
+            if ($rev === null) {
+                throw new DersProgramiStale();
+            }
             DersProgrami::lockRev($db, $tid, $rev);
             $table = $this->tableRow($db, $tid);
 
@@ -316,7 +319,7 @@ class DersProgramiController extends PanelController
                     DersProgrami::bumpRev($db, $tid, $uid);
                     $result = ['message' => $r['message'], 'select' => $r['select'] ?? null];
                 } else {
-                    $result = ['message' => 'Değişiklik yok.', 'select' => $r['select'] ?? null];
+                    $result = ['message' => ($r['message'] ?? '') !== '' ? $r['message'] : 'Değişiklik yok.', 'select' => $r['select'] ?? null];
                 }
                 foreach ($r['audit'] ?? [] as $a) {
                     AuditService::log(...$a);
@@ -427,7 +430,7 @@ class DersProgramiController extends PanelController
         $code = (string) preg_replace('/\s+/u', '', $code);
         $hours = $this->intField('hours', 0, DersProgrami::MAX_HOURS, 'Haftalık ders saati');
         $group = $this->textField('group', 40, 'Grubu', false);
-        $pat   = DersProgrami::parsePattern((string) ($_POST['pattern'] ?? ''), $hours, (int) $table['period_count']);
+        $pat   = DersProgrami::parsePattern((string) ($_POST['pattern'] ?? ''), $hours, (int) $table['period_count'], (int) $table['day_count']);
         if (!$pat['ok']) {
             throw new DersProgramiInput((string) $pat['error'], 'pattern');
         }
@@ -747,7 +750,13 @@ class DersProgramiController extends PanelController
             DersProgrami::set($db, 'dp_class_days', ['table_id' => $tid, 'class_id' => $cid, 'day_no' => $d],
                 ['first_period' => $first, 'last_period' => $last], $ops);
         }
-        return ['label' => 'Günlük ders sayıları: ' . $name, 'message' => $name . ' kaydedildi.', 'select' => $cid];
+        $warn = '';
+        $newArea = $this->classArea($db, $table, $cid);
+        $cTotal  = $this->classTotal($db, $tid, $cid);
+        if ($cTotal > $newArea) {
+            $warn = " Uyarı: açık saat ({$newArea}) sınıfın okutulan ders toplamından ({$cTotal}) az kaldı.";
+        }
+        return ['label' => 'Günlük ders sayıları: ' . $name, 'message' => $name . ' kaydedildi.' . $warn, 'select' => $cid];
     }
 
     // ── Günler ve saatler ───────────────────────────────────────────
@@ -881,16 +890,28 @@ class DersProgramiController extends PanelController
         return $lesson['group'] > 0 ? $this->lessonRows($db, $tid, 'l.group_id = ?', [$lesson['group']]) : [$lesson];
     }
 
-    /** Şubenin Alan değeri (açık kutu sayısı). */
+    /** Şubenin Alan değeri (açık kutu sayısı — kapalı sınıf kutuları düşülür). */
     private function classArea(\PDO $db, array $table, int $cid): int
     {
+        $tid = (int) $table['id'];
+        $dc  = (int) $table['day_count'];
+        $pc  = (int) $table['period_count'];
         $st = $db->prepare("SELECT day_no, first_period, last_period FROM dp_class_days WHERE table_id = ? AND class_id = ?");
-        $st->execute([(int) $table['id'], $cid]);
+        $st->execute([$tid, $cid]);
         $days = [];
         foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
             $days[(int) $r['day_no']] = [(int) $r['first_period'], (int) $r['last_period']];
         }
-        return DersProgrami::openBoxes($days, (int) $table['day_count'], (int) $table['period_count']);
+        $open = DersProgrami::openBoxes($days, $dc, $pc);
+        $st2 = $db->prepare("SELECT day_no, period_no FROM dp_closed WHERE table_id = ? AND owner_type = 'sinif' AND owner_id = ? AND day_no <= ? AND period_no <= ?");
+        $st2->execute([$tid, $cid, $dc, $pc]);
+        $closedInOpen = 0;
+        foreach ($st2->fetchAll(\PDO::FETCH_ASSOC) as $c) {
+            if (DersProgrami::classOpen(['range' => $days], (int) $c['day_no'], (int) $c['period_no'])) {
+                $closedInOpen++;
+            }
+        }
+        return max(0, $open - $closedInOpen);
     }
 
     private function classTotal(\PDO $db, int $tid, int $cid): int
@@ -907,6 +928,23 @@ class DersProgramiController extends PanelController
         $total = $this->classTotal($db, (int) $table['id'], $cid);
         if ($total + $add > $area) {
             throw new DersProgramiInput("{$name}: açık saat yetmiyor (Alan {$area}, okutulan {$total} saat, eklenecek {$add} saat). Günlük Ders Sayıları'ndan açık saatleri artırabilirsiniz.");
+        }
+    }
+
+    /** Öğretmenin güncellenmiş ders listesi açık kutusuna sığıyor mu denetler. */
+    private function assertTeacherRoom(\PDO $db, array $table, int $uid, array $afterLessons): void
+    {
+        if ($uid <= 0) {
+            return;
+        }
+        $total = DersProgrami::teacherTotals($afterLessons)[$uid] ?? 0;
+        $area  = DersProgrami::teacherArea((int) $table['day_count'], (int) $table['period_count'], $this->closedCount($db, $table, 'ogretmen', $uid));
+        if ($total > $area) {
+            $st = $db->prepare("SELECT first_name, last_name FROM users WHERE id = ? LIMIT 1");
+            $st->execute([$uid]);
+            $u = $st->fetch(\PDO::FETCH_ASSOC);
+            $tname = $u ? trim($u['first_name'] . ' ' . $u['last_name']) : 'Öğretmen';
+            throw new DersProgramiInput("{$tname} öğretmeninin boş yeri yok (açık {$area} saat, bu işlemle {$total} saat olur).");
         }
     }
 
@@ -949,7 +987,7 @@ class DersProgramiController extends PanelController
         if ($c['hours'] < 1) {
             throw new DersProgramiInput($c['name'] . ' dersinin haftalık saati (HDS) 0; önce Dersler penceresinden saat girin.');
         }
-        $pattern = DersProgrami::parsePattern($c['pattern'], $c['hours'], (int) $table['period_count']);
+        $pattern = DersProgrami::parsePattern($c['pattern'], $c['hours'], (int) $table['period_count'], (int) $table['day_count']);
         $this->assertClassRoom($db, $table, $cid, $cname, $c['hours']);
         $id = DersProgrami::insertLesson($db, [
             'table_id' => $tid, 'class_id' => $cid, 'course_id' => $course, 'hours' => $c['hours'],
@@ -965,7 +1003,7 @@ class DersProgramiController extends PanelController
         $tid    = (int) $table['id'];
         $lesson = $this->lessonOrFail($db, $tid, (int) ($_POST['id'] ?? 0));
         $hours  = $this->intField('hours', 1, DersProgrami::MAX_HOURS, 'Haftalık ders saati');
-        $p      = DersProgrami::parsePattern((string) ($_POST['pattern'] ?? ''), $hours, (int) $table['period_count']);
+        $p      = DersProgrami::parsePattern((string) ($_POST['pattern'] ?? ''), $hours, (int) $table['period_count'], (int) $table['day_count']);
         if (!$p['ok']) {
             throw new DersProgramiInput((string) $p['error'], 'pattern');
         }
@@ -973,6 +1011,11 @@ class DersProgramiController extends PanelController
         $ids = array_map(static fn ($m) => $m['id'], $members);
         if ($hours !== $lesson['hours']) {
             $this->noPlacements($db, $ids);
+        }
+        if ($hours > $lesson['hours'] && $lesson['teacher'] > 0) {
+            $mine = $this->lessonRows($db, $tid, 'l.teacher_id = ?', [$lesson['teacher']]);
+            $after = array_map(static fn ($r) => in_array($r['id'], $ids, true) ? array_merge($r, ['hours' => $hours]) : $r, $mine);
+            $this->assertTeacherRoom($db, $table, $lesson['teacher'], $after);
         }
         foreach ($members as $m) {
             if ($hours > $m['hours']) {
@@ -1076,6 +1119,15 @@ class DersProgramiController extends PanelController
         $this->noPlacements($db, array_map(static fn ($r) => $r['id'], $rows));
         $gid = $chk['group'] ?: DersProgrami::nextGroup($db, $tid);
         $teacher = $chk['teacher'] ?: null;
+        if ($teacher !== null) {
+            $mine = $this->lessonRows($db, $tid, 'l.teacher_id = ?', [$teacher]);
+            $rowIds = array_map(static fn ($r) => $r['id'], $rows);
+            $after = array_merge(
+                array_values(array_filter($mine, static fn ($r) => !in_array($r['id'], $rowIds, true))),
+                array_map(static fn ($r) => array_merge($r, ['group' => $gid, 'teacher' => $teacher]), $rows)
+            );
+            $this->assertTeacherRoom($db, $table, $teacher, $after);
+        }
         foreach ($rows as $r) {
             DersProgrami::set($db, 'dp_lessons', ['id' => $r['id']], ['group_id' => $gid, 'teacher_id' => $teacher], $ops);
         }
@@ -1097,6 +1149,13 @@ class DersProgramiController extends PanelController
             throw new DersProgramiInput('Ortak ders bulunamadı; ekran yenilendi.');
         }
         $this->noPlacements($db, array_map(static fn ($r) => $r['id'], $rows));
+        $tUid = (int) ($rows[0]['teacher'] ?? 0);
+        if ($tUid > 0) {
+            $mine = $this->lessonRows($db, $tid, 'l.teacher_id = ?', [$tUid]);
+            $rowIds = array_map(static fn ($r) => $r['id'], $rows);
+            $after = array_map(static fn ($r) => in_array($r['id'], $rowIds, true) ? array_merge($r, ['group' => 0]) : $r, $mine);
+            $this->assertTeacherRoom($db, $table, $tUid, $after);
+        }
         foreach ($rows as $r) {
             DersProgrami::set($db, 'dp_lessons', ['id' => $r['id']], ['group_id' => null], $ops);
         }
@@ -1389,10 +1448,18 @@ class DersProgramiController extends PanelController
                     ['table_id' => $tid, 'block_no' => $blockNo, 'locked' => $locked], $ops);
             }
         }
+        $sameDay = false;
+        foreach ($blocks[$lesson['id']] ?? [] as $bno => $ob) {
+            if ((int) $bno !== $blockNo && (int) $ob['day'] === $day) {
+                $sameDay = true;
+                break;
+            }
+        }
         $title = $this->lessonTitle($lesson, $members);
         $from  = $this->slotLabel($b['day'], min($b['periods']), $size);
         $to    = $this->slotLabel($day, $period, $size);
-        return ['label' => "Taşındı: {$title} ({$from} → {$to})", 'message' => "{$title} {$to} kutusuna taşındı." . $this->dailyWarning($db, $table, $lesson['teacher'], $day), 'select' => $lesson['id']];
+        $warn  = ($sameDay ? ' Bu dersin aynı günde başka bloğu da var.' : '') . $this->dailyWarning($db, $table, $lesson['teacher'], $day);
+        return ['label' => "Taşındı: {$title} ({$from} → {$to})", 'message' => "{$title} {$to} kutusuna taşındı." . $warn, 'select' => $lesson['id']];
     }
 
     /** Bloğu kilitler / kilidini açar (kilit Otomat'tan ve Öğretmen düğmesinden korur). */
@@ -1465,7 +1532,21 @@ class DersProgramiController extends PanelController
             throw new DersProgramiInput("{$slot} kutusunda ders var; kapatmak için önce dersi kaldırın.");
         }
         DersProgrami::set($db, 'dp_closed', $key, [], $ops);
-        return ['label' => "Kutu kapatıldı: {$who} · {$slot}", 'message' => "{$who} için {$slot} kapatıldı."];
+        $warn = '';
+        if ($type === 'ogretmen') {
+            $tArea = DersProgrami::teacherArea((int) $table['day_count'], (int) $table['period_count'], $this->closedCount($db, $table, 'ogretmen', $id));
+            $tTot  = DersProgrami::teacherTotals($this->lessonRows($db, $tid, 'l.teacher_id = ?', [$id]))[$id] ?? 0;
+            if ($tTot > $tArea) {
+                $warn = " Uyarı: öğretmenin açık saati ({$tArea}) atanan ders toplamından ({$tTot}) az kaldı.";
+            }
+        } else {
+            $cArea = $this->classArea($db, $table, $id);
+            $cTot  = $this->classTotal($db, $tid, $id);
+            if ($cTot > $cArea) {
+                $warn = " Uyarı: sınıfın açık saati ({$cArea}) okutulan ders toplamından ({$cTot}) az kaldı.";
+            }
+        }
+        return ['label' => "Kutu kapatıldı: {$who} · {$slot}", 'message' => "{$who} için {$slot} kapatıldı." . $warn];
     }
 
     /**
@@ -1565,11 +1646,16 @@ class DersProgramiController extends PanelController
             throw new DersProgramiInput('Otomat sonucu okunamadı; ekranı yenileyip yeniden deneyin.');
         }
         $teacherName = '';
+        $scopeTeacherId = 0;
         if ($mode === 'ogretmen') {
-            [, $teacherName] = $this->dpTeacher($db, $tid, (int) ($_POST['teacher_id'] ?? 0));
+            $scopeTeacherId = (int) ($_POST['teacher_id'] ?? 0);
+            [, $teacherName] = $this->dpTeacher($db, $tid, $scopeTeacherId);
         }
 
         $ctx = $this->autoCtx($db, $table);
+        if ($mode === 'ogretmen') {
+            $ctx['scope_teacher'] = $scopeTeacherId;
+        }
         $st = $db->prepare("SELECT lesson_id, day_no, period_no, block_no, locked FROM dp_placements WHERE table_id = ?");
         $st->execute([$tid]);
         $before = array_map(static fn ($r) => [(int) $r['lesson_id'], (int) $r['day_no'], (int) $r['period_no'], (int) $r['block_no'], (int) $r['locked']], $st->fetchAll(\PDO::FETCH_ASSOC));
@@ -1701,10 +1787,18 @@ class DersProgramiController extends PanelController
         }
         $n = ['program' => 0, 'kilitli_korunan' => 0, 'kapali' => 0, 'ozel' => 0];
         if ($prog) {
-            $st = $db->prepare("SELECT lesson_id, day_no, period_no, locked FROM dp_placements WHERE table_id = ?");
+            $st = $db->prepare("SELECT lesson_id, day_no, period_no, block_no, locked FROM dp_placements WHERE table_id = ?");
             $st->execute([$tid]);
-            foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
-                if ($keep && (int) $r['locked'] === 1) {
+            $pRows = $st->fetchAll(\PDO::FETCH_ASSOC);
+            $lockedBlock = [];
+            foreach ($pRows as $r) {
+                if ((int) $r['locked'] === 1) {
+                    $lockedBlock[(int) $r['lesson_id'] . '-' . (int) $r['block_no']] = true;
+                }
+            }
+            foreach ($pRows as $r) {
+                $isLk = isset($lockedBlock[(int) $r['lesson_id'] . '-' . (int) $r['block_no']]);
+                if ($keep && $isLk) {
                     $n['kilitli_korunan']++;
                     continue;
                 }
@@ -1832,8 +1926,10 @@ class DersProgramiController extends PanelController
             $db->commit();
         } catch (DersProgramiStale $e) {
             $this->rollback($db);
+            $fresh = DersProgrami::table($db, $termId);
             $this->jsonError('Program bu arada başka bir kullanıcı tarafından değiştirildi. Ekran yenilendi; yayınlamadan önce programa yeniden bakın.', 409, [
-                'data' => $this->payload($db, $termId, false),
+                'data'  => $this->payload($db, $termId, false),
+                'yayin' => $this->yayinInfo($db, $fresh, $termId),
             ]);
         } catch (DersProgramiInput $e) {
             $this->rollback($db);

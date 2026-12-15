@@ -5153,6 +5153,105 @@ $runSection(45, 'Öğrenci Tanımları, Profil Ek Alanları & DP Düğmeleri (v5
 });
 
 // =========================================================================
+// 46. DERS PROGRAMI STRES TESTİ DÜZELTMELERİ (v57)
+// =========================================================================
+$runSection(46, 'Ders Programı — Otomat, Parity, Kapasite, Yayın & Excel Düzeltmeleri (v57)', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/core/DersProgrami.php';
+    require_once APP_ROOT . '/core/DersProgramiYayin.php';
+    require_once APP_ROOT . '/core/DpExcel.php';
+
+    // 1) parsePattern gün sayısı sınırı
+    $p5 = DersProgrami::parsePattern('1+1+1+1+1+1', 6, 8, 5);
+    if ($p5['ok']) $errors[] = 'parsePattern 5 günlük tabloda 6 parçayı reddetmeli.';
+    $p6 = DersProgrami::parsePattern('1+1+1+1+1+1', 6, 8, 6);
+    if (!$p6['ok']) $errors[] = 'parsePattern 6 günlük tabloda 6 parçayı kabul etmeli.';
+
+    // 2) periodErrors: sıralama hatasında $prev bozulmamalı
+    $pe = DersProgrami::periodErrors([
+        1 => ['start' => '10:00', 'end' => '10:40'],
+        2 => ['start' => '09:00', 'end' => '09:40'],
+        3 => ['start' => '09:45', 'end' => '10:25'],
+    ]);
+    if (!isset($pe[2]) || !isset($pe[3])) $errors[] = 'periodErrors 2. ve 3. saatlerin ikisini de hatalı bildirmeli.';
+
+    // 3) autoCheck: kısmi silme, ortak ders yarım silme, tek öğretmen kapsamı ve bozuk blok parity
+    $ctx = [
+        'day_count' => 5, 'period_count' => 8,
+        'lessons' => [
+            1 => ['class' => 10, 'teacher' => 100, 'hours' => 3, 'group' => 0],
+            2 => ['class' => 10, 'teacher' => 200, 'hours' => 2, 'group' => 1],
+            3 => ['class' => 20, 'teacher' => 200, 'hours' => 2, 'group' => 1],
+            4 => ['class' => 20, 'teacher' => 100, 'hours' => 4, 'group' => 0],
+        ],
+        'class_days' => [10 => [], 20 => []],
+        'closed' => ['ogretmen' => [], 'sinif' => []],
+        'daily_max' => [],
+    ];
+    // a) 3 saatlik bloğun ortasını silme yakalanmalı
+    $eMid = DersProgrami::autoCheck($ctx, [[1, 1, 1, 1, 0], [1, 1, 2, 1, 0], [1, 1, 3, 1, 0]], [[1, 1, 1, 1, 0], [1, 1, 3, 1, 0]]);
+    if (!$eMid) $errors[] = 'autoCheck 3 saatlik bloğun ortadaki saatini silmeyi yakalamalı.';
+    // b) Ortak dersin tek sınıfını silme yakalanmalı
+    $eJoint = DersProgrami::autoCheck($ctx, [[2, 2, 1, 1, 0], [3, 2, 1, 1, 0]], [[3, 2, 1, 1, 0]]);
+    if (!$eJoint) $errors[] = 'autoCheck ortak dersin yarım silinmesini yakalamalı.';
+    // c) Tek öğretmen kipinde başka öğretmene dokunma yakalanmalı
+    $ctxScope = $ctx + ['scope_teacher' => 200];
+    $eScope = DersProgrami::autoCheck($ctxScope, [[1, 1, 1, 1, 0]], []);
+    if (!$eScope) $errors[] = 'autoCheck tek öğretmen kipinde başka öğretmenin dersinin silinmesini engellemeli.';
+    // d) Önceden bozuk blok varken yeni blok eklenmesine izin verilmeli (parity)
+    $eBrokenOk = DersProgrami::autoCheck($ctx, [[4, 1, 1, 1, 0], [4, 1, 3, 1, 0]], [[4, 1, 1, 1, 0], [4, 1, 3, 1, 0], [4, 2, 1, 2, 0], [4, 2, 2, 2, 0]]);
+    if ($eBrokenOk) $errors[] = 'autoCheck önceden kalma dokunulmamış bozuk blok varken yeni blok eklemeye izin vermeli: ' . implode('; ', $eBrokenOk);
+
+    // 4) DersProgramiYayin: öğretmensiz yerleşimlerle boş yayın engeli, timeSuffix(:00) ve dueReminders(geçersiz now)
+    $snapNoTeacher = DersProgramiYayin::normalizeSnapshot([
+        'format' => DersProgramiYayin::FORMAT, 'v' => DersProgramiYayin::FORMAT_V,
+        'settings' => ['day_count' => 5, 'period_count' => 8],
+        'days' => [], 'periods' => [['no' => 1, 'start' => '09:00', 'end' => '09:40']],
+        'courses' => [['id' => 1, 'name' => 'MAT', 'removed' => false]],
+        'classes' => [['id' => 10, 'name' => '9-A', 'removed' => false]],
+        'teachers' => [],
+        'lessons' => [['id' => 1, 'class' => 10, 'course' => 1, 'hours' => 1, 'teacher' => 0, 'group' => 0]],
+        'placements' => [[1, 1, 1, 1, 0]],
+    ]);
+    $chk = DersProgramiYayin::checkSnapshot($snapNoTeacher);
+    if (empty($chk['errors'])) $errors[] = 'checkSnapshot öğretmensiz yerleşimlerle 0 satırlık yayını engellemeli.';
+    if (DersProgramiYayin::timeSuffix('09:00:00') !== "'da") $errors[] = 'timeSuffix saniyeli 09:00:00 biçiminde \'da döndürmeli.';
+    $dueBad = DersProgramiYayin::dueReminders([['id' => 1, 'class' => 10, 'course' => 1, 'teacher' => 1, 'start' => '00:02', 'end' => '00:42']], 'gecersiz', 5);
+    if (!empty($dueBad)) $errors[] = 'dueReminders geçersiz $now ile boş dizi döndürmeli.';
+
+    // 5) DpExcel: removed ders filtresi & el_sinif birleştirme
+    $xlData = [
+        'settings' => ['day_count' => 5, 'period_count' => 1],
+        'days' => [['no' => 1, 'long' => 'Pazartesi', 'short' => 'Pzt']],
+        'periods' => [['no' => 1, 'start' => '09:00', 'end' => '09:40']],
+        'courses' => [['id' => 1, 'name' => 'AKTİF', 'code' => 'AKT', 'removed' => false], ['id' => 2, 'name' => 'SİLİNDİ', 'code' => 'SİL', 'removed' => true]],
+        'classes' => [['id' => 10, 'name' => '9-A', 'removed' => false]],
+        'teachers' => [['id' => 100, 'first' => 'ALİ', 'last' => 'VELİ', 'short' => 'VELİ', 'removed' => false]],
+        'lessons' => [
+            ['id' => 1, 'class' => 10, 'course' => 1, 'hours' => 1, 'teacher' => 100, 'group' => 0],
+            ['id' => 2, 'class' => 10, 'course' => 2, 'hours' => 1, 'teacher' => 100, 'group' => 0],
+        ],
+        'placements' => [[ 'lesson' => 1, 'day' => 1, 'period' => 1 ], [ 'lesson' => 2, 'day' => 1, 'period' => 1 ]],
+    ];
+    $xm = DpExcel::model($xlData);
+    if (($xm['teachers'][0]['total'] ?? -1) !== 1 || ($xm['classes'][0]['total'] ?? -1) !== 1) {
+        $errors[] = 'DpExcel::model çıkarılmış (removed) dersleri hariç tutmalı.';
+    }
+
+    // 6) JS & CSS kontrolleri
+    $autoJs = (string) file_get_contents(APP_ROOT . '/assets/panel/js/dp-otomat.js');
+    foreach (['u.blocks.length + 1 <= D', 'sweepDead()', 'rowLocked'] as $n) {
+        if (!str_contains($autoJs, $n)) $errors[] = "dp-otomat.js «{$n}» içermeli.";
+    }
+    $dpJs = (string) file_get_contents(APP_ROOT . '/assets/panel/js/ders-programi.js');
+    foreach (['invalidatePano', 'prevScroll', "is-floating"] as $n) {
+        if (!str_contains($dpJs, $n)) $errors[] = "ders-programi.js «{$n}» içermeli.";
+    }
+
+    return ['errors' => $errors, 'note' => 'Otomat split/sweep/parity, autoCheck kısmi silme/kapsam, boş yayın engeli, DpExcel removed filtresi ve UX iyileştirmeleri denetlendi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

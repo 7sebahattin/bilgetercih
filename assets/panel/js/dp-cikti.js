@@ -27,12 +27,28 @@
 
     const classOrder = new Map();
     const className = new Map();
-    (S.classes || []).forEach((c, i) => { classOrder.set(+c.id, i); className.set(+c.id, String(c.name)); });
-    const course = new Map((S.courses || []).map((c) => [+c.id, { name: String(c.name), code: String(c.code || '') }]));
+    const activeClass = new Set();
+    (S.classes || []).forEach((c, i) => {
+      classOrder.set(+c.id, i);
+      className.set(+c.id, String(c.name));
+      if (!c.removed) activeClass.add(+c.id);
+    });
+    const activeCourse = new Set();
+    const course = new Map();
+    (S.courses || []).forEach((c) => {
+      course.set(+c.id, { name: String(c.name), code: String(c.code || '') });
+      if (!c.removed) activeCourse.add(+c.id);
+    });
     const teacher = new Map((S.teachers || []).map((t) => [+t.id, { name: `${t.first} ${t.last}`.trim(), short: String(t.short || '') }]));
-    const lessons = new Map((S.lessons || []).map((l) => [+l.id, {
-      id: +l.id, class: +l.class, course: +l.course, hours: +l.hours, teacher: +(l.teacher || 0), group: +(l.group || 0),
-    }]));
+    const lessons = new Map();
+    (S.lessons || []).forEach((l) => {
+      const cid = +l.class;
+      const crid = +l.course;
+      if (!activeClass.has(cid) || !activeCourse.has(crid)) return;
+      lessons.set(+l.id, {
+        id: +l.id, class: cid, course: crid, hours: +l.hours, teacher: +(l.teacher || 0), group: +(l.group || 0),
+      });
+    });
     const byClassOrder = (a, b) => ((classOrder.has(a.class) ? classOrder.get(a.class) : 999) - (classOrder.has(b.class) ? classOrder.get(b.class) : 999)) || (a.id - b.id);
     const members = new Map();
     lessons.forEach((l) => { const k = unitKey(l); if (!members.has(k)) members.set(k, []); members.get(k).push(l); });
@@ -556,6 +572,7 @@
     return {
       render: { baski: renderBaski, excel: renderExcel, 'bilgi-panosu': renderPano },
       openBaski,
+      invalidatePano: () => { PB.at = 0; PB.data = null; PB.source = null; },
       keys,
       docHtml: (kind) => { B.kind = kind; const m = model(S()); return docHtml(m, chosen(m), false); },
     };
