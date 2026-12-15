@@ -35,6 +35,9 @@
     'yeni-tablo': 'dpWinYeniTablo',
     'ozel-ayarlar': 'dpWinOzel',
     'program-sil': 'dpWinSil',
+    otomat: 'dpWinOtomat',
+    rapor: 'dpWinRapor',
+    'otomat-ayar': 'dpWinOtomatAyar',
   };
 
   /** Pencere başına ekran durumu (seçili satır, form kirli mi…). */
@@ -55,6 +58,9 @@
     'yeni-tablo': { dirty: false },
     'ozel-ayarlar': { dirty: false },
     'program-sil': { dirty: false },
+    otomat: { mode: 'otomat', teacher: 0, eng: null, running: false, saving: false, saved: false, cancel: false, result: null, error: '', rev0: null, t0: 0, t1: 0, prog: null, timer: null, dirty: false },
+    rapor: { sel: null, dirty: false },
+    'otomat-ayar': { more: false, dirty: false },
   };
   const stack = []; // açık pencereler (en üstteki sonda)
   let busy = false;
@@ -229,6 +235,7 @@
 
   async function undoRedo(op) {
     if (!CAN) return;
+    if (ui.otomat.running || ui.otomat.saving) { toast('Otomat çalışırken geri al / yinele yapılamaz.', 'info'); return; }
     if (stack.some((n) => ui[n].dirty) && !window.confirm('Kaydedilmemiş değişiklik var; geri al / yinele ile kaybolur. Devam edilsin mi?')) return;
     Object.keys(ui).forEach((k) => { ui[k].dirty = false; });
     await post(op);
@@ -250,6 +257,12 @@
 
   function closeWin(name, force) {
     if (!name) return;
+    if (name === 'otomat' && ui.otomat.running) {
+      if (!force && !window.confirm('Otomat çalışıyor. Durdurulup sonuç kaydedilmeden kapatılsın mı?')) return;
+      stopAuto(true);
+      ui.otomat.dirty = false;
+    }
+    if (name === 'otomat' && ui.otomat.saving) return;
     if (!force && ui[name].dirty && !window.confirm('Kaydedilmemiş değişiklik var. Kaydetmeden kapatılsın mı?')) return;
     ui[name].dirty = false;
     const i = stack.indexOf(name);
@@ -286,6 +299,9 @@
       'yeni-tablo': renderYeniTablo,
       'ozel-ayarlar': renderOzel,
       'program-sil': renderSil,
+      otomat: renderOtomat,
+      rapor: renderRapor,
+      'otomat-ayar': renderOtomatAyar,
     })[name](b);
     refreshTools();
     if (activeName) b.querySelector(`[name="${CSS.escape(activeName)}"]`)?.focus();
@@ -1724,7 +1740,6 @@
       </div>` : ''}
     </div>`;
 
-    const later = (label, ic, title) => `<button type="button" class="btn btn-secondary dp-btn-later" data-dp-later="4" title="${esc(title)}">${icon(ic)} ${label} <span class="dp-later-badge">4. aşama</span></button>`;
     b.innerHTML = `
       <div class="modal-body dp-pg">
         ${readOnlyNote()}
@@ -1745,7 +1760,7 @@
         <div class="dp-pg-bottom">${ownerList}${lessonRows}${summary}</div>
       </div>
       ${footer(
-        `${later('Öğretmen', I.user, 'Seçili öğretmenin yerleşmemiş derslerini yerleştirir')}${later('Otomat', I.bolt, 'Tüm yerleşmemiş dersleri yerleştirir')}${later('Rapor', I.list, 'Yerleşmeyen dersler ve öğretmen boşlukları')}${later('Otomat Ayarları', I.gear, 'Otomatın genel ayarları')}${isT && CAN ? `<button type="button" class="btn btn-secondary" data-a="ozel"${u.teacher ? '' : ' disabled'}>${icon(I.gear)} Özel Ayarlar</button>` : ''}`,
+        `${isT && CAN ? `<button type="button" class="btn btn-secondary" data-a="auto-t"${u.teacher ? '' : ' disabled'} title="Seçili öğretmenin yerleşmemiş derslerini yerleştirir">${icon(I.user)} Öğretmen</button>` : ''}${CAN ? `<button type="button" class="btn btn-primary" data-a="auto" title="Tüm yerleşmemiş dersleri yerleştirir; kilitsiz dersler yer açmak için kayabilir">${icon(I.bolt)} Otomat</button>` : ''}<button type="button" class="btn btn-secondary" data-a="rapor" title="Yerleşmeyen dersler ve nedenleri">${icon(I.list)} Rapor</button><button type="button" class="btn btn-secondary" data-a="auto-set" title="Otomatın genel ayarları">${icon(I.gear)} Otomat Ayarları</button>${isT && CAN ? `<button type="button" class="btn btn-secondary" data-a="ozel"${u.teacher ? '' : ' disabled'}>${icon(I.gear)} Özel Ayarlar</button>` : ''}`,
         `${CAN ? `<button type="button" class="btn btn-secondary" data-a="f8"${ownerId ? '' : ' disabled'}>${icon(I.ban)} Kapat / Aç ${kbd('F8')}</button><button type="button" class="btn btn-danger-soft" data-a="sil"${ownerId ? '' : ' disabled'}>${icon(I.out)} Sil</button>` : ''}<button type="button" class="btn btn-secondary" data-dp-later="6" title="Baskı önizleme ve Excel 6. aşamada">${icon(I.print)} Yazdır ${kbd('F2')}</button><button type="button" class="btn btn-secondary" data-dp-close>Kapat</button>`
       )}`;
 
@@ -1759,6 +1774,10 @@
     b.querySelector('[data-a="f8"]')?.addEventListener('click', () => toggleClosed());
     b.querySelector('[data-a="sil"]')?.addEventListener('click', () => openWin('program-sil'));
     b.querySelector('[data-a="ozel"]')?.addEventListener('click', () => openWin('ozel-ayarlar'));
+    b.querySelector('[data-a="auto-t"]')?.addEventListener('click', () => startAuto('ogretmen'));
+    b.querySelector('[data-a="auto"]')?.addEventListener('click', () => startAuto('otomat'));
+    b.querySelector('[data-a="rapor"]')?.addEventListener('click', () => openWin('rapor'));
+    b.querySelector('[data-a="auto-set"]')?.addEventListener('click', () => openWin('otomat-ayar'));
     // Liste satırını ızgaraya sürükleyerek yerleştirme
     b.querySelectorAll('[data-col="pl"] .dp-row[draggable="true"]').forEach((tr) => {
       tr.addEventListener('dragstart', (e) => { startDrag(e, +tr.dataset.id, null); });
@@ -1966,6 +1985,9 @@
   /** Program penceresinin kısayolları; işlenirse true döner. */
   function PROG_KEYS(name, e) {
     if (name === 'ozel-ayarlar' && e.key === 'F4') { e.preventDefault(); saveOzel(); return true; }
+    if (name === 'otomat-ayar' && e.key === 'F4') { e.preventDefault(); saveOtomatAyar(); return true; }
+    if (name === 'rapor' && e.key === 'F2') { e.preventDefault(); printRapor(rapor()); return true; }
+    if ((name === 'otomat' || name === 'rapor') && ['F4', 'F6', 'F7', 'F8'].includes(e.key)) { e.preventDefault(); return true; }
     if (name !== 'program') return false;
     const u = ui.program;
     const inField = e.target.matches && e.target.matches('input, textarea, select');
@@ -2045,7 +2067,7 @@
             ${field('Aynı sınıfın birden fazla dersi farklı günlere gelsin mi?', yn('farkli_gun', s.farkli_gun))}
             ${field('Günde en fazla kaç saat ders verilsin?', `<select class="form-control" name="gunluk_max"${dis}>${options(1, settings().period_count, s.gunluk_max, 'Genel ayar geçerli')}</select>`)}
           </div>
-          <p class="dp-field-hint">Bu ayarlar bu öğretmen için genel Otomat ayarlarının yerine geçer. Otomat 4. aşamada gelecek; şimdilik elle yerleştirmede günlük sınır aşılırsa yalnız uyarı verilir.</p>
+          <p class="dp-field-hint">Bu ayarlar bu öğretmen için genel Otomat ayarlarının yerine geçer. Otomat günlük sınırı hiç aşmaz; elle yerleştirmede aşılırsa yalnız uyarı verilir.</p>
         </div>
         ${footer('', `${CAN ? `<button type="submit" class="btn btn-primary">${icon(I.save)} Kaydet ${kbd('F4')}</button>` : ''}<button type="button" class="btn btn-secondary" data-dp-close>Vazgeç</button>`)}
       </form>` : '<div class="modal-body"><p class="dp-muted">Öğretmen seçin.</p></div>';
@@ -2114,6 +2136,286 @@
       });
       if (j) closeWin('yeni-tablo', true);
     });
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // 4. AŞAMA — OTOMAT
+  // Öğretmen (seçili öğretmenin yerleşmemiş dersleri) · Otomat (tüm program) ·
+  // Rapor (yerleşmeyen dersler + nedenleri) · Otomat Ayarları (+ Ayrıntılar)
+  // Hesap tarayıcıda (dp-otomat.js) parça parça çalışır; sonuç tek istekle
+  // gönderilir, sunucu kuralları yeniden denetler, tek geri alınabilir adım yazar.
+  // ════════════════════════════════════════════════════════════════
+  const AUTO = window.dpOtomat || null;
+  const clock = (ms) => { const s = Math.floor(ms / 1000); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+  const planRows = (list) => (list || []).map((p) => [p.lesson, p.day, p.period, p.block, p.locked ? 1 : 0]);
+  const planKey = (rows) => rows.map((r) => r.join(':')).sort().join('|');
+
+  function startAuto(mode) {
+    if (!CAN || busy || !AUTO) { if (!AUTO) toast('Otomat yüklenemedi; sayfayı yenileyin.', 'error'); return; }
+    const u = ui.otomat;
+    if (u.running || u.saving) return;
+    const teacher = mode === 'ogretmen' ? ui.program.teacher : 0;
+    if (mode === 'ogretmen' && !teacher) { toast('Önce bir öğretmen seçin.', 'error'); return; }
+    if (stack.includes('otomat')) closeWin('otomat', true);
+    Object.assign(u, { mode, teacher, running: true, saving: false, saved: false, cancel: false, result: null, error: '', rev0: S.rev, t0: Date.now(), t1: 0, prog: null, dirty: true });
+    try {
+      u.eng = AUTO.create(AUTO.fromData(S), { mode, teacher });
+    } catch (e) {
+      Object.assign(u, { running: false, dirty: false, eng: null, error: 'Otomat başlatılamadı. Sayfayı yenileyip tekrar deneyin.' });
+    }
+    openWin('otomat');
+    if (u.eng) u.timer = setTimeout(autoTick, 30);
+  }
+
+  function autoTick() {
+    const u = ui.otomat;
+    if (!u.eng) return;
+    let pr;
+    try { pr = u.eng.step(40); } catch (e) { u.eng = null; u.running = false; u.dirty = false; u.error = 'Otomat bir hatayla durdu; program değişmedi.'; render('otomat'); return; }
+    u.prog = pr;
+    paintOtomat();
+    if (pr.done) finishAuto();
+    else u.timer = setTimeout(autoTick, 0);
+  }
+
+  function stopAuto(cancel) {
+    const u = ui.otomat;
+    if (!u.eng) return;
+    u.cancel = !!cancel;
+    u.eng.stop();
+  }
+
+  async function finishAuto() {
+    const u = ui.otomat;
+    const eng = u.eng;
+    u.eng = null;
+    u.running = false;
+    u.t1 = Date.now();
+    if (u.cancel) { u.dirty = false; return; }
+    const res = eng.result();
+    u.result = res;
+    if (S.rev !== u.rev0) {
+      u.dirty = false;
+      u.error = 'Otomat çalışırken program başka bir ekrandan değişti; sonuç kaydedilmedi. Otomatı yeniden çalıştırın.';
+      render('otomat');
+      return;
+    }
+    const rows = planRows(res.placements);
+    if (planKey(rows) === planKey(planRows(S.placements))) {
+      u.dirty = false;
+      render('otomat');
+      return;
+    }
+    u.saving = true;
+    render('otomat');
+    const fields = { mode: u.mode, plan: JSON.stringify(rows) };
+    if (u.mode === 'ogretmen') fields.teacher_id = u.teacher;
+    const j = await post('otomat_uygula', fields);
+    u.saving = false;
+    u.dirty = false;
+    if (j) u.saved = true;
+    else u.error = 'Sonuç kaydedilmedi; program değişmedi.';
+    if (stack.includes('otomat')) render('otomat');
+  }
+
+  /** Çalışırken yalnız sayaçları günceller (pencereyi yeniden çizmeden). */
+  function paintOtomat() {
+    const b = body('otomat');
+    const u = ui.otomat;
+    if (!b || !u.prog) return;
+    const pr = u.prog;
+    const set = (k, v) => { const el = b.querySelector(`[data-o="${k}"]`); if (el) el.textContent = v; };
+    set('time', clock((u.t1 || Date.now()) - u.t0));
+    set('total', pr.total);
+    set('placed', pr.placed);
+    set('rest', pr.rest);
+    set('moving', pr.moving || 0);
+    const bar = b.querySelector('[data-o="bar"]');
+    if (bar) bar.style.setProperty('--dp-o-pct', `${pr.total ? Math.round((pr.placed / pr.total) * 100) : 100}%`);
+  }
+
+  function renderOtomat(b) {
+    const u = ui.otomat;
+    const t = u.mode === 'ogretmen' ? mapOf(S.teachers).get(u.teacher) : null;
+    const who = u.mode === 'ogretmen' ? `Öğretmen: <strong>${esc(tName(t))}</strong>` : '<strong>Tüm program</strong>';
+    const pr = u.prog || (u.result && u.result.progress) || { total: 0, placed: 0, rest: 0, moving: 0 };
+    const counters = `
+      <dl class="dp-pg-sum dp-o-sum">
+        <div><dt>Toplam</dt><dd data-o="total">${pr.total}</dd></div>
+        <div><dt>Yerleşen</dt><dd data-o="placed">${pr.placed}</dd></div>
+        <div><dt>Kalan</dt><dd data-o="rest" class="${pr.rest ? 'dp-num-rest' : ''}">${pr.rest}</dd></div>
+        <div><dt>Süre</dt><dd data-o="time" class="dp-mono">${clock((u.t1 || Date.now()) - (u.t0 || Date.now()))}</dd></div>
+      </dl>
+      <div class="dp-o-bar" data-o="bar" style="--dp-o-pct:${pr.total ? Math.round((pr.placed / pr.total) * 100) : 100}%"><span></span></div>`;
+
+    if (u.running || u.saving) {
+      b.innerHTML = `
+        <div class="modal-body dp-o">
+          <p class="dp-o-who">${icon(I.bolt)} ${who}</p>
+          ${counters}
+          <p class="dp-o-state" role="status">${u.saving ? 'Sonuç kaydediliyor…' : `Dersler yerleştiriliyor… <span class="dp-muted">Yer açmak için kilitsiz dersler kaydırılabilir (şu an <b data-o="moving">${pr.moving || 0}</b>).</span>`}</p>
+        </div>
+        ${footer('', u.saving ? '' : `<button type="button" class="btn btn-secondary" data-a="stop" data-autofocus>${icon(I.ban)} Durdur</button><button type="button" class="btn btn-secondary" data-a="cancel">Vazgeç</button>`)}`;
+      b.querySelector('[data-a="stop"]')?.addEventListener('click', () => stopAuto(false));
+      b.querySelector('[data-a="cancel"]')?.addEventListener('click', () => closeWin('otomat', false));
+      return;
+    }
+
+    const res = u.result;
+    let main;
+    if (u.error) {
+      main = `<div class="dp-o-msg is-error" role="alert">${esc(u.error)}</div>`;
+    } else if (!res) {
+      main = '';
+    } else {
+      const rep = res.report || { rows: [], warnings: [] };
+      const nothing = !u.saved;
+      const tMap = mapOf(S.teachers);
+      const crsMap = mapOf(S.courses);
+      const lMap = mapOf(lessons());
+      const moved = (res.moved || []).slice(0, 40);
+      const fmt = (x) => `${dayName(x[0]).short} ${x[1]}.`;
+      main = `
+        <div class="dp-o-msg ${rep.rows.length ? 'is-warn' : 'is-ok'}" role="status">
+          ${nothing ? (pr.total ? 'Programda değişiklik olmadı.' : 'Yerleşecek ders yok.') : `<strong>${res.placedNow} saat</strong> yerleşti.`}
+          ${rep.rows.length ? ` ${rep.rows.length} ders tam yerleşemedi; nedenleri Rapor'da.` : (pr.total ? ' Tüm dersler yerleşti.' : '')}
+        </div>
+        ${res.splits ? `<p class="dp-field-hint">${res.splits} ders yer bulmak için 2 yerine 1+1 olarak bölündü (Otomat Ayarları'nda kapatılabilir).</p>` : ''}
+        ${rep.warnings.length ? `<p class="dp-field-hint">${rep.warnings.length} ayar uyarısı var (boşluk / günlük sınır); Rapor'da listelenir.</p>` : ''}
+        ${moved.length ? `
+          <h4 class="dp-pane-title">Yer açmak için kaydırılan dersler (${res.moved.length})</h4>
+          <div class="dp-list-scroll dp-o-moved">
+            <table class="dp-table dp-table-compact" data-no-scroll-wrap>
+              <thead><tr><th>Sınıf</th><th>Dersin Adı</th><th>Öğretmen</th><th>Eski yer</th><th>Yeni yer</th></tr></thead>
+              <tbody>${moved.map((m) => { const l = lMap.get(m.lesson); return `<tr><td class="dp-c-wrap">${esc(l ? unitClasses(l).join(', ') : '')}</td><td>${esc(l ? crsMap.get(l.course)?.name || '' : '')}</td><td>${esc(tName(tMap.get(m.teacher)))}</td><td class="dp-mono">${esc(fmt(m.from))}</td><td class="dp-mono">${esc(fmt(m.to))}</td></tr>`; }).join('')}</tbody>
+            </table>
+          </div>` : ''}
+        ${u.saved ? '<p class="dp-field-hint">Beğenmezseniz üstteki Geri al (Ctrl+Z) ile tek adımda önceki programa dönersiniz.</p>' : ''}`;
+    }
+    b.innerHTML = `
+      <div class="modal-body dp-o">
+        <p class="dp-o-who">${icon(I.bolt)} ${who}</p>
+        ${counters}
+        ${main}
+      </div>
+      ${footer(`<button type="button" class="btn btn-secondary" data-a="rapor">${icon(I.list)} Rapor</button>`,
+        `${u.error && CAN ? `<button type="button" class="btn btn-secondary" data-a="again">${icon(I.bolt)} Tekrar çalıştır</button>` : ''}<button type="button" class="btn btn-primary" data-dp-close data-autofocus>Kapat</button>`)}`;
+    b.querySelector('[data-a="rapor"]')?.addEventListener('click', () => openWin('rapor'));
+    b.querySelector('[data-a="again"]')?.addEventListener('click', () => startAuto(u.mode));
+  }
+
+  // ── Rapor: yerleşmeyen dersler ────────────────────────────────
+  function rapor() {
+    if (!AUTO) return { rows: [], warnings: [], total: 0, placed: 0, rest: 0 };
+    try { return AUTO.analyze(AUTO.fromData(S)); } catch (e) { return { rows: [], warnings: [], total: 0, placed: 0, rest: 0 }; }
+  }
+
+  function renderRapor(b) {
+    const u = ui.rapor;
+    const rep = rapor();
+    const tMap = mapOf(S.teachers);
+    const crsMap = mapOf(S.courses);
+    if (!rep.rows.some((r) => r.lesson === u.sel)) u.sel = rep.rows.length ? rep.rows[0].lesson : null;
+    b.innerHTML = `
+      <div class="modal-body dp-rp">
+        <dl class="dp-pg-sum dp-o-sum"><div><dt>Toplam</dt><dd>${rep.total}</dd></div><div><dt>Yerleşen</dt><dd>${rep.placed}</dd></div><div><dt>Kalan</dt><dd class="${rep.rest ? 'dp-num-rest' : ''}">${rep.rest}</dd></div></dl>
+        ${panel(`Yerleşmeyen dersler (${rep.rows.length})`, 'rp',
+          '<th class="dp-c-no">No</th><th>Sınıf</th><th>Dersin Adı</th><th>Kısa Adı</th><th class="dp-c-num">H</th><th class="dp-c-num" title="Yerleşmemiş saat">K</th><th>Öğretmen</th><th>Neden</th>',
+          rep.rows.map((r, i) => {
+            const c = crsMap.get(r.course);
+            const t = r.teacher ? tMap.get(r.teacher) : null;
+            return `<tr class="dp-row${r.lesson === u.sel ? ' is-sel' : ''}" data-id="${r.lesson}" tabindex="0"><td class="dp-c-no">${i + 1}</td><td class="dp-c-wrap">${esc(r.classes.join(', '))}</td><td>${esc(c?.name || '')}</td><td class="dp-mono">${esc(c?.code || '')}</td><td class="dp-c-num">${r.hours}</td><td class="dp-c-num dp-num-rest">${r.rest}</td><td>${t ? esc(tName(t)) : '<span class="dp-num-over">Atanmadı</span>'}</td><td class="dp-rp-why">${esc(r.reason || '')}</td></tr>`;
+          }).join(''), 'Yerleşmeyen ders yok.')}
+        ${rep.warnings.length ? `<section class="dp-pane"><h4 class="dp-pane-title">Ayar uyarıları (${rep.warnings.length})</h4><ul class="dp-rp-warn">${rep.warnings.map((w) => `<li>${esc(w.text)}</li>`).join('')}</ul></section>` : ''}
+      </div>
+      ${footer(`<button type="button" class="btn btn-secondary" data-a="print">${icon(I.print)} Yazdır ${kbd('F2')}</button>`,
+        `<button type="button" class="btn btn-primary" data-a="git"${u.sel ? '' : ' disabled'}>Git ${kbd('Enter')}</button><button type="button" class="btn btn-secondary" data-dp-close>Kapat</button>`)}`;
+    bindCol(b, 'rp', (id) => { u.sel = id; render('rapor'); focusCol('rapor', 'rp'); }, (id) => { u.sel = id; goLesson(id); });
+    b.querySelector('[data-a="git"]')?.addEventListener('click', () => goLesson(u.sel));
+    b.querySelector('[data-a="print"]').addEventListener('click', () => printRapor(rep));
+  }
+
+  /** Rapordaki dersi programda açar. */
+  function goLesson(lid) {
+    const l = lessons().find((x) => x.id === lid);
+    if (!l) return;
+    const u = ui.program;
+    if (l.teacher) { u.tab = 'ogretmen'; u.teacher = l.teacher; u.lesson = repOf(l).id; }
+    else { u.tab = 'sinif'; u.cls = l.class; u.lesson = l.id; }
+    u.block = null;
+    closeWin('rapor', true);
+    if (stack.includes('otomat')) closeWin('otomat', true);
+    if (stack.includes('program')) render('program');
+    else openWin('program');
+    setTimeout(focusGrid, 80);
+  }
+
+  function printRapor(rep) {
+    const tMap = mapOf(S.teachers);
+    const crsMap = mapOf(S.courses);
+    const rows = rep.rows.map((r, i) => `<tr><td class="n">${i + 1}</td><td>${esc(r.classes.join(', '))}</td><td>${esc(crsMap.get(r.course)?.name || '')}</td><td class="n">${r.hours}</td><td class="n">${r.rest}</td><td>${esc(tName(tMap.get(r.teacher)))}</td><td>${esc(r.reason || '')}</td></tr>`).join('');
+    const warn = rep.warnings.length ? `<div class="p-block"><h3><span>Ayar uyarıları</span><span>${rep.warnings.length}</span></h3><table><tbody>${rep.warnings.map((w) => `<tr><td>${esc(w.text)}</td></tr>`).join('')}</tbody></table></div>` : '';
+    printHtml('Yerleşmeyen Dersler', `<p>Toplam ${rep.total} saat · Yerleşen ${rep.placed} · Kalan ${rep.rest}</p>`
+      + (rows ? `<div class="p-block"><table><thead><tr><th class="n">No</th><th>Sınıf</th><th>Dersin Adı</th><th class="n">H</th><th class="n">K</th><th>Öğretmen</th><th>Neden</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p>Yerleşmeyen ders yok.</p>')
+      + warn);
+  }
+
+  // ── Otomat Ayarları (+ Ayrıntılar) ────────────────────────────
+  function renderOtomatAyar(b) {
+    const u = ui['otomat-ayar'];
+    const P = settings().period_count;
+    const s = AUTO ? AUTO.normSettings(settings().auto || {}, P) : (settings().auto || {});
+    const yn = (name, v, auto) => `<select class="form-control dp-w-yn" name="${name}"${auto ? ' data-autofocus' : ''}${dis}><option value="E"${v === 'E' ? ' selected' : ''}>Evet</option><option value="H"${v !== 'E' ? ' selected' : ''}>Hayır</option></select>`;
+    const num = (name, v, max, zero) => `<select class="form-control dp-w-yn" name="${name}"${dis}>${options(1, max, v, zero)}</select>`;
+    const q = (n, text, control, hint, cls) => `<div class="dp-oa-row${cls ? ' ' + cls : ''}"><span class="dp-oa-no">${n}</span><span class="dp-oa-q">${text}${hint ? `<span class="dp-field-hint">${hint}</span>` : ''}</span>${control}</div>`;
+    b.innerHTML = `
+      <form class="dp-form-shell" data-form>
+        <div class="modal-body dp-oa">
+          ${readOnlyNote()}
+          ${q(1, 'Öğretmen programlarında dersler arasında boşluk verilsin mi?', yn('bosluk', s.bosluk, true), 'Hayır: Otomat öğretmenin günlük dersini art arda toplar.')}
+          ${q(2, 'Bir haftada boşluk sayısı en fazla kaç olsun?', num('hafta_bosluk', s.hafta_bosluk, 40, 'Sınır yok'), '', 'dp-oa-sub')}
+          ${q(3, 'İki ders arasında en fazla kaç saat boşluk olsun?', num('ara_bosluk', s.ara_bosluk, P, 'Sınır yok'), '', 'dp-oa-sub')}
+          ${q(4, 'Öğretmen aynı sınıfın birden fazla dersine giriyorsa bu dersler farklı günlere gelsin mi?', yn('farkli_gun', s.farkli_gun))}
+          ${q(5, 'Bir ders 2 biçiminde dağıtılıyorsa yer bulunamazsa 1+1 biçiminde bölünsün mü?', yn('bol', s.bol))}
+          ${q(6, 'Bir öğretmene günde en fazla kaç saat ders verilsin?', num('gunluk_max', s.gunluk_max, P, 'Sınır yok'))}
+          <div class="dp-oa-more"${u.more ? '' : ' hidden'} data-more>
+            <h4 class="dp-pane-title">Ayrıntılar</h4>
+            ${q(7, 'Bir sınıfta aynı gruptaki dersler (Dersler › Grubu) farklı günlere gelsin mi?', yn('grup_farkli', s.grup_farkli))}
+            ${q(8, 'Bir ders birden fazla güne yerleşiyorsa parçaları arasında bir gün ara verilsin mi?', yn('gun_ara', s.gun_ara))}
+          </div>
+          <p class="dp-field-hint">Öğretmene Özel Ayarlar bu öğretmen için 1, 4 ve 6. soruların yerine geçer. Boşluk ve farklı gün istekleri yer bulmayı zorlaştırırsa ders yine yerleşir; aşılan istek Rapor'da uyarı olarak görünür. Günlük ders sınırı hiç aşılmaz. Kilitli dersler ve kapalı saatler her zaman korunur.</p>
+        </div>
+        ${footer(`<button type="button" class="btn btn-secondary" data-a="more" aria-expanded="${u.more}">${icon(u.more ? I.up : I.down)} Ayrıntılar</button>`,
+          `${CAN ? `<button type="submit" class="btn btn-primary">${icon(I.save)} Tamam ${kbd('F4')}</button>` : ''}<button type="button" class="btn btn-secondary" data-dp-close>İptal</button>`)}
+      </form>`;
+    const form = b.querySelector('[data-form]');
+    trackDirty(b, 'otomat-ayar', form);
+    const gap = form.querySelector('[name="bosluk"]');
+    const sync = () => form.querySelectorAll('[name="hafta_bosluk"], [name="ara_bosluk"]').forEach((el) => {
+      el.disabled = !CAN || gap.value !== 'E';
+      el.closest('.dp-oa-row')?.classList.toggle('is-off', gap.value !== 'E');
+    });
+    gap.addEventListener('change', sync);
+    sync();
+    b.querySelector('[data-a="more"]').addEventListener('click', (e) => {
+      u.more = !u.more;
+      form.querySelector('[data-more]').hidden = !u.more;
+      e.currentTarget.setAttribute('aria-expanded', String(u.more));
+      e.currentTarget.innerHTML = `${icon(u.more ? I.up : I.down)} Ayrıntılar`;
+    });
+    form.addEventListener('submit', (e) => { e.preventDefault(); saveOtomatAyar(); });
+  }
+  async function saveOtomatAyar() {
+    if (!CAN) return;
+    const form = body('otomat-ayar')?.querySelector('[data-form]');
+    if (!form) return;
+    const v = (n) => form.querySelector(`[name="${n}"]`)?.value ?? '';
+    const j = await post('otomat_ayar', {
+      bosluk: v('bosluk'), hafta_bosluk: v('hafta_bosluk') || '0', ara_bosluk: v('ara_bosluk') || '0',
+      farkli_gun: v('farkli_gun'), bol: v('bol'), gunluk_max: v('gunluk_max') || '0',
+      grup_farkli: v('grup_farkli'), gun_ara: v('gun_ara'),
+    });
+    if (j) { ui['otomat-ayar'].dirty = false; closeWin('otomat-ayar', true); }
   }
 
   // ── Yazdır ───────────────────────────────────────────────────
@@ -2290,7 +2592,7 @@
       const j = await res.json();
       if (!j || !j.success) return;
       S.editor = j.editor || null;
-      if (j.rev !== S.rev && !busy && !stack.some((n) => ui[n].dirty)) {
+      if (j.rev !== S.rev && !busy && !ui.otomat.running && !ui.otomat.saving && !stack.some((n) => ui[n].dirty)) {
         const r = await fetch(BASE + '/panel/ders-programi/veri', { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
         const d = await r.json();
         if (d && d.success && d.data) setData(d.data);

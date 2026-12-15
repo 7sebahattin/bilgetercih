@@ -4512,7 +4512,7 @@ $runSection(38, 'Ders Programı 3. Aşama: Program Izgarası (v48)', function ()
     if (!class_exists('DersProgramiController', false)) require_once $ctrlFile;
 
     // Açık aşama: 3 → program pencereleri ve Yeni Tablo açılır; Otomat (4) henüz değil
-    if (DersProgramiController::STAGE !== 3) $errors[] = 'DersProgramiController::STAGE 3 olmalı.';
+    if (DersProgramiController::STAGE < 3) $errors[] = 'DersProgramiController::STAGE en az 3 olmalı.';
     $open = [];
     $all = [];
     foreach (DersProgramiController::SECTIONS as $g) {
@@ -4524,7 +4524,7 @@ $runSection(38, 'Ders Programı 3. Aşama: Program Izgarası (v48)', function ()
     foreach (['ogretmen-programlari', 'sinif-programlari', 'yeni-tablo'] as $sl) {
         if (!in_array($sl, $open, true)) $errors[] = "{$sl} 3. aşamada açılmalı.";
     }
-    foreach ($all as $slug => $st) if ($st > 3 && in_array($slug, $open, true)) $errors[] = "{$slug} henüz açılmamalı.";
+    foreach ($all as $slug => $st) if ($st > DersProgramiController::STAGE && in_array($slug, $open, true)) $errors[] = "{$slug} henüz açılmamalı.";
 
     // Bloklar
     if (DersProgrami::patternBlocks('2+1', 3) !== [2, 1]) $errors[] = 'patternBlocks 2+1 → [2,1] olmalı.';
@@ -4585,7 +4585,7 @@ $runSection(38, 'Ders Programı 3. Aşama: Program Izgarası (v48)', function ()
         if (strpos($menu, $m) === false) $errors[] = "Menü görünümünde «{$m}» yok.";
     }
     $js = (string) file_get_contents(APP_ROOT . '/assets/panel/js/ders-programi.js');
-    foreach (["'yerlestir'", "'kaldir'", "'tasi'", "'kilit'", "'kapat_ac'", "'toplu_sil'", "'ozel_ayar'", "'yeni_tablo'", 'renderProgram', 'renderYeniTablo', 'renderOzel', 'renderSil', 'PROG_KEYS', "'F8'", 'dragstart', 'data-dp-later="4"', 'data-dp-later="6"', "closedCount('ogretmen', tid)"] as $m) {
+    foreach (["'yerlestir'", "'kaldir'", "'tasi'", "'kilit'", "'kapat_ac'", "'toplu_sil'", "'ozel_ayar'", "'yeni_tablo'", 'renderProgram', 'renderYeniTablo', 'renderOzel', 'renderSil', 'PROG_KEYS', "'F8'", 'dragstart', 'data-dp-later="6"', "closedCount('ogretmen', tid)"] as $m) {
         if (strpos($js, $m) === false) $errors[] = "ders-programi.js içinde «{$m}» yok.";
     }
     $css = (string) file_get_contents(APP_ROOT . '/assets/panel/css/ders-programi.css');
@@ -4599,6 +4599,92 @@ $runSection(38, 'Ders Programı 3. Aşama: Program Izgarası (v48)', function ()
         }
     }
     return ['errors' => $errors, 'note' => 'açık aşama, blok/kalan blok, 6 renk durumu, uygun blok seçimi, özel ayarlar, yerleşim beyaz listesi, 8 işlem ucu, 4 pencere, renk token\'ları denetlendi'];
+});
+
+$runSection(39, 'Ders Programı 4. Aşama: Otomat (v49)', function (): array {
+    $errors = [];
+    $ctrlFile = APP_ROOT . '/app/panel/controllers/DersProgramiController.php';
+    if (!class_exists('PanelController', false)) require_once APP_ROOT . '/core/PanelController.php';
+    if (!class_exists('DersProgrami', false)) require_once APP_ROOT . '/core/DersProgrami.php';
+    if (!class_exists('DersProgramiController', false)) require_once $ctrlFile;
+    if (DersProgramiController::STAGE < 4) $errors[] = 'DersProgramiController::STAGE en az 4 olmalı.';
+
+    // Otomat ayarları
+    $n = DersProgrami::normAutoSettings(['bosluk' => 'e', 'hafta_bosluk' => 99, 'ara_bosluk' => -3, 'farkli_gun' => 'x', 'gunluk_max' => 50, 'grup_farkli' => 'E'], 8);
+    if (($n['bosluk'] ?? '') !== 'E' || ($n['gunluk_max'] ?? -1) > 8 || ($n['ara_bosluk'] ?? -1) < 0 || ($n['grup_farkli'] ?? '') !== 'E') $errors[] = 'normAutoSettings beyaz liste/sınır uygulamalı.';
+    if (DersProgrami::encodeAutoSettings(DersProgrami::AUTO_DEFAULT, 8) !== null) $errors[] = 'encodeAutoSettings varsayılanda null dönmeli.';
+    if (DersProgrami::decodeAutoSettings('{bozuk', 8) !== DersProgrami::AUTO_DEFAULT) $errors[] = 'decodeAutoSettings bozuk JSON\'da varsayılan dönmeli.';
+    $rt = DersProgrami::decodeAutoSettings((string) DersProgrami::encodeAutoSettings(['bosluk' => 'E', 'gunluk_max' => 6] + DersProgrami::AUTO_DEFAULT, 8), 8);
+    if ($rt['bosluk'] !== 'E' || $rt['gunluk_max'] !== 6) $errors[] = 'Otomat ayarı JSON gidiş-dönüş bozuk.';
+    try { DersProgrami::validateOp(['t' => 'dp_tables', 'k' => ['id' => 1], 'b' => ['auto_settings' => null], 'a' => ['auto_settings' => '{}']]); } catch (\InvalidArgumentException $e) { $errors[] = 'validateOp dp_tables.auto_settings yazmayı kabul etmeli.'; }
+
+    // Otomat sonucu sunucu denetimi
+    $ctx = [
+        'day_count' => 2, 'period_count' => 4,
+        'lessons' => [
+            1 => ['class' => 10, 'teacher' => 5, 'group' => 0, 'hours' => 2],
+            2 => ['class' => 11, 'teacher' => 5, 'group' => 0, 'hours' => 1],
+            3 => ['class' => 12, 'teacher' => 0, 'group' => 0, 'hours' => 1],
+        ],
+        'class_days' => [11 => [2 => [0, 0]]],
+        'closed' => ['ogretmen' => [5 => [[1, 4]]], 'sinif' => []],
+        'daily_max' => [5 => 0],
+        'live_classes' => [10 => true, 11 => true, 12 => true],
+        'live_teachers' => [5 => true],
+    ];
+    $ok = [[1, 1, 1, 1, 0], [1, 1, 2, 1, 0], [2, 1, 3, 2, 0]];
+    if (DersProgrami::autoCheck($ctx, [], $ok) !== []) $errors[] = 'autoCheck geçerli planı kabul etmeli: ' . implode(' | ', DersProgrami::autoCheck($ctx, [], $ok));
+    $bad = [
+        'çift kayıt'       => [[1, 1, 1, 1, 0], [2, 1, 1, 2, 0]],
+        'kapalı saat'      => [[2, 1, 4, 1, 0]],
+        'sınıf kapalı gün' => [[2, 2, 1, 1, 0]],
+        'öğretmensiz'      => [[3, 1, 1, 1, 0]],
+        'fazla saat'       => [[2, 1, 1, 1, 0], [2, 1, 2, 2, 0]],
+        'yeni kilit'       => [[2, 1, 1, 1, 1]],
+        'aralıklı blok'    => [[1, 1, 1, 1, 0], [1, 1, 3, 1, 0]],
+        'program dışı'     => [[2, 3, 1, 1, 0]],
+    ];
+    foreach ($bad as $name => $plan) {
+        if (DersProgrami::autoCheck($ctx, [], $plan) === []) $errors[] = "autoCheck «{$name}» planını reddetmeli.";
+    }
+    $locked = [[1, 2, 1, 1, 1], [1, 2, 2, 1, 1]];
+    if (DersProgrami::autoCheck($ctx, $locked, [[2, 1, 1, 1, 0]]) === []) $errors[] = 'autoCheck kilitli yerleşimin silinmesini reddetmeli.';
+    if (DersProgrami::autoCheck($ctx, $locked, array_merge($locked, [[2, 1, 1, 1, 0]])) !== []) $errors[] = 'autoCheck kilitliyi koruyan planı kabul etmeli.';
+    $ctx['daily_max'][5] = 1;
+    if (DersProgrami::autoCheck($ctx, [], [[1, 1, 1, 1, 0], [1, 1, 2, 1, 0]]) === []) $errors[] = 'autoCheck günlük en çok ders sınırını aşan planı reddetmeli.';
+
+    // Uç, pencere, betik, stil
+    $ctrl = (string) file_get_contents($ctrlFile);
+    foreach (["'otomat_ayar'", "'otomat_uygula'", 'DP_AUTO', 'autoCheck', 'dp-otomat.js'] as $o) {
+        if (strpos($ctrl, $o) === false) $errors[] = "Denetleyicide «{$o}» yok.";
+    }
+    $menu = (string) file_get_contents(APP_ROOT . '/app/panel/views/ders_programi/menu.php');
+    foreach (['dpWinOtomat', 'dpWinRapor', 'dpWinOtomatAyar'] as $m) {
+        if (strpos($menu, $m) === false) $errors[] = "Menü görünümünde «{$m}» yok.";
+    }
+    $js = (string) file_get_contents(APP_ROOT . '/assets/panel/js/ders-programi.js');
+    foreach (['renderOtomat', 'renderRapor', 'renderOtomatAyar', "'otomat_uygula'", "'otomat_ayar'", 'startAuto', 'goLesson', 'printRapor'] as $m) {
+        if (strpos($js, $m) === false) $errors[] = "ders-programi.js içinde «{$m}» yok.";
+    }
+    if (strpos($js, 'data-dp-later="4"') !== false) $errors[] = '4. aşama düğmeleri artık «sonraki aşama» olmamalı.';
+    $eng = APP_ROOT . '/assets/panel/js/dp-otomat.js';
+    if (!is_file($eng)) $errors[] = 'assets/panel/js/dp-otomat.js yok.';
+    $css = (string) file_get_contents(APP_ROOT . '/assets/panel/css/ders-programi.css');
+    foreach (['.dp-o-bar', '.dp-rp', '.dp-oa-row'] as $c) {
+        if (strpos($css, $c) === false) $errors[] = "ders-programi.css içinde «{$c}» yok.";
+    }
+
+    // Motor testi (Node varsa): Progmatic verisiyle tümü yerleşmeli, kurallar tutmalı
+    $note = 'motor testi atlandı (node yok)';
+    $node = trim((string) @shell_exec('command -v node 2>/dev/null'));
+    if ($node !== '' && is_file(APP_ROOT . '/scripts/dp_otomat_test.js')) {
+        $out = [];
+        $code = 0;
+        exec(escapeshellarg($node) . ' ' . escapeshellarg(APP_ROOT . '/scripts/dp_otomat_test.js') . ' 2>&1', $out, $code);
+        if ($code !== 0) $errors[] = 'dp_otomat_test.js başarısız: ' . implode(' / ', array_slice($out, -5));
+        else $note = 'motor testi geçti';
+    }
+    return ['errors' => $errors, 'note' => 'otomat ayarları, sunucu denetimi (çift kayıt, kapalı saat, kilit, blok, günlük sınır), uçlar, 3 pencere; ' . $note];
 });
 
 // =========================================================================
