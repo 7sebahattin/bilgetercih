@@ -1,6 +1,6 @@
 <?php
 /**
- * Ders Programı — Menü ekranı (1. aşama)
+ * Ders Programı — Menü ekranı (1. aşama tanımlar, 2. aşama ders dağıtımı)
  * Üstte araçlar (Geri al, Yinele, İşlem geçmişi, Ayarlar), altında 3 satırda 11 düğme.
  * Pencerelerin içi assets/panel/js/ders-programi.js ile çizilir; veri #dpBoot içinde.
  * Değişkenler: $sections, $institution, $boot
@@ -67,15 +67,15 @@ $window = static function (string $id, string $title, string $size, string $icon
     <section class="dp-group" aria-label="<?= $h($group['title']) ?>">
         <h2 class="dp-group-title"><?= $h($group['title']) ?></h2>
         <div class="dp-grid">
-            <?php foreach ($group['items'] as $slug => $s): ?>
-            <button type="button" class="dp-tile dp-tone-<?= $h($s['tone']) ?><?= $s['stage'] > 1 ? ' dp-tile-later' : '' ?>"
-                    <?php if ($s['stage'] === 1): ?>data-dp-open="<?= $h($slug) ?>"<?php else: ?>data-dp-later="<?= (int) $s['stage'] ?>"<?php endif; ?>
+            <?php foreach ($group['items'] as $slug => $s): $ready = $s['stage'] <= DersProgramiController::STAGE; ?>
+            <button type="button" class="dp-tile dp-tone-<?= $h($s['tone']) ?><?= $ready ? '' : ' dp-tile-later' ?>"
+                    <?php if ($ready): ?>data-dp-open="<?= $h($slug) ?>"<?php else: ?>data-dp-later="<?= (int) $s['stage'] ?>"<?php endif; ?>
                     title="<?= $h($s['title']) ?>">
-                <span class="dp-tile-icon"><?= DersProgramiController::icon($s['icon'], 36) ?></span>
+                <span class="dp-tile-icon"><?= DersProgramiController::icon($s['icon'], 50) ?></span>
                 <span class="dp-tile-label">
                     <?php foreach ($s['lines'] as $line): ?><span><?= $h($line) ?></span><?php endforeach; ?>
                 </span>
-                <?php if ($s['stage'] > 1): ?>
+                <?php if (!$ready): ?>
                 <span class="dp-tile-badge"><?= (int) $s['stage'] ?>. aşama</span>
                 <?php endif; ?>
             </button>
@@ -97,6 +97,12 @@ $window('dpWinSiniflar', 'Sınıflar', 'md', 'group');
 $window('dpWinOgretmenler', 'Öğretmenler', 'lg', 'teacher');
 $window('dpWinGunluk', 'Günlük Ders Sayıları', 'lg', 'clock');
 $window('dpWinSaatler', 'Günler ve Saatler', 'md', 'bell');
+$window('dpWinOkutulan', 'Sınıflarda Okutulan Dersler', 'xl', 'board');
+$window('dpWinAtama', 'Öğretmenlere Ders Atanması', 'xl', 'assign');
+// Alt pencereler (üsttekilerin önünde açılır; DOM sırası katmanı belirler)
+$window('dpWinKopyala', 'Ders Kopyala', 'md', 'board');
+$window('dpWinOrtak', 'Ortak Ders Tanımlama', 'xl', 'group');
+$window('dpWinBos', 'Boş Dersler', 'md', 'assign');
 $window('dpWinGecmis', 'İşlem Geçmişi', 'md', 'history');
 ?>
 <script type="application/json" id="dpBoot"><?= json_encode($boot, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>

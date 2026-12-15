@@ -100,6 +100,12 @@
   --t-red-bg:    #fef2f2;  --t-red-fg:    #b91c1c;  --t-red-bd:    #fecaca;
   --t-purple-bg: #f5f3ff;  --t-purple-fg: #6d28d9;  --t-purple-bd: #ddd6fe;
   --t-cyan-bg:   #ecfeff;  --t-cyan-fg:   #0e7490;  --t-cyan-bd:   #a5f3fc;
+  /* Kabarık (3B) düğme: yüz geçişi, üst parlama, alt gölge, bırakılan gölge */
+  --puff-face-a: #ffffff;  --puff-face-b: #eef2f8;
+  --puff-rim:    rgba(255,255,255,.95);
+  --puff-base:   rgba(15,23,42,.10);
+  --puff-drop:   rgba(15,23,42,.10);
+  --puff-drop-far: rgba(15,23,42,.12);
   /* Eski sayfaların kullandığı yedek adlar (artık her iki temada tanımlı) */
   --bg-secondary:  var(--surface-2);
   --border-color:  var(--border);

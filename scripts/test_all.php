@@ -4441,6 +4441,70 @@ $runSection(36, 'Ders Programı 1. Aşama: Menü, Tanımlar, Geri Al (v46)', fun
     return ['errors' => $errors, 'note' => '11 düğme + aşama, kısa ad/yerleşme biçimi/saat denetimleri, geri al op\'ları ve beyaz liste, şema, rotalar, pencereler, CSRF/yetki, migrasyon kartı denetlendi'];
 });
 
+$runSection(37, 'Ders Programı 2. Aşama: Ders Dağıtımı (v47)', function (): array {
+    $errors = [];
+    $ctrlFile = APP_ROOT . '/app/panel/controllers/DersProgramiController.php';
+    if (!class_exists('PanelController', false)) require_once APP_ROOT . '/core/PanelController.php';
+    if (!class_exists('DersProgrami', false)) require_once APP_ROOT . '/core/DersProgrami.php';
+    if (!class_exists('DersProgramiController', false)) require_once $ctrlFile;
+
+    // Açık aşama: 2 → dağıtım düğmeleri pencere açar, sonraki aşamalar «gelecek» der
+    if (DersProgramiController::STAGE !== 2) $errors[] = 'DersProgramiController::STAGE 2 olmalı.';
+    $open = [];
+    foreach (DersProgramiController::SECTIONS as $g) {
+        foreach ($g['items'] as $slug => $s) if ($s['stage'] <= DersProgramiController::STAGE) $open[] = $slug;
+    }
+    foreach (['siniflarda-okutulan-dersler', 'ogretmenlere-ders-atanmasi'] as $sl) {
+        if (!in_array($sl, $open, true)) $errors[] = "{$sl} 2. aşamada açılmalı.";
+    }
+    if (in_array('ogretmen-programlari', $open, true)) $errors[] = 'Öğretmen programları henüz açılmamalı (3. aşama).';
+
+    // Saf hesaplar
+    $L = [
+        ['id' => 1, 'class' => 10, 'course' => 5, 'hours' => 4, 'teacher' => 7, 'group' => 0],
+        ['id' => 2, 'class' => 10, 'course' => 6, 'hours' => 2, 'teacher' => 7, 'group' => 3],
+        ['id' => 3, 'class' => 11, 'course' => 6, 'hours' => 2, 'teacher' => 7, 'group' => 3],
+        ['id' => 4, 'class' => 11, 'course' => 5, 'hours' => 4, 'teacher' => 0, 'group' => 0],
+    ];
+    if (DersProgrami::classTotals($L) !== [10 => 6, 11 => 6]) $errors[] = 'classTotals sınıf başına toplamı vermeli.';
+    if ((DersProgrami::teacherTotals($L)[7] ?? null) !== 6) $errors[] = 'teacherTotals ortak dersi bir kez saymalı (4 + 2 = 6).';
+    if (isset(DersProgrami::teacherTotals($L)[0])) $errors[] = 'teacherTotals atanmamış dersi saymamalı.';
+    if (DersProgrami::teacherArea(5, 8) !== 40 || DersProgrami::teacherArea(5, 8, 3) !== 37) $errors[] = 'teacherArea gün × saat − kapalı olmalı.';
+    $plan = DersProgrami::copyPlan([['course' => 5], ['course' => 6], ['course' => 6]], [['course' => 6]]);
+    if (array_map(static fn ($r) => $r['course'], $plan) !== [5, 6]) $errors[] = 'copyPlan hedefte olan dersi atlamalı, eksik sayıyı kopyalamalı.';
+    $mc = DersProgrami::mergeCheck([$L[1], $L[2]]);
+    if ($mc['error'] !== null || $mc['group'] !== 3 || $mc['teacher'] !== 7) $errors[] = 'mergeCheck mevcut grubu ve öğretmeni bulmalı.';
+    if (DersProgrami::mergeCheck([$L[0]])['error'] === null) $errors[] = 'mergeCheck tek satırı reddetmeli.';
+    if (DersProgrami::mergeCheck([$L[0], $L[1]])['error'] === null) $errors[] = 'mergeCheck farklı dersleri reddetmeli.';
+    if (DersProgrami::mergeCheck([$L[0], ['id' => 9, 'class' => 10, 'course' => 5, 'hours' => 4, 'teacher' => 0, 'group' => 0]])['error'] === null) $errors[] = 'mergeCheck aynı sınıfı iki kez reddetmeli.';
+    if (DersProgrami::mergeCheck([$L[0], ['id' => 9, 'class' => 12, 'course' => 5, 'hours' => 4, 'teacher' => 8, 'group' => 0]])['error'] === null) $errors[] = 'mergeCheck farklı öğretmenleri reddetmeli.';
+    if (!DersProgrami::mergeCheck([$L[3], ['id' => 9, 'class' => 12, 'course' => 5, 'hours' => 3, 'teacher' => 0, 'group' => 0]])['hours_differ']) $errors[] = 'mergeCheck farklı saati uyarmalı.';
+
+    // Beyaz liste: dp_lessons yazılabilir, şifre/başka kolon yazılamaz
+    try { DersProgrami::validateOp(['t' => 'dp_lessons', 'k' => ['id' => 1], 'b' => null, 'a' => ['table_id' => 1, 'class_id' => 2, 'course_id' => 3, 'hours' => 2, 'pattern' => '', 'teacher_id' => null, 'group_id' => null, 'sort_order' => 1]]); } catch (\InvalidArgumentException $e) { $errors[] = 'validateOp dp_lessons eklemeyi kabul etmeli: ' . $e->getMessage(); }
+    try { DersProgrami::validateOp(['t' => 'dp_lessons', 'k' => ['id' => 1], 'b' => ['hours' => 1], 'a' => ['created_by' => 9]]); $errors[] = 'validateOp dp_lessons dışı kolonu reddetmeli.'; } catch (\InvalidArgumentException $e) {}
+
+    // Uçlar ve pencereler
+    $ctrl = (string) file_get_contents($ctrlFile);
+    foreach (["'ders_ver'", "'ders_satir_kaydet'", "'ders_cikar'", "'ders_kopyala'", "'ortak_birlestir'", "'ortak_coz'", "'ogretmen_ver'", "'ogretmen_birak'", "'atama_bicimi'"] as $o) {
+        if (strpos($ctrl, $o) === false) $errors[] = "Kayıt ucunda {$o} işlemi yok.";
+    }
+    if (strpos($ctrl, 'programa yerleştirilmiş') === false) $errors[] = 'Yerleştirilmiş ders silinmeden önce uyarı vermeli.';
+    $menu = (string) file_get_contents(APP_ROOT . '/app/panel/views/ders_programi/menu.php');
+    foreach (['dpWinOkutulan', 'dpWinAtama', 'dpWinKopyala', 'dpWinOrtak', 'dpWinBos', 'DersProgramiController::STAGE'] as $m) {
+        if (strpos($menu, $m) === false) $errors[] = "Menü görünümünde «{$m}» yok.";
+    }
+    $js = (string) file_get_contents(APP_ROOT . '/assets/panel/js/ders-programi.js');
+    foreach (["'ders_ver'", "'ders_kopyala'", "'ortak_birlestir'", "'ortak_coz'", "'ogretmen_ver'", "'ogretmen_birak'", "'atama_bicimi'", 'renderOkutulan', 'renderAtama', 'renderBos', 'printOkutulan', 'printAtama', "'F6'", "'F2'", 'tema-sabit-basla', 'tema-sabit-bitir'] as $m) {
+        if (strpos($js, $m) === false) $errors[] = "ders-programi.js içinde «{$m}» yok.";
+    }
+    $css = (string) file_get_contents(APP_ROOT . '/assets/panel/css/ders-programi.css');
+    foreach (['.dp-win-xl', '.dp-cols-3', '--puff-face-a'] as $c) {
+        if (strpos($css, $c) === false) $errors[] = "ders-programi.css içinde «{$c}» yok.";
+    }
+    return ['errors' => $errors, 'note' => 'açık aşama, sınıf/öğretmen toplamı (ortak ders bir kez), kopyalama planı, ortak ders kuralları, dp_lessons beyaz listesi, 9 işlem ucu, 5 pencere, yazdırma denetlendi'];
+});
+
 // =========================================================================
 // ÖZET
 // =========================================================================

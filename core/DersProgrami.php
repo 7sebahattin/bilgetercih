@@ -107,6 +107,7 @@ class DersProgrami
         'dp_classes'       => ['key' => ['id'], 'cols' => ['sort_order', 'removed']],
         'dp_teachers'      => ['key' => ['id'], 'cols' => ['short_name', 'sort_order', 'removed']],
         'dp_class_days'    => ['key' => ['table_id', 'class_id', 'day_no'], 'cols' => ['first_period', 'last_period'], 'insert' => true],
+        'dp_lessons'       => ['key' => ['id'], 'cols' => ['table_id', 'class_id', 'course_id', 'hours', 'pattern', 'teacher_id', 'group_id', 'sort_order'], 'insert' => true],
         'courses'          => ['key' => ['id'], 'cols' => ['name', 'code', 'weekly_hours', 'placement_pattern', 'group_name']],
         'classes'          => ['key' => ['id'], 'cols' => ['name']],
         'users'            => ['key' => ['id'], 'cols' => ['first_name', 'last_name']],
@@ -891,6 +892,21 @@ class DersProgrami
             ];
         }
 
+        $st = $db->prepare("SELECT id, class_id, course_id, hours, pattern, teacher_id, group_id, sort_order FROM dp_lessons WHERE table_id = ? ORDER BY class_id, sort_order, id");
+        $st->execute([$tid]);
+        $lessons = [];
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $l) {
+            $lessons[] = [
+                'id'      => (int) $l['id'],
+                'class'   => (int) $l['class_id'],
+                'course'  => (int) $l['course_id'],
+                'hours'   => (int) $l['hours'],
+                'pattern' => (string) ($l['pattern'] ?? ''),
+                'teacher' => (int) ($l['teacher_id'] ?? 0),
+                'group'   => (int) ($l['group_id'] ?? 0),
+            ];
+        }
+
         return [
             'rev'        => (int) $table['rev'],
             'settings'   => [
@@ -906,9 +922,153 @@ class DersProgrami
             'classes'    => $classes,
             'class_days' => (object) $classDays,
             'teachers'   => $teachers,
+            'lessons'    => $lessons,
             'history'    => self::history($db, $tid),
             'editor'     => self::otherEditor($db, $table, $userId),
         ];
+    }
+
+    // ================================================================
+    // DERS DAĞITIMI (2. aşama): sınıfta okutulan dersler, ortak ders, öğretmen ataması
+    // ================================================================
+
+    /**
+     * Sınıflara göre toplam ders saati (Top.). Ortak dersin her sınıftaki satırı o sınıfa sayılır.
+     * @param list<array{class:int,hours:int}> $lessons
+     * @return array<int,int>
+     */
+    public static function classTotals(array $lessons): array
+    {
+        $out = [];
+        foreach ($lessons as $l) {
+            $out[(int) $l['class']] = ($out[(int) $l['class']] ?? 0) + (int) $l['hours'];
+        }
+        return $out;
+    }
+
+    /**
+     * Öğretmenlere göre toplam saat (Top.). Ortak ders (aynı grup) öğretmene bir kez sayılır;
+     * grubun satırlarının saati farklıysa en büyüğü alınır.
+     * @param list<array{teacher:int,hours:int,group:int}> $lessons
+     * @return array<int,int>
+     */
+    public static function teacherTotals(array $lessons): array
+    {
+        $out = [];
+        $groups = [];
+        foreach ($lessons as $l) {
+            $t = (int) $l['teacher'];
+            if ($t <= 0) {
+                continue;
+            }
+            $g = (int) $l['group'];
+            if ($g > 0) {
+                $groups[$t][$g] = max($groups[$t][$g] ?? 0, (int) $l['hours']);
+                continue;
+            }
+            $out[$t] = ($out[$t] ?? 0) + (int) $l['hours'];
+        }
+        foreach ($groups as $t => $gs) {
+            $out[$t] = ($out[$t] ?? 0) + array_sum($gs);
+        }
+        return $out;
+    }
+
+    /** Öğretmenin haftalık açık kutu sayısı (kapalı saatler 3. aşamada düşülür). */
+    public static function teacherArea(int $dayCount, int $periodCount, int $closed = 0): int
+    {
+        return max(0, $dayCount * $periodCount - $closed);
+    }
+
+    /**
+     * Ders Kopyala planı: kaynak sınıfın derslerinden hedefte olmayanlar (aynı ders iki kez
+     * okutuluyorsa eksik sayı kadar). @return list<array> kopyalanacak kaynak satırları
+     * @param list<array{course:int}> $source
+     * @param list<array{course:int}> $target
+     */
+    public static function copyPlan(array $source, array $target): array
+    {
+        $have = [];
+        foreach ($target as $t) {
+            $have[(int) $t['course']] = ($have[(int) $t['course']] ?? 0) + 1;
+        }
+        $out = [];
+        foreach ($source as $s) {
+            $c = (int) $s['course'];
+            if (($have[$c] ?? 0) > 0) {
+                $have[$c]--;
+                continue;
+            }
+            $out[] = $s;
+        }
+        return $out;
+    }
+
+    /**
+     * Ortak ders birleştirme denetimi (saf).
+     * @param list<array{id:int,class:int,course:int,hours:int,teacher:int,group:int}> $rows
+     * @return array{error:?string, group:int, teacher:int, hours_differ:bool}
+     */
+    public static function mergeCheck(array $rows): array
+    {
+        $res = ['error' => null, 'group' => 0, 'teacher' => 0, 'hours_differ' => false];
+        if (count($rows) < 2) {
+            $res['error'] = 'Birleştirmek için en az iki sınıf seçin.';
+            return $res;
+        }
+        $courses = array_unique(array_map(static fn ($r) => (int) $r['course'], $rows));
+        if (count($courses) > 1) {
+            $res['error'] = 'Ortak ders yalnız aynı dersin satırlarından yapılır.';
+            return $res;
+        }
+        $classes = array_map(static fn ($r) => (int) $r['class'], $rows);
+        if (count(array_unique($classes)) !== count($classes)) {
+            $res['error'] = 'Aynı sınıf bir ortak derste iki kez olamaz.';
+            return $res;
+        }
+        $groups = array_values(array_unique(array_filter(array_map(static fn ($r) => (int) $r['group'], $rows))));
+        if (count($groups) > 1) {
+            $res['error'] = 'Seçilenler iki ayrı ortak derse ait; önce birini çözün.';
+            return $res;
+        }
+        $teachers = array_values(array_unique(array_filter(array_map(static fn ($r) => (int) $r['teacher'], $rows))));
+        if (count($teachers) > 1) {
+            $res['error'] = 'Seçilen satırların öğretmenleri farklı; önce öğretmenlerden birini bırakın.';
+            return $res;
+        }
+        $res['group']   = $groups[0] ?? 0;
+        $res['teacher'] = $teachers[0] ?? 0;
+        $res['hours_differ'] = count(array_unique(array_map(static fn ($r) => (int) $r['hours'], $rows))) > 1;
+        return $res;
+    }
+
+    /**
+     * Yeni dp_lessons satırı ekler (gerçek otomatik id ile) ve işlem geçmişine ekleme op'u yazar.
+     * Geri alma satırı siler; yinele aynı id ile geri ekler (yeni bir işlem geri alınmış adımları
+     * silerek id çakışmasını önler).
+     * @param array<string,mixed> $row
+     */
+    public static function insertLesson(\PDO $db, array $row, array &$ops): int
+    {
+        $cols = self::WRITABLE['dp_lessons']['cols'];
+        $vals = [];
+        foreach ($cols as $c) {
+            $vals[$c] = $row[$c] ?? null;
+        }
+        $vals['sort_order'] = (int) ($vals['sort_order'] ?? 0);
+        $ph = implode(', ', array_fill(0, count($cols), '?'));
+        $db->prepare("INSERT INTO dp_lessons (`" . implode('`, `', $cols) . "`) VALUES ({$ph})")->execute(array_values($vals));
+        $id = (int) $db->lastInsertId();
+        $ops[] = ['t' => 'dp_lessons', 'k' => ['id' => $id], 'b' => null, 'a' => $vals];
+        return $id;
+    }
+
+    /** Yeni ortak ders grup numarası (lockRev altında çağrılır). */
+    public static function nextGroup(\PDO $db, int $tid): int
+    {
+        $st = $db->prepare("SELECT COALESCE(MAX(group_id), 0) FROM dp_lessons WHERE table_id = ?");
+        $st->execute([$tid]);
+        return (int) $st->fetchColumn() + 1;
     }
 
     /** Son işlemler (en yeni üstte). */
