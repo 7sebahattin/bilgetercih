@@ -118,6 +118,10 @@
   --dp-cbusy-bg:   #94a3b8;  --dp-cclosed-bg: #e5e7eb;
   --dp-stripe:     rgba(15,23,42,.22);
   --dp-cell-ink:   #0f172a;
+  /* Ders programı tablo/ızgara çizgileri: açık temada belirgin (v52+) */
+  --dp-line:       #cbd5e1;  --dp-line-strong: #94a3b8;
+  --dp-cell-bg:    #f1f5f9;  --dp-head-bg:     #e2e8f0;
+  --dp-head-fg:    #1e293b;  --dp-grid-bg:     #f8fafc;
   --dp-pal-1: #fca5a5;  --dp-pal-2: #fdba74;  --dp-pal-3: #fcd34d;  --dp-pal-4: #bef264;
   --dp-pal-5: #6ee7b7;  --dp-pal-6: #67e8f9;  --dp-pal-7: #a5b4fc;  --dp-pal-8: #f0abfc;
   /* Eski sayfaların kullandığı yedek adlar (artık her iki temada tanımlı) */

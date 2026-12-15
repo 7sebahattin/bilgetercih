@@ -29,6 +29,15 @@ class ScheduleController extends PanelController
         Auth::requirePermission('schedule_read');
         $db = Database::getInstance()->getConnection();
 
+        // Uygulama tarihi gelen ders programı yayını (zamanlayıcı kurulmamışsa yedek yol)
+        try {
+            if (DersProgramiYayin::ready($db)) {
+                DersProgramiYayin::activateDue($db);
+            }
+        } catch (\Throwable $e) {
+            $this->errorDetail($e, 'ders_programi_activate');
+        }
+
         $classId      = (int) $this->query('sinif', 0);
         $teacherId    = (int) $this->query('ogretmen', 0);
         $defaultYear  = $this->resolveDefaultAcademicYear();
@@ -130,7 +139,8 @@ class ScheduleController extends PanelController
             $conflicts = (int) $cStmt->fetchColumn();
         }
 
-        $canManage = Auth::hasRole(['admin', 'yonetici']);
+        $dpLocked  = DersProgramiYayin::legacyLocked($db);
+        $canManage = Auth::hasRole(['admin', 'yonetici']) && !$dpLocked;
 
         $this->view('schedule/index', [
             'page_title'   => 'Ders Programı',
@@ -144,6 +154,8 @@ class ScheduleController extends PanelController
             'academicYear' => $academicYear,
             'conflicts'    => $conflicts,
             'canManage'    => $canManage,
+            'dpLocked'     => $dpLocked,
+            'dpCanOpen'    => Auth::hasRole(['admin', 'yonetici']),
         ]);
     }
 
@@ -156,6 +168,10 @@ class ScheduleController extends PanelController
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('schedule_create');
         CSRF::verifyOrFail();
+        if (DersProgramiYayin::legacyLocked(Database::getInstance()->getConnection())) {
+            $this->flash('error', DersProgramiYayin::LEGACY_LOCK_MESSAGE);
+            $this->redirect('/panel/program');
+        }
 
         $classId      = (int) ($_POST['class_id']    ?? 0);
         $courseId     = (int) ($_POST['course_id']   ?? 0);
@@ -307,6 +323,10 @@ class ScheduleController extends PanelController
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('schedule_delete');
         CSRF::verifyOrFail();
+        if (DersProgramiYayin::legacyLocked(Database::getInstance()->getConnection())) {
+            $this->flash('error', DersProgramiYayin::LEGACY_LOCK_MESSAGE);
+            $this->redirect('/panel/program');
+        }
 
         $id = (int) ($params['id'] ?? 0);
         $db = Database::getInstance()->getConnection();

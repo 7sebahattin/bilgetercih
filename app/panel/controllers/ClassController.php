@@ -156,6 +156,7 @@ class ClassController extends PanelController
             'courses'     => $courses,
             'teachers'    => $teachers,
             'termId'      => $termId,
+            'dpLocked'    => DersProgramiYayin::legacyLocked($db),
         ]);
     }
 
@@ -466,6 +467,10 @@ class ClassController extends PanelController
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('schedule_create');
         CSRF::verifyOrFail();
+        if (DersProgramiYayin::legacyLocked(Database::getInstance()->getConnection())) {
+            $this->flash('error', DersProgramiYayin::LEGACY_LOCK_MESSAGE);
+            $this->redirect('/panel/sinif/' . (int) ($params['id'] ?? 0));
+        }
 
         $classId   = (int) ($params['id'] ?? 0);
         $courseId  = (int) ($_POST['course_id']  ?? 0);
@@ -622,6 +627,10 @@ class ClassController extends PanelController
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('schedule_delete');
         CSRF::verifyOrFail();
+        if (DersProgramiYayin::legacyLocked(Database::getInstance()->getConnection())) {
+            $this->flash('error', DersProgramiYayin::LEGACY_LOCK_MESSAGE);
+            $this->redirect('/panel/sinif/' . (int) ($params['id'] ?? 0));
+        }
 
         $classId = (int) ($params['id'] ?? 0);
         $pid     = (int) ($params['pid'] ?? 0);

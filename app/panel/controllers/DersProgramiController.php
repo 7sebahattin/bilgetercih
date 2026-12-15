@@ -21,7 +21,7 @@ class DersProgramiController extends PanelController
      * Menü ekranındaki 11 düğme, 3 satır. stage: hangi aşamada çalışır hâle gelir;
      * stage ≤ STAGE olan düğme pencere açar, ötekiler «N. aşamada gelecek» der.
      */
-    public const STAGE = 4;
+    public const STAGE = 5;
 
     public const SECTIONS = [
         'tanimlar' => [
@@ -72,6 +72,7 @@ class DersProgramiController extends PanelController
         'bell'     => '<rect x="3" y="4" width="18" height="17" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
         'bolt'     => '<polygon points="13 2 4 14 12 14 11 22 20 10 12 10 13 2"/>',
         'report'   => '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
+        'publish'  => '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>',
     ];
 
     /** Kimler girer: yönetim personeli (özel roller base_role ile geçer). */
@@ -110,6 +111,15 @@ class DersProgramiController extends PanelController
         if ($termId === null) {
             $this->view('ders_programi/kurulum', $base + ['reason' => 'term', 'isAdmin' => Auth::role() === 'admin']);
             return;
+        }
+
+        // Uygulama tarihi gelen yayın (zamanlayıcı kurulmamışsa yedek yol)
+        try {
+            if (DersProgramiYayin::ready($db)) {
+                DersProgramiYayin::activateDue($db);
+            }
+        } catch (\Throwable $e) {
+            $this->errorDetail($e, 'ders_programi_activate');
         }
 
         try {
@@ -190,6 +200,8 @@ class DersProgramiController extends PanelController
         // 4. aşama: Otomat (yerleştirme tarayıcıda; sonuç burada denetlenip tek adımda yazılır)
         'otomat_ayar'       => 'opAutoSettings',
         'otomat_uygula'     => 'opAutoApply',
+        // 5. aşama: yedekten / yayından geri yükleme (tek geri alınabilir adım)
+        'surum_geri_yukle'  => 'opRestoreVersion',
     ];
 
     public function islem(array $params = []): void
@@ -1662,6 +1674,301 @@ class DersProgramiController extends PanelController
 
 
     // ────────────────────────────────────────────────────────────────
+    // 5. AŞAMA: SÜRÜMLER, KAYDET VE YAYINLA, DERS ÖNCESİ BİLDİRİM
+    // ────────────────────────────────────────────────────────────────
+
+    /** Menüdeki kısa bilgi (her payload'da; ağır hesap yok). */
+    private function yayinLight(\PDO $db, array $table): array
+    {
+        if (!DersProgramiYayin::ready($db)) {
+            return ['ready' => false, 'can_publish' => false, 'published' => null, 'pending' => null];
+        }
+        return ['ready' => true, 'can_publish' => Auth::can('dp_publish')] + DersProgramiYayin::current($db, (int) $table['id']);
+    }
+
+    /** Sürümler penceresi + yayın penceresi verisi. */
+    private function yayinInfo(\PDO $db, array $table, int $termId): array
+    {
+        $tid  = (int) $table['id'];
+        $snap = DersProgramiYayin::snapshot($db, $table, TermController::termById($termId));
+        return [
+            'ready'       => true,
+            'can_publish' => Auth::can('dp_publish'),
+            'can_update'  => Auth::can('dp_update'),
+            'versions'    => DersProgramiYayin::listVersions($db, $tid),
+            'check'       => DersProgramiYayin::checkSnapshot($snap),
+            'remind'      => DersProgramiYayin::remindInfo($db, $table),
+            'today'       => date('Y-m-d'),
+        ] + DersProgramiYayin::current($db, $tid);
+    }
+
+    private function yayinGuard(\PDO $db): void
+    {
+        if (!DersProgramiYayin::ready($db)) {
+            $this->jsonError('Yayınlama için Süper Admin › Migrasyon Merkezi › «Ders Programı Modülü» kartının yeniden çalıştırılması gerekiyor.', 409);
+        }
+    }
+
+    /** GET: sürümler, yayın denetimi, hatırlatma ayarı. */
+    public function surumler(array $params = []): void
+    {
+        $db = $this->guardJson();
+        $this->yayinGuard($db);
+        $termId = $this->termOrFail();
+        $table  = DersProgrami::table($db, $termId);
+        try {
+            $this->json(['success' => true, 'yayin' => $this->yayinInfo($db, $table, $termId)]);
+        } catch (\Throwable $e) {
+            $this->jsonError('Sürümler okunamadı.' . $this->errorDetail($e, 'ders_programi_surumler'), 500);
+        }
+    }
+
+    /** POST: islem = yedek_al | dosya_yukle | sil | iptal | yayinla | hatirlatma */
+    public function surum(array $params = []): void
+    {
+        $db = $this->guardJson();
+        CSRF::verifyOrFail();
+        $this->yayinGuard($db);
+        $termId = $this->termOrFail();
+        $islem  = (string) ($_POST['islem'] ?? '');
+        $need   = in_array($islem, ['yayinla', 'iptal', 'sil', 'hatirlatma'], true) ? 'dp_publish' : 'dp_update';
+        if (!in_array($islem, ['yedek_al', 'dosya_yukle', 'sil', 'iptal', 'yayinla', 'hatirlatma'], true)) {
+            $this->jsonError('Bilinmeyen işlem.', 400);
+        }
+        if (!Auth::can($need)) {
+            $this->jsonError($need === 'dp_publish' ? 'Ders programını yayınlama yetkiniz yok.' : 'Ders programını düzenleme yetkiniz yok.', 403);
+        }
+        $table = DersProgrami::table($db, $termId);
+        $tid   = (int) $table['id'];
+        $uid   = (int) Auth::id();
+        $message = '';
+        try {
+            $db->beginTransaction();
+            $message = match ($islem) {
+                'yedek_al'    => $this->doBackup($db, $table, $termId, $uid),
+                'dosya_yukle' => $this->doUpload($db, $tid, $uid),
+                'sil'         => $this->doDelete($db, $tid),
+                'iptal'       => $this->doCancel($db, $tid),
+                'yayinla'     => $this->doPublish($db, $table, $termId, $uid),
+                'hatirlatma'  => $this->doRemind($db, $table),
+            };
+            $db->commit();
+        } catch (DersProgramiStale $e) {
+            $this->rollback($db);
+            $this->jsonError('Program bu arada başka bir kullanıcı tarafından değiştirildi. Ekran yenilendi; yayınlamadan önce programa yeniden bakın.', 409, [
+                'data' => $this->payload($db, $termId, false),
+            ]);
+        } catch (DersProgramiInput $e) {
+            $this->rollback($db);
+            $extra = ['field' => $e->field];
+            if ($e->field === 'onay') {
+                $extra['needs_confirm'] = true;
+            }
+            $this->jsonError($e->getMessage(), 422, $extra);
+        } catch (\Throwable $e) {
+            $this->rollback($db);
+            $this->jsonError('İşlem yapılamadı; hiçbir şey değişmedi.' . $this->errorDetail($e, 'ders_programi_surum'), 500);
+        }
+        WebPush::flush();
+        $table = DersProgrami::table($db, $termId);
+        $this->json([
+            'success' => true,
+            'message' => $message,
+            'yayin'   => $this->yayinInfo($db, $table, $termId),
+            'data'    => $this->payload($db, $termId, false),
+        ]);
+    }
+
+    /** GET: sürümü dosya olarak indir (.json). */
+    public function surumIndir(array $params = []): void
+    {
+        $db = $this->guardJson();
+        if (!DersProgramiYayin::ready($db)) {
+            $this->jsonError('Yayınlama kartı çalıştırılmadı.', 409);
+        }
+        $termId = $this->termOrFail();
+        $table  = DersProgrami::table($db, $termId);
+        $v = DersProgramiYayin::getVersion($db, (int) $table['id'], (int) ($params['id'] ?? 0));
+        if (!$v) {
+            $this->jsonError('Sürüm bulunamadı.', 404);
+        }
+        try {
+            $snap = DersProgramiYayin::decodeSnapshot((string) $v['snapshot']);
+        } catch (\Throwable $e) {
+            $this->jsonError('Bu sürümün kaydı okunamadı.', 422);
+        }
+        AuditService::log('DP_VERSION_DOWNLOAD', 'ders_programi', 'dp_table', (int) $table['id'], null, ['surum' => (int) $v['version_no']]);
+        $name = 'ders-programi-surum-' . (int) $v['version_no'] . '-' . date('Ymd', strtotime((string) $v['created_at'])) . '.json';
+        header('Content-Type: application/json; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $name . '"');
+        header('X-Content-Type-Options: nosniff');
+        echo json_encode($snap, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+        exit;
+    }
+
+    private function versionName(string $fallback): string
+    {
+        $name = $this->textField('ad', DersProgramiYayin::NAME_MAX, 'Sürüm adı', false);
+        return $name !== '' ? $name : $fallback;
+    }
+
+    private function doBackup(\PDO $db, array $table, int $termId, int $uid): string
+    {
+        $snap = DersProgramiYayin::snapshot($db, $table, TermController::termById($termId));
+        $name = $this->versionName('YEDEK ' . date('d.m.Y H:i'));
+        $id   = DersProgramiYayin::createVersion($db, (int) $table['id'], $snap, $name, 'yedek', 'elle', $uid);
+        AuditService::log('DP_BACKUP', 'ders_programi', 'dp_table', (int) $table['id'], null, ['surum_id' => $id]);
+        return 'Yedek alındı: ' . $name . '.';
+    }
+
+    private function doUpload(\PDO $db, int $tid, int $uid): string
+    {
+        $f = $_FILES['dosya'] ?? null;
+        if (!is_array($f) || ($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file((string) $f['tmp_name'])) {
+            throw new DersProgramiInput('Yedek dosyası seçin.', 'dosya');
+        }
+        if ((int) $f['size'] > DersProgramiYayin::MAX_FILE) {
+            throw new DersProgramiInput('Dosya en çok 5 MB olabilir.', 'dosya');
+        }
+        try {
+            $snap = DersProgramiYayin::normalizeSnapshot(json_decode((string) file_get_contents((string) $f['tmp_name']), true));
+        } catch (\InvalidArgumentException $e) {
+            throw new DersProgramiInput($e->getMessage(), 'dosya');
+        }
+        $name = $this->versionName('DOSYADAN ' . date('d.m.Y H:i'));
+        $id   = DersProgramiYayin::createVersion($db, $tid, $snap, $name, 'yedek', 'dosya', $uid);
+        AuditService::log('DP_BACKUP_UPLOAD', 'ders_programi', 'dp_table', $tid, null, ['surum_id' => $id]);
+        return 'Dosya yedek olarak eklendi: ' . $name . '. Programa geçirmek için listeden «Geri yükle»yi seçin.';
+    }
+
+    private function lockedVersion(\PDO $db, int $tid): array
+    {
+        $id = (int) ($_POST['id'] ?? 0);
+        $st = $db->prepare("SELECT * FROM dp_versions WHERE id = ? AND table_id = ? FOR UPDATE");
+        $st->execute([$id, $tid]);
+        $v = $st->fetch(\PDO::FETCH_ASSOC);
+        if (!$v) {
+            throw new DersProgramiInput('Sürüm bulunamadı.');
+        }
+        return $v;
+    }
+
+    private function doDelete(\PDO $db, int $tid): string
+    {
+        $v = $this->lockedVersion($db, $tid);
+        if (in_array((string) $v['status'], ['yayinda', 'bekliyor'], true)) {
+            throw new DersProgramiInput('Yayındaki ya da tarihini bekleyen sürüm silinemez.');
+        }
+        $db->prepare("DELETE FROM dp_versions WHERE id = ?")->execute([(int) $v['id']]);
+        AuditService::log('DP_VERSION_DELETE', 'ders_programi', 'dp_table', $tid, ['surum' => (int) $v['version_no'], 'durum' => (string) $v['status']], null);
+        return (int) $v['version_no'] . '. sürüm silindi.';
+    }
+
+    private function doCancel(\PDO $db, int $tid): string
+    {
+        $v = $this->lockedVersion($db, $tid);
+        if ((string) $v['status'] !== 'bekliyor') {
+            throw new DersProgramiInput('Yalnız tarihini bekleyen yayın iptal edilebilir.');
+        }
+        $db->prepare("UPDATE dp_versions SET status = 'iptal' WHERE id = ?")->execute([(int) $v['id']]);
+        AuditService::log('DP_PUBLISH_CANCEL', 'ders_programi', 'dp_table', $tid, null, ['surum' => (int) $v['version_no']]);
+        return 'Bekleyen yayın iptal edildi; şu anki program geçerli kalır.';
+    }
+
+    private function doPublish(\PDO $db, array $table, int $termId, int $uid): string
+    {
+        $tid = (int) $table['id'];
+        $rev = isset($_POST['rev']) && $_POST['rev'] !== '' ? (int) $_POST['rev'] : null;
+        DersProgrami::lockRev($db, $tid, $rev);
+        $table = $this->tableRow($db, $tid);
+
+        $date = trim((string) ($_POST['tarih'] ?? ''));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !checkdate((int) substr($date, 5, 2), (int) substr($date, 8, 2), (int) substr($date, 0, 4))) {
+            throw new DersProgramiInput('Geçerlilik tarihini seçin.', 'tarih');
+        }
+        $today = date('Y-m-d');
+        if ($date < $today) {
+            throw new DersProgramiInput('Geçerlilik tarihi geçmiş bir gün olamaz.', 'tarih');
+        }
+        $snap  = DersProgramiYayin::snapshot($db, $table, TermController::termById($termId));
+        $check = DersProgramiYayin::checkSnapshot($snap);
+        if ($check['errors']) {
+            throw new DersProgramiInput(implode(' ', $check['errors']));
+        }
+        if ($check['warnings'] && (string) ($_POST['onay'] ?? '') !== '1') {
+            throw new DersProgramiInput('Uyarılar var: ' . implode(' ', $check['warnings']) . ' Yine de yayınlamak için onay kutusunu işaretleyin.', 'onay');
+        }
+        $notify = (string) ($_POST['bildirim'] ?? '') === '1';
+        $name   = $this->versionName('YAYIN ' . date('d.m.Y', strtotime($date)));
+
+        $canceled = $db->prepare("UPDATE dp_versions SET status = 'iptal' WHERE table_id = ? AND status = 'bekliyor'");
+        $canceled->execute([$tid]);
+        $id = DersProgramiYayin::createVersion($db, $tid, $snap, $name, 'bekliyor', 'yayin', $uid, $date, $notify);
+        $audit = ['surum_id' => $id, 'tarih' => $date, 'bildirim' => $notify ? 1 : 0, 'satir' => $check['rows'], 'iptal_edilen' => $canceled->rowCount()];
+
+        if ($date <= $today) {
+            $v = DersProgramiYayin::getVersion($db, $tid, $id);
+            $res = DersProgramiYayin::activate($db, $v);
+            AuditService::log('DP_PUBLISH', 'ders_programi', 'dp_table', $tid, null, $audit + $res);
+            $msg = "Program yayınlandı ({$check['rows']} ders saati). Öğretmen, öğrenci ve veli ekranları bu programı gösteriyor.";
+            if ($notify) {
+                $msg .= $res['notified'] > 0 ? " Programı değişen {$res['notified']} kişiye bildirim gitti." : ' Kimsenin programı değişmediği için bildirim gönderilmedi.';
+            }
+            return $msg;
+        }
+        AuditService::log('DP_PUBLISH', 'ders_programi', 'dp_table', $tid, null, $audit + ['bekliyor' => 1]);
+        return 'Program kaydedildi; ' . date('d.m.Y', strtotime($date)) . ' sabahı yürürlüğe girer. O güne kadar şu anki program geçerli.';
+    }
+
+    private function doRemind(\PDO $db, array $table): string
+    {
+        $on  = (string) ($_POST['acik'] ?? '') === '1';
+        $raw = trim((string) ($_POST['dakika'] ?? ''));
+        if (!preg_match('/^\d{1,2}$/', $raw) || (int) $raw < DersProgramiYayin::REMIND_MIN || (int) $raw > DersProgramiYayin::REMIND_MAX) {
+            throw new DersProgramiInput('Kaç dakika önce: ' . DersProgramiYayin::REMIND_MIN . ' ile ' . DersProgramiYayin::REMIND_MAX . ' arasında olmalı.', 'dakika');
+        }
+        $set = ['on' => $on, 'minutes' => (int) $raw];
+        $db->prepare("UPDATE dp_tables SET remind_settings = ? WHERE id = ?")->execute([DersProgramiYayin::encodeRemind($set), (int) $table['id']]);
+        AuditService::log('DP_REMIND_SETTINGS', 'ders_programi', 'dp_table', (int) $table['id'], null, $set);
+        return $on ? "Ders öncesi bildirim açık: dersten {$raw} dakika önce." : 'Ders öncesi bildirim kapatıldı.';
+    }
+
+    /** islem: bir sürümü çalışma kopyasına geri yükler (önce o anki program otomatik yedeklenir). */
+    private function opRestoreVersion(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        if (!DersProgramiYayin::ready($db)) {
+            throw new DersProgramiInput('Yayınlama kartı çalıştırılmadı.');
+        }
+        $tid = (int) $table['id'];
+        $v = DersProgramiYayin::getVersion($db, $tid, (int) ($_POST['id'] ?? 0));
+        if (!$v) {
+            throw new DersProgramiInput('Sürüm bulunamadı.');
+        }
+        try {
+            $snap = DersProgramiYayin::decodeSnapshot((string) $v['snapshot']);
+        } catch (\InvalidArgumentException $e) {
+            throw new DersProgramiInput($e->getMessage());
+        }
+        $cur = DersProgramiYayin::snapshot($db, $table, TermController::termById($termId));
+        DersProgramiYayin::createVersion($db, $tid, $cur, 'GERİ YÜKLEME ÖNCESİ ' . date('d.m.Y H:i'), 'yedek', 'otomatik', (int) Auth::id());
+        $n = DersProgramiYayin::restore($db, $table, $snap, $ops);
+        $label = (int) $v['version_no'] . '. sürüm geri yüklendi';
+        $msg = "{$label}: {$n['ders']} ders, {$n['yerlesim']} yerleşim.";
+        if ($n['atlanan_ders'] > 0) {
+            $msg .= " Programda artık olmayan sınıf/derse ait {$n['atlanan_ders']} satır atlandı.";
+        }
+        if ($n['ogretmensiz'] > 0) {
+            $msg .= " Programda olmayan öğretmenin {$n['ogretmensiz']} dersi öğretmensiz kaldı.";
+        }
+        $msg .= ' Önceki hâl «Geri yükleme öncesi» yedeği olarak saklandı; Geri al ile de dönebilirsiniz. Yayındaki program değişmedi.';
+        return [
+            'label'   => $label,
+            'message' => $msg,
+            'audit'   => [['DP_RESTORE', 'ders_programi', 'dp_table', $tid, null, $n + ['surum' => (int) $v['version_no']]]],
+        ];
+    }
+
+    // ────────────────────────────────────────────────────────────────
     // YARDIMCILAR
     // ────────────────────────────────────────────────────────────────
 
@@ -1677,6 +1984,7 @@ class DersProgramiController extends PanelController
         $data['institution'] = $this->institutionName();
         $data['can'] = ['update' => Auth::can('dp_update')];
         $data['branches_ready'] = class_exists('TeacherAccounts') && TeacherAccounts::ready($db);
+        $data['yayin'] = $this->yayinLight($db, $table);
         return $data;
     }
 

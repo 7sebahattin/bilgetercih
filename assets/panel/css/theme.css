@@ -90,6 +90,9 @@
   --dp-cbusy-bg:   #475569;  --dp-cclosed-bg: #1e293b;
   --dp-stripe:     rgba(255,255,255,.22);
   --dp-cell-ink:   #0f172a;
+  --dp-line:       #26334d;  --dp-line-strong: #26334d;
+  --dp-cell-bg:    #0f182b;  --dp-head-bg:     #0f182b;
+  --dp-head-fg:    #c3cddc;  --dp-grid-bg:     #111b2e;
   --dp-pal-1: #fca5a5;  --dp-pal-2: #fdba74;  --dp-pal-3: #fcd34d;  --dp-pal-4: #bef264;
   --dp-pal-5: #6ee7b7;  --dp-pal-6: #67e8f9;  --dp-pal-7: #a5b4fc;  --dp-pal-8: #f0abfc;
 }

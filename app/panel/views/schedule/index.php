@@ -14,6 +14,12 @@
     <?php endif; ?>
 </div>
 
+<?php if (!empty($dpLocked)): ?>
+<div class="alert alert-info mb-4" role="note">
+    <span>Ders programı artık <strong>Ders Programı</strong> modülünden hazırlanıp yayınlanıyor; bu ekranda yalnız yayındaki program görünür.<?php if (!empty($dpCanOpen)): ?> Değişiklik için <a href="<?= htmlspecialchars((defined('APP_BASE') ? APP_BASE : '') . '/panel/ders-programi') ?>">Ders Programı</a> ekranını açın.<?php endif; ?></span>
+</div>
+<?php endif; ?>
+
 <?php if ($conflicts > 0): ?>
 <div class="alert alert-danger mb-4">
     <span>⚠️ <strong><?= $conflicts ?> çakışma</strong> tespit edildi. Lütfen ders programını kontrol edin.</span>

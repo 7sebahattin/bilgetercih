@@ -6,6 +6,8 @@
    F5 Önceki şubeden kopyala · Esc Kapat · Ctrl+Z Geri al · Ctrl+Y Yinele
    Ders dağıtımı: Enter Ders ver / Öğretmene ver · F2 Yazdır · F4 Ders kopyala ·
    F6 Ortak ders / Boş dersler · F7 Sil · ← → sütunlar arası
+   5. aşama: Kaydet ve yayınla (sürüm + uygulama tarihi + bildirim), Yedekleme
+   (yedek al / dosyadan yükle / indir / geri yükle), Ayarlar › ders öncesi bildirim
    ================================================================ */
 (function () {
   'use strict';
@@ -38,6 +40,8 @@
     otomat: 'dpWinOtomat',
     rapor: 'dpWinRapor',
     'otomat-ayar': 'dpWinOtomatAyar',
+    yayinla: 'dpWinYayinla',
+    yedekleme: 'dpWinYedekleme',
   };
 
   /** Pencere başına ekran durumu (seçili satır, form kirli mi…). */
@@ -61,6 +65,8 @@
     otomat: { mode: 'otomat', teacher: 0, eng: null, running: false, saving: false, saved: false, cancel: false, result: null, error: '', rev0: null, t0: 0, t1: 0, prog: null, timer: null, dirty: false },
     rapor: { sel: null, dirty: false },
     'otomat-ayar': { more: false, dirty: false },
+    yayinla: { name: '', date: '', notify: true, confirm: false, dirty: false },
+    yedekleme: { sel: null, name: '', dirty: false },
   };
   const stack = []; // açık pencereler (en üstteki sonda)
   let busy = false;
@@ -253,6 +259,7 @@
     render(name, false);
     window.btModal.open(WIN[name]);
     setTimeout(() => focusFirst(name), 60);
+    if (Y_WINS.includes(name)) loadYayin();
   }
 
   function closeWin(name, force) {
@@ -302,6 +309,8 @@
       otomat: renderOtomat,
       rapor: renderRapor,
       'otomat-ayar': renderOtomatAyar,
+      yayinla: renderYayinla,
+      yedekleme: renderYedekleme,
     })[name](b);
     refreshTools();
     if (activeName) b.querySelector(`[name="${CSS.escape(activeName)}"]`)?.focus();
@@ -369,10 +378,12 @@
             <div><dt>Kurum adı</dt><dd>${esc(S.institution || '')} <span class="dp-muted">(Sistem Ayarları'ndan gelir)</span></dd></div>
             <div><dt>Dönem</dt><dd>${esc((S.term && S.term.name) || '—')}</dd></div>
           </dl>
+          <div class="dp-remind" data-remind></div>
         </div>
         ${footer('', `<button type="button" class="btn btn-secondary" data-dp-close>Vazgeç</button>${CAN ? `<button type="submit" class="btn btn-primary">${icon(I.save)} Kaydet ${kbd('F4')}</button>` : ''}`)}
       </form>`;
     const form = b.querySelector('form');
+    fillRemind(b.querySelector('[data-remind]'));
     trackDirty(b, 'ayarlar', form);
     form.addEventListener('submit', (e) => { e.preventDefault(); saveAyarlar(); });
   }
@@ -2600,6 +2611,258 @@
         refreshTools();
       }
     } catch (e) { /* sessiz: bir sonraki nabızda tekrar denenir */ }
+  }
+
+
+  // ── 5. aşama: Kaydet ve yayınla · Yedekleme · Ders öncesi bildirim ──
+  // Veri: GET /panel/ders-programi/surumler (sürümler, yayın denetimi, bildirim ayarı)
+  // Yazma: POST /panel/ders-programi/surum (islem = yedek_al | dosya_yukle | sil | iptal | yayinla | hatirlatma)
+  let Y = null;
+  let yLoading = false;
+  const yReady = () => !!(S.yayin && S.yayin.ready);
+  const canPublish = () => !!(S.yayin && S.yayin.can_publish);
+  const Y_WINS = ['yayinla', 'yedekleme', 'ayarlar'];
+  const setupNote = () => '<div class="dp-form-note">Yayınlama ve yedekleme için Süper Admin › Migrasyon Merkezi › «Ders Programı Modülü» kartının yeniden çalıştırılması gerekiyor.</div>';
+  const loadingNote = () => '<div class="dp-yy-loading">Yükleniyor…</div>';
+
+  async function loadYayin() {
+    if (!yReady() || yLoading) return;
+    yLoading = true;
+    try {
+      const r = await fetch(BASE + '/panel/ders-programi/surumler', { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      const j = await r.json();
+      if (j && j.success) Y = j.yayin;
+      else toast((j && j.error) || 'Sürümler okunamadı.', 'error');
+    } catch (e) {
+      toast('Sürümler okunamadı; sayfayı yenileyip tekrar deneyin.', 'error');
+    } finally {
+      yLoading = false;
+    }
+    Y_WINS.forEach((n) => { if (stack.includes(n)) render(n, true); });
+  }
+
+  async function surumPost(islem, fields = {}, file = null) {
+    if (busy) return null;
+    busy = true;
+    app.classList.add('dp-busy');
+    document.querySelectorAll('.dp-win').forEach((w) => w.classList.add('dp-busy'));
+    const fd = new FormData();
+    fd.append('_csrf_token', csrf());
+    fd.append('islem', islem);
+    fd.append('rev', String(S.rev ?? ''));
+    appendFields(fd, fields);
+    if (file) fd.append('dosya', file);
+    let res = null;
+    let j = null;
+    try {
+      res = await fetch(BASE + '/panel/ders-programi/surum', {
+        method: 'POST', body: fd, credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-Token': csrf() },
+      });
+      j = await res.json();
+    } catch (e) {
+      j = { success: false, error: res && res.status === 423 ? 'Ekran kilitli; PIN girip tekrar deneyin.' : 'Sunucuya ulaşılamadı; hiçbir şey değişmedi.' };
+    } finally {
+      busy = false;
+      app.classList.remove('dp-busy');
+      document.querySelectorAll('.dp-win').forEach((w) => w.classList.remove('dp-busy'));
+    }
+    if (j && j.yayin) Y = j.yayin;
+    if (j && j.data) setData(j.data);
+    else Y_WINS.forEach((n) => { if (stack.includes(n)) render(n, true); });
+    if (!j || !j.success) {
+      toast((j && j.error) || 'İşlem yapılamadı.', j && j.needs_confirm ? 'info' : 'error');
+      if (j && j.field) markField(j.field);
+      return j || null;
+    }
+    toast(j.message || 'Kaydedildi.', 'success');
+    return j;
+  }
+
+  const statusTag = (v) => `<span class="dp-yy-status dp-yy-st-${esc(v.status)}">${esc(v.status_label)}</span>`;
+  const verName = (v) => `#${v.no}${v.name ? ' · ' + esc(v.name) : ''}`;
+
+  // ── Kaydet ve yayınla ─────────────────────────────────────────
+  function renderYayinla(b) {
+    const u = ui.yayinla;
+    const closeBtn = '<button type="button" class="btn btn-secondary" data-dp-close>Vazgeç</button>';
+    if (!yReady()) { b.innerHTML = `<div class="modal-body">${setupNote()}</div>${footer('', closeBtn)}`; return; }
+    if (!Y) { b.innerHTML = `<div class="modal-body">${loadingNote()}</div>${footer('', closeBtn)}`; return; }
+    const c = Y.check || { errors: [], warnings: [] };
+    const can = !!Y.can_publish;
+    if (!u.date || u.date < Y.today) u.date = Y.today;
+    const pub = Y.published;
+    const pend = Y.pending;
+    b.innerHTML = `
+      <form class="dp-form-shell" data-form>
+        <div class="modal-body dp-yy">
+          ${can ? '' : '<div class="dp-ro-note">Programı yayınlama yetkiniz yok; yetki rollerden verilir (Ders programı › Yayınla).</div>'}
+          <dl class="dp-info dp-yy-now">
+            <div><dt>Yayındaki</dt><dd>${pub ? `${verName(pub)} <span class="dp-muted">(${esc(pub.applies)} tarihinden beri)</span>` : '<span class="dp-muted">Henüz yayınlanmış program yok.</span>'}</dd></div>
+            ${pend ? `<div><dt>Bekleyen</dt><dd>${verName(pend)} <span class="dp-muted">· ${esc(pend.applies)} sabahı yürürlüğe girecek</span>${can ? ` <button type="button" class="btn btn-secondary btn-sm" data-a="cancel" data-id="${pend.id}">Bekleyeni iptal et</button>` : ''}</dd></div>` : ''}
+          </dl>
+          <dl class="dp-pg-sum dp-yy-sum">
+            <div><dt>Sınıf</dt><dd>${c.classes || 0}</dd></div>
+            <div><dt>Öğretmen</dt><dd>${c.teachers || 0}</dd></div>
+            <div><dt>Yerleşen</dt><dd>${c.placed || 0} / ${c.hours || 0} saat</dd></div>
+          </dl>
+          ${c.errors.length ? `<div class="dp-yy-list dp-yy-err" role="alert"><strong>Yayınlanamaz:</strong><ul>${c.errors.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+          ${c.warnings.length ? `<div class="dp-yy-list dp-yy-warn"><strong>Uyarılar:</strong><ul>${c.warnings.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+          <div class="dp-fields dp-fields-2">
+            ${field('Sürüm adı', `<input class="form-control" type="text" name="ad" maxlength="120" value="${esc(u.name)}" data-autofocus${can ? '' : ' disabled'}>`, 'Boş bırakırsanız tarih ve saat yazılır.', true)}
+            ${field('Uygulama tarihi', `<input class="form-control" type="date" name="tarih" min="${esc(Y.today)}" value="${esc(u.date)}"${can ? '' : ' disabled'}>`, 'Bugün seçilirse hemen, ileri bir tarih seçilirse o sabah yürürlüğe girer.')}
+          </div>
+          <label class="dp-check dp-yy-opt"><input type="checkbox" name="bildirim" value="1"${u.notify ? ' checked' : ''}${can ? '' : ' disabled'}> Bildirim gönder <span class="dp-muted">(yalnız programı değişen öğretmen, öğrenci ve velilere panel bildirimi)</span></label>
+          ${c.warnings.length ? `<label class="dp-check dp-yy-opt" data-field="onay"><input type="checkbox" name="onay" value="1"${u.confirm ? ' checked' : ''}${can ? '' : ' disabled'}> Uyarıları gördüm, yine de yayınla</label>` : ''}
+          <p class="dp-yy-lead">Yayınlanan program öğretmen, öğrenci ve veli ekranlarındaki haftalık programın yerini alır ve yoklama bu programla alınır. Yayından sonra yaptığınız değişiklikler yeniden yayınlayana kadar kimseye görünmez.</p>
+        </div>
+        ${footer('', `${closeBtn}${can ? `<button type="submit" class="btn btn-primary"${c.errors.length ? ' disabled' : ''}>${icon('<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>')} Yayınla</button>` : ''}`)}
+      </form>`;
+    const form = b.querySelector('form');
+    form.addEventListener('input', () => {
+      u.name = form.ad.value;
+      u.date = form.tarih.value;
+      u.notify = form.bildirim.checked;
+      u.confirm = !!form.onay?.checked;
+    });
+    form.addEventListener('change', () => form.dispatchEvent(new Event('input')));
+    form.addEventListener('submit', (e) => { e.preventDefault(); publish(); });
+    b.querySelector('[data-a="cancel"]')?.addEventListener('click', (e) => cancelPending(+e.currentTarget.dataset.id));
+  }
+
+  async function publish() {
+    const u = ui.yayinla;
+    if (!Y || !Y.can_publish || (Y.check && Y.check.errors.length)) return;
+    if (!u.date) { markField('tarih'); return; }
+    const j = await surumPost('yayinla', { ad: u.name, tarih: u.date, bildirim: u.notify ? '1' : '0', onay: u.confirm ? '1' : '0' });
+    if (j && j.success) {
+      u.name = ''; u.confirm = false; u.date = '';
+      closeWin('yayinla', true);
+    }
+  }
+
+  async function cancelPending(id) {
+    if (!window.confirm('Bekleyen yayın iptal edilsin mi? Yayındaki program değişmez.')) return;
+    await surumPost('iptal', { id });
+  }
+
+  // ── Yedekleme ─────────────────────────────────────────────────
+  function renderYedekleme(b) {
+    const u = ui.yedekleme;
+    const closeBtn = '<button type="button" class="btn btn-secondary" data-dp-close>Kapat</button>';
+    if (!yReady()) { b.innerHTML = `<div class="modal-body">${setupNote()}</div>${footer('', closeBtn)}`; return; }
+    if (!Y) { b.innerHTML = `<div class="modal-body">${loadingNote()}</div>${footer('', closeBtn)}`; return; }
+    const list = Y.versions || [];
+    if (u.sel !== null && !list.some((v) => v.id === u.sel)) u.sel = null;
+    const cur = list.find((v) => v.id === u.sel) || null;
+    const canDel = cur && Y.can_publish && cur.status !== 'yayinda' && cur.status !== 'bekliyor';
+    b.innerHTML = `
+      <div class="modal-body dp-yy dp-yy-backup">
+        ${readOnlyNote()}
+        ${CAN ? `
+        <div class="dp-yy-bar">
+          <label class="dp-field dp-yy-name"><span class="dp-field-label">Yedek adı</span><input class="form-control" type="text" name="ad" maxlength="120" value="${esc(u.name)}" data-autofocus></label>
+          <button type="button" class="btn btn-primary" data-a="backup">${icon(I.save)} Yedek al</button>
+          <button type="button" class="btn btn-secondary" data-a="upload">${icon('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>')} Dosyadan yükle</button>
+          <input type="file" name="dosya" accept=".json,application/json" hidden>
+        </div>` : ''}
+        <div class="dp-list-scroll dp-yy-scroll">
+          <table class="dp-table" data-no-scroll-wrap>
+            <thead><tr><th class="dp-c-no">No</th><th>Ad</th><th>Durum</th><th>Tarih</th><th>Kaydeden</th><th>Özet</th></tr></thead>
+            <tbody>
+              ${list.map((v) => `
+                <tr class="dp-row${v.id === u.sel ? ' is-sel' : ''}" data-id="${v.id}" tabindex="0">
+                  <td class="dp-c-no">${v.no}</td>
+                  <td>${esc(v.name || '—')}${v.source_label && v.source !== 'yayin' ? `<div class="dp-muted dp-yy-src">${esc(v.source_label)}</div>` : ''}</td>
+                  <td>${statusTag(v)}${v.applies && (v.status === 'bekliyor' || v.status === 'yayinda' || v.status === 'eski') ? `<div class="dp-muted dp-yy-src">Uygulama ${esc(v.applies)}</div>` : ''}</td>
+                  <td class="dp-nowrap">${esc(v.at)}</td>
+                  <td>${esc(v.user || '—')}</td>
+                  <td class="dp-yy-summary">${esc(v.summary)}</td>
+                </tr>`).join('') || '<tr><td colspan="6" class="dp-empty-row">Henüz yedek ya da yayın yok. «Yedek al» ile programın bu halini saklayın.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+        <p class="dp-yy-lead">Geri yükleme çalışma kopyasını değiştirir; yayındaki program değişmez, istediğinizde yeniden yayınlarsınız. Geri yüklemeden önce programın o anki hali otomatik yedeklenir ve Geri al ile dönülür.</p>
+      </div>
+      ${footer(
+        cur ? `${CAN ? `<button type="button" class="btn btn-primary" data-a="restore">${icon(I.back)} Geri yükle</button>` : ''}
+               <a class="btn btn-secondary" href="${esc(BASE)}/panel/ders-programi/surum/${cur.id}/indir" download>${icon('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>')} Dosya olarak indir</a>
+               ${cur.status === 'bekliyor' && Y.can_publish ? '<button type="button" class="btn btn-secondary" data-a="cancel">Bekleyeni iptal et</button>' : ''}
+               ${canDel ? `<button type="button" class="btn btn-danger" data-a="delete">${icon(I.out)} Sil</button>` : ''}`
+          : '<span class="dp-muted">İşlem için listeden bir sürüm seçin.</span>',
+        closeBtn)}`;
+    bindList(b, 'yedekleme', (id, open) => {
+      u.sel = id;
+      render('yedekleme', false);
+      selectRowFocus(body('yedekleme'));
+      if (open && CAN) restoreVersion();
+    });
+    const nameEl = b.querySelector('[name="ad"]');
+    nameEl?.addEventListener('input', () => { u.name = nameEl.value; });
+    b.querySelector('[data-a="backup"]')?.addEventListener('click', async () => {
+      const j = await surumPost('yedek_al', { ad: u.name });
+      if (j && j.success) { u.name = ''; render('yedekleme', false); }
+    });
+    const fileEl = b.querySelector('[name="dosya"]');
+    b.querySelector('[data-a="upload"]')?.addEventListener('click', () => fileEl?.click());
+    fileEl?.addEventListener('change', async () => {
+      const f = fileEl.files && fileEl.files[0];
+      if (!f) return;
+      if (f.size > 5 * 1024 * 1024) { toast('Dosya en çok 5 MB olabilir.', 'error'); return; }
+      await surumPost('dosya_yukle', { ad: u.name }, f);
+    });
+    b.querySelector('[data-a="restore"]')?.addEventListener('click', restoreVersion);
+    b.querySelector('[data-a="cancel"]')?.addEventListener('click', () => cur && cancelPending(cur.id));
+    b.querySelector('[data-a="delete"]')?.addEventListener('click', async () => {
+      if (!cur || !window.confirm(`#${cur.no} sürümü kalıcı olarak silinsin mi?`)) return;
+      const j = await surumPost('sil', { id: cur.id });
+      if (j && j.success) u.sel = null;
+    });
+  }
+
+  async function restoreVersion() {
+    const u = ui.yedekleme;
+    const cur = (Y && Y.versions || []).find((v) => v.id === u.sel);
+    if (!cur || !CAN) return;
+    if (!window.confirm(`#${cur.no} ${cur.name || ''} çalışma kopyasına geri yüklensin mi? Programın şu anki hali önce otomatik yedeklenir; Geri al ile de dönebilirsiniz.`)) return;
+    const j = await post('surum_geri_yukle', { id: cur.id });
+    if (j) await loadYayin();
+  }
+
+  // ── Ayarlar › Ders öncesi öğretmen bildirimi ───────────────────
+  function fillRemind(box) {
+    if (!box) return;
+    ['input', 'change'].forEach((ev) => box.addEventListener(ev, (e) => e.stopPropagation()));
+    const head = '<div class="dp-remind-title">Ders öncesi öğretmen bildirimi</div>';
+    if (!yReady()) { box.innerHTML = head + setupNote(); return; }
+    if (!Y) { box.innerHTML = head + loadingNote(); return; }
+    const r = Y.remind || {};
+    const st = r.settings || { on: true, minutes: 5 };
+    const can = !!Y.can_publish;
+    const off = can ? '' : ' disabled';
+    box.innerHTML = `${head}
+      <p class="dp-field-hint">Yayındaki programa göre öğretmene ders başlamadan önce panel bildirimi gider. Örnek: «09:00'da 12-A sınıfıyla MATEMATİK dersiniz var». Arka arkaya aynı sınıfla aynı ders varsa yalnız ilk saatten önce gider.</p>
+      <div class="dp-remind-row">
+        <label class="dp-check"><input type="checkbox" name="remind_on" value="1"${st.on ? ' checked' : ''}${off}> Bildirim açık</label>
+        <label class="dp-check">Dersten <select class="form-control form-control-sm dp-w-dur" name="remind_min"${off}>${options(1, 60, st.minutes)}</select> dakika önce</label>
+        ${can ? `<button type="button" class="btn btn-secondary btn-sm" data-a="remind-save">${icon(I.save)} Bildirim ayarını kaydet</button>` : ''}
+      </div>
+      <div class="dp-remind-cron ${r.cron_ok ? 'is-ok' : 'is-off'}">
+        <strong>${r.cron_ok ? 'Zamanlayıcı çalışıyor.' : (r.cron_seen ? 'Zamanlayıcı bir süredir çalışmıyor.' : 'Zamanlayıcı henüz kurulmadı.')}</strong>
+        ${r.cron_seen ? `<span class="dp-muted">Son çalışma: ${esc(r.cron_seen)}</span>` : ''}
+        ${r.cron_ok ? '' : '<span>Bildirimlerin zamanında gitmesi için hosting panelinde (cPanel › Cron Jobs) aşağıdaki satırı «her dakika» olarak ekleyin.</span>'}
+        <div class="dp-remind-cmd"><code>${esc(r.cron_cmd || '')}</code><button type="button" class="btn btn-secondary btn-sm" data-a="cron-copy">${icon(I.copy)} Kopyala</button></div>
+      </div>`;
+    box.querySelector('[data-a="remind-save"]')?.addEventListener('click', async () => {
+      await surumPost('hatirlatma', {
+        acik: box.querySelector('[name="remind_on"]').checked ? '1' : '0',
+        dakika: box.querySelector('[name="remind_min"]').value,
+      });
+    });
+    box.querySelector('[data-a="cron-copy"]')?.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(r.cron_cmd || ''); toast('Komut kopyalandı.', 'success'); }
+      catch (e) { toast('Kopyalanamadı; satırı seçip kopyalayın.', 'error'); }
+    });
   }
 
   refreshTools();

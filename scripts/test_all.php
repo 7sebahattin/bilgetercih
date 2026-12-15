@@ -4811,6 +4811,109 @@ $runSection(41, 'Öğrenci Kartı Sekmeleri: Büyük Düğme, Kayan Hap & Hızl�
     return ['errors' => $errors, 'note' => 'büyük sekme + simge, kayan hap, yönlü geçiş, koyu tema token, hareket azaltma, bildirim yoklaması, SW önbellek, önceden yükleme koruması'];
 });
 
+$runSection(42, 'Ders Programı — 5. Aşama: Yayınlama, Yedekleme & Ders Öncesi Bildirim (v53)', function (): array {
+    $errors = [];
+    if (!class_exists('DersProgrami', false)) require_once APP_ROOT . '/core/DersProgrami.php';
+    if (!class_exists('DersProgramiYayin', false)) require_once APP_ROOT . '/core/DersProgramiYayin.php';
+    $Y = 'DersProgramiYayin';
+
+    // Hatırlatma ayarı: varsayılan açık 5 dk, sınır 1–60, varsayılansa kolon boş (null)
+    if ($Y::normRemind([]) !== ['on' => true, 'minutes' => 5]) $errors[] = 'normRemind varsayılanı açık / 5 dk olmalı.';
+    if ($Y::normRemind(['on' => '0', 'minutes' => 999]) !== ['on' => false, 'minutes' => 60]) $errors[] = 'normRemind: kapalı + üst sınır 60.';
+    if ($Y::normRemind(['minutes' => 0])['minutes'] !== 1) $errors[] = 'normRemind: alt sınır 1.';
+    if ($Y::encodeRemind(['on' => true, 'minutes' => 5]) !== null) $errors[] = 'encodeRemind: varsayılan null yazılmalı.';
+    if ($Y::decodeRemind((string) $Y::encodeRemind(['on' => false, 'minutes' => 10])) !== ['on' => false, 'minutes' => 10]) $errors[] = 'encode/decodeRemind gidiş-dönüş tutmuyor.';
+
+    // Türkçe saat eki ve bildirim metni
+    $suffix = ['09:00' => "'da", '13:40' => "'ta", '10:00' => "'da", '12:00' => "'de", '14:00' => "'te", '16:00' => "'da",
+               '11:15' => "'te", '08:20' => "'de", '10:30' => "'da", '13:50' => "'de", '13:00' => "'te", '00:00' => "'da"];
+    foreach ($suffix as $t => $want) {
+        if ($Y::timeSuffix($t) !== $want) $errors[] = "timeSuffix({$t}) = " . $Y::timeSuffix($t) . " (beklenen {$want}).";
+    }
+    if ($Y::reminderText('09:00', ['12-A'], 'MATEMATİK') !== "09:00'da 12-A sınıfıyla MATEMATİK dersiniz var") $errors[] = 'reminderText tek sınıf metni yanlış.';
+    if ($Y::reminderText('13:40', ['11-A', '11-B', '11-A'], 'FİZİK') !== "13:40'ta 11-A, 11-B sınıflarıyla FİZİK dersiniz var") $errors[] = 'reminderText ortak ders metni yanlış.';
+
+    // Yaklaşan dersler: (şimdi, şimdi+N] aralığı; aynı öğretmen+sınıf+dersin ardışık saati atlanır
+    $rows = [
+        ['id' => 1, 'class' => 1, 'course' => 5, 'teacher' => 9, 'start' => '09:00', 'end' => '09:40'],
+        ['id' => 2, 'class' => 1, 'course' => 5, 'teacher' => 9, 'start' => '09:50', 'end' => '10:30'],
+        ['id' => 3, 'class' => 2, 'course' => 6, 'teacher' => 9, 'start' => '10:40', 'end' => '11:20'],
+        ['id' => 4, 'class' => 3, 'course' => 7, 'teacher' => 8, 'start' => '09:50', 'end' => '10:30'],
+    ];
+    $ids = static fn (array $r) => array_map(static fn ($x) => $x['id'], $r);
+    if ($ids($Y::dueReminders($rows, '08:55', 5)) !== [1]) $errors[] = 'dueReminders: 08:55 + 5 dk → yalnız 09:00 dersi.';
+    if ($ids($Y::dueReminders($rows, '08:54', 5)) !== []) $errors[] = 'dueReminders: 6 dk kala bildirim gitmemeli.';
+    if ($ids($Y::dueReminders($rows, '09:00', 5)) !== []) $errors[] = 'dueReminders: başlamış derse bildirim gitmemeli.';
+    if ($ids($Y::dueReminders($rows, '09:45', 5)) !== [4]) $errors[] = 'dueReminders: blok devamı (2. saat) atlanmalı, başka öğretmenin dersi gitmeli.';
+    if ($ids($Y::dueReminders($rows, '10:35', 5)) !== [3]) $errors[] = 'dueReminders: aynı öğretmenin başka sınıf dersi ayrı bildirim almalı.';
+
+    // Satır farkı (yalnız değişen kişilere bildirim)
+    $a = ['class' => 1, 'course' => 5, 'teacher' => 9, 'day' => 1, 'start' => '09:00', 'end' => '09:40'];
+    $b = ['class' => 1, 'course' => 5, 'teacher' => 9, 'day' => 2, 'start' => '09:00', 'end' => '09:40'];
+    $d = $Y::diffRows([$a, $a], [$a, $b]);
+    if (count($d['added']) !== 1 || count($d['removed']) !== 1 || $d['added'][0]['day'] !== 2) $errors[] = 'diffRows tekrarlı satırları saymıyor.';
+
+    // Kopya: biçim denetimi, satır üretimi, yayın denetimi
+    try { $Y::normalizeSnapshot(['format' => 'baska']); $errors[] = 'normalizeSnapshot yabancı dosyayı kabul etti.'; } catch (\InvalidArgumentException $e) { /* beklenen */ }
+    $snap = $Y::normalizeSnapshot([
+        'format' => $Y::FORMAT, 'v' => $Y::FORMAT_V,
+        'settings' => ['day_count' => 5, 'period_count' => 3, 'lesson_minutes' => 40],
+        'periods' => [['no' => 1, 'start' => '09:00', 'end' => '09:40'], ['no' => 2, 'start' => '09:50', 'end' => '10:30'], ['no' => 3, 'start' => '', 'end' => '']],
+        'classes' => [['id' => 1, 'name' => '12-A'], ['id' => 2, 'name' => '12-B', 'removed' => true]],
+        'courses' => [['id' => 5, 'name' => 'MATEMATİK']],
+        'teachers' => [['id' => 9, 'name' => 'AYŞE YILMAZ', 'short' => 'YILMAZ']],
+        'lessons' => [['id' => 100, 'class' => 1, 'course' => 5, 'hours' => 3, 'teacher' => 9], ['id' => 101, 'class' => 2, 'course' => 5, 'hours' => 1, 'teacher' => 9],
+                      ['id' => 102, 'class' => 1, 'course' => 5, 'hours' => 1, 'teacher' => 0]],
+        'placements' => [[100, 1, 1, 1, 0], [100, 1, 2, 1, 0], [101, 2, 1, 1, 0], [102, 3, 1, 1, 0], [999, 1, 1, 1, 0], [100, 9, 1, 1, 0]],
+    ]);
+    if (count($snap['placements']) !== 4) $errors[] = 'normalizeSnapshot: bilinmeyen ders / tablo dışı gün ayıklanmalı (' . count($snap['placements']) . ').';
+    $sr = $Y::scheduleRows($snap);
+    if (count($sr) !== 2 || $sr[0]['start'] !== '09:00' || $sr[1]['end'] !== '10:30') $errors[] = 'scheduleRows: çıkarılmış sınıf ve öğretmensiz ders atlanmalı (' . count($sr) . ').';
+    $chk = $Y::checkSnapshot($snap);
+    if ($chk['errors'] !== []) $errors[] = 'checkSnapshot: bu kopya yayınlanabilir olmalı: ' . implode(' / ', $chk['errors']);
+    if ($chk['warnings'] === []) $errors[] = 'checkSnapshot: yerleşmeyen saat / öğretmensiz ders uyarısı vermeli.';
+    $empty = $Y::normalizeSnapshot(['format' => $Y::FORMAT, 'v' => $Y::FORMAT_V]);
+    if ($Y::checkSnapshot($empty)['errors'] === []) $errors[] = 'checkSnapshot: yerleşimsiz program yayınlanamamalı.';
+
+    // Kod bağlantıları
+    $files = [
+        'ctrl'  => '/app/panel/controllers/DersProgramiController.php', 'js' => '/assets/panel/js/ders-programi.js',
+        'menu'  => '/app/panel/views/ders_programi/menu.php', 'routes' => '/config/routes.php', 'idx' => '/panel/index.php',
+        'cron'  => '/scripts/dp_reminders_cron.php', 'sched' => '/app/panel/controllers/ScheduleController.php',
+        'cls'   => '/app/panel/controllers/ClassController.php', 'core' => '/core/DersProgrami.php', 'clsv' => '/app/panel/views/classes/show.php',
+    ];
+    $f = [];
+    foreach ($files as $k => $path) {
+        $f[$k] = (string) @file_get_contents(APP_ROOT . $path);
+        if ($f[$k] === '') $errors[] = "{$path} okunamadı.";
+    }
+    if (!preg_match('/public const STAGE = (\d+);/', $f['ctrl'], $m) || (int) $m[1] < 5) $errors[] = 'DersProgramiController::STAGE en az 5 olmalı.';
+    if (!preg_match("/'surum_geri_yukle'\\s*=>\\s*'opRestoreVersion'/", $f['ctrl'])) $errors[] = 'DersProgramiController: surum_geri_yukle op\'u yok.';
+    foreach (['function surumler(', 'function surum(', 'function surumIndir(', 'WebPush::flush()', "'dp_publish'"] as $n) {
+        if (strpos($f['ctrl'], $n) === false) $errors[] = "DersProgramiController içinde «{$n}» yok.";
+    }
+    foreach (["'/panel/ders-programi/surumler'", "'/panel/ders-programi/surum'", "'/panel/ders-programi/surum/{id}/indir'"] as $n) {
+        if (strpos($f['routes'], $n) === false) $errors[] = "routes.php içinde {$n} yok.";
+    }
+    if (strpos($f['idx'], "require_once APP_ROOT . '/core/DersProgramiYayin.php';") === false) $errors[] = 'panel/index.php DersProgramiYayin.php yüklemeli.';
+    if (strpos($f['core'], 'DersProgramiYayin::applySchema($db)') === false) $errors[] = 'DersProgrami::apply yayın şemasını kurmalı (aynı kart).';
+    foreach (["yayinla: 'dpWinYayinla'", "yedekleme: 'dpWinYedekleme'", 'function renderYayinla(', 'function renderYedekleme(', 'function fillRemind(', "'/panel/ders-programi/surum'"] as $n) {
+        if (strpos($f['js'], $n) === false) $errors[] = "ders-programi.js içinde «{$n}» yok.";
+    }
+    foreach (["\$window('dpWinYayinla'", "\$window('dpWinYedekleme'", 'data-dp-open="yayinla"'] as $n) {
+        if (strpos($f['menu'], $n) === false) $errors[] = "menu.php içinde «{$n}» yok.";
+    }
+    foreach (["PHP_SAPI !== 'cli'", 'DersProgramiYayin::runReminders($db)', 'WebPush::flush()', "require_once APP_ROOT . '/core/WebPush.php';"] as $n) {
+        if (strpos($f['cron'], $n) === false) $errors[] = "dp_reminders_cron.php içinde «{$n}» yok.";
+    }
+    if (substr_count($f['sched'], 'DersProgramiYayin::legacyLocked(') < 3) $errors[] = 'ScheduleController: liste + ekle + sil yayından sonra kapanmalı.';
+    if (substr_count($f['cls'], 'DersProgramiYayin::legacyLocked(') < 3) $errors[] = 'ClassController: şube kartı ekle/sil yayından sonra kapanmalı.';
+    if (substr_count($f['clsv'], 'empty($dpLocked)') < 2) $errors[] = 'classes/show.php: Ders Ekle ve sil düğmesi yayından sonra gizlenmeli.';
+    if (strpos($Y::cronCommand(), 'scripts/dp_reminders_cron.php') === false || !str_starts_with($Y::cronCommand(), '* * * * * ')) $errors[] = 'cronCommand her dakika dp_reminders_cron.php çalıştırmalı.';
+
+    return ['errors' => $errors, 'note' => 'hatırlatma ayarı, Türkçe saat eki, yaklaşan ders + blok devamı, satır farkı, kopya denetimi, uçlar, pencereler, cron, eski giriş kapanışı denetlendi'];
+});
+
 // =========================================================================
 // ÖZET
 // =========================================================================
