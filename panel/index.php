@@ -137,6 +137,7 @@ require_once APP_ROOT . '/core/WebPush.php';
 require_once APP_ROOT . '/core/StudentHistory.php';
 require_once APP_ROOT . '/core/IlIlce.php';
 require_once APP_ROOT . '/core/SchoolList.php';
+require_once APP_ROOT . '/core/StudentDefinitions.php';
 require_once APP_ROOT . '/core/DersProgrami.php';
 require_once APP_ROOT . '/core/DersProgramiYayin.php';
 

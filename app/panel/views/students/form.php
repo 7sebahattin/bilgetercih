@@ -21,14 +21,34 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
     $formGuardians = [];
     foreach ($old['veli_phone'] as $gi => $gPhone) {
         $formGuardians[] = [
-            'phone'        => $gPhone,
-            'first_name'   => $old['veli_first_name'][$gi]   ?? '',
-            'last_name'    => $old['veli_last_name'][$gi]    ?? '',
-            'relationship' => $old['veli_relationship'][$gi] ?? 'diger',
-            'is_primary'   => (int)($old['veli_is_primary'][$gi] ?? ($gi === 0 ? 1 : 0)),
+            'phone'               => $gPhone,
+            'first_name'          => $old['veli_first_name'][$gi]          ?? '',
+            'last_name'           => $old['veli_last_name'][$gi]           ?? '',
+            'relationship'        => $old['veli_relationship'][$gi]        ?? 'diger',
+            'is_primary'          => (int)($old['veli_is_primary'][$gi]    ?? ($gi === 0 ? 1 : 0)),
+            'no_payment_reminder' => !empty($old['veli_no_payment_reminder'][$gi]) ? 1 : 0,
         ];
     }
 }
+$sdDefs     = $studentDefs ?? ['referans' => [], 'kurs_tipi' => [], 'alan_bolum_dal' => []];
+$sdTeachers = $teachers ?? [];
+$sdRenderOpts = static function (array $list, string $selected): string {
+    $html  = '<option value="">— Seçiniz —</option>';
+    $found = false;
+    foreach ($list as $item) {
+        $n = (string) ($item['name'] ?? '');
+        if ($n === '') continue;
+        $sel = ($selected !== '' && $selected === $n);
+        if ($sel) $found = true;
+        $html .= '<option value="' . htmlspecialchars($n, ENT_QUOTES, 'UTF-8') . '"' . ($sel ? ' selected' : '') . '>'
+               . htmlspecialchars($n, ENT_QUOTES, 'UTF-8') . '</option>';
+    }
+    if ($selected !== '' && !$found) {
+        $html .= '<option value="' . htmlspecialchars($selected, ENT_QUOTES, 'UTF-8') . '" selected>'
+               . htmlspecialchars($selected, ENT_QUOTES, 'UTF-8') . ' (eski kayıt)</option>';
+    }
+    return $html;
+};
 ?>
 
 <?php if ($inWindow): ?>
@@ -150,12 +170,18 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
                             <?php endforeach; ?>
                         </select>
                     </div>
-                    <div class="form-group"<?= $isEdit ? '' : ' style="grid-column:1/-1"' ?>>
+                    <div class="form-group">
+                        <label class="form-label">Referans</label>
+                        <select name="reference_source" class="form-control">
+                            <?= $sdRenderOpts($sdDefs['referans'] ?? [], (string) ($o['reference_source'] ?? '')) ?>
+                        </select>
+                    </div>
+                    <div class="form-group">
                         <label class="form-label">Fotoğraf <small class="text-muted">(JPG/PNG/WebP, en çok 2 MB)</small></label>
                         <input type="file" name="photo" class="form-control" accept="image/jpeg,image/png,image/webp">
                     </div>
                     <?php if ($isEdit): ?>
-                    <div class="form-group">
+                    <div class="form-group" style="grid-column:1/-1">
                         <label class="form-label">Hesap Durumu</label>
                         <select name="status" class="form-control">
                             <option value="active"    <?= ($o['status'] ?? '') === 'active'    ? 'selected' : '' ?>>Aktif</option>
@@ -217,8 +243,28 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
                         </select>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Okul Şubesi</label>
-                        <input type="text" name="sube" class="form-control" value="<?= $val('sube') ?>" placeholder="Örn: A, B, 11-C">
+                        <label class="form-label">Kurs Tipi</label>
+                        <select name="course_type" class="form-control">
+                            <?= $sdRenderOpts($sdDefs['kurs_tipi'] ?? [], (string) ($o['course_type'] ?? '')) ?>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Danışman Öğretmen</label>
+                        <select name="advisor_teacher_id" class="form-control">
+                            <option value="0">— Seçiniz —</option>
+                            <?php $selAdv = (int) ($o['advisor_teacher_id'] ?? 0); ?>
+                            <?php foreach ($sdTeachers as $t): ?>
+                            <option value="<?= (int) $t['id'] ?>" <?= $selAdv === (int) $t['id'] ? 'selected' : '' ?>>
+                                <?= htmlspecialchars($t['name']) ?><?= ($t['status'] ?? 'active') !== 'active' ? ' (pasif)' : '' ?>
+                            </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="form-group" style="grid-column:1/-1">
+                        <label class="form-label">Alan Bölüm Dal</label>
+                        <select name="department_field" class="form-control">
+                            <?= $sdRenderOpts($sdDefs['alan_bolum_dal'] ?? [], (string) ($o['department_field'] ?? '')) ?>
+                        </select>
                     </div>
                     <div class="form-group" style="grid-column:1/-1">
                         <label class="form-label">Okul Adı</label>
@@ -380,6 +426,14 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
                 <label class="form-label">Soyad</label>
                 <input type="text" name="veli_last_name[]" class="form-control form-control-sm cap-name" placeholder="Soyad">
             </div>
+            <div class="form-group" style="grid-column:1/-1;margin-top:.15rem">
+                <input type="hidden" name="veli_no_payment_reminder[]" class="no-payment-reminder-input" value="0">
+                <label style="display:inline-flex;align-items:center;gap:.45rem;font-size:.8rem;cursor:pointer;margin:0;color:var(--text-secondary)">
+                    <input type="checkbox" class="no-payment-reminder-cb"
+                           onchange="this.closest('.form-group').querySelector('.no-payment-reminder-input').value = this.checked ? '1' : '0'">
+                    <span>Veli Ödeme ikazı gönderilmesin</span>
+                </label>
+            </div>
         </div>
     </div>
 </template>
@@ -472,6 +526,11 @@ function addGuardianCard(data = null) {
         if (fnIn) fnIn.value = trUp(data.first_name);
         const lnIn = card.querySelector('[name="veli_last_name[]"]');
         if (lnIn) lnIn.value = trUp(data.last_name);
+        const noRem = data.no_payment_reminder == 1;
+        const noRemCb = card.querySelector('.no-payment-reminder-cb');
+        const noRemIn = card.querySelector('.no-payment-reminder-input');
+        if (noRemCb) noRemCb.checked = noRem;
+        if (noRemIn) noRemIn.value = noRem ? '1' : '0';
     }
 
     document.getElementById('guardianContainer').appendChild(card);

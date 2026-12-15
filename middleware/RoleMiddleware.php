@@ -68,6 +68,7 @@ class RoleMiddleware
             '/panel/sms/gonder'     => 'messages_create',
             '/panel/sms'            => 'settings_read',
             '/panel/admin/donem'    => 'settings_read',
+            '/panel/admin/ogrenci-tanimlari' => 'students_update',
             '/panel/website'        => 'website_read',
             '/panel/rehberlik'      => 'guidance_read',
             '/panel/devamsizlik'    => 'attendance_read',

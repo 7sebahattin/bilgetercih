@@ -646,20 +646,22 @@ class FinanceReminders
         return $out;
     }
 
-    /** @return array<int,array<int,array{name:string,phone:string}>> öğrenci → veliler (birincil önce) */
+    /** @return array<int,array<int,array{name:string,phone:string}>> öğrenci → veliler (birincil önce; ödeme ikazı kapalı olanlar hariç) */
     public static function guardians(\PDO $db, array $studentIds): array
     {
         $out = [];
         if (!$studentIds || !SchemaCache::tableExists($db, 'student_guardian_links')) {
             return $out;
         }
+        $hasSkipCol = SchemaCache::columnExists($db, 'student_guardian_links', 'no_payment_reminder');
+        $skipClause = $hasSkipCol ? ' AND COALESCE(sgl.no_payment_reminder, 0) = 0' : '';
         foreach (array_chunk(array_values($studentIds), 500) as $chunk) {
             $ph = implode(',', array_fill(0, count($chunk), '?'));
             $q = $db->prepare("
                 SELECT sgl.student_id, CONCAT(u.first_name, ' ', u.last_name) AS name, u.phone
                 FROM student_guardian_links sgl
                 JOIN users u ON u.id = sgl.guardian_id
-                WHERE sgl.student_id IN ({$ph}) AND u.phone IS NOT NULL AND u.phone <> ''
+                WHERE sgl.student_id IN ({$ph}) AND u.phone IS NOT NULL AND u.phone <> ''{$skipClause}
                 ORDER BY sgl.student_id, sgl.is_primary DESC, sgl.id ASC
             ");
             $q->execute($chunk);

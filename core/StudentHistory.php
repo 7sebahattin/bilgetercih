@@ -32,21 +32,25 @@ class StudentHistory
         'status'         => 'Hesap durumu',
         'student_number' => 'Kurum No',
         'class'          => 'Kurum Şubesi',
-        'school_name'    => 'Okul Adı',
-        'school_grade'   => 'Okul Sınıfı',
-        'sube'           => 'Okul Şubesi',
-        'birth_date'     => 'Doğum Tarihi',
-        'gender'         => 'Cinsiyet',
-        'address'        => 'Açık Adres',
-        'city'           => 'İl',
-        'district'       => 'İlçe',
-        'blood_type'     => 'Kan Grubu',
-        'health_notes'   => 'Sağlık Notları',
-        'notes'          => 'Not',
-        'anne_tlf'       => 'Anne Telefonu',
-        'baba_tlf'       => 'Baba Telefonu',
-        'photo'          => 'Fotoğraf',
-        'guardians'      => 'Veliler',
+        'school_name'        => 'Okul Adı',
+        'school_grade'       => 'Okul Sınıfı',
+        'sube'               => 'Okul Şubesi',
+        'reference_source'   => 'Referans',
+        'course_type'        => 'Kurs Tipi',
+        'advisor_teacher_id' => 'Danışman Öğretmen',
+        'department_field'   => 'Alan Bölüm Dal',
+        'birth_date'         => 'Doğum Tarihi',
+        'gender'             => 'Cinsiyet',
+        'address'            => 'Açık Adres',
+        'city'               => 'İl',
+        'district'           => 'İlçe',
+        'blood_type'         => 'Kan Grubu',
+        'health_notes'       => 'Sağlık Notları',
+        'notes'              => 'Not',
+        'anne_tlf'           => 'Anne Telefonu',
+        'baba_tlf'           => 'Baba Telefonu',
+        'photo'              => 'Fotoğraf',
+        'guardians'          => 'Veliler',
     ];
 
     /** users tablosundan alınan alanlar. */
@@ -54,7 +58,8 @@ class StudentHistory
 
     /** student_profiles tablosundan alınan alanlar. */
     private const PROFILE_COLS = [
-        'student_number', 'school_name', 'school_grade', 'sube', 'birth_date', 'gender',
+        'student_number', 'school_name', 'school_grade', 'sube', 'reference_source', 'course_type',
+        'advisor_teacher_id', 'department_field', 'birth_date', 'gender',
         'address', 'city', 'district', 'blood_type', 'health_notes', 'notes', 'anne_tlf', 'baba_tlf', 'photo_path',
     ];
 
@@ -288,6 +293,13 @@ class StudentHistory
             foreach (self::PROFILE_COLS as $c) {
                 if ($c === 'photo_path') {
                     $snap['photo'] = self::norm($p['photo_path'] ?? null);
+                    continue;
+                }
+                if ($c === 'advisor_teacher_id') {
+                    $advId = isset($p['advisor_teacher_id']) ? (int) $p['advisor_teacher_id'] : 0;
+                    $snap[$c] = ($advId > 0 && class_exists('StudentDefinitions', false))
+                        ? StudentDefinitions::teacherName($db, $advId)
+                        : ($advId > 0 ? (string) $advId : null);
                     continue;
                 }
                 $snap[$c] = self::norm($p[$c] ?? null);

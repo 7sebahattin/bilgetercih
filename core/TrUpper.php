@@ -70,6 +70,7 @@ final class TrUpper
         'dp_teachers'            => ['short_name' => false],
         'dp_periods'             => ['long_name' => false, 'short_name' => false],
         'terms'                  => ['name' => false],
+        'student_definitions'    => ['name' => false],
         'expense_categories'     => ['name' => false],
         'expenses'               => ['description' => true, 'vendor' => false],
         'contracts'              => ['notes' => true, 'close_reason' => true],

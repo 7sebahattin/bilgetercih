@@ -123,6 +123,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'items'   => [
                     ['label' => 'Dönemler',          'url' => '/panel/admin/donemler',           'icon' => 'calendar'],
                     ['label' => 'Dersler',           'url' => '/panel/admin/dersler',            'icon' => 'assignment'],
+                    ['label' => 'Öğrenci Tanımları', 'url' => '/panel/admin/ogrenci-tanimlari',  'icon' => 'users'],
                     ['label' => 'Gider Kategorileri','url' => '/panel/admin/gider-kategorileri', 'icon' => 'settings'],
                     ['label' => 'SMS Ayarları',      'url' => '/panel/sms/ayarlar',              'icon' => 'settings'],
                     ['label' => 'Web Sitesi',        'url' => '/panel/website',                  'icon' => 'globe'],
@@ -213,6 +214,7 @@ function get_navigation(string $role, ?string $portalType = null): array
             [
                 'section' => 'Ayarlar',
                 'items'   => [
+                    ['label' => 'Öğrenci Tanımları', 'url' => '/panel/admin/ogrenci-tanimlari', 'icon' => 'users', 'perm' => 'students_update'],
                     ['label' => 'SMS Ayarları','url' => '/panel/sms/ayarlar',   'icon' => 'settings'],
                     ['label' => 'Web Sitesi',  'url' => '/panel/website',       'icon' => 'globe',   'perm' => 'website_read'],
                 ],

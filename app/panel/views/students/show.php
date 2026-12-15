@@ -384,6 +384,7 @@ if (photoInput) {
             'Doğum Tarihi'  => $student['birth_date'] ? date('d.m.Y', strtotime($student['birth_date'])) : null,
             'Cinsiyet'      => match($student['gender'] ?? '') { 'male' => 'Erkek', 'female' => 'Kız', default => null },
             'Kan Grubu'     => $student['blood_type'],
+            'Referans'      => $student['reference_source'] ?? null,
             'İl / İlçe'     => trim(($student['city'] ?? '') . ' / ' . ($student['district'] ?? ''), ' /') ?: null,
             'Adres'         => $student['address'],
         ];
@@ -429,9 +430,12 @@ if (photoInput) {
             <div class="sp-rows">
             <?php
             $okulFields = [
-                'Okul'          => $student['school_name'] ?? null,
-                'Okul Sınıfı'   => $student['school_grade'] ?? null,
-                'Kurum Şubesi'  => $student['class_name'] ?? null,
+                'Okul'               => $student['school_name'] ?? null,
+                'Okul Sınıfı'        => $student['school_grade'] ?? null,
+                'Kurum Şubesi'       => $student['class_name'] ?? null,
+                'Kurs Tipi'          => $student['course_type'] ?? null,
+                'Danışman Öğretmen'  => $student['advisor_teacher_name'] ?? null,
+                'Alan Bölüm Dal'     => $student['department_field'] ?? null,
             ];
             $oIdx = 0;
             foreach ($okulFields as $label => $val):
@@ -473,6 +477,7 @@ if (photoInput) {
                     'Yakınlık'    => htmlspecialchars($relLabel) . ($g['is_primary'] ? ' <span class="badge badge-green no-dot">Öncelikli</span>' : ''),
                     'Telefon'     => '<a href="tel:'.htmlspecialchars(Phone::telHref($g['phone'])).'" class="fw-600">'.htmlspecialchars(Phone::display($g['phone'])).'</a>',
                     'E-posta'     => !empty($g['email']) ? htmlspecialchars($g['email']) : null,
+                    'Ödeme İkazı' => !empty($g['no_payment_reminder']) ? '<span class="badge badge-amber no-dot">Ödeme ikazı gönderilmesin</span>' : null,
                 ];
                 ?>
                 <div class="sp-rows sp-rows-narrow sp-guardian">

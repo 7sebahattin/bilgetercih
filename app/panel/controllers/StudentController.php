@@ -267,12 +267,18 @@ class StudentController extends PanelController
         $openNewModal = !empty($_GET['yeni']) || !empty($modalErrors);
         unset($_SESSION['form_errors'], $_SESSION['form_old']);
 
+        StudentDefinitions::ensureSchema($db);
+        $studentDefs = StudentDefinitions::grouped($db, true);
+        $teachers    = StudentDefinitions::teachers($db);
+
         $this->view('students/index', [
             'page_title'         => 'Öğrenciler',
             'students'           => $students,
             'guardiansByStudent' => $guardiansByStudent,
             'classes'            => $classes,
             'terms'              => $terms,
+            'studentDefs'        => $studentDefs,
+            'teachers'           => $teachers,
             'activeTermId'       => TermController::activeTermId(),
             'total'              => $total,
             'totalPages'         => $totalPages,
@@ -412,6 +418,7 @@ class StudentController extends PanelController
 
             $studentNo = $this->generateStudentNo($db);
 
+            StudentDefinitions::ensureSchema($db);
             $stmt = $db->prepare("
                 INSERT INTO student_profiles
                     (user_id, student_number, school_name, school_grade, sube, birth_date,
@@ -440,6 +447,7 @@ class StudentController extends PanelController
                 ':anne_tlf' => Phone::clean(trim($_POST['anne_tlf'] ?? '')) ?: null,
                 ':baba_tlf' => Phone::clean(trim($_POST['baba_tlf'] ?? '')) ?: null,
             ]);
+            $this->saveExtraProfileFields($db, $userId);
 
             $classId = (int) ($_POST['class_id'] ?? 0);
             $termId  = (int) ($_POST['term_id']  ?? 0);
@@ -730,10 +738,14 @@ class StudentController extends PanelController
      */
     private function editFormData(\PDO $db, int $id, array $student, bool $withErrors): array
     {
+        StudentDefinitions::ensureSchema($db);
+        $hasNoRem = SchemaCache::columnExists($db, 'student_guardian_links', StudentDefinitions::GUARDIAN_COL);
+        $noRemSql = $hasNoRem ? ', COALESCE(sgl.no_payment_reminder, 0) AS no_payment_reminder' : ', 0 AS no_payment_reminder';
+
         // Veliler (prepared statement — SQL injection yok)
         $guardStmt = $db->prepare("
             SELECT u.id AS guardian_id, u.first_name, u.last_name, u.phone,
-                   sgl.relationship, sgl.is_primary
+                   sgl.relationship, sgl.is_primary{$noRemSql}
             FROM student_guardian_links sgl
             JOIN users u ON u.id = sgl.guardian_id
             WHERE sgl.student_id = ?
@@ -761,18 +773,22 @@ class StudentController extends PanelController
             unset($_SESSION['form_errors'], $_SESSION['form_old']);
         }
 
+        $curAdvisorId = isset($student['advisor_teacher_id']) ? (int) $student['advisor_teacher_id'] : null;
+
         return [
-            'finClose'   => $this->finCloseData($db, $id),
-            'student'    => $student,
-            'profile'    => $student,
-            'classes'    => $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll(),
-            'terms'      => TermController::allTerms(),
-            'termId'     => $formTermId,
-            'enrolled'   => $enrolled,
-            'guardians'  => $guardians,
-            'branches'   => [],
-            'errors'     => $errors,
-            'old'        => $old,
+            'finClose'    => $this->finCloseData($db, $id),
+            'student'     => $student,
+            'profile'     => $student,
+            'classes'     => $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll(),
+            'terms'       => TermController::allTerms(),
+            'studentDefs' => StudentDefinitions::grouped($db, true),
+            'teachers'    => StudentDefinitions::teachers($db, $curAdvisorId),
+            'termId'      => $formTermId,
+            'enrolled'    => $enrolled,
+            'guardians'   => $guardians,
+            'branches'    => [],
+            'errors'      => $errors,
+            'old'         => $old,
         ];
     }
 
@@ -966,11 +982,15 @@ class StudentController extends PanelController
                 $id,
             ]);
 
-            // Okul şubesi (v37: düzenle formunda da var; alan gönderilmediyse dokunulmaz)
+            // Okul şubesi (v37: düzenle formunda gönderilmediyse dokunulmaz)
             if (array_key_exists('sube', $_POST)) {
                 $db->prepare("UPDATE student_profiles SET sube=? WHERE user_id=?")
                    ->execute([trim((string) $_POST['sube']) ?: null, $id]);
             }
+
+            // Öğrenci tanımları ek alanları (v56: Referans, Kurs Tipi, Danışman Öğretmen, Alan Bölüm Dal)
+            StudentDefinitions::ensureSchema($db);
+            $this->saveExtraProfileFields($db, $id);
 
             // Kurum No
             $newStudentNo = trim($_POST['student_number'] ?? '');
@@ -1995,8 +2015,11 @@ class StudentController extends PanelController
 
     private function fetchGeneralData(\PDO $db, int $id): array
     {
+        StudentDefinitions::ensureSchema($db);
+        $hasNoRem = SchemaCache::columnExists($db, 'student_guardian_links', StudentDefinitions::GUARDIAN_COL);
+        $noRemSql = $hasNoRem ? ', COALESCE(sgl.no_payment_reminder, 0) AS no_payment_reminder' : ', 0 AS no_payment_reminder';
         $stmt = $db->prepare("
-            SELECT u.first_name, u.last_name, u.phone, u.email, sgl.relationship, sgl.is_primary
+            SELECT u.first_name, u.last_name, u.phone, u.email, sgl.relationship, sgl.is_primary{$noRemSql}
             FROM users u
             JOIN student_guardian_links sgl ON u.id = sgl.guardian_id
             WHERE sgl.student_id = ?
@@ -2141,7 +2164,44 @@ class StudentController extends PanelController
         ");
         $stmt->execute([$id]);
         $result = $stmt->fetch();
-        return $result ?: null;
+        if (!$result) {
+            return null;
+        }
+        $advId = isset($result['advisor_teacher_id']) ? (int) $result['advisor_teacher_id'] : 0;
+        $result['advisor_teacher_name'] = $advId > 0 ? StudentDefinitions::teacherName($db, $advId) : null;
+        return $result;
+    }
+
+    /** v56: Referans, Kurs Tipi, Danışman Öğretmen ve Alan Bölüm Dal alanlarını güvenli kaydeder. */
+    private function saveExtraProfileFields(\PDO $db, int $userId): void
+    {
+        $sets   = [];
+        $params = [];
+
+        $textFields = [
+            'reference_source' => 'reference_source',
+            'course_type'      => 'course_type',
+            'department_field' => 'department_field',
+        ];
+        foreach ($textFields as $postKey => $col) {
+            if (array_key_exists($postKey, $_POST) && SchemaCache::columnExists($db, 'student_profiles', $col)) {
+                $val = trim((string) $_POST[$postKey]);
+                $sets[]   = "`{$col}` = ?";
+                $params[] = $val !== '' ? mb_substr($val, 0, 150, 'UTF-8') : null;
+            }
+        }
+
+        if (array_key_exists('advisor_teacher_id', $_POST) && SchemaCache::columnExists($db, 'student_profiles', 'advisor_teacher_id')) {
+            $advId = (int) $_POST['advisor_teacher_id'];
+            $sets[]   = "`advisor_teacher_id` = ?";
+            $params[] = $advId > 0 ? $advId : null;
+        }
+
+        if ($sets) {
+            $params[] = $userId;
+            $db->prepare("UPDATE student_profiles SET " . implode(', ', $sets) . " WHERE user_id = ?")
+               ->execute($params);
+        }
     }
 
     // ----------------------------------------------------------------
@@ -2166,11 +2226,12 @@ class StudentController extends PanelController
 
     private function handleGuardians(\PDO $db, int $studentId, bool $isUpdate): void
     {
-        $phones  = (array)($_POST['veli_phone']        ?? []);
-        $fnames  = (array)($_POST['veli_first_name']   ?? []);
-        $lnames  = (array)($_POST['veli_last_name']    ?? []);
-        $rels    = (array)($_POST['veli_relationship'] ?? []);
-        $primArr = (array)($_POST['veli_is_primary']   ?? []);
+        $phones   = (array)($_POST['veli_phone']                ?? []);
+        $fnames   = (array)($_POST['veli_first_name']           ?? []);
+        $lnames   = (array)($_POST['veli_last_name']            ?? []);
+        $rels     = (array)($_POST['veli_relationship']         ?? []);
+        $primArr  = (array)($_POST['veli_is_primary']           ?? []);
+        $noRemArr = (array)($_POST['veli_no_payment_reminder']  ?? []);
 
         // Eski tek-veli formatına fall-through
         if (!$phones && isset($_POST['veli_phone']) && !is_array($_POST['veli_phone'])) {
@@ -2194,6 +2255,7 @@ class StudentController extends PanelController
             $lastName  = TrUpper::text(trim($lnames[$i] ?? ''));
             $rel       = $rels[$i] ?? 'diger';
             $isPrimary = (int)($primArr[$i] ?? 0);
+            $noRem     = !empty($noRemArr[$i]) ? 1 : 0;
             if ($isPrimary) $hasPrimary = true;
 
             // Mevcut veli bul (role_id=8)
@@ -2222,7 +2284,7 @@ class StudentController extends PanelController
                 $guardianId = (int)$db->lastInsertId();
             }
 
-            $guardianIds[] = [$guardianId, $rel, $isPrimary];
+            $guardianIds[] = [$guardianId, $rel, $isPrimary, $noRem];
         }
 
         // Hiç öncelikli atanmamışsa ilk veliyi öncelikli yap
@@ -2230,11 +2292,19 @@ class StudentController extends PanelController
             $guardianIds[0][2] = 1;
         }
 
-        foreach ($guardianIds as [$gId, $gRel, $gPrimary]) {
-            $db->prepare("
-                INSERT INTO student_guardian_links (student_id, guardian_id, relationship, is_primary)
-                VALUES (?, ?, ?, ?)
-            ")->execute([$studentId, $gId, $gRel, $gPrimary]);
+        $hasNoRemCol = SchemaCache::columnExists($db, 'student_guardian_links', StudentDefinitions::GUARDIAN_COL);
+        foreach ($guardianIds as [$gId, $gRel, $gPrimary, $gNoRem]) {
+            if ($hasNoRemCol) {
+                $db->prepare("
+                    INSERT INTO student_guardian_links (student_id, guardian_id, relationship, is_primary, no_payment_reminder)
+                    VALUES (?, ?, ?, ?, ?)
+                ")->execute([$studentId, $gId, $gRel, $gPrimary, $gNoRem]);
+            } else {
+                $db->prepare("
+                    INSERT INTO student_guardian_links (student_id, guardian_id, relationship, is_primary)
+                    VALUES (?, ?, ?, ?)
+                ")->execute([$studentId, $gId, $gRel, $gPrimary]);
+            }
         }
     }
 

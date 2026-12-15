@@ -662,14 +662,34 @@
     if (!empty($mOld['veli_phone']) && is_array($mOld['veli_phone'])) {
         foreach ($mOld['veli_phone'] as $gi => $gPhone) {
             $mGuardians[] = [
-                'phone'        => $gPhone,
-                'first_name'   => $mOld['veli_first_name'][$gi]   ?? '',
-                'last_name'    => $mOld['veli_last_name'][$gi]    ?? '',
-                'relationship' => $mOld['veli_relationship'][$gi] ?? 'diger',
-                'is_primary'   => (int) ($mOld['veli_is_primary'][$gi] ?? ($gi === 0 ? 1 : 0)),
+                'phone'               => $gPhone,
+                'first_name'          => $mOld['veli_first_name'][$gi]          ?? '',
+                'last_name'           => $mOld['veli_last_name'][$gi]           ?? '',
+                'relationship'        => $mOld['veli_relationship'][$gi]        ?? 'diger',
+                'is_primary'          => (int) ($mOld['veli_is_primary'][$gi]   ?? ($gi === 0 ? 1 : 0)),
+                'no_payment_reminder' => !empty($mOld['veli_no_payment_reminder'][$gi]) ? 1 : 0,
             ];
         }
     }
+    $nsDefs     = $studentDefs ?? ['referans' => [], 'kurs_tipi' => [], 'alan_bolum_dal' => []];
+    $nsTeachers = $teachers ?? [];
+    $nsRenderOpts = static function (array $list, string $selected): string {
+        $html  = '<option value="">— Seçiniz —</option>';
+        $found = false;
+        foreach ($list as $item) {
+            $n = (string) ($item['name'] ?? '');
+            if ($n === '') continue;
+            $sel = ($selected !== '' && $selected === $n);
+            if ($sel) $found = true;
+            $html .= '<option value="' . htmlspecialchars($n, ENT_QUOTES, 'UTF-8') . '"' . ($sel ? ' selected' : '') . '>'
+                   . htmlspecialchars($n, ENT_QUOTES, 'UTF-8') . '</option>';
+        }
+        if ($selected !== '' && !$found) {
+            $html .= '<option value="' . htmlspecialchars($selected, ENT_QUOTES, 'UTF-8') . '" selected>'
+                   . htmlspecialchars($selected, ENT_QUOTES, 'UTF-8') . ' (eski kayıt)</option>';
+        }
+        return $html;
+    };
 ?>
 <!-- ── YENİ ÖĞRENCİ EKLE — SÜRÜKLENEBİLİR & BOYUTLANDIRILABİLİR PENCERE ── -->
 <div id="newStudentModal" class="modal-backdrop ns-window-backdrop" data-static-backdrop="1" aria-hidden="true">
@@ -781,7 +801,13 @@
                                             <?php endforeach; ?>
                                         </select>
                                     </div>
-                                    <div class="form-group" style="grid-column:1/-1">
+                                    <div class="form-group">
+                                        <label class="form-label">Referans</label>
+                                        <select name="reference_source" class="form-control">
+                                            <?= $nsRenderOpts($nsDefs['referans'] ?? [], (string) ($mOld['reference_source'] ?? '')) ?>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
                                         <label class="form-label">Fotoğraf</label>
                                         <input type="file" name="photo" class="form-control <?= isset($mErr['photo']) ? 'is-error' : '' ?>" accept="image/jpeg,image/png,image/webp">
                                         <div class="form-error" data-err-for="photo"><?= htmlspecialchars((string) ($mErr['photo'] ?? '')) ?></div>
@@ -871,8 +897,28 @@
                                         </select>
                                     </div>
                                     <div class="form-group">
-                                        <label class="form-label">Okul Şubesi</label>
-                                        <input type="text" name="sube" class="form-control" value="<?= $mVal('sube') ?>" placeholder="Örn: A, B, 11-C">
+                                        <label class="form-label">Kurs Tipi</label>
+                                        <select name="course_type" class="form-control">
+                                            <?= $nsRenderOpts($nsDefs['kurs_tipi'] ?? [], (string) ($mOld['course_type'] ?? '')) ?>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label">Danışman Öğretmen</label>
+                                        <select name="advisor_teacher_id" class="form-control">
+                                            <option value="0">— Seçiniz —</option>
+                                            <?php $nsSelAdv = (int) ($mOld['advisor_teacher_id'] ?? 0); ?>
+                                            <?php foreach ($nsTeachers as $t): ?>
+                                            <option value="<?= (int) $t['id'] ?>" <?= $nsSelAdv === (int) $t['id'] ? 'selected' : '' ?>>
+                                                <?= htmlspecialchars($t['name']) ?>
+                                            </option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                    <div class="form-group" style="grid-column:1/-1">
+                                        <label class="form-label">Alan Bölüm Dal</label>
+                                        <select name="department_field" class="form-control">
+                                            <?= $nsRenderOpts($nsDefs['alan_bolum_dal'] ?? [], (string) ($mOld['department_field'] ?? '')) ?>
+                                        </select>
                                     </div>
                                     <div class="form-group" style="grid-column:1/-1">
                                         <label class="form-label">Okul Adı</label>
@@ -993,6 +1039,13 @@
             <div class="form-group" style="margin:0">
                 <label class="form-label" style="font-size:.75rem">Soyad</label>
                 <input type="text" name="veli_last_name[]" class="form-control cap-name" placeholder="SOYAD" style="text-transform:uppercase">
+            </div>
+            <div class="form-group" style="grid-column:1/-1;margin:.15rem 0 0">
+                <input type="hidden" name="veli_no_payment_reminder[]" class="no-payment-reminder-input" value="0">
+                <label style="display:inline-flex;align-items:center;gap:.45rem;font-size:.78rem;cursor:pointer;margin:0;color:var(--text-secondary)">
+                    <input type="checkbox" class="no-payment-reminder-cb">
+                    <span>Veli Ödeme ikazı gönderilmesin</span>
+                </label>
             </div>
         </div>
     </div>
@@ -1221,6 +1274,11 @@
         });
         phoneIn.addEventListener('blur', () => lookupG(phoneIn));
         lookupBt.addEventListener('click', () => lookupG(phoneIn));
+        const noRemCb = card.querySelector('.no-payment-reminder-cb');
+        const noRemIn = card.querySelector('.no-payment-reminder-input');
+        if (noRemCb && noRemIn) {
+            noRemCb.addEventListener('change', () => { noRemIn.value = noRemCb.checked ? '1' : '0'; });
+        }
 
         if (data) {
             const relSel = card.querySelector('[name="veli_relationship[]"]');
@@ -1230,6 +1288,9 @@
             if (fnIn && data.first_name) fnIn.value = data.first_name.toLocaleUpperCase('tr-TR');
             const lnIn = card.querySelector('[name="veli_last_name[]"]');
             if (lnIn && data.last_name) lnIn.value = data.last_name.toLocaleUpperCase('tr-TR');
+            const noRem = data.no_payment_reminder == 1;
+            if (noRemCb) noRemCb.checked = noRem;
+            if (noRemIn) noRemIn.value = noRem ? '1' : '0';
         }
 
         gContainer.appendChild(card);

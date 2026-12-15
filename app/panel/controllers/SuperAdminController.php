@@ -498,7 +498,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -533,6 +533,7 @@ class SuperAdminController extends PanelController
                 'student_history'        => StudentHistory::apply($db),
                 'school_list'            => SchoolList::apply($db),
                 'ders_programi'          => DersProgrami::apply($db),
+                'student_definitions'    => StudentDefinitions::apply($db),
             };
 
             SchemaCache::forget(); // yeni tablo/kolonlar bir sonraki istekte hemen görülsün
@@ -1510,6 +1511,33 @@ class SuperAdminController extends PanelController
             $this->studentHistoryCard($db),
             $this->schoolListCard($db),
             $this->dersProgramiCard($db),
+            $this->studentDefinitionsCard($db),
+        ];
+    }
+
+    /** Öğrenci tanımları ve profil ek alanları kartı (v56, core/StudentDefinitions.php). */
+    private function studentDefinitionsCard(PDO $db): array
+    {
+        $in = StudentDefinitions::inspect($db);
+        $missing = [];
+        if (!$in['table']) {
+            $missing[] = 'student_definitions tablosu';
+        }
+        foreach ($in['missing_profile'] as $col) {
+            $missing[] = 'student_profiles.' . $col;
+        }
+        if (!$in['guardian_col']) {
+            $missing[] = 'student_guardian_links.' . StudentDefinitions::GUARDIAN_COL;
+        }
+        $detail = $in['ready']
+            ? "Hazır — student_definitions tablosu ({$in['count']} tanım) ve profil/veli kolonları mevcut."
+            : 'Eksik: ' . implode(', ', $missing) . '.';
+        return [
+            'key'         => 'student_definitions',
+            'title'       => 'Öğrenci Tanımları & Profil Ek Alanları (v56)',
+            'description' => 'student_definitions tablosunu (Referans, Kurs Tipi, Alan Bölüm Dal), student_profiles ek kolonlarını (reference_source, course_type, advisor_teacher_id, department_field) ve student_guardian_links.no_payment_reminder (Veli ödeme ikazı gönderilmesin) kolonunu idempotent oluşturur. Mevcut verilere dokunmaz; tekrar çalıştırılabilir.',
+            'applied'     => $in['ready'],
+            'detail'      => $detail,
         ];
     }
 

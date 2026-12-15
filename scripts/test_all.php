@@ -3832,7 +3832,7 @@ $runSection(28, 'Tutar Kutuları «10.000,00», Tıklanabilir Ödeme Satırları
     if ($incl === false || $formEnd === false || $incl < $formEnd) $errors[] = 'Kaydı kapat penceresi öğrenci formunun dışında olmalı (iç içe form olmaz).';
     if (!str_contains($sf, 'finance-close.js')) $errors[] = 'Düzenle formu finance-close.js yüklemeli.';
     $sc = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/StudentController.php');
-    if (!str_contains($sc, "'finClose'   => \$this->finCloseData(") || !preg_match("/function finCloseData.*Auth::can\('finance_update'\).*plan_status.*kapali/s", $sc)) {
+    if (!preg_match("/'finClose'\s*=>\s*\\\$this->finCloseData\(/", $sc) || !preg_match("/function finCloseData.*Auth::can\('finance_update'\).*plan_status.*kapali/s", $sc)) {
         $errors[] = 'Kaydı kapat yalnız finance_update yetkisi ve açık v2 kaydında gösterilmeli.';
     }
     $cj = (string) @file_get_contents(APP_ROOT . '/assets/panel/js/finance-close.js');
@@ -3985,9 +3985,9 @@ $runSection(30, 'Öğrenci İşlem Geçmişi & Muhasebe Düzenleme (v37)', funct
         }
     }
 
-    // Sade Düzenle ekranı: renkli kartlar, Okul Şubesi alanı, alttaki düğmeler, CSS text-transform yok
+    // Sade Düzenle ekranı: renkli kartlar, alttaki düğmeler, CSS text-transform yok (Okul Şubesi v56'da kaldırıldı)
     $form = (string) @file_get_contents(APP_ROOT . '/app/panel/views/students/form.php');
-    foreach (['class="sf-grid"', 'ns-card-head blue', 'name="sube"', 'Kurum Şubesi', 'sf-actions-sticky', 'id="addGuardianBtn"', 'id="guardianCardTpl"', 'data-modal-open="finCloseModal"'] as $needle) {
+    foreach (['class="sf-grid"', 'ns-card-head blue', 'Kurum Şubesi', 'sf-actions-sticky', 'id="addGuardianBtn"', 'id="guardianCardTpl"', 'data-modal-open="finCloseModal"'] as $needle) {
         if (!str_contains($form, $needle)) {
             $errors[] = "students/form.php «{$needle}» içermeli.";
         }
@@ -4424,7 +4424,7 @@ $runSection(36, 'Ders Programı 1. Aşama: Menü, Tanımlar, Geri Al (v46)', fun
     $rm = (string) file_get_contents(APP_ROOT . '/middleware/RoleMiddleware.php');
     if (strpos($rm, "'/panel/ders-programi'  => 'dp_read'") === false) $errors[] = 'RoleMiddleware Ders Programı için dp_read istemeli.';
     $sa = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/SuperAdminController.php');
-    if (strpos($sa, "'ders_programi'          => DersProgrami::apply(\$db)") === false || strpos($sa, "'school_list', 'ders_programi']") === false) $errors[] = 'Migrasyon kartı ders_programi bağlı değil.';
+    if (strpos($sa, "'ders_programi'          => DersProgrami::apply(\$db)") === false || strpos($sa, "'school_list', 'ders_programi'") === false) $errors[] = 'Migrasyon kartı ders_programi bağlı değil.';
     if (strpos($sa, 'dersProgramiCard($db)') === false) $errors[] = 'Migrasyon kartı listede yok.';
     $idx = (string) file_get_contents(APP_ROOT . '/panel/index.php');
     if (strpos($idx, "require_once APP_ROOT . '/core/DersProgrami.php';") === false) $errors[] = 'panel/index.php DersProgrami.php yüklemeli.';
@@ -5087,6 +5087,69 @@ $runSection(44, 'Ders Programı — Tek Pencere, Üst Düğmeler & Tümünü Tem
     if (strpos($js, "if (!l.teacher) return; // öğretmeni atanmamış") === false) $errors[] = 'Tüm program toplamı atanmamış dersleri saymamalı.';
 
     return ['errors' => $errors, 'note' => 'Tek Ders Programı düğmesi, başlıkta Geri al/Yinele/İşlem geçmişi, üst düğme satırı, Tümünü temizle uyarısı ve atanmamış derslerin gizlenmesi denetlendi'];
+});
+
+// =========================================================================
+// 45. ÖĞRENCİ TANIMLARI, PROFİL EK ALANLARI, VELİ ÖDEME İKAZI & DP DÜĞMELERİ (v56)
+// =========================================================================
+$runSection(45, 'Öğrenci Tanımları, Profil Ek Alanları & DP Düğmeleri (v56)', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/core/TrUpper.php';
+    require_once APP_ROOT . '/core/StudentDefinitions.php';
+
+    // 1) Kategoriler & Türkçe büyük harf normalizasyonu
+    foreach (['referans', 'kurs_tipi', 'alan_bolum_dal'] as $cat) {
+        if (!StudentDefinitions::isValidCategory($cat)) {
+            $errors[] = "StudentDefinitions kategorisi eksik: {$cat}";
+        }
+    }
+    if (StudentDefinitions::normalizeName('  veli tavsiyesi  ') !== 'VELİ TAVSİYESİ') {
+        $errors[] = 'StudentDefinitions::normalizeName Türkçe büyük harf dönüşümü hatalı.';
+    }
+    if (StudentDefinitions::normalizeName('   ') !== null) {
+        $errors[] = 'Boş tanım adı reddedilmeli.';
+    }
+
+    // 2) Rotalar, sidebar, RoleMiddleware, panel/index.php, migrasyon kartı
+    $routes = (string) file_get_contents(APP_ROOT . '/config/routes.php');
+    foreach (['/panel/admin/ogrenci-tanimlari', 'StudentDefinitionController@index', 'StudentDefinitionController@store'] as $n) {
+        if (!str_contains($routes, $n)) $errors[] = "routes.php «{$n}» içermeli.";
+    }
+    $nav = (string) file_get_contents(APP_ROOT . '/config/navigation.php');
+    if (!str_contains($nav, '/panel/admin/ogrenci-tanimlari')) $errors[] = 'navigation.php Öğrenci Tanımları bağlantısı içermeli.';
+    $idx = (string) file_get_contents(APP_ROOT . '/panel/index.php');
+    if (!str_contains($idx, "require_once APP_ROOT . '/core/StudentDefinitions.php';")) $errors[] = 'panel/index.php StudentDefinitions.php yüklemeli.';
+    $sa = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/SuperAdminController.php');
+    if (!str_contains($sa, "'student_definitions'    => StudentDefinitions::apply(\$db)") || !str_contains($sa, 'studentDefinitionsCard($db)')) {
+        $errors[] = 'SuperAdminController student_definitions migrasyon kartını içermeli.';
+    }
+
+    // 3) Öğrenci formları: yeni alanlar var, Okul Şubesi kaldırıldı
+    foreach (['app/panel/views/students/form.php', 'app/panel/views/students/index.php'] as $rel) {
+        $src = (string) file_get_contents(APP_ROOT . '/' . $rel);
+        foreach (['name="reference_source"', 'name="course_type"', 'name="advisor_teacher_id"', 'name="department_field"', 'veli_no_payment_reminder[]', 'Veli Ödeme ikazı gönderilmesin'] as $n) {
+            if (!str_contains($src, $n)) $errors[] = "{$rel} «{$n}» içermeli.";
+        }
+        if (str_contains($src, 'Okul Şubesi')) $errors[] = "{$rel} içinde Okul Şubesi kaldırılmış olmalı.";
+    }
+
+    // 4) Öğrenci kartı (show.php) & FinanceReminders
+    $show = (string) file_get_contents(APP_ROOT . '/app/panel/views/students/show.php');
+    foreach (['reference_source', 'course_type', 'advisor_teacher_name', 'department_field', 'no_payment_reminder', 'Ödeme ikazı gönderilmesin'] as $n) {
+        if (!str_contains($show, $n)) $errors[] = "students/show.php «{$n}» içermeli.";
+    }
+    $rem = (string) file_get_contents(APP_ROOT . '/core/FinanceReminders.php');
+    if (!str_contains($rem, 'no_payment_reminder')) {
+        $errors[] = 'FinanceReminders::guardians() no_payment_reminder alanını kontrol etmeli.';
+    }
+
+    // 5) Ders Programı büyütülmüş düğmeler
+    $dpCss = (string) file_get_contents(APP_ROOT . '/assets/panel/css/ders-programi.css');
+    if (!str_contains($dpCss, 'min-height: 216px') || !str_contains($dpCss, 'min-width: 112px')) {
+        $errors[] = 'ders-programi.css büyütülmüş düğme ölçülerini içermeli.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Öğrenci Tanımları, Referans/Kurs Tipi/Danışman/Alan Bölüm Dal, Veli ödeme ikazı tiki, Okul Şubesi kaldırılması ve DP düğmeleri denetlendi'];
 });
 
 // =========================================================================

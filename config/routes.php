@@ -242,6 +242,12 @@ Router::post('/panel/gider/{id}/sil',           'ExpenseController@destroy',    
 Router::get( '/panel/admin/gider-kategorileri', 'ExpenseController@categories',     ['auth', 'role:admin']);
 Router::post('/panel/admin/gider-kategori/kaydet', 'ExpenseController@storeCategory', ['auth', 'role:admin']);
 Router::post('/panel/admin/gider-kategori/{id}/sil', 'ExpenseController@deleteCategory', ['auth', 'role:admin']);
+// Öğrenci Tanımları (v56): Referans, Kurs Tipi, Alan Bölüm Dal
+Router::get( '/panel/admin/ogrenci-tanimlari',              'StudentDefinitionController@index',  ['auth', 'role:admin,yonetici']);
+Router::post('/panel/admin/ogrenci-tanimlari/kaydet',       'StudentDefinitionController@store',  ['auth', 'role:admin,yonetici']);
+Router::post('/panel/admin/ogrenci-tanimlari/{id}/guncelle','StudentDefinitionController@update', ['auth', 'role:admin,yonetici']);
+Router::post('/panel/admin/ogrenci-tanimlari/{id}/durum',   'StudentDefinitionController@toggle', ['auth', 'role:admin,yonetici']);
+Router::post('/panel/admin/ogrenci-tanimlari/{id}/sil',     'StudentDefinitionController@delete', ['auth', 'role:admin,yonetici']);
 // Finans Ayarları (Finans v2, Aşama 5a): ödeme yöntemleri + kasa/banka hesapları
 Router::get( '/panel/finans/ayarlar',                  'FinanceSettingsController@index',         ['auth', 'role:admin,yonetici,muhasebe']);
 Router::post('/panel/finans/ayarlar/yontem/kaydet',     'FinanceSettingsController@saveMethod',    ['auth', 'role:admin,yonetici,muhasebe']);
