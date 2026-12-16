@@ -5,6 +5,13 @@
 Options -Indexes
 RewriteEngine On
 
+# ── Güvenlik: HTTP → HTTPS zorunlu yönlendirme (yerel geliştirme ve AutoSSL hariç) ──
+RewriteCond %{HTTPS} !=on
+RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
+RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:[0-9]+)?$ [NC]
+RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
 # ── Güvenlik: Nokta ile başlayan gizli dosyaları kapat ──────────
 RewriteRule (^|/)\. - [F]
 

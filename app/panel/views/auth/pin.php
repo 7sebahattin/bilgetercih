@@ -15,7 +15,7 @@ $title = $mode === 'setup' ? 'PIN Belirleyin' : ($finance ? 'Finans Ekranı' : '
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#0f172a">
-    <meta name="robots" content="noindex">
+    <meta name="robots" content="noindex, nofollow">
     <title><?= $e($title) ?> — Bilge Tercih Panel</title>
     <link rel="icon" type="image/png" href="<?= $base ?>/assets/icons/icon-192.png?v=2">
     <style>

@@ -1050,7 +1050,8 @@ $statusBadge = static function (string $status): array {
                                 <label class="btb-kvkk">
                                     <input type="checkbox" name="kvkk_onay" value="1" required <?= !empty($old['kvkk_onay']) ? 'checked' : '' ?>>
                                     <span>
-                                        Bursluluk sınavı başvurusu, burs kazanımı ve sonuç bilgilendirmesi amacıyla girdiğim bilgilerin
+                                        <a href="<?= $b ?>/kvkk" target="_blank" rel="noopener" style="color:#8B1538;font-weight:700;text-decoration:underline">KVKK Aydınlatma Metni</a>’ni okudum;
+                                        bursluluk sınavı başvurusu, burs kazanımı ve sonuç bilgilendirmesi amacıyla girdiğim bilgilerin
                                         <strong>Bilge Tercih Eğitim Kurumu</strong> tarafından kaydedilmesine ve tarafımla telefon/SMS yoluyla iletişime geçilmesine onay veriyorum. <span class="btb-req">*</span>
                                     </span>
                                 </label>

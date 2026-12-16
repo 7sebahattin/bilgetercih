@@ -1,14 +1,38 @@
 <?php
 // Dosya: /app/views/header.php
+$b   = defined('BASE_URL') ? BASE_URL : '';
+$seo = is_array($data['seo'] ?? null) ? $data['seo'] : [];
+$seoTitle     = (string) ($seo['title'] ?? 'Bilge Tercih Eğitim Kurumu | Manavgat YKS Hazırlık');
+$seoDesc      = (string) ($seo['description'] ?? 'Manavgat Bilge Tercih Eğitim Kurumu: YKS (TYT-AYT) hazırlık, birebir rehberlik, etüt sistemi ve ücretsiz bursluluk sınavı.');
+$seoRobots    = (string) ($seo['robots'] ?? 'index, follow');
+$seoCanonical = (string) ($seo['canonical'] ?? '');
+$seoOgImage   = (string) ($seo['image'] ?? 'https://bilgetercih.com/assets/Logo.png');
+$esc          = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
 ?>
 <!DOCTYPE html>
 <html lang="tr">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Bilge Tercih Eğitim Kurumu | YKS Hazırlık</title>
-    
-    <?php $b = defined('BASE_URL') ? BASE_URL : ''; ?>
+    <title><?= $esc($seoTitle) ?></title>
+    <meta name="description" content="<?= $esc($seoDesc) ?>">
+    <meta name="robots" content="<?= $esc($seoRobots) ?>">
+<?php if ($seoCanonical !== ''): ?>
+    <link rel="canonical" href="<?= $esc($seoCanonical) ?>">
+<?php endif; ?>
+    <meta property="og:type" content="website">
+    <meta property="og:locale" content="tr_TR">
+    <meta property="og:site_name" content="Bilge Tercih Eğitim Kurumu">
+    <meta property="og:title" content="<?= $esc($seoTitle) ?>">
+    <meta property="og:description" content="<?= $esc($seoDesc) ?>">
+<?php if ($seoCanonical !== ''): ?>
+    <meta property="og:url" content="<?= $esc($seoCanonical) ?>">
+<?php endif; ?>
+    <meta property="og:image" content="<?= $esc($seoOgImage) ?>">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="<?= $esc($seoTitle) ?>">
+    <meta name="twitter:description" content="<?= $esc($seoDesc) ?>">
+
     <link rel="icon" type="image/png" href="<?= $b ?>/assets/Logo.png">
 
     <style>

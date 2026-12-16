@@ -24,8 +24,11 @@ if ($url == 'anasayfa' || $url == '') {
     $controller->yks();
 } elseif ($url == 'iletisim') {
     $controller->iletisim();
+} elseif ($url == 'kvkk' || $url == 'gizlilik-politikasi') {
+    $controller->kvkk();
 } elseif ($url == 'bursluluk' || str_starts_with($url, 'bursluluk/')) {
     $controller->bursluluk();
 } else {
+    http_response_code(404);
     echo "Sayfa bulunamadı.";
 }

@@ -1,0 +1,11 @@
+User-agent: *
+Disallow: /panel/
+Disallow: /panel
+Disallow: /storage/
+Disallow: /scripts/
+Disallow: /config/
+Disallow: /core/
+Disallow: /middleware/
+Disallow: /deploy.php
+
+Sitemap: https://bilgetercih.com/sitemap.xml

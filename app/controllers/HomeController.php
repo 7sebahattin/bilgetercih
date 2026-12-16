@@ -4,13 +4,29 @@ require_once __DIR__ . '/../../core/Phone.php';
 
 class HomeController extends Controller {
     
+    private static function siteOrigin(): string {
+        $host = (string) ($_SERVER['HTTP_HOST'] ?? 'bilgetercih.com');
+        $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+        $scheme = $isHttps ? 'https' : 'http';
+        if (str_contains(strtolower($host), 'bilgetercih.com')) {
+            return 'https://bilgetercih.com';
+        }
+        $base = defined('BASE_URL') ? BASE_URL : '';
+        return $scheme . '://' . $host . $base;
+    }
+
     public function index() {
         $homeModel = $this->model('HomeModel');
         $data = [
             'students' => $homeModel->getStudents(),
             'testimonials' => $homeModel->getTestimonials()
         ];
-        $this->view('header');
+        $this->view('header', ['seo' => [
+            'title'       => 'Bilge Tercih Eğitim Kurumu | Manavgat YKS Hazırlık',
+            'description' => 'Manavgat Bilge Tercih Eğitim Kurumu: YKS (TYT-AYT) hazırlık, birebir rehberlik, etüt takibi ve ücretsiz bursluluk sınavı.',
+            'canonical'   => self::siteOrigin() . '/',
+        ]]);
         $this->view('home', $data);
         $this->view('footer');
     }
@@ -18,7 +34,11 @@ class HomeController extends Controller {
     public function gallery() {
         $homeModel = $this->model('HomeModel');
         $data = ['gallery' => $homeModel->getGallery()];
-        $this->view('header');
+        $this->view('header', ['seo' => [
+            'title'       => 'Galeri | Bilge Tercih Eğitim Kurumu',
+            'description' => 'Bilge Tercih Eğitim Kurumu sınıfları, etkinlikleri ve eğitim ortamından fotoğraflar.',
+            'canonical'   => self::siteOrigin() . '/galeri',
+        ]]);
         $this->view('gallery', $data);
         $this->view('footer');
     }
@@ -30,14 +50,32 @@ class HomeController extends Controller {
             'students' => $homeModel->getStudents() 
         ];
 
-        $this->view('header');
+        $this->view('header', ['seo' => [
+            'title'       => 'YKS Hazırlık Programı | Bilge Tercih Eğitim Kurumu',
+            'description' => 'TYT ve AYT hazırlık programı, deneme analizleri, birebir etüt ve başarı hikayeleri — Bilge Tercih Manavgat.',
+            'canonical'   => self::siteOrigin() . '/yks-hazirlik',
+        ]]);
         $this->view('yks', $data);
         $this->view('footer');
     }
 
     public function iletisim() {
-        $this->view('header');
+        $this->view('header', ['seo' => [
+            'title'       => 'İletişim | Bilge Tercih Eğitim Kurumu — Manavgat / Antalya',
+            'description' => 'Bilge Tercih Eğitim Kurumu adres, telefon ve konum bilgileri: Aşağı Pazarcı Mah. 1003. Sk. No:11 Manavgat / Antalya.',
+            'canonical'   => self::siteOrigin() . '/iletisim',
+        ]]);
         $this->view('iletisim');
+        $this->view('footer');
+    }
+
+    public function kvkk() {
+        $this->view('header', ['seo' => [
+            'title'       => 'KVKK Aydınlatma Metni ve Gizlilik Politikası | Bilge Tercih Eğitim Kurumu',
+            'description' => 'Bilge Tercih Eğitim Kurumu 6698 sayılı KVKK kişisel verilerin korunması aydınlatma metni ve gizlilik politikası.',
+            'canonical'   => self::siteOrigin() . '/kvkk',
+        ]]);
+        $this->view('kvkk');
         $this->view('footer');
     }
 
@@ -362,7 +400,14 @@ class HomeController extends Controller {
             'okulListesi'   => self::publicSchoolNames(),
         ];
 
-        $this->view('header');
+        $isPrivateCard = !empty($cardApp) || !empty($_GET['kart']) || !empty($_GET['kod']);
+        $examSeoTitle  = trim((string) ($settings['title'] ?? ''));
+        $this->view('header', ['seo' => [
+            'title'       => ($examSeoTitle !== '' ? $examSeoTitle : 'Ücretsiz Bursluluk Sınavı Başvurusu') . ' | Bilge Tercih Eğitim Kurumu',
+            'description' => 'Bilge Tercih Eğitim Kurumu online ücretsiz bursluluk sınavı başvurusu, seans seçimi ve sınav giriş belgesi sorgulama ekranı.',
+            'canonical'   => self::siteOrigin() . '/bursluluk',
+            'robots'      => $isPrivateCard ? 'noindex, nofollow' : 'index, follow',
+        ]]);
         $this->view('bursluluk', $data);
         $this->view('footer');
     }
