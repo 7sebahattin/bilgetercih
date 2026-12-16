@@ -3,7 +3,9 @@
 <div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
     <div>
         <h1 style="font-size:1.375rem;font-weight:700;margin:0">Yoklama</h1>
-        <div class="text-sm text-muted"><?= date_tr('d F Y', strtotime($date)) ?></div>
+        <div class="text-sm text-muted">
+            <?= date_tr('d F Y', strtotime($date)) ?><?= !empty($activeTerm['name']) ? ' · ' . htmlspecialchars($activeTerm['name']) : '' ?>
+        </div>
     </div>
     <!-- Tarih Seçici -->
     <form method="GET" action="<?= $base ?>/panel/yoklama" class="d-flex align-center" style="gap:.5rem">
@@ -51,6 +53,34 @@
             <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/></svg>
             <h3>Bu gün ders yok</h3>
             <p>Seçili tarihte programlanmış ders bulunamadı.</p>
+            <?php if (!empty($scheduledDays)): ?>
+                <?php
+                $dayLabels = array_values(array_filter(array_map(
+                    static fn (int $d): string => (string) ($dayNames[$d] ?? ''),
+                    $scheduledDays
+                )));
+                ?>
+                <?php if (!empty($dayLabels)): ?>
+                <p class="text-sm text-muted" style="margin-top:.5rem">
+                    Bu dönemdeki ders günleri: <strong><?= htmlspecialchars(implode(', ', $dayLabels)) ?></strong>.
+                    Yukarıdan uygun bir tarih seçebilirsiniz.
+                </p>
+                <?php endif; ?>
+            <?php else: ?>
+                <?php if (!empty($unpublishedDraftCount)): ?>
+                <p class="text-sm text-muted" style="margin-top:.5rem">
+                    Ders Programı modülünde henüz yayınlanmamış <strong><?= (int) $unpublishedDraftCount ?></strong> taslak ders görünüyor.
+                    Yoklamaya düşmesi için programın <strong>Yedekleme / Yayınla</strong> ekranından yayınlanması gerekir.<?php if (!empty($canOpenDp)): ?>
+                    <a href="<?= $base ?>/panel/ders-programi">Ders Programı'nı aç</a><?php endif; ?>
+                </p>
+                <?php endif; ?>
+                <?php if (!empty($otherTermNames)): ?>
+                <p class="text-sm text-muted" style="margin-top:.5rem">
+                    Diğer dönemlerde kayıtlı ders bulunuyor: <strong><?= htmlspecialchars(implode(', ', $otherTermNames)) ?></strong>.
+                    Sol alttaki dönem seçiciden geçiş yapabilirsiniz.
+                </p>
+                <?php endif; ?>
+            <?php endif; ?>
         </div>
     <?php else: foreach ($schedules as $s):
         $done = !empty($s['session_id']);

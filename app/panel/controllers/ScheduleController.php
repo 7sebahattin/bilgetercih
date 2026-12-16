@@ -292,7 +292,9 @@ class ScheduleController extends PanelController
         ]);
         $scheduleId = (int) $db->lastInsertId();
         TermIsolation::stamp($db, 'class_schedules', $scheduleId,
-            TermIsolation::classTermId($db, (int) $classId) ?? TermController::activeTermId());
+            self::resolveTermIdForAcademicYear($academicYear)
+                ?? TermIsolation::classTermId($db, (int) $classId)
+                ?? TermController::activeTermId());
 
         if (class_exists('AuditService')) {
             AuditService::log(
@@ -381,5 +383,47 @@ class ScheduleController extends PanelController
         }
         $y = (int) date('Y');
         return $y . '-' . ($y + 1);
+    }
+
+    /**
+     * Ders programına yazılacak dönem ID'sini girilen akademik yıla göre çözer.
+     * Eski dönemde açılmış bir şubeye yeni akademik yılda ders eklendiğinde, kaydın
+     * yanlışlıkla şubenin eski dönemine damgalanıp Yoklama ekranından kaybolmasını önler.
+     */
+    public static function resolveTermIdForAcademicYear(string $academicYear): ?int
+    {
+        $raw    = trim($academicYear);
+        $target = TermController::academicYearFromName($raw) ?? $raw;
+        if ($target === '') {
+            return null;
+        }
+
+        $matches = static function (array $term) use ($target): bool {
+            $name = trim((string) ($term['name'] ?? ''));
+            if ($name === '') {
+                return false;
+            }
+            $yr = TermController::academicYearFromName($name);
+            return ($yr !== null && $yr === $target) || $name === $target;
+        };
+
+        $working = TermController::activeTerm();
+        if ($working && $matches($working)) {
+            return (int) $working['id'];
+        }
+
+        $fallbackId = null;
+        foreach (TermController::allTerms() as $term) {
+            if (!$matches($term)) {
+                continue;
+            }
+            if (!empty($term['is_active'])) {
+                return (int) $term['id'];
+            }
+            if ($fallbackId === null) {
+                $fallbackId = (int) $term['id'];
+            }
+        }
+        return $fallbackId;
     }
 }

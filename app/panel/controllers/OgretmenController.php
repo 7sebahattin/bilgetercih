@@ -7,16 +7,25 @@ class OgretmenController extends PanelController
         $db        = Database::getInstance()->getConnection();
         $teacherId = Auth::id();
 
-        // Öğretmen "bugün" ile ilgilenir: gerçek aktif dönemin akademik yılı (arşiv seçimi etkilemez);
+        // Uygulama tarihi gelen ders programı yayını (zamanlayıcı kurulmamışsa yedek yol)
+        try {
+            if (class_exists('DersProgramiYayin') && DersProgramiYayin::ready($db)) {
+                DersProgramiYayin::activateDue($db);
+            }
+        } catch (\Throwable $e) {
+            $this->errorDetail($e, 'ders_programi_activate');
+        }
+
+        // Seçili çalışma dönemi (arşiv seçildiyse o dönemin, aksi halde aktif dönemin dersleri);
         // dönem yoksa/yıl türetilemezse system_settings.academic_year'a düşer.
-        $realTermId = TermController::realActiveTermId();
-        $academicYear = $realTermId ? TermController::academicYear($realTermId) : null;
+        $activeTermId = TermController::activeTermId();
+        $academicYear = $activeTermId ? TermController::academicYear($activeTermId) : null;
         if ($academicYear === null) {
             $ayStmt = $db->query("SELECT setting_value FROM system_settings WHERE setting_key='academic_year' LIMIT 1");
             $academicYear = $ayStmt ? ($ayStmt->fetchColumn() ?: null) : null;
         }
 
-        [$csFrag, $csBinds] = TermIsolation::classScope($db, 'class_schedules', 'cs', $realTermId, $academicYear);
+        [$csFrag, $csBinds] = TermIsolation::classScope($db, 'class_schedules', 'cs', $activeTermId, $academicYear);
 
         // Bugünkü dersler
         $dayOfWeek = (int) date('N'); // 1=Pzt

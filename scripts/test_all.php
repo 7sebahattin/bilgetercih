@@ -5449,6 +5449,69 @@ $runSection(49, 'PIN Şifre Yöneticisi Uyarısını Engelleme (v60)', function 
 });
 
 // =========================================================================
+// 50. Yoklama Dönem Uyumu, Yayın Aktivasyonu ve Program Damgalaması (v61)
+// =========================================================================
+$runSection(50, 'Yoklama Dönem Uyumu, Yayın Aktivasyonu ve Program Damgalaması (v61)', function (): array {
+    $errors = [];
+
+    // 1) ScheduleController::resolveTermIdForAcademicYear — eski şubeye yeni yılda ders ekleme testi
+    require_once APP_ROOT . '/app/panel/controllers/ScheduleController.php';
+    $savedSession = $_SESSION ?? [];
+    $ref = new \ReflectionProperty(TermController::class, 'termCache');
+    $ref->setAccessible(true);
+    $savedCache = $ref->getValue(null);
+
+    $t25 = ['id' => 1, 'name' => '2025-2026 DÖNEM', 'start_date' => '2025-09-01', 'end_date' => '2026-06-30', 'is_active' => 0];
+    $t26 = ['id' => 2, 'name' => '2026-2027 DÖNEM', 'start_date' => '2026-09-01', 'end_date' => '2027-06-30', 'is_active' => 1];
+    $ref->setValue(null, [2 => $t26, 1 => $t25]);
+    $_SESSION = ['active_term_id' => 2];
+
+    if (ScheduleController::resolveTermIdForAcademicYear('2026-2027') !== 2) {
+        $errors[] = 'resolveTermIdForAcademicYear("2026-2027") aktif 2026-2027 dönemini (2) döndürmeli.';
+    }
+    if (ScheduleController::resolveTermIdForAcademicYear('2025-2026') !== 1) {
+        $errors[] = 'resolveTermIdForAcademicYear("2025-2026") 2025-2026 dönemini (1) döndürmeli.';
+    }
+    if (ScheduleController::resolveTermIdForAcademicYear('2030-2031') !== null) {
+        $errors[] = 'resolveTermIdForAcademicYear() eşleşmeyen yıl için null dönmeli.';
+    }
+    $_SESSION = ['active_term_id' => 1];
+    if (ScheduleController::resolveTermIdForAcademicYear('2025-2026') !== 1) {
+        $errors[] = 'Arşiv dönem seçiliyken resolveTermIdForAcademicYear("2025-2026") 1 dönmeli.';
+    }
+
+    $_SESSION = $savedSession;
+    $ref->setValue(null, $savedCache);
+
+    // 2) AttendanceController ve OgretmenController: seçili dönem + activateDue
+    $attSrc = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/AttendanceController.php');
+    $ogrSrc = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/OgretmenController.php');
+    $schSrc = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/ScheduleController.php');
+    $lstSrc = (string) file_get_contents(APP_ROOT . '/app/panel/views/attendance/list.php');
+
+    if (!str_contains($attSrc, 'DersProgramiYayin::activateDue($db)')) {
+        $errors[] = 'AttendanceController::index() bekleyen ders programı yayınını activateDue($db) ile açmalı.';
+    }
+    if (!str_contains($ogrSrc, 'DersProgramiYayin::activateDue($db)')) {
+        $errors[] = 'OgretmenController::index() bekleyen ders programı yayınını activateDue($db) ile açmalı.';
+    }
+    if (str_contains($attSrc, 'TermController::realActiveTermId()')) {
+        $errors[] = 'AttendanceController seçili dönemi yok sayan realActiveTermId() yerine activeTermId() kullanmalı.';
+    }
+    if (str_contains($ogrSrc, 'TermController::realActiveTermId()')) {
+        $errors[] = 'OgretmenController seçili dönemi yok sayan realActiveTermId() yerine activeTermId() kullanmalı.';
+    }
+    if (!str_contains($schSrc, 'self::resolveTermIdForAcademicYear($academicYear)')) {
+        $errors[] = 'ScheduleController::store() akademik yıla karşılık gelen dönem ID\'sini çözmeli.';
+    }
+    if (!str_contains($lstSrc, '$unpublishedDraftCount') || !str_contains($lstSrc, '$otherTermNames') || !str_contains($lstSrc, '$scheduledDays')) {
+        $errors[] = 'attendance/list.php boş ekranda ders günleri, diğer dönem ve yayınlanmamış taslak ipuçlarını göstermeli.';
+    }
+
+    return ['errors' => $errors, 'note' => 'ScheduleController akademik yıl→dönem çözümü, Attendance/Ogretmen seçili dönem uyumu, activateDue ve boş ekran ipuçları doğrulandı'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

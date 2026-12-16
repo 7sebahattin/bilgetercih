@@ -20,6 +20,15 @@ class AttendanceController extends PanelController
         Auth::requirePermission('attendance_read');
         $db = Database::getInstance()->getConnection();
 
+        // Uygulama tarihi gelen ders programı yayını (zamanlayıcı kurulmamışsa yedek yol)
+        try {
+            if (class_exists('DersProgramiYayin') && DersProgramiYayin::ready($db)) {
+                DersProgramiYayin::activateDue($db);
+            }
+        } catch (\Throwable $e) {
+            $this->errorDetail($e, 'ders_programi_activate');
+        }
+
         $scheduleId = (int) $this->query('program_id', 0);
         $date       = $this->query('tarih', date('Y-m-d'));
 
@@ -205,7 +214,9 @@ class AttendanceController extends PanelController
                     $notes,
                 ]);
                 $sessionId = (int) $db->lastInsertId();
-                TermIsolation::stamp($db, 'attendance_sessions', $sessionId, TermIsolation::termForDate($db, $date));
+                $sessionTermId = TermIsolation::termForDate($db, $date)
+                    ?? (!empty($schedule['term_id']) ? (int) $schedule['term_id'] : TermController::activeTermId());
+                TermIsolation::stamp($db, 'attendance_sessions', $sessionId, $sessionTermId);
             }
 
             // Öğrenci yoklama kayıtları
@@ -244,8 +255,9 @@ class AttendanceController extends PanelController
             $db->commit();
 
             // Devamsız veya geç kalan öğrencilerin velilerine bildirim ve isteğe bağlı SMS
-            $notifCount   = 0;
-            $smsSentCount = 0;
+            $notifCount    = 0;
+            $smsSentCount  = 0;
+            $smsFailReason = '';
             if (!empty($absentOrLate)) {
                 $courseName = (string) ($schedule['course_name'] ?? 'Ders');
                 $dateLabel  = date('d.m.Y', strtotime($date) ?: time());
@@ -318,13 +330,20 @@ class AttendanceController extends PanelController
                             try {
                                 $res = $smsService->isEnabled()
                                     ? $smsService->send($primaryPhone, $smsText)
-                                    : ($smsService->isWpEnabled() ? $smsService->sendWhatsApp($primaryPhone, $smsText) : ['success' => false]);
+                                    : ($smsService->isWpEnabled() ? $smsService->sendWhatsApp($primaryPhone, $smsText) : ['success' => false, 'message' => 'SMS ve WhatsApp servisleri devre dışı.']);
                                 if (!empty($res['success'])) {
                                     $smsSentCount++;
+                                } elseif ($smsFailReason === '' && !empty($res['message'])) {
+                                    $smsFailReason = (string) $res['message'];
                                 }
                             } catch (\Throwable $e) {
                                 error_log('AttendanceController::store SMS error: ' . $e->getMessage());
+                                if ($smsFailReason === '') {
+                                    $smsFailReason = 'SMS gönderimi sırasında hata oluştu.';
+                                }
                             }
+                        } elseif ($smsFailReason === '') {
+                            $smsFailReason = 'Velinin kayıtlı telefon numarası yok.';
                         }
                     }
                 }
@@ -359,9 +378,12 @@ class AttendanceController extends PanelController
 
             $msg = "Yoklama kaydedildi. $present katıldı, $absent gelmedi ($total toplam).";
             if ($sendParentSms && !empty($absentOrLate)) {
-                $msg .= $smsSentCount > 0
-                    ? " {$smsSentCount} veliye SMS/WhatsApp gönderildi."
-                    : ' Veli SMS gönderimi yapılamadı (servis kapalı veya veli telefonu eksik).';
+                if ($smsSentCount > 0) {
+                    $msg .= " {$smsSentCount} veliye SMS/WhatsApp gönderildi.";
+                } else {
+                    $reasonSuffix = $smsFailReason !== '' ? " ({$smsFailReason})" : ' (servis kapalı veya veli telefonu eksik)';
+                    $msg .= ' Veli SMS gönderimi yapılamadı' . $reasonSuffix . '.';
+                }
             }
             $this->flash('success', $msg);
             $this->redirect("/panel/yoklama?program_id=$scheduleId&tarih=$date");
@@ -652,10 +674,10 @@ class AttendanceController extends PanelController
         $isAdmin     = Auth::hasRole(['admin']);
         $selectedDow = (int) date('N', strtotime($date) ?: time());
 
-        // Yoklama günlük operasyondur: yalnızca gerçek aktif dönemin akademik yılındaki programlar listelenir
-        // (eski yılın programı "bekleyen yoklama" olarak görünmez). Yıl türetilemezse filtre uygulanmaz.
-        $realTermId   = TermController::realActiveTermId();
-        $academicYear = $realTermId ? TermController::academicYear($realTermId) : null;
+        // Seçili çalışma döneminin (arşiv seçildiyse o dönemin, aksi halde aktif dönemin) dersleri listelenir;
+        // Ders Programı (/panel/program) ve üstteki dönem bandıyla tutarlıdır. Yıl türetilemezse filtre uygulanmaz.
+        $activeTermId = TermController::activeTermId();
+        $academicYear = $activeTermId ? TermController::academicYear($activeTermId) : null;
 
         $baseQuery = "
             SELECT cs.id AS schedule_id, cs.time_start, cs.time_end, cs.day_of_week,
@@ -673,7 +695,7 @@ class AttendanceController extends PanelController
             WHERE cs.is_active = 1
               AND cs.day_of_week = :dow
         ";
-        [$csFrag, $csBinds] = TermIsolation::classScope($db, 'class_schedules', 'cs', $realTermId, $academicYear);
+        [$csFrag, $csBinds] = TermIsolation::classScope($db, 'class_schedules', 'cs', $activeTermId, $academicYear);
         $baseQuery .= $csFrag;
 
         if (!$isAdmin) {
@@ -732,13 +754,96 @@ class AttendanceController extends PanelController
         $pendingStmt->execute();
         $pending = $pendingStmt->fetchAll();
 
+        // Boş ekranda yönlendirici ipuçları (yalnızca seçili günde ders yoksa sorgulanır)
+        $scheduledDays         = [];
+        $otherTermNames        = [];
+        $unpublishedDraftCount = 0;
+
+        if (empty($schedules)) {
+            try {
+                $daysSql = "
+                    SELECT DISTINCT cs.day_of_week
+                    FROM class_schedules cs
+                    WHERE cs.is_active = 1
+                    {$csFrag}
+                    " . (!$isAdmin ? "AND cs.teacher_id = :tid" : "") . "
+                    ORDER BY cs.day_of_week
+                ";
+                $daysStmt = $db->prepare($daysSql);
+                foreach ($csBinds as $k => $v) {
+                    $daysStmt->bindValue($k, $v);
+                }
+                if (!$isAdmin) {
+                    $daysStmt->bindValue(':tid', $teacherId, \PDO::PARAM_INT);
+                }
+                $daysStmt->execute();
+                $scheduledDays = array_values(array_filter(
+                    array_map('intval', $daysStmt->fetchAll(\PDO::FETCH_COLUMN)),
+                    static fn (int $d): bool => $d >= 1 && $d <= 7
+                ));
+
+                if (empty($scheduledDays)) {
+                    // Başka bir dönemde aktif ders var mı?
+                    if ($activeTermId && TermIsolation::has($db, 'class_schedules')) {
+                        $otherSql = "
+                            SELECT DISTINCT cs.term_id
+                            FROM class_schedules cs
+                            WHERE cs.is_active = 1
+                              AND cs.term_id IS NOT NULL
+                              AND cs.term_id <> :cur_tid
+                              " . (!$isAdmin ? "AND cs.teacher_id = :tid" : "") . "
+                            LIMIT 5
+                        ";
+                        $otherStmt = $db->prepare($otherSql);
+                        $otherStmt->bindValue(':cur_tid', $activeTermId, \PDO::PARAM_INT);
+                        if (!$isAdmin) {
+                            $otherStmt->bindValue(':tid', $teacherId, \PDO::PARAM_INT);
+                        }
+                        $otherStmt->execute();
+                        foreach ($otherStmt->fetchAll(\PDO::FETCH_COLUMN) as $otId) {
+                            $ot = TermController::termById((int) $otId);
+                            if ($ot && !empty($ot['name'])) {
+                                $otherTermNames[] = (string) $ot['name'];
+                            }
+                        }
+                    }
+
+                    // Ders Programı modülünde henüz yayınlanmamış taslak var mı?
+                    if ($activeTermId && class_exists('DersProgrami') && class_exists('DersProgramiYayin')
+                        && DersProgrami::ready($db) && DersProgramiYayin::ready($db)
+                    ) {
+                        $dpTblStmt = $db->prepare("SELECT id FROM dp_tables WHERE term_id = ? LIMIT 1");
+                        $dpTblStmt->execute([$activeTermId]);
+                        $dpTableId = (int) ($dpTblStmt->fetchColumn() ?: 0);
+                        if ($dpTableId > 0) {
+                            $pubStmt = $db->prepare("SELECT COUNT(*) FROM dp_versions WHERE table_id = ? AND status = 'yayinda'");
+                            $pubStmt->execute([$dpTableId]);
+                            if ((int) $pubStmt->fetchColumn() === 0) {
+                                $draftSql = "SELECT COUNT(*) FROM dp_lessons WHERE table_id = ?" . (!$isAdmin ? " AND teacher_id = ?" : "");
+                                $draftStmt = $db->prepare($draftSql);
+                                $draftStmt->execute(!$isAdmin ? [$dpTableId, $teacherId] : [$dpTableId]);
+                                $unpublishedDraftCount = (int) $draftStmt->fetchColumn();
+                            }
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                error_log('AttendanceController::showPendingList hints error: ' . $e->getMessage());
+            }
+        }
+
         $this->view('attendance/list', [
-            'page_title' => 'Yoklama',
-            'schedules'  => $schedules,
-            'pending'    => $pending,
-            'date'       => $date,
-            'dayNames'   => $dayNames,
-            'todayDow'   => $todayDow,
+            'page_title'            => 'Yoklama',
+            'schedules'             => $schedules,
+            'pending'               => $pending,
+            'date'                  => $date,
+            'dayNames'              => $dayNames,
+            'todayDow'              => $todayDow,
+            'activeTerm'            => TermController::activeTerm(),
+            'scheduledDays'         => $scheduledDays,
+            'otherTermNames'        => $otherTermNames,
+            'unpublishedDraftCount' => $unpublishedDraftCount,
+            'canOpenDp'             => Auth::hasRole(['admin', 'yonetici']) && Auth::can('dp_read'),
         ]);
     }
 }
