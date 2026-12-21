@@ -116,6 +116,17 @@ class Auth
             return false;
         }
 
+        // Eski varsayılan şifre (telefonun son 4 hanesi / «1234») doğru olsa da kabul edilmez (v63):
+        // veli kullanıcı adı telefon olduğundan telefonu bilen herkes hesaba girebiliyordu.
+        // Veri değiştirilmez; kullanıcı kurumdan «Şifre paylaş» ile yeni giriş bilgisi alır.
+        if (class_exists('AccountPassword') && AccountPassword::blocksLogin(
+            $user, $password, class_exists('TeacherAccounts') && TeacherAccounts::hasTempExpiry($db)
+        )) {
+            AuditService::log('LOGIN_WEAK_DEFAULT', 'auth', $user['role_name'], (int) $user['id']);
+            LoginGuard::recordFail($ip, $identifier);
+            return 'weak_default';
+        }
+
         // «Şifre paylaş» ile verilen geçici şifrenin süresi dolduysa giriş yapılmaz (v23)
         if (class_exists('TeacherAccounts') && TeacherAccounts::tempPasswordExpired($user)) {
             AuditService::log('LOGIN_TEMP_EXPIRED', 'auth', $user['role_name'], (int) $user['id']);

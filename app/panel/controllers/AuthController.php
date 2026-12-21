@@ -96,6 +96,13 @@ class AuthController extends PanelController
             $this->redirect('/panel/giris');
         }
 
+        // 5a. Eski varsayılan şifre (telefonun son 4 hanesi) artık kabul edilmiyor (v63)
+        if ($result === 'weak_default') {
+            $_SESSION['login_error'] = 'Güvenlik nedeniyle telefon numarasının son 4 hanesiyle giriş kapatıldı. Kurumdan yeni giriş bilgisi (geçici şifre) isteyin.';
+            $_SESSION['login_old']   = ['identifier' => htmlspecialchars($identifier, ENT_QUOTES)];
+            $this->redirect('/panel/giris');
+        }
+
         // 5b. «Şifre paylaş» geçici şifresinin süresi dolmuş (v23)
         if ($result === 'temp_expired') {
             $_SESSION['login_error'] = 'Geçici şifrenizin süresi dolmuş. Yöneticinizden «Şifre paylaş» ile yeni şifre isteyin.';

@@ -385,8 +385,8 @@ class StudentController extends PanelController
         $db->beginTransaction();
         try {
             $username = $tcNo;
-            $rawPass  = substr($phone, -4);
-            $passHash = password_hash($rawPass, PASSWORD_DEFAULT);
+            // v63: tahmin edilebilir şifre yok; giriş bilgisi öğrenci kartında «Şifre paylaş» ile verilir
+            $passHash = AccountPassword::unknownHash();
 
             if (!empty($_FILES['photo']['tmp_name']) && empty($errors['photo']) && $ftype) {
                 $ext = match($ftype) {
@@ -404,8 +404,8 @@ class StudentController extends PanelController
 
             $stmt = $db->prepare("
                 INSERT INTO users (role_id, tc_no, username, first_name, last_name, email, phone,
-                                   password_hash, status, created_at)
-                VALUES (7, :tc, :uname, :fn, :ln, :email, :phone, :pass, 'active', NOW())
+                                   password_hash, status, must_change_password, created_at)
+                VALUES (7, :tc, :uname, :fn, :ln, :email, :phone, :pass, 'active', 1, NOW())
             ");
             $stmt->execute([
                 ':tc'    => $tcNo,
@@ -544,7 +544,26 @@ class StudentController extends PanelController
             'tab'        => $tab,
             'canUpdate'  => $this->canEditStudents(),
             'cardTabs'   => $this->cardTabs(),
+            'canSharePass' => $tab === 'genel' && self::canSharePassword(),
         ], $tabData, $this->editWindow($db, $id, $student, $tab)));
+    }
+
+    /**
+     * Öğrenci kartında «Şifre paylaş» düğmeleri (v63): öğrenci ve veli hesapları rastgele şifreyle
+     * açıldığı için giriş bilgisi buradan verilir. Uç `POST /panel/kullanici/{id}/sifre-paylas`
+     * (`TeacherController@sharePassword`) aynı kuralları sunucuda yeniden denetler.
+     */
+    public static function canSharePassword(): bool
+    {
+        if (!Auth::can('teachers_password_share')) {
+            return false;
+        }
+        $user = Auth::user() ?? [];
+        $family = TeacherAccounts::roleFamily(
+            (string) (Auth::role() ?? ''),
+            $user['base_role'] ?? ($_SESSION['auth']['base_role'] ?? null)
+        );
+        return in_array($family, ['admin', 'yonetici'], true);
     }
 
     /** GET /panel/ogrenci/{id}/finans — Finans sekmesi (v2: anlaşılan fiyat + peşinat/taksit planı) */
@@ -1906,11 +1925,11 @@ class StudentController extends PanelController
                     $dup->execute([$tc]);
                     if ($dup->fetch()) throw new \Exception('TC No zaten kayıtlı');
 
-                    $passHash = password_hash(substr($phone, -4), PASSWORD_DEFAULT);
+                    $passHash = AccountPassword::unknownHash(); // v63: giriş bilgisi «Şifre paylaş» ile
                     $emailVal = trim($data['email'] ?? '');
                     $db->prepare("
-                        INSERT INTO users (role_id, tc_no, username, first_name, last_name, email, phone, password_hash, status, created_at)
-                        VALUES (7, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
+                        INSERT INTO users (role_id, tc_no, username, first_name, last_name, email, phone, password_hash, status, must_change_password, created_at)
+                        VALUES (7, ?, ?, ?, ?, ?, ?, ?, 'active', 1, NOW())
                     ")->execute([
                         $tc, $tc,
                         TrUpper::text($data['first_name'] ?? ''),
@@ -2021,7 +2040,8 @@ class StudentController extends PanelController
         $hasNoRem = SchemaCache::columnExists($db, 'student_guardian_links', StudentDefinitions::GUARDIAN_COL);
         $noRemSql = $hasNoRem ? ', COALESCE(sgl.no_payment_reminder, 0) AS no_payment_reminder' : ', 0 AS no_payment_reminder';
         $stmt = $db->prepare("
-            SELECT u.first_name, u.last_name, u.phone, u.email, sgl.relationship, sgl.is_primary{$noRemSql}
+            SELECT u.id AS guardian_id, u.status AS guardian_status,
+                   u.first_name, u.last_name, u.phone, u.email, sgl.relationship, sgl.is_primary{$noRemSql}
             FROM users u
             JOIN student_guardian_links sgl ON u.id = sgl.guardian_id
             WHERE sgl.student_id = ?
@@ -2277,11 +2297,11 @@ class StudentController extends PanelController
                     ")->execute([$firstName ?: null, $lastName ?: null, $guardianId]);
                 }
             } else {
-                // Yeni veli oluştur
-                $passHash = password_hash(substr($phone, -4), PASSWORD_DEFAULT);
+                // Yeni veli oluştur (v63: rastgele şifre; giriş bilgisi öğrenci kartında «Şifre paylaş» ile)
+                $passHash = AccountPassword::unknownHash();
                 $db->prepare("
-                    INSERT INTO users (role_id, username, first_name, last_name, phone, password_hash, status)
-                    VALUES (8, ?, ?, ?, ?, ?, 'active')
+                    INSERT INTO users (role_id, username, first_name, last_name, phone, password_hash, status, must_change_password)
+                    VALUES (8, ?, ?, ?, ?, ?, 'active', 1)
                 ")->execute([$phone, $firstName ?: 'Veli', $lastName, $phone, $passHash]);
                 $guardianId = (int)$db->lastInsertId();
             }
@@ -2321,10 +2341,10 @@ class StudentController extends PanelController
         $guardianId = $stmt->fetchColumn();
 
         if (!$guardianId) {
-            $passHash = password_hash(substr($phone, -4), PASSWORD_DEFAULT);
+            $passHash = AccountPassword::unknownHash(); // v63
             $db->prepare("
-                INSERT INTO users (role_id, username, first_name, last_name, phone, password_hash, status)
-                VALUES (8, ?, ?, ?, ?, ?, 'active')
+                INSERT INTO users (role_id, username, first_name, last_name, phone, password_hash, status, must_change_password)
+                VALUES (8, ?, ?, ?, ?, ?, 'active', 1)
             ")->execute([$phone, $firstName ?: 'Veli', $lastName, $phone, $passHash]);
             $guardianId = (int)$db->lastInsertId();
         }
@@ -2349,12 +2369,12 @@ class StudentController extends PanelController
         $phone = Phone::clean($data['phone'] ?? '');
         if (!$tc) throw new \Exception('TC No eksik');
 
-        $passHash = password_hash(substr($phone ?: '1234', -4), PASSWORD_DEFAULT);
+        $passHash = AccountPassword::unknownHash(); // v63: «1234» / telefonun son 4 hanesi yok
         $emailVal = trim($data['email'] ?? '');
 
         $db->prepare("
-            INSERT INTO users (role_id, tc_no, username, first_name, last_name, email, phone, password_hash, status, created_at)
-            VALUES (7, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
+            INSERT INTO users (role_id, tc_no, username, first_name, last_name, email, phone, password_hash, status, must_change_password, created_at)
+            VALUES (7, ?, ?, ?, ?, ?, ?, ?, 'active', 1, NOW())
         ")->execute([
             $tc, $tc,
             $data['first_name'] ?? 'İsimsiz',

@@ -41,7 +41,7 @@
             <div style="font-weight:600;margin-bottom:.375rem;color:var(--t-blue-fg)">1. Örnek dosyayı indirin</div>
             <p class="text-sm text-muted" style="margin:0 0 .625rem">
                 Excel şablonunu indirip doldurun. <strong>*</strong> ile işaretli sütunlar zorunludur.
-                Kullanıcı adı: TC No · Şifre: Telefon son 4 hanesi · İlk girişte şifre değiştirme zorunlu.
+                Kullanıcı adı: TC No · Şifre: kayıttan sonra öğrenci kartında «Şifre paylaş» ile verilir · İlk girişte şifre değiştirme zorunlu.
             </p>
             <a href="<?= $base ?>/panel/ogrenciler/excel-ornek" class="btn btn-sm btn-primary" target="_blank">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:3px"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -972,8 +972,8 @@
                                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
                                     <div style="line-height:1.5">
                                         <strong>Kullanıcı adı:</strong> TC kimlik numarası<br>
-                                        <strong>Şifre:</strong> Telefon numarasının <strong>son 4 hanesi</strong><br>
-                                        <span style="font-size:.75rem;color:var(--text-muted)">Öğrenci ilk girişte şifresini değiştirebilir.</span>
+                                        <strong>Şifre:</strong> Kayıttan sonra öğrenci kartında <strong>«Şifre paylaş»</strong> ile geçici şifre gönderilir<br>
+                                        <span style="font-size:.75rem;color:var(--text-muted)">Öğrenci ilk girişte kendi şifresini belirler.</span>
                                     </div>
                                 </div>
                             </div>

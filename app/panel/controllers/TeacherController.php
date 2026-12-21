@@ -414,7 +414,11 @@ class TeacherController extends PanelController
             $this->jsonError($deny, 403);
         }
 
-        $password = TeacherAccounts::generateTempPassword();
+        // Geçici şifre eski varsayılana (telefonun son 4 hanesi) denk gelmesin: o şifreyle giriş reddedilir (v63)
+        $password = AccountPassword::tempPasswordFor(
+            isset($target['phone']) ? (string) $target['phone'] : null,
+            [TeacherAccounts::class, 'generateTempPassword']
+        );
         $hasExpiry = TeacherAccounts::hasTempExpiry($db);
         $expiresAt = date('Y-m-d H:i:s', time() + TeacherAccounts::TEMP_HOURS * 3600);
 

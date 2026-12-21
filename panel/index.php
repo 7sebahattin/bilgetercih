@@ -115,6 +115,7 @@ require_once APP_ROOT . '/core/RateLimit.php';
 require_once APP_ROOT . '/core/LoginGuard.php';
 require_once APP_ROOT . '/core/Portal.php';
 require_once APP_ROOT . '/core/AuditService.php';
+require_once APP_ROOT . '/core/AccountPassword.php';
 require_once APP_ROOT . '/core/Auth.php';
 require_once APP_ROOT . '/core/PermissionCatalog.php';
 require_once APP_ROOT . '/core/PinLock.php';

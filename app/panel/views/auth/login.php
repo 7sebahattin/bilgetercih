@@ -353,10 +353,10 @@
 
     <div style="text-align:center;margin-top:1.25rem;padding-top:1.25rem;border-top:1px solid var(--gray-200)">
         <p style="font-size:.8375rem;color:var(--gray-400)">
-            Henüz üye değil misiniz?
+            Henüz kayıtlı değil misiniz?
             <a href="<?= ($base ?? '') ?>/panel/kayit"
                style="color:var(--primary);font-weight:600;text-decoration:none">
-                Kayıt Ol
+                Kayıt Başvurusu
             </a>
         </p>
         <div data-pwa-install-container style="margin-top:.85rem">

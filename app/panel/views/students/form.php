@@ -342,8 +342,8 @@ $sdRenderOpts = static function (array $list, string $selected): string {
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
                     <div style="line-height:1.5">
                         <strong>Kullanıcı adı:</strong> TC kimlik numarası<br>
-                        <strong>Şifre:</strong> Telefon numarasının <strong>son 4 hanesi</strong><br>
-                        <span style="font-size:.75rem;color:var(--text-muted)">Öğrenci ilk girişte şifresini değiştirebilir.</span>
+                        <strong>Şifre:</strong> Kayıttan sonra öğrenci kartında <strong>«Şifre paylaş»</strong> ile geçici şifre gönderilir<br>
+                        <span style="font-size:.75rem;color:var(--text-muted)">Öğrenci ilk girişte kendi şifresini belirler.</span>
                     </div>
                 </div>
             </div>
