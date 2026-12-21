@@ -101,9 +101,9 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
-### 2026-12-21 — Antigravity — antigravity/bursluluk-sube-kodu
-- Ne yapıldı: `core/BurslulukInternal.php` içinde `resolve11FieldFromBranchCode()` eklendi ve `resolveSinifFromSystem()` düzeltildi. 3 rakamlı kurum şube kodlarından (`311`, `322`, `331` vb.) sınıf düzeyi çıkarılması kaldırıldı (okul sınıfı boşsa kapsam dışı değil «Sınıf bilgisi eksik» olarak `excluded=false` atlanır). 11. sınıf alan önceliği: Alan/Bölüm (`department_field`) → okul sınıfı metni → şube adındaki `SAY/EA/TM` yazısı → 3 rakamlı şube kodunun ortadaki rakamı (`1=11SAY`, `2=11TM`, `3=11TM`). 9. ve 10. sınıflarda alan kullanılmaz. `scripts/test_all.php` 58. bölüme `311`, `322`, `331` ve okul sınıfı boş `311` testleri eklendi.
-- Açık işler: Migrasyon gerekmez. PR incelemesi ve canlıya alımda sürüm numarası verilmesi Claude'da.
+### 2026-12-21 — Antigravity — antigravity/bursluluk-sube-kodu (PR #51)
+- Ne yapıldı: `core/BurslulukInternal.php` içinde `resolveGradeFromBranchCode()` ve `resolve11FieldFromBranchCode()` eklendi, `resolveSinifFromSystem()` güncellendi. Sınıf düzeyi önce okul sınıfından (`school_grade`) okunur; boşsa 3 rakamlı kurum şube koduna bakılır (`9xx` → 9. sınıf, `10x` → 10. sınıf, `3xx` → 11. sınıf; bunların dışındaki 3 rakamlı kodlarda tahmin yapılmaz, «Sınıf bilgisi eksik» olarak `excluded=false` atlanır). 11. sınıf alan önceliği: Alan/Bölüm (`department_field`) → okul sınıfı metni → şube adındaki `SAY/EA/TM` yazısı → `3xx` kodunun ortadaki rakamı (`1=11SAY`, `2=11TM`, `3=11TM`). 9. ve 10. sınıflarda alan kullanılmaz. `scripts/test_all.php` 58. bölüme `903`, `101`, `311`, `312`, `322`, `331` ve `541` testleri eklendi.
+- Açık işler: Migrasyon gerekmez. PR #51 incelemesi ve canlıya alımda sürüm numarası verilmesi Claude'da.
 - Dokunma: Yok.
 
 ### 2026-12-21 — Claude — main (v70 birleştirme)

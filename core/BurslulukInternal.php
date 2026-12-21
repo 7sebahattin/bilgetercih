@@ -293,13 +293,38 @@ final class BurslulukInternal
     }
 
     /**
-     * 3 rakamlı kurum şube kodundan (örn. 311, 322, 331) 11. sınıf alanını çözer; anlaşılamazsa null.
+     * 3 rakamlı kurum şube kodundan sınıf düzeyini çözer; tanınmayan 3 rakamlı kodlarda tahmin yapmaz (null).
+     * - 9xx (örn. 903) → 9. sınıf (son rakam şube)
+     * - 10x (örn. 101) → 10. sınıf (son rakam şube)
+     * - 3xx (örn. 312) → 11. sınıf (ortadaki rakam alan, son rakam şube)
+     */
+    public static function resolveGradeFromBranchCode(?string $className): ?int
+    {
+        $k = self::key((string) $className);
+        if ($k === '' || !preg_match('/(?:^|[^0-9])(\d{3})(?:$|[^0-9])/', $k, $m)) {
+            return null;
+        }
+        $code = $m[1];
+        if ($code[0] === '9') {
+            return 9;
+        }
+        if (str_starts_with($code, '10')) {
+            return 10;
+        }
+        if ($code[0] === '3') {
+            return 11;
+        }
+        return null;
+    }
+
+    /**
+     * 3 ile başlayan 3 rakamlı kurum şube kodundan (3xx; örn. 311, 312, 322, 331) 11. sınıf alanını çözer.
      * Ortadaki rakam: 1 = sayısal (11SAY), 2 = eşit ağırlık (11TM), 3 = sözel (11TM).
      */
     public static function resolve11FieldFromBranchCode(?string $className): ?string
     {
         $k = self::key((string) $className);
-        if ($k === '' || !preg_match('/(?:^|[^0-9])(\d)(\d)(\d)(?:$|[^0-9])/', $k, $m)) {
+        if ($k === '' || !preg_match('/(?:^|[^0-9])(3)(\d)(\d)(?:$|[^0-9])/', $k, $m)) {
             return null;
         }
         return match ($m[2]) {
@@ -311,9 +336,9 @@ final class BurslulukInternal
 
     /**
      * Sistemdeki öğrencinin okul sınıfı + alan/bölüm + kurum şubesinden bursluluk sınıf kodunu çözer.
-     * - Sınıf düzeyi okul sınıfından (student_profiles.school_grade) okunur; 3 rakamlı şube kodundan sınıf düzeyi çıkarılmaz.
-     * - Okul sınıfı boşsa ve şube 3 rakamlıysa (örn. 311) kapsam dışı sayılmaz, "Sınıf bilgisi eksik" olarak atlanır.
-     * - 11. sınıf alan önceliği: Alan/Bölüm → okul sınıfı metni → şube adındaki SAY/EA/TM yazısı → 3 rakamlı şube kodunun ortadaki rakamı.
+     * - Sınıf düzeyi önce okul sınıfından (student_profiles.school_grade) okunur; boşsa kurum şube koduna bakılır
+     *   (9xx → 9, 10x → 10, 3xx → 11; bunların dışındaki 3 rakamlı kodlarda tahmin yapılmaz, "Sınıf bilgisi eksik" olarak atlanır).
+     * - 11. sınıf alan önceliği: Alan/Bölüm → okul sınıfı metni → şube adındaki SAY/EA/TM yazısı → 3xx kodunun ortadaki rakamı.
      * - 8., 9. ve 10. sınıflarda alan kullanılmaz.
      *
      * @return array{sinif:?string, excluded:bool, reason:?string}
@@ -330,10 +355,13 @@ final class BurslulukInternal
         $n = null;
         if (preg_match('/^(\d{1,2})(?!\d)/', $gKey, $m)) {
             $n = (int) $m[1];
-        } elseif ($gKey === '' && preg_match('/^(\d{1,2})(?!\d)/', $cKey, $m)) {
-            $cand = (int) $m[1];
-            if ($cand >= 8 && $cand <= 12) {
-                $n = $cand;
+        } elseif ($gKey === '') {
+            $n = self::resolveGradeFromBranchCode($className);
+            if ($n === null && preg_match('/^(\d{1,2})(?!\d)/', $cKey, $m)) {
+                $cand = (int) $m[1];
+                if ($cand >= 8 && $cand <= 12) {
+                    $n = $cand;
+                }
             }
         }
 
