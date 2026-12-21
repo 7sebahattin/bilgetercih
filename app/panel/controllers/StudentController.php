@@ -292,6 +292,7 @@ class StudentController extends PanelController
             'classes'            => $classes,
             'terms'              => $terms,
             'studentDefs'        => $studentDefs,
+            'parentNamesReady'   => StudentContract::ready($db),
             'teachers'           => $teachers,
             'activeTermId'       => TermController::activeTermId(),
             'total'              => $total,
@@ -406,6 +407,9 @@ class StudentController extends PanelController
 
         // İl / İlçe yalnız sabit listeden (v44, core/IlIlce.php)
         $errors += IlIlce::validate((string) ($_POST['city'] ?? ''), (string) ($_POST['district'] ?? ''));
+
+        // Veli TC (v68, isteğe bağlı; sözleşme çıktısı için)
+        $errors += $this->guardianTcErrors($db, $tcNo);
 
         $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
                || str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json');
@@ -635,6 +639,45 @@ class StudentController extends PanelController
         $this->financeTab($params, 'sozlesme');
     }
 
+    /**
+     * GET /panel/ogrenci/{id}/sozlesme/yazdir — Öğrenci Kayıt Sözleşmesi çıktısı (v68).
+     * Kurumun kâğıt sözleşmesi, sistemdeki verilerle dolu, A4 tek sayfa (yerleşim düzensiz sayfa).
+     * `?otomatik=1` sayfa açılınca yazdırma penceresini açar.
+     */
+    public function contractPrint(array $params = []): void
+    {
+        Auth::requireRole(self::FINANCE_ROLES);
+        Auth::requirePermission('finance_read');
+        $id = (int) ($params['id'] ?? 0);
+        $db = Database::getInstance()->getConnection();
+
+        $student = $this->fetchStudentFull($db, $id);
+        if (!$student || (int) ($student['role_id'] ?? 0) !== Roles::student()) {
+            $this->flash('error', 'Öğrenci bulunamadı.');
+            $this->redirect(Auth::can('students_read') ? '/panel/ogrenciler' : '/panel');
+        }
+
+        $termId   = TermController::activeTermId();
+        $termName = null;
+        if ($termId) {
+            $st = $db->prepare("SELECT name FROM terms WHERE id = ?");
+            $st->execute([$termId]);
+            $termName = $st->fetchColumn() ?: null;
+        }
+
+        $doc = StudentContract::load($db, $id, $student, $termId, $termName);
+
+        AuditService::log(StudentContract::AUDIT_PRINT, 'finance', 'student', $id, null, [
+            'term_id' => $termId,
+        ]);
+
+        $this->view('print/student_contract', [
+            'doc'  => $doc,
+            'auto' => (string) $this->query('otomatik', '') === '1',
+            'back' => '/panel/ogrenci/' . $id . '/sozlesme',
+        ], false);
+    }
+
     private function financeTab(array $params, string $tab): void
     {
         Auth::requireRole(self::FINANCE_ROLES);
@@ -776,7 +819,10 @@ class StudentController extends PanelController
                 'summary'     => FinanceV2::summary($contract, $rows),
                 'history'     => $contract ? FinanceV2::priceHistory($db, (int) $contract['id']) : [],
                 'legacyCount' => FinanceV2::legacyContractCount($db, $id),
-                'documents'   => $tab === 'sozlesme' ? FinanceV2::documents($db, $id) : [],
+                // v68: Sözleşme sekmesi = doldurulmuş kayıt sözleşmesi (imzalı belge yükleme kartı kaldırıldı)
+                'contractDoc' => $tab === 'sozlesme'
+                    ? StudentContract::load($db, $id, $this->fetchStudentFull($db, $id) ?: [], $termId, $termName, $contract, $rows)
+                    : null,
                 'can'         => [
                     'create'     => Auth::hasRole(['admin', 'yonetici', 'muhasebe']) && Auth::can('finance_create'),
                     'update'     => Auth::hasRole(['admin', 'yonetici', 'muhasebe']) && Auth::can('finance_update'),
@@ -822,7 +868,7 @@ class StudentController extends PanelController
 
         // Veliler (prepared statement — SQL injection yok)
         $guardStmt = $db->prepare("
-            SELECT u.id AS guardian_id, u.first_name, u.last_name, u.phone,
+            SELECT u.id AS guardian_id, u.first_name, u.last_name, u.phone, u.tc_no,
                    sgl.relationship, sgl.is_primary{$noRemSql}
             FROM student_guardian_links sgl
             JOIN users u ON u.id = sgl.guardian_id
@@ -860,6 +906,7 @@ class StudentController extends PanelController
             'classes'     => $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll(),
             'terms'       => TermController::allTerms(),
             'studentDefs' => StudentDefinitions::grouped($db, true),
+            'parentNamesReady' => StudentContract::ready($db),
             'teachers'    => StudentDefinitions::teachers($db, $curAdvisorId),
             'termId'      => $formTermId,
             'enrolled'    => $enrolled,
@@ -986,6 +1033,9 @@ class StudentController extends PanelController
             (string) ($_POST['city'] ?? ''), (string) ($_POST['district'] ?? ''),
             (string) ($locOld['city'] ?? ''), (string) ($locOld['district'] ?? '')
         );
+
+        // Veli TC (v68, isteğe bağlı; sözleşme çıktısı için)
+        $errors += $this->guardianTcErrors($db, $tcNo);
 
         if ($errors) {
             $_SESSION['form_errors'] = $errors;
@@ -1188,7 +1238,7 @@ class StudentController extends PanelController
 
         $db   = Database::getInstance()->getConnection();
         $stmt = $db->prepare(
-            "SELECT id, first_name, last_name, phone FROM users WHERE phone IN (?, ?) AND role_id = " . Roles::guardian() . " LIMIT 1"
+            "SELECT id, first_name, last_name, phone, tc_no FROM users WHERE phone IN (?, ?) AND role_id = " . Roles::guardian() . " LIMIT 1"
         );
         $stmt->execute(Phone::eqParams($phone));
         $user = $stmt->fetch();
@@ -1199,6 +1249,8 @@ class StudentController extends PanelController
                 'first_name' => $user['first_name'],
                 'last_name'  => $user['last_name'],
                 'phone'      => $user['phone'],
+                // v68: veli TC yalnız tam TC görebilen kullanıcıya (maskeli değer forma yazılmasın)
+                'tc_no'      => Auth::canViewFullTc() ? (string) ($user['tc_no'] ?? '') : '',
             ]);
         } else {
             echo json_encode(['found' => false]);
@@ -2469,6 +2521,15 @@ class StudentController extends PanelController
             }
         }
 
+        // Anne Adı / Baba Adı (v68, sözleşme; kolonlar `student_contract` kartıyla gelir)
+        foreach (array_keys(StudentContract::PROFILE_COLUMNS) as $col) {
+            if (array_key_exists($col, $_POST) && SchemaCache::columnExists($db, 'student_profiles', $col)) {
+                $val = TrUpper::text((string) $_POST[$col]);
+                $sets[]   = "`{$col}` = ?";
+                $params[] = $val !== '' ? mb_substr($val, 0, 100, 'UTF-8') : null;
+            }
+        }
+
         if (array_key_exists('advisor_teacher_id', $_POST) && SchemaCache::columnExists($db, 'student_profiles', 'advisor_teacher_id')) {
             $advId = (int) $_POST['advisor_teacher_id'];
             $sets[]   = "`advisor_teacher_id` = ?";
@@ -2502,6 +2563,47 @@ class StudentController extends PanelController
     // PRIVATE: VELİ KAYDET / BAĞLA (form POST verisiyle)
     // ----------------------------------------------------------------
 
+    /**
+     * Veli TC denetimi (v68): boş geçerli; doluysa 11 rakam, öğrencinin TC'si olamaz, iki veliye
+     * aynı TC yazılamaz ve başka bir hesaba (aynı telefonlu veli dışında) ait olamaz.
+     * Hata anahtarı `guardians` (veli kartlarının altında gösterilir).
+     */
+    private function guardianTcErrors(\PDO $db, string $studentTc): array
+    {
+        // handleGuardians ile aynı dolaşım: ilk 3 kart, sıra numarasıyla; telefonsuz kart kaydedilmez, denetlenmez
+        $tcs    = array_values((array) ($_POST['veli_tc_no'] ?? []));
+        $phones = array_values((array) ($_POST['veli_phone'] ?? []));
+        $seen   = []; // TC => telefon
+        foreach (array_slice($phones, 0, 3) as $i => $rawPhone) {
+            $phone = Phone::clean((string) $rawPhone);
+            $tc    = trim((string) ($tcs[$i] ?? ''));
+            if (!$phone || $tc === '') {
+                continue;
+            }
+            $no = $i + 1;
+            if (($p = StudentContract::tcProblem($tc)) !== null) {
+                return ['guardians' => "{$no}. veli: {$p}"];
+            }
+            if ($studentTc !== '' && $tc === $studentTc) {
+                return ['guardians' => "{$no}. veli: TC öğrencinin TC'si ile aynı olamaz."];
+            }
+            if (isset($seen[$tc]) && $seen[$tc] !== $phone) {
+                return ['guardians' => "{$no}. veli: aynı TC iki farklı veliye yazılamaz."];
+            }
+            $seen[$tc] = $phone;
+
+            $st = $db->prepare("SELECT id FROM users WHERE phone IN (?, ?) AND role_id = " . Roles::guardian() . " LIMIT 1");
+            $st->execute(Phone::eqParams($phone));
+            $own = (int) $st->fetchColumn();
+            $dup = $db->prepare("SELECT id FROM users WHERE tc_no = ? AND id != ? LIMIT 1");
+            $dup->execute([$tc, $own]);
+            if ($dup->fetchColumn()) {
+                return ['guardians' => "{$no}. veli: bu TC kimlik numarası başka bir kullanıcıya ait (veli telefonu değiştiyse TC kutusunu da düzeltin)."];
+            }
+        }
+        return [];
+    }
+
     private function handleGuardians(\PDO $db, int $studentId, bool $isUpdate): void
     {
         $phones   = (array)($_POST['veli_phone']                ?? []);
@@ -2510,6 +2612,7 @@ class StudentController extends PanelController
         $rels     = (array)($_POST['veli_relationship']         ?? []);
         $primArr  = (array)($_POST['veli_is_primary']           ?? []);
         $noRemArr = (array)($_POST['veli_no_payment_reminder']  ?? []);
+        $tcArr    = array_values((array)($_POST['veli_tc_no'] ?? [])); // guardianTcErrors ile aynı sıra
 
         // Eski tek-veli formatına fall-through
         if (!$phones && isset($_POST['veli_phone']) && !is_array($_POST['veli_phone'])) {
@@ -2534,6 +2637,7 @@ class StudentController extends PanelController
             $rel       = $rels[$i] ?? 'diger';
             $isPrimary = (int)($primArr[$i] ?? 0);
             $noRem     = !empty($noRemArr[$i]) ? 1 : 0;
+            $gTc       = trim((string) ($tcArr[$i] ?? ''));
             if ($isPrimary) $hasPrimary = true;
 
             // Mevcut veli bul (veli rolü)
@@ -2560,6 +2664,11 @@ class StudentController extends PanelController
                     VALUES (" . Roles::guardian() . ", ?, ?, ?, ?, ?, 'active', 1)
                 ")->execute([$phone, $firstName ?: 'Veli', $lastName, $phone, $passHash]);
                 $guardianId = (int)$db->lastInsertId();
+            }
+
+            // Veli TC (v68): yalnız doluysa yazılır (boş bırakılan mevcut değeri silmez); denetim guardianTcErrors'ta
+            if ($gTc !== '' && StudentContract::tcProblem($gTc) === null) {
+                $db->prepare("UPDATE users SET tc_no = ? WHERE id = ?")->execute([$gTc, $guardianId]);
             }
 
             $guardianIds[] = [$guardianId, $rel, $isPrimary, $noRem];

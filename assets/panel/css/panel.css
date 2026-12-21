@@ -2976,3 +2976,20 @@ html.dbb-open, html.dbb-open body { overflow: hidden; }
 .dbb-folder .dbb-link { margin-left: .5rem; }
 .dbb-link:disabled { opacity: .5; cursor: default; }
 @media print { .dbb-overlay { display: none !important; } }
+
+/* ── v68: Öğrenci kartı › Sözleşme sekmesi (doldurulmuş kayıt sözleşmesi özeti) ── */
+.ct-actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.ct-actions .btn { display: inline-flex; align-items: center; gap: .4rem; }
+.ct-warn { background: var(--t-amber-bg); color: var(--t-amber-fg); border: 1px solid var(--t-amber-bd); border-radius: var(--r-md); padding: .65rem .85rem; font-size: .85rem; margin-bottom: 1rem; }
+.ct-warn-hint { display: block; margin-top: .25rem; opacity: .9; font-size: .8rem; }
+.ct-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 0 1.5rem; }
+.ct-list { margin: 0; min-width: 0; }
+.ct-row { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: .75rem; padding: .45rem 0; border-bottom: 1px solid var(--border); font-size: .875rem; }
+.ct-row dt { color: var(--text-muted); font-weight: 600; font-size: .78rem; text-transform: none; letter-spacing: .02em; }
+.ct-row dd { margin: 0; color: var(--text-primary); font-weight: 600; overflow-wrap: anywhere; }
+.ct-miss { color: var(--t-red-fg); background: var(--t-red-bg); border: 1px solid var(--t-red-bd); border-radius: 999px; padding: 0 .5rem; font-size: .72rem; font-weight: 600; }
+.ct-fees { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: .6rem; margin-top: 1rem; }
+.ct-fee { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); padding: .6rem .75rem; display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
+.ct-fee span { color: var(--text-muted); font-size: .75rem; font-weight: 600; }
+.ct-fee strong { color: var(--text-primary); font-size: 1rem; }
+@media (max-width: 480px) { .ct-row { grid-template-columns: 7.5rem minmax(0, 1fr); } }

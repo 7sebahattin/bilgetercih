@@ -30,7 +30,7 @@ final class TrUpper
         'guardian_name', 'veli_first_name', 'veli_last_name', 'ad_soyad', 'veli_ad_soyad',
         'course_name', 'code', 'title', 'address', 'city', 'district', 'school_name', 'okul_adi',
         'sube', 'classroom', 'floor', 'vendor', 'receipt_no', 'bank_name', 'iban', 'yeni_ad',
-        'topic', 'reason', 'teacher_name', 'payer_name', 'short_name',
+        'topic', 'reason', 'teacher_name', 'payer_name', 'short_name', 'anne_adi', 'baba_adi',
     ];
 
     /** Çok satırlı not alanları (satır sonları korunur). */
@@ -63,7 +63,8 @@ final class TrUpper
     public const DB_TARGETS = [
         'users'                  => ['first_name' => false, 'last_name' => false],
         'student_profiles'       => ['school_name' => false, 'sube' => false, 'city' => false, 'district' => false,
-                                     'address' => true, 'health_notes' => true, 'notes' => true],
+                                     'address' => true, 'health_notes' => true, 'notes' => true,
+                                     'anne_adi' => false, 'baba_adi' => false],
         'classes'                => ['name' => false],
         'class_schedules'        => ['classroom' => false],
         'courses'                => ['name' => false, 'code' => false, 'group_name' => false],

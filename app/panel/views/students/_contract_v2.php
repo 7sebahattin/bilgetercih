@@ -1,68 +1,94 @@
 <?php
 /**
- * Öğrenci kartı → Sözleşme sekmesi (Finans v2, Aşama 5a)
- * Sözleşme metni sonraki aşamada eklenecek; şimdilik imzalı sözleşme (PDF/fotoğraf) yükleme ve listeleme.
- * Beklenen: $fin, $student, $base
+ * Öğrenci kartı → Sözleşme sekmesi (v68, kullanıcı kararı)
+ * Kurumun «ÖĞRENCİ KAYIT SÖZLEŞMESİ» kâğıdı sistemdeki verilerle doldurulur; burada özet + eksik alanlar,
+ * çıktı `/panel/ogrenci/{id}/sozlesme/yazdir` (A4 tek sayfa). İmzalı sözleşme yükleme kartı kaldırıldı
+ * (uçlar ve eski yüklemeler durur, ekranda gösterilmez).
+ * Beklenen: $fin (contractDoc = StudentContract::load), $student, $base, $editOpenAttr, $canUpdate
  */
 $h   = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $sid = (int) $student['id'];
-$can = $fin['can'];
-$sizeText = static function (int $b): string {
-    return $b >= 1048576 ? number_format($b / 1048576, 1, ',', '.') . ' MB' : max(1, (int) round($b / 1024)) . ' KB';
-};
+$cd  = $fin['contractDoc'] ?? null;
+$printUrl = $base . '/panel/ogrenci/' . $sid . '/sozlesme/yazdir';
 ?>
 
 <div class="card card-head-color head-burgundy fin-doc-card">
     <div class="card-header">
-        <h2 class="card-title">Sözleşme<?= $fin['termName'] ? ' · ' . $h($fin['termName']) : '' ?></h2>
+        <h2 class="card-title">Öğrenci Kayıt Sözleşmesi<?= $fin['termName'] ? ' · ' . $h($fin['termName']) : '' ?></h2>
     </div>
     <div class="card-body">
-        <div class="fin-placeholder">Sözleşme metni daha sonra eklenecek.</div>
-    </div>
-</div>
+        <?php if (!$cd): ?>
+            <p class="text-muted" style="margin:0">Sözleşme bilgileri okunamadı.</p>
+        <?php else:
+            $missing = StudentContract::missing($cd);
+            $val = static function (string $v) use ($h): string {
+                return $v !== '' ? $h($v) : '<span class="ct-miss">eksik</span>';
+            };
+            $season = [];
+            if ($cd['season']['yaz']) $season[] = 'YAZ';
+            if ($cd['season']['kis']) $season[] = 'KIŞ';
+            $left = [
+                'TC No'            => $cd['student']['tc'],
+                'Ad Soyad'         => $cd['student']['name'],
+                'Doğum Tarihi'     => $cd['student']['birth_date'],
+                'Anne Adı'         => $cd['student']['anne'],
+                'Baba Adı'         => $cd['student']['baba'],
+                'Öğrenci Telefonu' => $cd['student']['phone'],
+                'Okulu'            => $cd['student']['school'],
+                'Sınıfı / Alan'    => $cd['student']['grade'],
+            ];
+            $right = [
+                'Yakınlığı'      => $cd['guardian']['relation'],
+                'Veli TC No'     => $cd['guardian']['tc'],
+                'Veli Ad Soyad'  => $cd['guardian']['name'],
+                'Veli Telefon'   => $cd['guardian']['phone'],
+                'Veli Telefon 2' => $cd['guardian']['phone2'],
+                'Adres'          => $cd['guardian']['address'],
+                'Dönem'          => $season ? implode(' + ', $season) : '',
+                'Tarih'          => $cd['date'],
+            ];
+        ?>
+        <div class="ct-actions">
+            <a href="<?= $h($printUrl) ?>?otomatik=1" target="_blank" rel="noopener" class="btn btn-primary">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                Sözleşmeyi yazdır
+            </a>
+            <a href="<?= $h($printUrl) ?>" target="_blank" rel="noopener" class="btn btn-secondary">Önizle</a>
+            <?php if ($missing && !empty($canUpdate)): ?>
+            <a href="<?= $base ?>/panel/ogrenci/<?= $sid ?>/duzenle" class="btn btn-secondary"<?= $editOpenAttr ?? '' ?>>Eksikleri tamamla</a>
+            <?php endif; ?>
+        </div>
 
-<div class="card card-head-color head-navy fin-doc-card">
-    <div class="card-header">
-        <h2 class="card-title">İmzalı sözleşmeler</h2>
-    </div>
-    <div class="card-body">
-        <?php if ($can['create']): ?>
-        <form method="POST" action="<?= $base ?>/panel/ogrenci/<?= $sid ?>/sozlesme/yukle" enctype="multipart/form-data" class="fin-price-row" style="margin-bottom:1rem">
-            <?= CSRF::field() ?>
-            <input type="hidden" name="MAX_FILE_SIZE" value="<?= FinanceV2::DOC_MAX_BYTES ?>">
-            <input type="file" name="document" class="form-control" accept="application/pdf,image/jpeg,image/png,image/webp" required style="max-width:340px">
-            <button type="submit" class="btn btn-primary">İmzalı sözleşmeyi yükle</button>
-        </form>
-        <p class="form-hint" style="margin-top:-.5rem">PDF, JPG, PNG veya WEBP; en çok 10 MB. Bir dönem için birden çok dosya yüklenebilir.</p>
+        <?php if ($missing): ?>
+        <div class="ct-warn">
+            <strong>Boş kalacak alanlar:</strong> <?= $h(implode(', ', $missing)) ?>.
+            <span class="ct-warn-hint">Çıktıda bu satırlar boş basılır, elle doldurulabilir. Öğrenci bilgileri «Düzenle», ücret ve taksitler Finans sekmesinden tamamlanır; Dönem, Kurs Tipi'nden (YAZ / KIŞ) okunur.</span>
+        </div>
         <?php endif; ?>
 
-        <?php if (empty($fin['documents'])): ?>
-            <p class="text-muted" style="margin:0">Henüz yüklenmiş imzalı sözleşme yok.</p>
-        <?php else: ?>
-        <ul class="fin-doc-list">
-            <?php foreach ($fin['documents'] as $d): ?>
-            <li>
-                <div style="min-width:0">
-                    <a href="<?= $base ?>/panel/ogrenci/<?= $sid ?>/sozlesme/dosya/<?= (int) $d['id'] ?>" target="_blank" rel="noopener" class="fw-600">
-                        <?= $h($d['original_name'] ?: 'Sözleşme') ?>
-                    </a>
-                    <div class="text-xs text-muted">
-                        <?= $h($d['term_name'] ?? 'Dönem yok') ?>
-                        · <?= $h(date('d.m.Y H:i', strtotime((string) $d['uploaded_at']))) ?>
-                        · <?= $h(trim(($d['first_name'] ?? '') . ' ' . ($d['last_name'] ?? '')) ?: '—') ?>
-                        · <?= $h($sizeText((int) $d['size_bytes'])) ?>
-                    </div>
-                </div>
-                <?php if ($can['update']): ?>
-                <form method="POST" action="<?= $base ?>/panel/ogrenci/<?= $sid ?>/sozlesme/dosya/<?= (int) $d['id'] ?>/kaldir"
-                      onsubmit="return confirm('Bu dosya listeden kaldırılsın mı? (Arşivde saklanır.)')">
-                    <?= CSRF::field() ?>
-                    <button type="submit" class="btn btn-secondary btn-sm">Kaldır</button>
-                </form>
-                <?php endif; ?>
-            </li>
-            <?php endforeach; ?>
-        </ul>
+        <div class="ct-grid">
+            <dl class="ct-list">
+                <?php foreach ($left as $k => $v): ?>
+                <div class="ct-row"><dt><?= $h($k) ?></dt><dd><?= $val((string) $v) ?></dd></div>
+                <?php endforeach; ?>
+            </dl>
+            <dl class="ct-list">
+                <?php foreach ($right as $k => $v): ?>
+                <div class="ct-row"><dt><?= $h($k) ?></dt><dd><?= ($k === 'Veli Telefon 2' && $v === '') ? '<span class="text-muted">— (2. veli yok)</span>' : $val((string) $v) ?></dd></div>
+                <?php endforeach; ?>
+            </dl>
+        </div>
+
+        <div class="ct-fees">
+            <div class="ct-fee"><span>Kaynak Bedeli</span><strong class="text-muted">—</strong></div>
+            <div class="ct-fee"><span>Kurs Ücreti</span><strong><?= $val($cd['fee']['kurs']) ?></strong></div>
+            <div class="ct-fee"><span>Taksit Sayısı</span><strong><?= $val($cd['fee']['installments']) ?></strong></div>
+            <div class="ct-fee"><span>Toplam Tutar</span><strong><?= $val($cd['fee']['total']) ?></strong></div>
+        </div>
+        <p class="form-hint" style="margin:.75rem 0 0">
+            Kaynak Bedeli boş basılır. Kurs Ücreti ve Toplam Tutar, Finans sekmesindeki Ücret'tir; Taksit Sayısı peşinat hariç taksit satırlarıdır.
+            Tarih, bu dönemin sözleşmesinin ilk oluşturulduğu gündür.
+        </p>
         <?php endif; ?>
     </div>
 </div>

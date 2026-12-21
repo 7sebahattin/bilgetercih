@@ -2724,8 +2724,9 @@ $runSection(19, 'Finans v2 — Tanımlar & Öğrenci Kartında Taksit Planı (v2
             $errors[] = "Finans sekmesinde eksik: {$needle}";
         }
     }
-    if (!str_contains($read('app/panel/views/students/_contract_v2.php'), 'Sözleşme metni daha sonra eklenecek')) {
-        $errors[] = 'Sözleşme sekmesi yer tutucu metni göstermeli.';
+    // v68: yer tutucu yerine doldurulmuş kayıt sözleşmesi (57. bölüm ayrıntılı denetler)
+    if (!str_contains($read('app/panel/views/students/_contract_v2.php'), '/sozlesme/yazdir')) {
+        $errors[] = 'Sözleşme sekmesi sözleşme çıktısına bağlanmalı.';
     }
     if (substr_count($read('config/navigation.php'), "'/panel/finans/ayarlar'") < 3) {
         $errors[] = 'Finans Ayarları menüsü admin, yönetici ve muhasebe Finans bölümünde olmalı.';
@@ -6400,6 +6401,151 @@ $runSection(56, 'Veritabanı yedekleme & günlük indirme penceresi (v67)', func
     }
 
     return ['errors' => $errors, 'note' => 'Yedek sabitleri, şifre kuralı, dosya adı güvenliği, 17:00 sınırı, rotalar, SHA-256 doğrulaması, pencere betiği ve CLI cron denetlendi'];
+});
+
+// =========================================================================
+// 57. ÖĞRENCİ KAYIT SÖZLEŞMESİ ÇIKTISI (v68)
+// =========================================================================
+$runSection(57, 'Öğrenci Kayıt Sözleşmesi çıktısı (v68)', function (): array {
+    $errors = [];
+    $src = static fn(string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
+    require_once APP_ROOT . '/core/helpers.php';
+    require_once APP_ROOT . '/core/Phone.php';
+    require_once APP_ROOT . '/core/StudentContract.php';
+
+    // Dönem işareti Kurs Tipi'nden (kullanıcı kararı)
+    $cases = [
+        'YAZ+KIŞ' => [true, true], 'SADECE YAZ' => [true, false], 'SADECE KIŞ' => [false, true],
+        'kış dönemi' => [false, true], 'YAZ / KIS' => [true, true], 'YKS' => [false, false],
+        'YAZILI HAZIRLIK' => [false, false], 'KISA DÖNEM' => [false, false], '' => [false, false],
+    ];
+    foreach ($cases as $in => [$y, $k]) {
+        $m = StudentContract::seasonMarks($in);
+        if ($m['yaz'] !== $y || $m['kis'] !== $k) {
+            $errors[] = "Kurs Tipi «{$in}» YAZ/KIŞ işareti yanlış.";
+        }
+    }
+
+    // Veli TC denetimi: boş geçerli, 11 rakam (öğrenci TC kuralıyla aynı)
+    if (StudentContract::tcProblem('') !== null || StudentContract::tcProblem('12345678901') !== null
+        || StudentContract::tcProblem('1234') === null
+        || StudentContract::tcProblem('1234567890a') === null) {
+        $errors[] = 'Veli TC denetimi (tcProblem) hatalı.';
+    }
+    if (StudentContract::dateText('0000-00-00') !== '' || StudentContract::dateText('2026-09-03 14:22:00') !== '03.09.2026' || StudentContract::dateText(null) !== '') {
+        $errors[] = 'dateText geçersiz tarihi boş bırakmalı, geçerliyi GG.AA.YYYY yazmalı.';
+    }
+    if (preg_match('/function guardianTcErrors.*?array_slice\(\$phones, 0, 3\)/s', $src('app/panel/controllers/StudentController.php')) !== 1) {
+        $errors[] = 'guardianTcErrors, handleGuardians ile aynı sırayla (ilk 3 telefonlu kart) denetlemeli.';
+    }
+    if (StudentContract::gradeText('11') !== '11. Sınıf' || StudentContract::gradeText('Mezun') !== 'Mezun') {
+        $errors[] = 'gradeText «11» → «11. Sınıf» yapmalı.';
+    }
+
+    // Anne/Baba adı: profil önce, yoksa yakınlığı uyan veli
+    $pn = StudentContract::parentNames(['anne_adi' => '', 'baba_adi' => 'ALİ VELİ'], [
+        ['first_name' => 'AYŞE', 'last_name' => 'KAYA', 'relationship' => 'anne'],
+        ['first_name' => 'HASAN', 'last_name' => 'KAYA', 'relationship' => 'baba'],
+    ]);
+    if ($pn !== ['anne' => 'AYŞE KAYA', 'baba' => 'ALİ VELİ']) {
+        $errors[] = 'parentNames: profildeki ad önce, boşsa velinin adı kullanılmalı.';
+    }
+
+    // Taksit sayısı: peşinat ve iptal satırı sayılmaz; plan yoksa boş
+    $rows = [['kind' => 'pesinat', 'status' => 'paid'], ['kind' => 'taksit', 'status' => 'pending'],
+             ['kind' => 'taksit', 'status' => 'cancelled'], ['kind' => 'taksit', 'status' => 'paid']];
+    if (StudentContract::installmentCount($rows) !== 2 || StudentContract::installmentCount([]) !== null) {
+        $errors[] = 'installmentCount peşinatı ve iptal satırları saymamalı.';
+    }
+
+    // Tam veri
+    $d = StudentContract::data(
+        ['tc_no' => '', 'first_name' => 'ŞEYMA', 'last_name' => 'KAYA', 'birth_date' => '2009-04-17', 'phone' => '5321234567',
+         'school_grade' => '11', 'department_field' => 'SAYISAL', 'course_type' => 'YAZ+KIŞ', 'address' => 'YENİ MAH. 5 SK.',
+         'city' => 'ANTALYA', 'district' => 'MANAVGAT', 'created_at' => '2026-06-01 10:00:00'],
+        [['first_name' => 'AYŞE', 'last_name' => 'KAYA', 'phone' => '5339876543', 'tc_no' => '', 'relationship' => 'anne'],
+         ['first_name' => 'HASAN', 'last_name' => 'KAYA', 'phone' => '5441112233', 'tc_no' => '', 'relationship' => 'baba']],
+        ['agreed_amount' => 45000, 'created_at' => '2026-09-03 14:22:00'],
+        $rows, '2026-2027', ['name' => '', 'address' => '', 'phone' => '']
+    );
+    if ($d['fee']['kaynak'] !== '' || $d['fee']['kurs'] !== $d['fee']['total'] || $d['fee']['kurs'] !== FinanceV2::money(45000)) {
+        $errors[] = 'Kaynak Bedeli boş, Kurs Ücreti = Toplam Tutar = Ücret olmalı.';
+    }
+    if ($d['fee']['installments'] !== '2') {
+        $errors[] = 'Sözleşmede taksit sayısı satırlardan gelmeli.';
+    }
+    if ($d['date'] !== '03.09.2026') {
+        $errors[] = 'Tarih, sözleşmenin ilk oluşturulduğu gün olmalı.';
+    }
+    if ($d['guardian']['phone'] !== Phone::display('5339876543') || !str_starts_with($d['guardian']['phone2'], Phone::display('5441112233'))) {
+        $errors[] = 'Veli Telefon = öncelikli veli, Veli Telefon 2 = 2. veli olmalı.';
+    }
+    if ($d['student']['grade'] !== '11. Sınıf / SAYISAL' || $d['guardian']['address'] !== 'YENİ MAH. 5 SK. MANAVGAT / ANTALYA') {
+        $errors[] = 'Sınıfı / Alan ya da adres biçimi yanlış.';
+    }
+    if ($d['institution']['address'] !== StudentContract::PAPER_ADDRESS || $d['institution']['line1'] !== 'BİLGE TERCİH'
+        || $d['institution']['line2'] !== 'EĞİTİM KURUMU') {
+        $errors[] = 'Kurum başlığı: ayar boşsa kâğıttaki adres; ad «BİLGE TERCİH» / «EĞİTİM KURUMU».';
+    }
+    $miss = StudentContract::missing($d);
+    if (!in_array('TC No', $miss, true) || !in_array('Veli TC No', $miss, true) || in_array('Kurs Ücreti', $miss, true)) {
+        $errors[] = 'missing() eksik alanları doğru listelemeli.';
+    }
+    $empty = StudentContract::data([], [], null, [], null, []);
+    if ($empty['fee']['kurs'] !== '' || $empty['date'] !== '' || $empty['season']['yaz']) {
+        $errors[] = 'Verisiz öğrencide alanlar boş kalmalı.';
+    }
+
+    // Rota, yetki, PIN, denetim
+    if (!str_contains($src('config/routes.php'), "'/panel/ogrenci/{id}/sozlesme/yazdir', 'StudentController@contractPrint', ['auth', 'role:admin,yonetici,muhasebe,kurucu']")) {
+        $errors[] = 'Sözleşme çıktısı rotası eksik ya da rolleri yanlış.';
+    }
+    if (!PinLock::isFinancePath('/panel/ogrenci/12/sozlesme/yazdir')) {
+        $errors[] = 'Sözleşme çıktısı finans PIN\'i ile korunmalı.';
+    }
+    $sc = $src('app/panel/controllers/StudentController.php');
+    if (!preg_match('/function contractPrint.*?requirePermission\(\'finance_read\'\).*?AuditService::log\(StudentContract::AUDIT_PRINT.*?print\/student_contract/s', $sc)) {
+        $errors[] = 'contractPrint finance_read istemeli, denetime yazmalı ve print/student_contract çizmeli.';
+    }
+    if (!str_contains($sc, 'guardianTcErrors(') || !str_contains($sc, "'veli_tc_no'") || !str_contains($sc, 'StudentContract::PROFILE_COLUMNS')) {
+        $errors[] = 'StudentController veli TC ve Anne/Baba Adı alanlarını kaydetmeli.';
+    }
+
+    // Görünümler
+    $tab = $src('app/panel/views/students/_contract_v2.php');
+    if (!str_contains($tab, '/sozlesme/yazdir') || !str_contains($tab, '?otomatik=1') || str_contains($tab, 'sozlesme/yukle')) {
+        $errors[] = 'Sözleşme sekmesi: Yazdır/Önizle olmalı, imzalı sözleşme yükleme kartı olmamalı.';
+    }
+    $pv = $src('app/panel/views/print/student_contract.php');
+    foreach (['ÖĞRENCİ KAYIT SÖZLEŞMESİ', 'KAYNAK BEDELİ', 'TAKSİT SAYISI', 'VELİ TELEFON 2', '5580 Sayılı', '7 (yedi) maddeden', '@page { size: A4 portrait', 'window.print()'] as $needle) {
+        if (!str_contains($pv, $needle)) {
+            $errors[] = "Sözleşme çıktısında eksik: {$needle}";
+        }
+    }
+    foreach (['app/panel/views/students/form.php', 'app/panel/views/students/_new_student_window.php'] as $f) {
+        $v = $src($f);
+        if (!str_contains($v, 'name="veli_tc_no[]"') || !str_contains($v, 'name="anne_adi"') || !str_contains($v, 'name="baba_adi"') || !str_contains($v, '$parentNamesReady')) {
+            $errors[] = "{$f}: veli TC ve Anne/Baba Adı alanları olmalı (Anne/Baba yalnız kart çalışınca).";
+        }
+    }
+
+    // Büyük harf, geçmiş, migrasyon, yükleme
+    require_once APP_ROOT . '/core/TrUpper.php';
+    if (!in_array('anne_adi', TrUpper::LINE_KEYS, true) || !isset(TrUpper::DB_TARGETS['student_profiles']['baba_adi'])) {
+        $errors[] = 'Anne/Baba Adı TrUpper LINE_KEYS ve DB_TARGETS içinde olmalı.';
+    }
+    if (!str_contains($src('core/StudentHistory.php'), "'anne_adi'           => 'Anne Adı'")) {
+        $errors[] = 'StudentHistory::FIELDS Anne Adı / Baba Adı içermeli.';
+    }
+    $sa = $src('app/panel/controllers/SuperAdminController.php');
+    if (!str_contains($sa, "'student_contract'") || !str_contains($sa, 'StudentContract::apply(')) {
+        $errors[] = "Migrasyon Merkezi 'student_contract' kartını içermeli.";
+    }
+    if (!str_contains($src('panel/index.php'), "core/StudentContract.php")) {
+        $errors[] = 'panel/index.php core/StudentContract.php dosyasını yüklemeli.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Dönem (Kurs Tipi), veli TC, Anne/Baba adı, taksit sayısı, ücret alanları, tarih, rota/PIN/denetim, sekme ve A4 çıktı denetlendi'];
 });
 
 // =========================================================================
