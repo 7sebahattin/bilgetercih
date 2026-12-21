@@ -23,8 +23,8 @@ Aşağıdaki dosyalar Antigravity'nindir. Claude bu dosyalarda değişiklik yapm
 - `core/BurslulukTerm.php`
 - `app/models/BurslulukPublicModel.php`
 - `app/views/bursluluk.php` (halka açık başvuru sayfası)
-- `app/panel/controllers/BurslulukController.php`
-- `app/panel/views/bursluluk/*`
+- `app/panel/controllers/BurslulukController.php` (Kesin Kayda Aktar metotları hariç, aşağıya bakın)
+- `app/panel/views/bursluluk/*` (`convert_form.php` hariç)
 - `assets/panel/css/bursluluk.css` (stiller `.burs-wrap` kapsamında kalır)
 - `assets/panel/js/bursluluk-print.js`
 - `assets/bursluluk/*`
@@ -40,9 +40,16 @@ Aşağıdaki dosyalar Antigravity'nindir. Claude bu dosyalarda değişiklik yapm
 - `CLAUDE.md`
 - Bursluluk verisine de dokunan Claude dosyaları: `app/controllers/HomeController.php` (halka açık başvuru akışı, `findInternalApplicant`), `core/TrUpper.php` (`BURS_TARGETS`), `core/Phone.php` (`BURS_TARGETS`), `middleware/RoleMiddleware.php`, `core/PermissionCatalog.php`. Bunlarda değişiklik gerekiyorsa küçük tutun ve «Devir notları»na yazın.
 
-### Kesin Kayda Aktar (açık soru)
+### Kesin Kayda Aktar (Claude'da, kullanıcı kararı 2026-12-21)
 
-Bursluluk → öğrenci kesin kaydı akışında `BurslulukController::convertForm/convertSubmit` Antigravity'nin dosyasındadır; kaydı yapan `StudentController::createStudentFromPost` / `storeFromBursluluk` ve pencere `app/panel/views/students/_new_student_window.php` Claude tarafındadır. Kullanıcı bu akışın kimde kalacağını henüz söylemedi. O karar verilene kadar akış **ortak** sayılır: öğrenci tarafındaki dosyaları Claude değiştirir; Antigravity bu akışta değişiklik gerekiyorsa önce «Devir notları»na yazar.
+Bursluluk → öğrenci kesin kaydı akışı **Claude'un alanıdır**, dosyası Antigravity'nin alanında olsa bile:
+
+- `BurslulukController::convertForm`, `convertSubmit` ve bu akışın yardımcıları (`kesinKayitUcreti`, `nextSchoolGrade`, `findOnlineApplication`, `convertPrefill`)
+- `app/panel/views/bursluluk/convert_form.php`
+- `StudentController::createStudentFromPost` / `storeFromBursluluk`, `app/panel/views/students/_new_student_window.php`
+- rotalar `/panel/bursluluk/ogrenci/{id}/kesin-kayit` (GET/POST)
+
+Antigravity bu yerleri değiştirmez. `BurslulukController.php` içinde çalışırken bu metotlara dokunmaz; burada değişiklik gerekiyorsa «Devir notları»na yazar, Claude yapar.
 
 ### Sürüm numarası
 
@@ -96,5 +103,5 @@ Biçim:
 
 ### 2026-12-21 — Claude — main (düzen kurulumu)
 - Ne yapıldı: Kullanıcının onayıyla bu dosya ve `CLAUDE.md`'deki «Ajanlar arası iş bölümü» bölümü eklendi. Kod değişmedi, sürüm v67'de kaldı.
-- Açık işler: «Kesin Kayda Aktar» akışının hangi tarafta kalacağı kullanıcıya sorulacak (şimdilik ortak). Antigravity'nin ilk dalı henüz yok.
+- Açık işler: Antigravity'nin ilk dalı henüz yok. (Kullanıcı aynı gün «Kesin Kayda Aktar» akışının Claude'da kalmasına karar verdi; yukarıdaki bölüme işlendi.)
 - Dokunma: Yok. Bursluluk dosyalarında açık Claude işi bulunmuyor.
