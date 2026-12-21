@@ -293,8 +293,28 @@ final class BurslulukInternal
     }
 
     /**
+     * 3 rakamlı kurum şube kodundan (örn. 311, 322, 331) 11. sınıf alanını çözer; anlaşılamazsa null.
+     * Ortadaki rakam: 1 = sayısal (11SAY), 2 = eşit ağırlık (11TM), 3 = sözel (11TM).
+     */
+    public static function resolve11FieldFromBranchCode(?string $className): ?string
+    {
+        $k = self::key((string) $className);
+        if ($k === '' || !preg_match('/(?:^|[^0-9])(\d)(\d)(\d)(?:$|[^0-9])/', $k, $m)) {
+            return null;
+        }
+        return match ($m[2]) {
+            '1'      => '11SAY',
+            '2', '3' => '11TM',
+            default  => null,
+        };
+    }
+
+    /**
      * Sistemdeki öğrencinin okul sınıfı + alan/bölüm + kurum şubesinden bursluluk sınıf kodunu çözer.
-     * 11. sınıf alanı önce Alan/Bölüm (department_field), sonra okul sınıfı metni, sonra kurum şubesinden okunur.
+     * - Sınıf düzeyi okul sınıfından (student_profiles.school_grade) okunur; 3 rakamlı şube kodundan sınıf düzeyi çıkarılmaz.
+     * - Okul sınıfı boşsa ve şube 3 rakamlıysa (örn. 311) kapsam dışı sayılmaz, "Sınıf bilgisi eksik" olarak atlanır.
+     * - 11. sınıf alan önceliği: Alan/Bölüm → okul sınıfı metni → şube adındaki SAY/EA/TM yazısı → 3 rakamlı şube kodunun ortadaki rakamı.
+     * - 8., 9. ve 10. sınıflarda alan kullanılmaz.
      *
      * @return array{sinif:?string, excluded:bool, reason:?string}
      */
@@ -308,10 +328,13 @@ final class BurslulukInternal
         }
 
         $n = null;
-        if (preg_match('/^(\d{1,2})/', $gKey, $m)) {
+        if (preg_match('/^(\d{1,2})(?!\d)/', $gKey, $m)) {
             $n = (int) $m[1];
-        } elseif (preg_match('/^(\d{1,2})/', $cKey, $m)) {
-            $n = (int) $m[1];
+        } elseif ($gKey === '' && preg_match('/^(\d{1,2})(?!\d)/', $cKey, $m)) {
+            $cand = (int) $m[1];
+            if ($cand >= 8 && $cand <= 12) {
+                $n = $cand;
+            }
         }
 
         if ($n === null) {
@@ -326,7 +349,8 @@ final class BurslulukInternal
         if ($n === 11) {
             $field = self::resolve11Field($departmentField)
                 ?? self::resolve11Field($schoolGrade)
-                ?? self::resolve11Field($className);
+                ?? self::resolve11Field($className)
+                ?? self::resolve11FieldFromBranchCode($className);
             if ($field !== null) {
                 return ['sinif' => $field, 'excluded' => false, 'reason' => null];
             }

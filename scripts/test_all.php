@@ -6616,6 +6616,17 @@ $runSection(58, 'Bursluluk Kurum İçi Öğrenci Eşitleme (v70)', function (): 
         ['11. Sınıf', null,           '11TM1',   '11TM',     false],
         ['11. Sınıf', 'Sözel',        '11-B',    '11TM',     false],
         ['11. Sınıf', '',             '11-A',    null,       false], // alan belirsiz → atlanır
+        ['11. Sınıf', '',             '311',     '11SAY',    false], // 3 rakamlı şube kodu: orta 1 = sayısal
+        ['11. Sınıf', null,           '322',     '11TM',     false], // 3 rakamlı şube kodu: orta 2 = eşit ağırlık
+        ['11. Sınıf', '',             '331',     '11TM',     false], // 3 rakamlı şube kodu: orta 3 = sözel (11TM)
+        ['11. Sınıf', 'Eşit Ağırlık', '311',     '11TM',     false], // department_field 3 rakamlı şube kodundan öncelikli
+        ['11. Sınıf', '',             '311 EA',  '11TM',     false], // şube adındaki EA yazısı 3 rakamlı koddan öncelikli
+        ['11. Sınıf', '',             '341',     null,       false], // orta rakam 1/2/3 dışında → belirsiz (atlanır)
+        ['9. Sınıf',  '',             '311',     '9.SINIF',  false], // 9. sınıfta alan kullanılmaz
+        ['10. Sınıf', '',             '322',     '10.SINIF', false], // 10. sınıfta alan kullanılmaz
+        ['',          null,           '311',     null,       false], // okul sınıfı boş + 311 → kapsam dışı değil, sınıf eksik
+        ['',          '',             '322',     null,       false], // okul sınıfı boş + 322 → kapsam dışı değil, sınıf eksik
+        ['',          null,           '331',     null,       false], // okul sınıfı boş + 331 → kapsam dışı değil, sınıf eksik
         ['12. Sınıf', 'Sayısal',      '12SAY1',  null,       true],  // kapsam dışı
         ['Mezun',     null,           'MEZUN-1', null,       true],  // kapsam dışı
         ['7. Sınıf',  null,           '7-A',     null,       true],  // kapsam dışı
@@ -6626,6 +6637,10 @@ $runSection(58, 'Bursluluk Kurum İçi Öğrenci Eşitleme (v70)', function (): 
         if ($res['sinif'] !== $wantSinif || $res['excluded'] !== $wantExcl) {
             $errors[] = "resolveSinifFromSystem({$g}, {$d}, {$c}) beklenen=(" . var_export($wantSinif, true) . "," . var_export($wantExcl, true) . ") gelen=(" . var_export($res['sinif'], true) . "," . var_export($res['excluded'], true) . ")";
         }
+    }
+    $empty311 = BurslulukInternal::resolveSinifFromSystem('', null, '311');
+    if ($empty311['excluded'] !== false || $empty311['reason'] !== 'Sınıf bilgisi eksik.') {
+        $errors[] = 'Okul sınıfı boş + 311 şube: "Sınıf bilgisi eksik." olarak atlanmalı, kapsam dışı sayılmamalı.';
     }
 
     // 2) Veli seçimi (öncelikli veli → diğer telefonlu veli → anne/baba fallback)
