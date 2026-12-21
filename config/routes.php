@@ -163,6 +163,7 @@ Router::post('/panel/ogrenci/{id}/finans/paylas-kayit',          'FinancePayment
 Router::get( '/panel/ogrenci/{id}/finans/ekstre',                'FinancePaymentController@statement',     ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 Router::get( '/panel/ogrenci/{id}/sozlesme',    'StudentController@contract',       ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 Router::get( '/panel/ogrenci/{id}/sozlesme/yazdir', 'StudentController@contractPrint', ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::post('/panel/ogrenci/{id}/sozlesme/kaynak', 'StudentController@saveKaynak', ['auth', 'role:admin,yonetici,muhasebe']);
 Router::post('/panel/ogrenci/{id}/sozlesme/yukle', 'FinanceCardController@uploadDocument', ['auth', 'role:admin,yonetici,muhasebe']);
 Router::get( '/panel/ogrenci/{id}/sozlesme/dosya/{doc}', 'FinanceCardController@document', ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 Router::post('/panel/ogrenci/{id}/sozlesme/dosya/{doc}/kaldir', 'FinanceCardController@removeDocument', ['auth', 'role:admin,yonetici,muhasebe']);

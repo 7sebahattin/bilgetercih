@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-21 — Claude — claude/stoic-rubin-lol6q7 (v69 Sözleşme: maskesiz TC, Kaynak Bedeli)
+- Ne yapıldı: Sözleşmede TC/telefon maskesiz. Kaynak Bedeli `contracts.kaynak_bedeli` (Sözleşme sekmesinde girilir); kayıtlı değilse Kesin Kayda Aktar ile gelen öğrencide bursluluk `students.yayin_ucreti` YALNIZ OKUNUR (`StudentContract::bursKaynak`, bağ `BURSLULUK_CONVERT` denetim kaydı). Bursluluk dosyalarına dokunulmadı.
+- Açık işler: Canlıda `student_contract` migrasyon kartı yeniden çalıştırılmalı. Antigravity `yayin_ucreti` kolonunu yeniden adlandırır/kaldırırsa `StudentContract::bursKaynak` güncellenmeli.
+- Dokunma: Yok.
+
 ### 2026-12-21 — Claude — claude/stoic-rubin-lol6q7 (v68 Öğrenci Kayıt Sözleşmesi)
 - Ne yapıldı: Öğrenci kartı › Sözleşme sekmesi kâğıt kayıt sözleşmesini sistem verisiyle doldurur, A4 çıktı `/panel/ogrenci/{id}/sozlesme/yazdir`. Yeni alanlar: Anne/Baba Adı (migrasyon kartı `student_contract`), veli TC. Bursluluk tarafında yalnız Kesin Kayda Aktar (`BurslulukController::convertForm`) forma `parentNamesReady` bayrağını geçirir. Sürüm v68, `test_all.php` 57. bölüm.
 - Açık işler: Canlıda Süper Admin › Migrasyon Merkezi'nde `student_contract` kartı çalıştırılmalı.

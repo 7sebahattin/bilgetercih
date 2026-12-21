@@ -6406,7 +6406,7 @@ $runSection(56, 'Veritabanı yedekleme & günlük indirme penceresi (v67)', func
 // =========================================================================
 // 57. ÖĞRENCİ KAYIT SÖZLEŞMESİ ÇIKTISI (v68)
 // =========================================================================
-$runSection(57, 'Öğrenci Kayıt Sözleşmesi çıktısı (v68)', function (): array {
+$runSection(57, 'Öğrenci Kayıt Sözleşmesi çıktısı & Kaynak Bedeli (v68–v69)', function (): array {
     $errors = [];
     $src = static fn(string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
     require_once APP_ROOT . '/core/helpers.php';
@@ -6469,7 +6469,34 @@ $runSection(57, 'Öğrenci Kayıt Sözleşmesi çıktısı (v68)', function (): 
         $rows, '2026-2027', ['name' => '', 'address' => '', 'phone' => '']
     );
     if ($d['fee']['kaynak'] !== '' || $d['fee']['kurs'] !== $d['fee']['total'] || $d['fee']['kurs'] !== FinanceV2::money(45000)) {
-        $errors[] = 'Kaynak Bedeli boş, Kurs Ücreti = Toplam Tutar = Ücret olmalı.';
+        $errors[] = 'Kaynak yokken Kurs Ücreti = Toplam Tutar = Ücret olmalı.';
+    }
+
+    // v69: Ücret = Kaynak + Kurs; kayıtlı değer > bursluluk YAYIN Ücreti; Ücret'i aşan kaynak uygulanmaz
+    $k = StudentContract::kaynakSplit(45000.0, null, 5000.0);
+    if ($k['value'] !== 5000.0 || $k['source'] !== 'bursluluk' || $k['kurs'] !== 40000.0 || $k['total'] !== 45000.0) {
+        $errors[] = 'kaynakSplit: bursluluk YAYIN Ücreti önerisi Kurs = Ücret − Kaynak yapmalı.';
+    }
+    $k = StudentContract::kaynakSplit(45000.0, '3000.00', 5000.0);
+    if ($k['value'] !== 3000.0 || $k['source'] !== 'kayit' || $k['kurs'] !== 42000.0) {
+        $errors[] = 'kaynakSplit: kayıtlı Kaynak Bedeli bursluluk önerisinden önce gelmeli.';
+    }
+    $k = StudentContract::kaynakSplit(45000.0, '0.00', 5000.0);
+    if ($k['value'] !== 0.0 || $k['kurs'] !== 45000.0) {
+        $errors[] = 'kaynakSplit: kayıtlı 0 bursluluk önerisini ezmeli.';
+    }
+    $k = StudentContract::kaynakSplit(4000.0, null, 5000.0);
+    if ($k['value'] !== null || $k['problem'] === '' || $k['kurs'] !== 4000.0) {
+        $errors[] = 'kaynakSplit: Ücret\'i aşan kaynak uygulanmamalı.';
+    }
+    $dk = StudentContract::data(['tc_no' => '12345678901'], [['tc_no' => '98765432109', 'relationship' => 'anne', 'phone' => '5339876543']],
+        ['agreed_amount' => 45000, 'kaynak_bedeli' => '5000.00', 'created_at' => '2026-09-03'], [], null, [], 7000.0);
+    if ($dk['fee']['kaynak'] !== FinanceV2::money(5000) || $dk['fee']['kurs'] !== FinanceV2::money(40000) || $dk['fee']['total'] !== FinanceV2::money(45000)) {
+        $errors[] = 'Sözleşme: Kaynak 5.000, Kurs 40.000, Toplam 45.000 olmalı.';
+    }
+    // v69: imzalı evrak, TC maskesiz
+    if ($dk['student']['tc'] !== '12345678901' || $dk['guardian']['tc'] !== '98765432109' || $dk['guardian']['phone'] !== Phone::display('5339876543')) {
+        $errors[] = 'Sözleşmede TC ve telefon maskesiz olmalı.';
     }
     if ($d['fee']['installments'] !== '2') {
         $errors[] = 'Sözleşmede taksit sayısı satırlardan gelmeli.';
@@ -6500,6 +6527,17 @@ $runSection(57, 'Öğrenci Kayıt Sözleşmesi çıktısı (v68)', function (): 
     if (!str_contains($src('config/routes.php'), "'/panel/ogrenci/{id}/sozlesme/yazdir', 'StudentController@contractPrint', ['auth', 'role:admin,yonetici,muhasebe,kurucu']")) {
         $errors[] = 'Sözleşme çıktısı rotası eksik ya da rolleri yanlış.';
     }
+    if (!str_contains($src('config/routes.php'), "'/panel/ogrenci/{id}/sozlesme/kaynak', 'StudentController@saveKaynak', ['auth', 'role:admin,yonetici,muhasebe']")) {
+        $errors[] = 'Kaynak Bedeli kayıt rotası eksik ya da rolleri yanlış.';
+    }
+    if (!preg_match('/function saveKaynak.*?CSRF::verifyOrFail\(\).*?kapali.*?> \$fee.*?AUDIT_KAYNAK/s', $src('app/panel/controllers/StudentController.php'))) {
+        $errors[] = 'saveKaynak: CSRF, kapalı kayıt, Ücret üst sınırı ve denetim olmalı.';
+    }
+    foreach (['/panel/ogrenci/12/sozlesme', '/panel/ogrenci/12/sozlesme/yazdir', '/panel/ogrenci/12/sozlesme/kaynak'] as $fp) {
+        if (!PinLock::isFinancePath($fp)) {
+            $errors[] = "Sözleşme yolu finans PIN'i ile korunmalı: {$fp}";
+        }
+    }
     if (!PinLock::isFinancePath('/panel/ogrenci/12/sozlesme/yazdir')) {
         $errors[] = 'Sözleşme çıktısı finans PIN\'i ile korunmalı.';
     }
@@ -6513,6 +6551,15 @@ $runSection(57, 'Öğrenci Kayıt Sözleşmesi çıktısı (v68)', function (): 
 
     // Görünümler
     $tab = $src('app/panel/views/students/_contract_v2.php');
+    if (!str_contains($tab, '/sozlesme/kaynak') || !str_contains($tab, 'name="kaynak_bedeli"') || !str_contains($tab, 'data-money="lira"')) {
+        $errors[] = 'Sözleşme sekmesinde Kaynak Bedeli kutusu (tam lira) olmalı.';
+    }
+    if (str_contains($src('core/StudentContract.php'), 'tc_display(')) {
+        $errors[] = 'Sözleşme TC\'yi maskelememeli (tc_display kullanılmamalı).';
+    }
+    if (!str_contains($src('core/StudentContract.php'), "'BURSLULUK_CONVERT'") || !str_contains($src('core/StudentContract.php'), 'yayin_ucreti')) {
+        $errors[] = 'Kaynak Bedeli önerisi Kesin Kayda Aktar bağından bursluluk YAYIN Ücreti\'ni okumalı.';
+    }
     if (!str_contains($tab, '/sozlesme/yazdir') || !str_contains($tab, '?otomatik=1') || str_contains($tab, 'sozlesme/yukle')) {
         $errors[] = 'Sözleşme sekmesi: Yazdır/Önizle olmalı, imzalı sözleşme yükleme kartı olmamalı.';
     }

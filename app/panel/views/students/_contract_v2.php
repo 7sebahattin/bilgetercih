@@ -80,14 +80,47 @@ $printUrl = $base . '/panel/ogrenci/' . $sid . '/sozlesme/yazdir';
         </div>
 
         <div class="ct-fees">
-            <div class="ct-fee"><span>Kaynak Bedeli</span><strong class="text-muted">—</strong></div>
+            <div class="ct-fee"><span>Kaynak Bedeli</span><strong><?= $cd['fee']['kaynak'] !== '' ? $h($cd['fee']['kaynak']) : '<span class="text-muted">—</span>' ?></strong></div>
             <div class="ct-fee"><span>Kurs Ücreti</span><strong><?= $val($cd['fee']['kurs']) ?></strong></div>
             <div class="ct-fee"><span>Taksit Sayısı</span><strong><?= $val($cd['fee']['installments']) ?></strong></div>
             <div class="ct-fee"><span>Toplam Tutar</span><strong><?= $val($cd['fee']['total']) ?></strong></div>
         </div>
+        <?php
+        $kSrc    = $cd['fee']['kaynak_source'];
+        $kBurs   = $cd['fee']['burs_kaynak'];
+        $kCanEdit = ($fin['can']['create'] || $fin['can']['update']) && !empty($fin['kaynakReady'])
+                    && $cd['fee']['fee_value'] !== null && empty($fin['closed']);
+        $kVal    = $cd['fee']['kaynak_value'];
+        ?>
+        <?php if ($cd['fee']['kaynak_problem'] !== ''): ?>
+        <div class="ct-warn" style="margin-top:.75rem"><?= $h($cd['fee']['kaynak_problem']) ?></div>
+        <?php endif; ?>
+        <div class="ct-kaynak">
+            <div class="ct-kaynak-info">
+                <strong>Kaynak Bedeli</strong>
+                <span class="text-muted">
+                    <?php if ($kSrc === 'kayit'): ?>Kaydedilmiş değer.<?php if ($kBurs !== null): ?> Bursluluk YAYIN Ücreti: <?= $h(FinanceV2::money($kBurs)) ?>.<?php endif; ?>
+                    <?php elseif ($kSrc === 'bursluluk'): ?>Bursluluk kaydındaki YAYIN Ücreti'nden geldi; değiştirip kaydedebilirsiniz.
+                    <?php else: ?>Bursluluk kaydı bulunamadı; elle girin. Boş kalırsa sözleşmede boş basılır.<?php endif; ?>
+                    Ücret = Kaynak + Kurs: Kurs Ücreti = Ücret − Kaynak, Toplam Tutar = Ücret. Ücret ve taksit planı değişmez.
+                </span>
+            </div>
+            <?php if ($kCanEdit): ?>
+            <form method="POST" action="<?= $base ?>/panel/ogrenci/<?= $sid ?>/sozlesme/kaynak" class="ct-kaynak-form">
+                <?= CSRF::field() ?>
+                <input type="text" inputmode="decimal" data-money="lira" name="kaynak_bedeli" class="form-control"
+                       value="<?= $kVal !== null ? $h(number_format((float) $kVal, 2, ',', '.')) : '' ?>" aria-label="Kaynak Bedeli">
+                <button type="submit" class="btn btn-primary">Kaydet</button>
+            </form>
+            <?php elseif ($cd['fee']['fee_value'] === null): ?>
+            <span class="text-muted">Önce Finans sekmesinde Ücret girin.</span>
+            <?php elseif (empty($fin['kaynakReady'])): ?>
+            <span class="text-muted">Kaydetmek için Migrasyon Merkezi'nde «Öğrenci Kayıt Sözleşmesi» kartı çalıştırılmalı.</span>
+            <?php endif; ?>
+        </div>
         <p class="form-hint" style="margin:.75rem 0 0">
-            Kaynak Bedeli boş basılır. Kurs Ücreti ve Toplam Tutar, Finans sekmesindeki Ücret'tir; Taksit Sayısı peşinat hariç taksit satırlarıdır.
-            Tarih, bu dönemin sözleşmesinin ilk oluşturulduğu gündür.
+            Taksit Sayısı peşinat hariç taksit satırlarıdır. Tarih, bu dönemin sözleşmesinin ilk oluşturulduğu gündür.
+            TC ve telefonlar imzalı evrak olduğu için maskesiz basılır; sayfa finans PIN'i ile korunur.
         </p>
         <?php endif; ?>
     </div>

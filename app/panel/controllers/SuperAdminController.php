@@ -1793,10 +1793,10 @@ class SuperAdminController extends PanelController
         $in = StudentContract::inspect($db);
         return [
             'key'         => 'student_contract',
-            'title'       => 'Öğrenci Kayıt Sözleşmesi — Anne Adı / Baba Adı (v68)',
-            'description' => 'student_profiles tablosuna anne_adi ve baba_adi kolonlarını ekler. Öğrenci «Yeni ekle» ve «Düzenle» formlarında Anne Adı / Baba Adı alanları görünür; öğrenci kartı › Sözleşme çıktısında yazılır (boşsa yakınlığı Anne/Baba olan velinin adı kullanılır). Kart çalışana kadar alanlar formda görünmez, sözleşme yalnız veliden doldurur. Veriye dokunmaz; tekrar çalıştırılabilir.',
+            'title'       => 'Öğrenci Kayıt Sözleşmesi — Anne/Baba Adı & Kaynak Bedeli (v68–v69)',
+            'description' => 'student_profiles tablosuna anne_adi ve baba_adi, contracts tablosuna kaynak_bedeli kolonlarını ekler. Öğrenci «Yeni ekle» ve «Düzenle» formlarında Anne Adı / Baba Adı alanları görünür (boşsa sözleşmede yakınlığı Anne/Baba olan velinin adı yazılır); öğrenci kartı › Sözleşme sekmesinde Kaynak Bedeli kaydedilir (Ücret = Kaynak + Kurs; Ücret ve taksit planı değişmez). Kart çalışana kadar bu alanlar görünmez/kaydedilmez. Veriye dokunmaz; tekrar çalıştırılabilir (v68\'de çalıştırıldıysa v69 için yeniden çalıştırın).',
             'applied'     => $in['ready'],
-            'detail'      => $in['ready'] ? 'Anne Adı / Baba Adı kolonları hazır.' : 'Eksik: student_profiles.' . implode(', student_profiles.', $in['missing']) . '.',
+            'detail'      => $in['ready'] ? 'Anne Adı / Baba Adı ve Kaynak Bedeli kolonları hazır.' : 'Eksik: ' . implode(', ', $in['missing']) . '.',
         ];
     }
 
