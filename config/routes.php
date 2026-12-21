@@ -376,7 +376,7 @@ Router::get( '/panel/ogretmen',                 'OgretmenController@index',     
 Router::get( '/panel/yoklama',                  'AttendanceController@index',       ['auth', 'role:admin,ogretmen']);
 Router::post('/panel/yoklama/kaydet',           'AttendanceController@store',       ['auth', 'role:admin,ogretmen']);
 Router::get( '/panel/odevler',                  'AssignmentController@index',       ['auth', 'role:admin,yonetici,ogretmen,ogrenci']);
-Router::post('/panel/odev/kaydet',              'AssignmentController@store',       ['auth', 'role:admin,ogretmen']);
+Router::post('/panel/odev/kaydet',              'AssignmentController@store',       ['auth', 'role:admin,yonetici,ogretmen']);
 Router::get( '/panel/odev/{id}',                'AssignmentController@show',        ['auth', 'role:admin,yonetici,ogretmen,ogrenci']);
 Router::post('/panel/odev/{id}/teslim',         'AssignmentController@submit',      ['auth', 'role:ogrenci']);
 Router::post('/panel/odev/{id}/notla',          'AssignmentController@gradeSubmission', ['auth', 'role:admin,yonetici,ogretmen']);

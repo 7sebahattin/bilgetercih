@@ -80,4 +80,89 @@ final class TeacherScope
         $st->execute([$teacherId]);
         return $st->fetchAll(\PDO::FETCH_ASSOC);
     }
+
+    /**
+     * Verilen şubeler için aktif ders programındaki (class_schedules.is_active=1) aktif dersleri
+     * (courses.is_active=1) şube kimliğine göre gruplar. $teacherId verilirse yalnız o öğretmenin
+     * o şubede girdiği dersler döner.
+     *
+     * @param int[] $classIds
+     * @return array<int, list<array{id:int, name:string}>>
+     */
+    public static function coursesByClass(\PDO $db, array $classIds, ?int $teacherId = null): array
+    {
+        $ids = [];
+        foreach ($classIds as $cid) {
+            $n = (int) $cid;
+            if ($n > 0) {
+                $ids[$n] = $n;
+            }
+        }
+        if ($ids === []) {
+            return [];
+        }
+        $ids = array_values($ids);
+        $map = [];
+        foreach ($ids as $cid) {
+            $map[$cid] = [];
+        }
+
+        $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+        $sql = "
+            SELECT DISTINCT cs.class_id, co.id, co.name
+            FROM class_schedules cs
+            JOIN courses co ON co.id = cs.course_id AND co.is_active = 1
+            WHERE cs.is_active = 1
+              AND cs.class_id IN ({$placeholders})
+        ";
+        $binds = $ids;
+        if ($teacherId !== null) {
+            $sql .= ' AND cs.teacher_id = ?';
+            $binds[] = $teacherId;
+        }
+        $sql .= ' ORDER BY co.name';
+
+        $st = $db->prepare($sql);
+        $st->execute($binds);
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $cid = (int) $row['class_id'];
+            if (isset($map[$cid])) {
+                $map[$cid][] = [
+                    'id'   => (int) $row['id'],
+                    'name' => (string) $row['name'],
+                ];
+            }
+        }
+        return $map;
+    }
+
+    /**
+     * Belirtilen şubede belirtilen aktif ders (courses.is_active=1) aktif ders programında
+     * (class_schedules.is_active=1) okutuluyor mu? $teacherId verilirse o öğretmenin bu şubede
+     * bu derse girip girmediğini doğrular.
+     */
+    public static function classHasCourse(\PDO $db, int $classId, int $courseId, ?int $teacherId = null): bool
+    {
+        if ($classId <= 0 || $courseId <= 0) {
+            return false;
+        }
+        $sql = "
+            SELECT 1
+            FROM class_schedules cs
+            JOIN courses co ON co.id = cs.course_id AND co.is_active = 1
+            WHERE cs.class_id = ?
+              AND cs.course_id = ?
+              AND cs.is_active = 1
+        ";
+        $binds = [$classId, $courseId];
+        if ($teacherId !== null) {
+            $sql .= ' AND cs.teacher_id = ?';
+            $binds[] = $teacherId;
+        }
+        $sql .= ' LIMIT 1';
+
+        $st = $db->prepare($sql);
+        $st->execute($binds);
+        return (bool) $st->fetchColumn();
+    }
 }
