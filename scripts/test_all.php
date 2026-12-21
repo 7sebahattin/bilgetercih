@@ -6406,7 +6406,7 @@ $runSection(56, 'Veritabanı yedekleme & günlük indirme penceresi (v67)', func
 // =========================================================================
 // 57. ÖĞRENCİ KAYIT SÖZLEŞMESİ ÇIKTISI (v68)
 // =========================================================================
-$runSection(57, 'Öğrenci Kayıt Sözleşmesi çıktısı & Kaynak Bedeli (v68–v69)', function (): array {
+$runSection(57, 'Öğrenci Kayıt Sözleşmesi çıktısı & Kaynak Bedeli (v68–v70)', function (): array {
     $errors = [];
     $src = static fn(string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
     require_once APP_ROOT . '/core/helpers.php';
@@ -6501,8 +6501,12 @@ $runSection(57, 'Öğrenci Kayıt Sözleşmesi çıktısı & Kaynak Bedeli (v68�
     if ($d['fee']['installments'] !== '2') {
         $errors[] = 'Sözleşmede taksit sayısı satırlardan gelmeli.';
     }
-    if ($d['date'] !== '03.09.2026') {
-        $errors[] = 'Tarih, sözleşmenin ilk oluşturulduğu gün olmalı.';
+    if ($d['date'] !== '01.06.2026') {
+        $errors[] = 'Tarih, öğrencinin sisteme ilk kaydedildiği gün olmalı (v70).';
+    }
+    $dd = StudentContract::data([], [], ['agreed_amount' => 1000, 'created_at' => '2026-09-03 14:22:00'], [], null, []);
+    if ($dd['date'] !== '03.09.2026') {
+        $errors[] = 'Öğrenci kayıt günü okunamazsa Tarih sözleşme günü olmalı.';
     }
     if ($d['guardian']['phone'] !== Phone::display('5339876543') || !str_starts_with($d['guardian']['phone2'], Phone::display('5441112233'))) {
         $errors[] = 'Veli Telefon = öncelikli veli, Veli Telefon 2 = 2. veli olmalı.';

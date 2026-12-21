@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-21 — Claude — claude/stoic-rubin-lol6q7 (v70 Sözleşme Tarihi)
+- Ne yapıldı: Sözleşmedeki Tarih artık öğrencinin sisteme ilk kaydedildiği gün (`users.created_at`); okunamazsa sözleşme günü (kullanıcı kararı). Yalnız `core/StudentContract.php`, sekme notu, test 57. bölüm, sürüm.
+- Açık işler: Yok.
+- Dokunma: Yok.
+
 ### 2026-12-21 — Claude — claude/stoic-rubin-lol6q7 (v69 Sözleşme: maskesiz TC, Kaynak Bedeli)
 - Ne yapıldı: Sözleşmede TC/telefon maskesiz. Kaynak Bedeli `contracts.kaynak_bedeli` (Sözleşme sekmesinde girilir); kayıtlı değilse Kesin Kayda Aktar ile gelen öğrencide bursluluk `students.yayin_ucreti` YALNIZ OKUNUR (`StudentContract::bursKaynak`, bağ `BURSLULUK_CONVERT` denetim kaydı). Bursluluk dosyalarına dokunulmadı.
 - Açık işler: Canlıda `student_contract` migrasyon kartı yeniden çalıştırılmalı. Antigravity `yayin_ucreti` kolonunu yeniden adlandırır/kaldırırsa `StudentContract::bursKaynak` güncellenmeli.

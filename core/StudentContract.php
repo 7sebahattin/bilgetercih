@@ -12,7 +12,7 @@
  *     Veli TC users.tc_no (öğrenci formundaki veli kartında isteğe bağlı girilir).
  *   - Veli Telefon 2       : 2. velinin telefonu.
  *   - Dönem YAZ ○ / KIŞ ○  : Kurs Tipi (student_profiles.course_type) içinde «YAZ» / «KIŞ» geçiyorsa işaretli.
- *   - Tarih                : sözleşmenin (contracts) ilk oluşturulduğu gün; sözleşme yoksa öğrencinin kayıt günü.
+ *   - Tarih                : öğrencinin sisteme ilk kaydedildiği gün (users.created_at); okunamazsa sözleşmenin oluşturulduğu gün.
  *   - Kaynak Bedeli        : contracts.kaynak_bedeli (Sözleşme sekmesinde girilir, v69); kayıtlı değilse
  *                            «Kesin Kayda Aktar» ile gelen öğrencide bursluluk YAYIN Ücreti (kullanıcı kararı).
  *   - Ücret = Kaynak + Kurs: Toplam Tutar = Finans › Ücret (agreed_amount), Kurs Ücreti = Ücret − Kaynak.
@@ -294,9 +294,10 @@ final class StudentContract
         $fee   = ($contract && (float) ($contract['agreed_amount'] ?? 0) > 0) ? (float) $contract['agreed_amount'] : null;
         $split = self::kaynakSplit($fee, $contract['kaynak_bedeli'] ?? null, $bursKaynak);
 
-        $date = self::dateText($contract['created_at'] ?? null);
+        // v70 (kullanıcı kararı): Tarih = öğrencinin sisteme ilk kaydedildiği gün
+        $date = self::dateText($student['created_at'] ?? null);
         if ($date === '') {
-            $date = self::dateText($student['created_at'] ?? null);
+            $date = self::dateText($contract['created_at'] ?? null);
         }
 
         $grade = self::gradeText($student['school_grade'] ?? '');
@@ -400,7 +401,7 @@ final class StudentContract
         return $st->fetchAll(\PDO::FETCH_ASSOC) ?: [];
     }
 
-    /** Öğrencinin kayıt günü (users.created_at), sözleşme yoksa tarih için. */
+    /** Öğrencinin kayıt günü (users.created_at): sözleşmedeki Tarih. */
     public static function studentCreatedAt(\PDO $db, int $studentId): ?string
     {
         try {
