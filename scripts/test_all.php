@@ -6794,6 +6794,162 @@ $runSection(58, 'Bursluluk Kurum İçi Öğrenci Eşitleme (v70–v71)', functio
 });
 
 // =========================================================================
+// 59. Kasa Raporları: gün özeti, açık/fazla geçmişi & Excel (v72)
+// =========================================================================
+$runSection(59, 'Kasa raporları: yönteme göre gün özeti, açık/fazla geçmişi, rapor + Excel (v72)', function (): array {
+    $errors = [];
+    $src = static fn(string $rel): string => (string) file_get_contents(APP_ROOT . '/' . ltrim($rel, '/'));
+    require_once APP_ROOT . '/core/helpers.php';
+    require_once APP_ROOT . '/core/FinanceCashReport.php';
+    if (!class_exists('FinanceCashReport')) {
+        return ['errors' => ['core/FinanceCashReport.php yüklenemedi.'], 'note' => ''];
+    }
+    $mv = static fn(string $src, string $dir, float $amt, array $x = []): array => array_merge(
+        ['source_type' => $src, 'direction' => $dir, 'amount' => $amt, 'is_void' => 0, 'movement_date' => '2026-12-20', 'created_at' => '2026-12-20 10:15:00'],
+        $x
+    );
+    $moves = [
+        $mv('odeme', 'giris', 1000, ['method_id' => 1, 'method_name' => 'NAKİT']),
+        $mv('odeme', 'giris', 500, ['method_id' => 2, 'method_name' => 'KART']),
+        $mv('odeme', 'giris', 250, ['method_id' => 1, 'method_name' => 'NAKİT']),
+        $mv('iade', 'cikis', 100, ['method_id' => 1, 'method_name' => 'NAKİT']),
+        $mv('odeme', 'giris', 50, []), // yöntemi bilinmeyen
+        $mv('gider', 'cikis', 300, ['category_id' => 4, 'category_name' => 'KIRTASİYE']),
+        $mv('gider', 'cikis', 80, []),
+        $mv('manuel', 'giris', 40),
+        $mv('kapanis_farki', 'cikis', 10),
+        $mv('odeme', 'giris', 999, ['method_id' => 2, 'method_name' => 'KART', 'is_void' => 1]),
+    ];
+    $b = FinanceCashReport::breakdown($moves);
+    $t = $b['totals'];
+    if (abs($t['in'] - 1840) > 0.001 || abs($t['out'] - 490) > 0.001 || abs($t['net'] - 1350) > 0.001) {
+        $errors[] = 'breakdown: toplam giriş/çıkış/net yanlış (' . $t['in'] . '/' . $t['out'] . '/' . $t['net'] . ').';
+    }
+    if ($t['count'] !== 9 || $t['void_count'] !== 1 || abs($t['void_amount'] - 999) > 0.001) {
+        $errors[] = 'breakdown: iptal edilen hareket toplama girmemeli, ayrı sayılmalı.';
+    }
+    $m = $b['methods'];
+    if (!isset($m['NAKİT'], $m['KART'], $m['Belirsiz']) || abs($m['NAKİT']['net'] - 1150) > 0.001 || $m['NAKİT']['count'] !== 3
+        || abs($m['KART']['in'] - 500) > 0.001 || abs($m['Belirsiz']['in'] - 50) > 0.001) {
+        $errors[] = 'breakdown: ödeme yöntemine göre kırılım yanlış (iptal kart ödemesi sayılmamalı).';
+    }
+    if (array_key_first($m) !== 'NAKİT') {
+        $errors[] = 'breakdown: yöntemler en büyük net tutardan sıralanmalı.';
+    }
+    if (isset($m['KIRTASİYE']) || count($m) !== 3) {
+        $errors[] = 'breakdown: gider/elle/kapanış farkı yöntem kırılımına girmemeli.';
+    }
+    $srcKeys = array_keys($b['sources']);
+    if ($srcKeys !== ['odeme', 'iade', 'gider', 'manuel', 'kapanis_farki']) {
+        $errors[] = 'breakdown: işlem türleri SOURCE_ORDER sırasında olmalı (' . implode(',', $srcKeys) . ').';
+    }
+    if (($b['sources']['odeme']['label'] ?? '') !== (FinanceCash::SOURCE_LABELS['odeme'] ?? '?')) {
+        $errors[] = 'breakdown: işlem türü etiketi FinanceCash::SOURCE_LABELS\'tan gelmeli.';
+    }
+    if (!isset($b['categories']['KIRTASİYE'], $b['categories']['Kategorisiz']) || array_key_first($b['categories']) !== 'KIRTASİYE') {
+        $errors[] = 'breakdown: gider kategorisi kırılımı (Kategorisiz dahil, en büyük üstte) yanlış.';
+    }
+    $empty = FinanceCashReport::breakdown([]);
+    if ($empty['totals']['count'] !== 0 || $empty['methods'] !== []) {
+        $errors[] = 'breakdown: boş liste boş özet vermeli.';
+    }
+
+    $nf = FinanceCashReport::normFilters(['source' => 'yok', 'iptal' => 'hepsi', 'account_id' => '3', 'method_id' => 'x']);
+    if ($nf['source'] !== '' || $nf['iptal'] !== '' || $nf['account_id'] !== 3 || $nf['method_id'] !== 0) {
+        $errors[] = 'normFilters: geçersiz tür/iptal boşa düşmeli, kimlikler tam sayı olmalı.';
+    }
+    $nf2 = FinanceCashReport::normFilters(['source' => 'gider', 'iptal' => 'yalniz']);
+    if ($nf2['source'] !== 'gider' || $nf2['iptal'] !== 'yalniz') {
+        $errors[] = 'normFilters: geçerli tür/iptal korunmalı.';
+    }
+    $fr = FinanceCashReport::filterRows($moves, ['method_id' => 1]);
+    if (count($fr) !== 3) {
+        $errors[] = 'filterRows: yöntem süzgeci yalnız o yöntemin hareketlerini bırakmalı (' . count($fr) . ').';
+    }
+    $fc = FinanceCashReport::filterRows($moves, ['category_id' => 4]);
+    if (count($fc) !== 1) {
+        $errors[] = 'filterRows: kategori süzgeci yanlış.';
+    }
+
+    $xl = FinanceCashReport::excelRows([
+        $mv('odeme', 'giris', 1500.5, ['account_name' => 'ANA KASA', 'method_name' => 'NAKİT', 'user_name' => 'A B']),
+        $mv('gider', 'cikis', 200, ['is_void' => 1, 'void_reason' => 'YANLIŞ KAYIT']),
+    ]);
+    if (count($xl) !== 3 || ($xl[0][7] ?? '') !== 'Giriş' || ($xl[0][9] ?? '') !== 'Durum') {
+        $errors[] = 'excelRows: başlık satırı yanlış.';
+    }
+    if (($xl[1][7] ?? null) !== 1500.5 || ($xl[1][8] ?? null) !== '' || ($xl[1][3] ?? '') !== 'NAKİT') {
+        $errors[] = 'excelRows: giriş tutarı ve yöntem sütunu yanlış.';
+    }
+    if (($xl[2][8] ?? null) != 200 || ($xl[2][9] ?? '') !== 'İPTAL' || ($xl[2][10] ?? '') !== 'YANLIŞ KAYIT') {
+        $errors[] = 'excelRows: iptal edilen satır «İPTAL» + gerekçe ile yazılmalı.';
+    }
+    if (!str_contains((string) ($xl[1][0] ?? ''), '20.12.2026')) {
+        $errors[] = 'excelRows: tarih op_stamp ile «gg.aa.yyyy» yazılmalı.';
+    }
+
+    $diffs = [
+        ['close_date' => '2026-12-19', 'account_name' => 'ANA KASA', 'expected' => 1000, 'counted' => 950, 'difference' => -50, 'closed_at' => '2026-12-19 18:00:00', 'reopened_at' => null],
+        ['close_date' => '2026-12-19', 'account_name' => 'BANKA', 'expected' => 500, 'counted' => 520, 'difference' => 20, 'closed_at' => '2026-12-19 18:00:00', 'reopened_at' => null],
+        ['close_date' => '2026-12-20', 'account_name' => 'ANA KASA', 'expected' => 300, 'counted' => 330, 'difference' => 30, 'closed_at' => '2026-12-20 18:00:00', 'reopened_at' => null],
+        ['close_date' => '2026-12-18', 'account_name' => 'ANA KASA', 'expected' => 100, 'counted' => 0, 'difference' => -100, 'closed_at' => '2026-12-18 18:00:00', 'reopened_at' => '2026-12-19 09:00:00'],
+    ];
+    $dt = FinanceCashReport::diffTotals($diffs);
+    if (abs($dt['short'] - 50) > 0.001 || abs($dt['over'] - 50) > 0.001 || abs($dt['net']) > 0.001
+        || $dt['short_count'] !== 1 || $dt['over_count'] !== 2 || $dt['reopened_count'] !== 1 || $dt['days'] !== 2) {
+        $errors[] = 'diffTotals: açık/fazla toplamı yanlış (yeniden açılan kapanış toplama girmemeli).';
+    }
+    if (abs(($dt['by_account']['ANA KASA']['net'] ?? 99) + 20) > 0.001 || ($dt['by_account']['BANKA']['count'] ?? 0) !== 1) {
+        $errors[] = 'diffTotals: hesaba göre kırılım yanlış.';
+    }
+    $dx = FinanceCashReport::diffExcelRows($diffs);
+    if (count($dx) !== 5 || ($dx[0][4] ?? '') !== 'Fark' || ($dx[1][5] ?? '') !== 'Açık' || ($dx[2][5] ?? '') !== 'Fazla'
+        || ($dx[4][9] ?? '') !== 'YENİDEN AÇILDI' || ($dx[1][0] ?? '') !== '19.12.2026') {
+        $errors[] = 'diffExcelRows: satırlar yanlış.';
+    }
+
+    // Statik: rotalar, yükleme, yetki, denetim, görünümler, menü
+    $routes = $src('config/routes.php');
+    foreach (["'/panel/kasa/rapor'", "'/panel/kasa/farklar'"] as $r) {
+        if (!str_contains($routes, $r)) {
+            $errors[] = "config/routes.php: {$r} rotası yok.";
+        }
+    }
+    if (!str_contains($src('panel/index.php'), "core/FinanceCashReport.php")) {
+        $errors[] = 'panel/index.php: FinanceCashReport require_once edilmeli.';
+    }
+    $ctl = $src('app/panel/controllers/FinanceCashController.php');
+    foreach (['function report(', 'function diffs(', "'finance_export'", 'FINANCE_CASH_REPORT_EXPORT', 'FINANCE_CASH_DIFF_EXPORT', 'FinanceCashReport::breakdown('] as $needle) {
+        if (!str_contains($ctl, $needle)) {
+            $errors[] = "FinanceCashController: {$needle} eksik.";
+        }
+    }
+    if (!preg_match("/'\\/panel\\/kasa'\\s*=>\\s*'finance_read'/", $src('middleware/RoleMiddleware.php'))) {
+        $errors[] = 'RoleMiddleware: /panel/kasa → finance_read eşlemesi rapor yollarını da kapsamalı.';
+    }
+    $finPat = preg_match("/FINANCE_PATTERN = '([^']+)'/", $src('core/PinLock.php'), $pm) ? $pm[1] : '#^$#';
+    if (!preg_match($finPat, '/panel/kasa/rapor') || !preg_match($finPat, '/panel/kasa/farklar')) {
+        $errors[] = 'PinLock::FINANCE_PATTERN kasa rapor yollarını kapsamalı.';
+    }
+    foreach (['app/panel/views/finance/cash_report.php', 'app/panel/views/finance/cash_diffs.php'] as $v) {
+        if (!is_file(APP_ROOT . '/' . $v)) {
+            $errors[] = "{$v} yok.";
+        }
+    }
+    if (!str_contains($src('app/panel/views/finance/cash.php'), 'kasa-dayreport')) {
+        $errors[] = 'Kasa ekranında gün özeti (kasa-dayreport) yok.';
+    }
+    if (!str_contains($src('app/panel/views/finance/cash_closing_print.php'), 'Ödeme yöntemine göre')) {
+        $errors[] = 'Kapanış fişinde ödeme yöntemine göre özet yok.';
+    }
+    if (substr_count($src('config/navigation.php'), "'/panel/kasa/rapor'") < 1) {
+        $errors[] = 'config/navigation.php: «Kasa Raporu» menü girişi yok.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Yöntem/tür/kategori kırılımı (iptaller ayrı), süzgeçler, Excel satırları, açık/fazla toplamları (yeniden açılan hariç), rotalar, yetki/PIN, denetim ve görünümler denetlendi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

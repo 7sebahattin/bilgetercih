@@ -285,6 +285,8 @@ Router::post('/panel/kasa/transfer/{id}/iptal',    'FinanceCashController@voidTr
 Router::post('/panel/kasa/kapat',                  'FinanceCashController@close',          ['auth', 'role:admin,yonetici,muhasebe']);
 Router::post('/panel/kasa/kapanis/{id}/ac',        'FinanceCashController@reopen',         ['auth', 'role:admin,yonetici,muhasebe']);
 Router::get( '/panel/kasa/kapanis/{id}',           'FinanceCashController@closingPrint',   ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::get( '/panel/kasa/rapor',                  'FinanceCashController@report',         ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::get( '/panel/kasa/farklar',                'FinanceCashController@diffs',          ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 Router::get( '/panel/finans/borclular',            'FinanceCashController@debtors',        ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 Router::get( '/panel/finans/tahsilatlar',          'FinanceCashController@collections',    ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 Router::get( '/panel/maaslar',                  'SalaryController@index',           ['auth', 'role:admin,yonetici,muhasebe']);
