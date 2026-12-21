@@ -57,6 +57,7 @@ require_once APP_ROOT . '/core/LoginGuard.php';
 require_once APP_ROOT . '/core/AccountPassword.php';
 require_once APP_ROOT . '/core/Auth.php';
 require_once APP_ROOT . '/core/PinLock.php';
+require_once APP_ROOT . '/core/DbBackup.php';
 require_once APP_ROOT . '/core/Router.php';
 require_once APP_ROOT . '/core/PanelController.php';
 require_once APP_ROOT . '/config/routes.php';
@@ -6151,6 +6152,126 @@ $runSection(54, 'Bursluluk Menüsü, Tek Şablon & Kesin Kayda Aktar = Yeni Öğ
     }
 
     return ['errors' => $errors, 'note' => 'Bursluluk menü sırası, tek şablon, Kesin Kayda Aktar → Yeni Öğrenci penceresi, yeni dönem sınıfı, ücret eşlemesi ve Finans ücret önerisi denetlendi'];
+});
+
+// =========================================================================
+// 55. VERİTABANI YEDEKLEME & GÜNLÜK İNDİRME PENCERESİ (v67)
+// =========================================================================
+$runSection(55, 'Veritabanı yedekleme & günlük indirme penceresi (v67)', function (): array {
+    $errors = [];
+    $src = static fn(string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
+
+    if (DbBackup::KEEP_DAYS !== 15 || DbBackup::AUTO_HOUR !== 17 || DbBackup::MAX_POSTPONE !== 2 || DbBackup::POSTPONE_MIN !== 30) {
+        $errors[] = 'Yedek sabitleri: 15 gün, 17:00, günde 2 erteleme, 30 dk olmalı.';
+    }
+    $roles = DbBackup::WINDOW_ROLES;
+    sort($roles);
+    if ($roles !== ['admin', 'kurucu', 'muhasebe', 'yonetici']) {
+        $errors[] = 'Pencere rolleri yalnız admin, yönetici, muhasebe, kurucu olmalı (rehberlik yok).';
+    }
+    if (DbBackup::FOLDER_NAME !== 'BilgeTercihYedek' || !str_contains(DbBackup::FOLDER_HINT, 'BilgeTercihYedek')) {
+        $errors[] = 'Sabit klasör adı BilgeTercihYedek olmalı.';
+    }
+
+    // Şifre kuralı
+    if (DbBackup::passwordProblem('kisa1') === null || DbBackup::passwordProblem('sadeceharf') === null
+        || DbBackup::passwordProblem('12345678') === null || DbBackup::passwordProblem('Tatbikat2026') !== null) {
+        $errors[] = 'passwordProblem: en az 8 karakter, harf + rakam kuralı tutmuyor.';
+    }
+
+    // Dosya adı güvenliği
+    foreach (['../etc/passwd', 'bilgetercih-main-2026-12-21-1700.zip/../x', 'x.zip', 'bilgetercih-baska-2026-12-21-1700.zip'] as $bad) {
+        if (DbBackup::validFileName($bad)) {
+            $errors[] = "validFileName kötü adı kabul etti: {$bad}";
+        }
+    }
+    foreach (['bilgetercih-main-2026-12-21-1700.zip', 'bilgetercih-bursluluk-2026-12-21-1705-2.zip', 'bilgetercih-main-2026-12-21-1700.sql.gz'] as $good) {
+        if (!DbBackup::validFileName($good)) {
+            $errors[] = "validFileName geçerli adı reddetti: {$good}";
+        }
+    }
+    $ts = mktime(17, 0, 0, 12, 21, 2026);
+    $nm = DbBackup::newFileName('main', 'zip', $ts);
+    if (!DbBackup::validFileName($nm) || !str_starts_with($nm, 'bilgetercih-main-2026-12-21-1700')) {
+        $errors[] = "newFileName beklenen biçimde değil: {$nm}";
+    }
+
+    // Saat sınırı ve test saati
+    if (DbBackup::afterAutoHour(mktime(16, 59, 0, 12, 21, 2026)) || !DbBackup::afterAutoHour($ts)) {
+        $errors[] = 'afterAutoHour 16:59 hayır, 17:00 evet olmalı.';
+    }
+    DbBackup::$nowOverride = $ts;
+    $okInt = DbBackup::now() === $ts && DbBackup::today() === '2026-12-21';
+    DbBackup::$nowOverride = '2026-12-21 16:30:00';
+    $okStr = !DbBackup::afterAutoHour();
+    DbBackup::$nowOverride = null;
+    if (!$okInt || !$okStr) {
+        $errors[] = 'DbBackup::$nowOverride sayı ve tarih metniyle çalışmalı.';
+    }
+    if (DbBackup::autoStart('2026-12-21') !== '2026-12-21 17:00:00') {
+        $errors[] = 'autoStart 17:00:00 döndürmeli.';
+    }
+
+    $core = $src('core/DbBackup.php');
+    if (substr_count($core, 'self::password($db)') !== 2) {
+        $errors[] = 'Yedek şifresi yalnız create() ve hasPassword() içinde okunmalı.';
+    }
+    foreach (["'sürüyor'", 'GET_LOCK', 'information_schema', 'self::FOOTER', 'WebPush::queue', 'desktopSession()'] as $needle) {
+        if (!str_contains($core, $needle)) {
+            $errors[] = "core/DbBackup.php beklenen parçayı içermiyor: {$needle}";
+        }
+    }
+
+    // Rotalar
+    $routes = $src('config/routes.php');
+    foreach (['/panel/yedek/pencere/hazirla', '/panel/yedek/pencere/ertele', '/panel/yedek/pencere/{id}/dosya', '/panel/yedek/pencere/{id}/tamam', '/panel/yedek/oto', '/panel/super-admin/yedek/sifre', '/panel/super-admin/yedek/al'] as $r) {
+        if (!str_contains($routes, "'" . $r . "'")) {
+            $errors[] = "Rota eksik: {$r}";
+        }
+    }
+    if (preg_match("~'/panel/yedek/[^']+',\s*'[^']+',\s*\[[^\]]*rehberlik~", $routes)) {
+        $errors[] = 'Yedek penceresi rotaları rehberliğe açık olmamalı.';
+    }
+
+    // Denetleyici: indirme doğrulaması ve eski denetim kaydı uyumu
+    $bc = $src('app/panel/controllers/BackupController.php');
+    if (!str_contains($bc, 'hash_equals(') || !str_contains($bc, "'DB_BACKUP_DOWNLOAD'") || !str_contains($bc, 'CSRF::verifyOrFail')) {
+        $errors[] = 'BackupController: SHA-256 hash_equals, CSRF ve DB_BACKUP_DOWNLOAD denetimi olmalı.';
+    }
+
+    // Pencere & betik: şifre yok, sayfaya bağlı
+    $js = $src('assets/panel/js/backup-window.js');
+    $part = $src('app/panel/views/layouts/_backup_window.php');
+    foreach (['showDirectoryPicker', 'indexedDB', 'sha256', '/panel/yedek/pencere/'] as $needle) {
+        if (!str_contains($js, $needle)) {
+            $errors[] = "backup-window.js beklenen parçayı içermiyor: {$needle}";
+        }
+    }
+    if (preg_match('/password|sifre|şifre/i', preg_replace('~/\*.*?\*/|//[^\n]*~s', '', $js))) {
+        $errors[] = 'backup-window.js içinde şifre geçmemeli.';
+    }
+    if (str_contains($part, 'password(')) {
+        $errors[] = '_backup_window.php yedek şifresini okumamalı.';
+    }
+    if (!str_contains($src('app/panel/views/layouts/main.php'), '_backup_window.php')) {
+        $errors[] = 'layouts/main.php pencereyi içermeli.';
+    }
+    if (!str_contains($src('panel/index.php'), "core/DbBackup.php")) {
+        $errors[] = 'panel/index.php core/DbBackup.php dosyasını yüklemeli.';
+    }
+
+    // Cron yalnız CLI
+    $cron = $src('scripts/db_backup_cron.php');
+    if (!str_contains($cron, "PHP_SAPI !== 'cli'") || !str_contains($cron, "runAuto(") ) {
+        $errors[] = 'scripts/db_backup_cron.php yalnız CLI çalışmalı ve runAuto çağırmalı.';
+    }
+
+    // Migrasyon kartı
+    if (!str_contains($src('app/panel/controllers/SuperAdminController.php'), "'db_backup'")) {
+        $errors[] = "SuperAdminController migrasyon kartı 'db_backup' eksik.";
+    }
+
+    return ['errors' => $errors, 'note' => 'Yedek sabitleri, şifre kuralı, dosya adı güvenliği, 17:00 sınırı, rotalar, SHA-256 doğrulaması, pencere betiği ve CLI cron denetlendi'];
 });
 
 // =========================================================================

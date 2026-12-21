@@ -42,6 +42,15 @@ Router::post('/panel/super-admin/migrasyon/calistir',   'SuperAdminController@ru
 Router::post('/panel/super-admin/migrasyon/finans-temizle', 'SuperAdminController@wipeFinanceRecords', ['auth', 'role:admin']);
 Router::get( '/panel/super-admin/yedek',                'SuperAdminController@backups',           ['auth', 'role:admin']);
 Router::post('/panel/super-admin/yedek/indir',          'SuperAdminController@downloadBackup',    ['auth', 'role:admin']);
+Router::post('/panel/super-admin/yedek/al',             'SuperAdminController@takeBackup',        ['auth', 'role:admin']);
+Router::post('/panel/super-admin/yedek/sifre',          'SuperAdminController@saveBackupPassword', ['auth', 'role:admin']);
+Router::post('/panel/super-admin/yedek/{id}/indir',     'SuperAdminController@downloadStoredBackup', ['auth', 'role:admin']);
+// v67: günlük yedek indirme penceresi (masaüstü; Süper Admin, yönetici, muhasebe, kurucu) + oto yedek yedek yolu
+Router::post('/panel/yedek/pencere/hazirla',            'BackupController@prepare',               ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::post('/panel/yedek/pencere/ertele',             'BackupController@postpone',              ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::post('/panel/yedek/pencere/{id}/dosya',         'BackupController@file',                  ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::post('/panel/yedek/pencere/{id}/tamam',         'BackupController@done',                  ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::post('/panel/yedek/oto',                        'BackupController@fallback',              ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 Router::get( '/panel/super-admin/cop',                  'SuperAdminController@trash',             ['auth', 'role:admin']);
 Router::post('/panel/super-admin/cop/geri-yukle',       'SuperAdminController@restoreTrash',      ['auth', 'role:admin']);
 Router::post('/panel/super-admin/cop/kalici-sil',       'SuperAdminController@purgeTrash',        ['auth', 'role:admin']);

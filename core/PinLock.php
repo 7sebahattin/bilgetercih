@@ -60,6 +60,19 @@ class PinLock
     // Saf yardımcılar (test edilebilir)
     // ----------------------------------------------------------------
 
+    /**
+     * Bu oturum masaüstünden mi açıldı? (girişte kaydedilen cihaz bilgisi; yoksa tarayıcı kimliği)
+     * PIN migrasyonundan bağımsızdır; yedek indirme penceresi (v67) kullanır.
+     */
+    public static function isDesktopSession(): bool
+    {
+        $st = self::state();
+        if ($st !== null && array_key_exists('desktop', $st)) {
+            return !empty($st['desktop']);
+        }
+        return !self::isMobileUserAgent((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''));
+    }
+
     /** Tarayıcı kimliği telefon/tablet mi? */
     public static function isMobileUserAgent(string $ua): bool
     {

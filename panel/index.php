@@ -149,6 +149,7 @@ require_once APP_ROOT . '/core/DersProgramiYayin.php';
 require_once APP_ROOT . '/core/SecurityV65.php';
 require_once APP_ROOT . '/core/TeacherScope.php';
 require_once APP_ROOT . '/core/SubmitGuard.php';
+require_once APP_ROOT . '/core/DbBackup.php';
 
 // ── Ortak Controller'lar (diğer controller'lar tarafından kullanılır) ──
 require_once APP_ROOT . '/app/panel/controllers/TermController.php';

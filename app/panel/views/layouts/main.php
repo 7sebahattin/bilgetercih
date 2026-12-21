@@ -663,6 +663,37 @@ function btAccordion(titleEl, secId) {
         data-locked="<?= PinLock::isLocked() ? '1' : '0' ?>"></script>
 <?php endif; ?>
 
+<?php
+// v67 — Günlük yedek: 17:00'dan sonra masaüstünden giren ilk yetkiliye «yedeği indir» penceresi,
+// ayrıca cron çalışmadıysa personel panel açılışında oto yedek arka planda başlatılır (oturumda 15 dk'da bir denetim).
+$__dbbWin = null;
+$__dbbFallback = false;
+if (class_exists('DbBackup') && !Auth::isImpersonating() && !PinLock::isLocked() && DbBackup::windowRole()) {
+    try {
+        $__dbbPdo = Database::getInstance()->getConnection();
+        $__dbbWin = DbBackup::windowFor($__dbbPdo, (string) $currentPath);
+        $__dbbFallback = DbBackup::fallbackDue($__dbbPdo);
+    } catch (\Throwable $e) {
+        $__dbbWin = null;
+        $__dbbFallback = false;
+    }
+}
+if (is_array($__dbbWin)) {
+    include __DIR__ . '/_backup_window.php';
+}
+if ($__dbbFallback): ?>
+<script>
+(function(){
+    var fd = new FormData();
+    fd.append('_csrf_token', document.querySelector('meta[name="csrf-token"]').content);
+    setTimeout(function(){
+        fetch('<?= $base ?>/panel/yedek/oto', {method:'POST', body:fd, credentials:'same-origin', keepalive:true,
+            headers:{'X-Requested-With':'XMLHttpRequest','Accept':'application/json'}}).catch(function(){});
+    }, <?= is_array($__dbbWin) ? 20000 : 2500 ?>);
+})();
+</script>
+<?php endif; ?>
+
 <!-- Sayfa özel JS varsa -->
 <?php if (!empty($extra_js)): echo $extra_js; endif; ?>
 
