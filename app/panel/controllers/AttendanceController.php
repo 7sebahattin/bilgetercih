@@ -4,6 +4,7 @@
  *
  * Routes:
  *   GET  /panel/yoklama                → index()        ?program_id=X&tarih=YYYY-MM-DD
+ *   GET  /panel/yoklama/gecici         → substitute()   (v74: geçici girilen ders)
  *   POST /panel/yoklama/kaydet         → store()
  *   GET  /panel/devamsizlik            → summary()
  *   POST /panel/devamsizlik/veli-bildir → notifyParent()
@@ -64,9 +65,10 @@ class AttendanceController extends PanelController
             $this->redirect('/panel/yoklama');
         }
 
-        // Yalnızca kendi dersi mi? (admin hariç)
-        if (!Auth::hasRole(['admin']) && (int) $schedule['teacher_id'] !== Auth::id()) {
-            $this->redirect('/panel/yetkisiz');
+        // Yalnızca kendi dersi mi? (admin hariç; v74: geçici girilen ders kuralla açılır)
+        $isSubstitute = !Auth::hasRole(['admin']) && (int) $schedule['teacher_id'] !== Auth::id();
+        if ($isSubstitute) {
+            $this->requireSubstitute($db, $scheduleId, (string) $date, false);
         }
 
         // Mevcut oturum var mı?
@@ -77,6 +79,15 @@ class AttendanceController extends PanelController
         ");
         $sessStmt->execute([$scheduleId, $date]);
         $session = $sessStmt->fetch();
+
+        // Yoklamayı dersin öğretmeninden başkası aldıysa adı gösterilir
+        $takenBy = '';
+        if ($session && (int) $session['teacher_id'] !== (int) $schedule['teacher_id']) {
+            $takerStmt = $db->prepare("SELECT first_name, last_name FROM users WHERE id = ? LIMIT 1");
+            $takerStmt->execute([(int) $session['teacher_id']]);
+            $taker   = $takerStmt->fetch();
+            $takenBy = $taker ? trim($taker['first_name'] . ' ' . $taker['last_name']) : '';
+        }
 
         // Sınıf öğrencileri
         $studStmt = $db->prepare("
@@ -138,7 +149,63 @@ class AttendanceController extends PanelController
             'alreadySaved'   => $alreadySaved,
             'dayNames'       => $dayNames,
             'autoSmsDefault' => $autoSmsDefault,
+            'isSubstitute'   => $isSubstitute,
+            'takenBy'        => $takenBy,
         ]);
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // GEÇİCİ DERS (v74): boş saatinde başka öğretmenin dersine giren öğretmen
+    // ────────────────────────────────────────────────────────────────
+
+    public function substitute(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'ogretmen']);
+        Auth::requirePermission('attendance_create');
+        if (!TeacherScope::applies()) {
+            $this->redirect('/panel/yoklama');
+        }
+        $db      = Database::getInstance()->getConnection();
+        $lessons = $this->todayLessons($db);
+        $now     = SubstituteAttendance::minutes(date('H:i'));
+        if (SubstituteAttendance::busyNow(SubstituteAttendance::own($lessons, (int) Auth::id()), $now)) {
+            $this->flash('warning', 'Şu anda kendi dersiniz var; geçici ders yoklaması boş saatinizde alınır.');
+            $this->redirect('/panel/yoklama');
+        }
+        $this->view('attendance/substitute', [
+            'page_title' => 'Geçici Ders Yoklaması',
+            'lessons'    => SubstituteAttendance::candidates($lessons, (int) Auth::id(), $now),
+            'date'       => date('Y-m-d'),
+            'nowLabel'   => date('H:i'),
+        ]);
+    }
+
+    /**
+     * Bugünün dersleri (çalışılan dönem). Aktif olmayan dönem seçiliyken boş döner: öğretmenin o anki
+     * gerçek dersi görülemeyeceği için geçici yoklama kapalıdır.
+     */
+    private function todayLessons(\PDO $db): array
+    {
+        if (TermController::viewStatus() !== null) {
+            return [];
+        }
+        $termId = TermController::activeTermId();
+        return SubstituteAttendance::lessons($db, date('Y-m-d'), $termId, $termId ? TermController::academicYear($termId) : null);
+    }
+
+    /** Kendi dersi olmayan yoklamaya erişim; kurala uymuyorsa yönlendirir. */
+    private function requireSubstitute(\PDO $db, int $scheduleId, string $date, bool $saving): void
+    {
+        if (!TeacherScope::applies() || !Auth::can('attendance_create') || $date !== date('Y-m-d')) {
+            $this->redirect('/panel/yetkisiz');
+        }
+        $problem = SubstituteAttendance::problem(
+            $this->todayLessons($db), (int) Auth::id(), $scheduleId, SubstituteAttendance::minutes(date('H:i')), $saving
+        );
+        if ($problem !== null) {
+            $this->flash('error', $problem);
+            $this->redirect('/panel/yoklama');
+        }
     }
 
     // ────────────────────────────────────────────────────────────────
@@ -182,8 +249,9 @@ class AttendanceController extends PanelController
             $this->flash('error', 'Ders programı bulunamadı.');
             $this->redirect('/panel/yoklama');
         }
-        if (!Auth::hasRole(['admin']) && (int) $schedule['teacher_id'] !== Auth::id()) {
-            $this->redirect('/panel/yetkisiz');
+        $isSubstitute = !Auth::hasRole(['admin']) && (int) $schedule['teacher_id'] !== Auth::id();
+        if ($isSubstitute) {
+            $this->requireSubstitute($db, $scheduleId, $date, true);
         }
 
         $sendParentSms = (($_POST['send_parent_sms'] ?? '') === '1');
@@ -376,6 +444,7 @@ class AttendanceController extends PanelController
                         'schedule_id'     => $scheduleId,
                         'class_id'        => (int) $schedule['class_id'],
                         'session_date'    => $date,
+                        'substitute'      => $isSubstitute,
                         'total'           => $total,
                         'present'         => $present,
                         'absent'          => $absent,
@@ -777,7 +846,11 @@ class AttendanceController extends PanelController
                    (SELECT COUNT(*) FROM class_enrollments ce2
                     WHERE ce2.class_id=cs.class_id AND ce2.left_at IS NULL) AS student_count,
                    (SELECT id FROM attendance_sessions ast2
-                    WHERE ast2.schedule_id=cs.id AND ast2.session_date=:date LIMIT 1) AS session_id
+                    WHERE ast2.schedule_id=cs.id AND ast2.session_date=:date LIMIT 1) AS session_id,
+                   (SELECT CONCAT(tu.first_name, ' ', tu.last_name) FROM attendance_sessions ast3
+                    JOIN users tu ON tu.id = ast3.teacher_id
+                    WHERE ast3.schedule_id=cs.id AND ast3.session_date=:date2
+                      AND ast3.teacher_id <> cs.teacher_id LIMIT 1) AS taken_by
             FROM class_schedules cs
             JOIN classes cl  ON cl.id  = cs.class_id
             JOIN courses co  ON co.id  = cs.course_id
@@ -796,6 +869,7 @@ class AttendanceController extends PanelController
 
         $stmt = $db->prepare($baseQuery);
         $stmt->bindValue(':date', $date);
+        $stmt->bindValue(':date2', $date);
         $stmt->bindValue(':dow', $selectedDow, \PDO::PARAM_INT);
         foreach ($csBinds as $k => $v) {
             $stmt->bindValue($k, $v);
@@ -922,7 +996,25 @@ class AttendanceController extends PanelController
             }
         }
 
+        // v74: «Geçici Derse Gir» düğmesi yalnız öğretmende, bugünün listesinde ve kendi dersi olmayan saatte
+        $substituteBusy = null;
+        if (TeacherScope::applies() && Auth::can('attendance_create') && $date === date('Y-m-d') && TermController::viewStatus() === null) {
+            try {
+                $substituteBusy = array_map(
+                    static fn (array $l): array => [
+                        SubstituteAttendance::minutes((string) $l['time_start']),
+                        SubstituteAttendance::minutes((string) $l['time_end']),
+                    ],
+                    SubstituteAttendance::own($this->todayLessons($db), (int) $teacherId)
+                );
+            } catch (\Throwable $e) {
+                $this->errorDetail($e, 'gecici_yoklama');
+            }
+        }
+
         $this->view('attendance/list', [
+            'substituteBusy'        => $substituteBusy,
+            'nowMinutes'            => SubstituteAttendance::minutes(date('H:i')),
             'page_title'            => 'Yoklama',
             'schedules'             => $schedules,
             'pending'               => $pending,

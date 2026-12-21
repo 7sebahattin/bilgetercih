@@ -7,11 +7,33 @@
             <?= date_tr('d F Y', strtotime($date)) ?><?= !empty($activeTerm['name']) ? ' · ' . htmlspecialchars($activeTerm['name']) : '' ?>
         </div>
     </div>
-    <!-- Tarih Seçici -->
-    <form method="GET" action="<?= $base ?>/panel/yoklama" class="d-flex align-center" style="gap:.5rem">
-        <input type="date" name="tarih" value="<?= htmlspecialchars($date) ?>"
-               class="form-control" style="width:160px" onchange="this.form.submit()">
-    </form>
+    <div class="d-flex align-center" style="gap:.5rem;flex-wrap:wrap">
+        <?php if (is_array($substituteBusy ?? null)):
+            $subBusyNow = (bool) array_filter($substituteBusy, static fn (array $r): bool => $nowMinutes >= $r[0] && $nowMinutes < $r[1]);
+        ?>
+        <a href="<?= $base ?>/panel/yoklama/gecici" class="btn btn-primary" id="substituteBtn"
+           data-busy="<?= htmlspecialchars((string) json_encode($substituteBusy)) ?>" data-now="<?= (int) $nowMinutes ?>"
+           style="<?= $subBusyNow ? 'display:none' : '' ?>">Geçici Derse Gir</a>
+        <script>
+        // Sayfa açık kalırsa düğme, kendi ders saati başlayınca gizlenir, bitince geri gelir
+        (function () {
+            const btn = document.getElementById('substituteBtn');
+            const busy = JSON.parse(btn.dataset.busy), start = Number(btn.dataset.now), opened = Date.now();
+            const tick = function () {
+                const now = start + (Date.now() - opened) / 60000;
+                btn.style.display = busy.some(r => now >= r[0] && now < r[1]) ? 'none' : '';
+            };
+            setInterval(tick, 30000);
+            document.addEventListener('visibilitychange', tick);
+        })();
+        </script>
+        <?php endif; ?>
+        <!-- Tarih Seçici -->
+        <form method="GET" action="<?= $base ?>/panel/yoklama" class="d-flex align-center" style="gap:.5rem">
+            <input type="date" name="tarih" value="<?= htmlspecialchars($date) ?>"
+                   class="form-control" style="width:160px" onchange="this.form.submit()">
+        </form>
+    </div>
 </div>
 
 <?php if (!empty($pending)): ?>
@@ -95,7 +117,8 @@
                 <div class="list-item-sub">
                     <?= date('H:i', strtotime($s['time_start'])) ?>–<?= date('H:i', strtotime($s['time_end'])) ?> ·
                     <?= htmlspecialchars($s['teacher_first'] . ' ' . $s['teacher_last']) ?> ·
-                    <?= $s['student_count'] ?> öğrenci
+                    <?= $s['student_count'] ?> öğrenci<?php if (!empty($s['taken_by'])): ?> ·
+                    Yoklamayı alan: <?= htmlspecialchars($s['taken_by']) ?><?php endif; ?>
                 </div>
             </div>
             <div class="list-item-right d-flex" style="gap:.375rem;align-items:center">

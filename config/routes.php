@@ -374,6 +374,7 @@ Router::post('/panel/bursluluk/ogrenci/{id}',           'BurslulukController@han
 // ================================================================
 Router::get( '/panel/ogretmen',                 'OgretmenController@index',         ['auth', 'role:admin,yonetici,ogretmen']);
 Router::get( '/panel/yoklama',                  'AttendanceController@index',       ['auth', 'role:admin,ogretmen']);
+Router::get( '/panel/yoklama/gecici',           'AttendanceController@substitute',  ['auth', 'role:admin,ogretmen']);
 Router::post('/panel/yoklama/kaydet',           'AttendanceController@store',       ['auth', 'role:admin,ogretmen']);
 Router::get( '/panel/odevler',                  'AssignmentController@index',       ['auth', 'role:admin,yonetici,ogretmen,ogrenci']);
 Router::post('/panel/odev/kaydet',              'AssignmentController@store',       ['auth', 'role:admin,ogretmen']);

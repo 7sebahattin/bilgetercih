@@ -6995,6 +6995,77 @@ $runSection(60, 'Öğretmen «Ders Programım»: yalnız programda dersine girdi
 });
 
 // =========================================================================
+// 61. Geçici ders yoklaması (v74)
+// =========================================================================
+$runSection(61, 'Geçici ders yoklaması: boş saatte başka öğretmenin dersi (v74)', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/core/SubstituteAttendance.php';
+    $S = 'SubstituteAttendance';
+    $db = new \PDO('sqlite::memory:');
+    $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+    $db->exec("CREATE TABLE classes (id INT, name TEXT, is_active INT);
+        CREATE TABLE courses (id INT, name TEXT, color_hex TEXT);
+        CREATE TABLE users (id INT, first_name TEXT, last_name TEXT);
+        CREATE TABLE attendance_sessions (id INTEGER PRIMARY KEY, schedule_id INT, teacher_id INT, session_date TEXT);
+        CREATE TABLE class_schedules (id INT, class_id INT, course_id INT, teacher_id INT, day_of_week INT, time_start TEXT, time_end TEXT, academic_year TEXT, is_active INT);
+        INSERT INTO classes VALUES (1,'101',1),(2,'901',1),(3,'PASIF',0);
+        INSERT INTO courses VALUES (1,'MATEMATİK',NULL);
+        INSERT INTO users VALUES (2,'A','HOCA'),(3,'B','HOCA'),(4,'C','HOCA');
+        INSERT INTO class_schedules VALUES
+            (10,1,1,2,1,'09:00:00','09:40:00','2026-2027',1),
+            (11,2,1,3,1,'09:00:00','09:40:00','2026-2027',1),
+            (12,2,1,3,1,'09:50:00','10:30:00','2026-2027',1),
+            (13,1,1,4,1,'09:50:00','10:30:00','2026-2027',1),
+            (14,1,1,3,1,'09:50:00','10:30:00','2025-2026',1),
+            (15,3,1,3,1,'09:50:00','10:30:00','2026-2027',1),
+            (16,1,1,3,2,'09:50:00','10:30:00','2026-2027',1),
+            (17,2,1,3,1,'09:50:00','10:30:00','2026-2027',0);
+        INSERT INTO attendance_sessions (schedule_id,teacher_id,session_date) VALUES (13,4,'2026-12-21'),(12,4,'2026-12-14')");
+    $load = static fn (): array => $S::lessons($db, '2026-12-21', null, '2026-2027'); // Pazartesi
+    $ids  = static fn (array $r): array => array_map('intval', array_column($r, 'schedule_id'));
+    $at   = static fn (string $t): int => $S::minutes($t);
+    $L    = $load();
+
+    if ($ids($L) !== [10, 11, 13, 12]) {
+        $errors[] = 'lessons: yalnız o günün, dönemin, aktif satır ve şubenin dersleri gelmeli: ' . json_encode($ids($L));
+    }
+    $own = $S::own($L, 2);
+    if (!$S::busyNow($own, $at('09:00')) || $S::busyNow($own, $at('09:40')) || $S::busyNow($own, $at('08:59'))) {
+        $errors[] = 'busyNow: ders başlangıcı dahil, bitişi hariç olmalı.';
+    }
+    if ($ids($S::candidates($L, 2, $at('10:00'))) !== [13, 12]) {
+        $errors[] = 'Boş saatte o anda dersi olan sınıflar listelenmeli.';
+    }
+    if ($ids($S::candidates($L, 2, $at('09:45'))) !== [13, 12]) {
+        $errors[] = 'Kendi dersiyle çakışan (az önce biten) ders listelenmemeli.';
+    }
+    if ($S::candidates($L, 2, $at('10:41')) !== [] || count($S::candidates($L, 2, $at('10:40'))) !== 2 || $S::candidates($L, 2, $at('08:00')) !== []) {
+        $errors[] = 'Ders ±10 dakika payı dışında listelenmemeli.';
+    }
+    if ($S::problem($L, 2, 12, $at('10:00')) !== null || $S::problem($L, 2, 13, $at('10:00')) === null
+        || $S::problem($L, 2, 11, $at('09:10')) === null || $S::problem($L, 2, 14, $at('10:00')) === null) {
+        $errors[] = 'problem: uygun ders açılmalı; alınmış, çakışan ve başka dönemin dersi reddedilmeli.';
+    }
+    if ($S::problem($L, 2, 12, $at('11:00')) === null || $S::problem($L, 2, 12, $at('11:00'), true) !== null || $S::problem($L, 2, 12, $at('11:11'), true) === null) {
+        $errors[] = 'Kayıtta yalnız 30 dakika ek pay olmalı.';
+    }
+    $db->exec("INSERT INTO attendance_sessions (schedule_id,teacher_id,session_date) VALUES (12,2,'2026-12-21')");
+    if ($S::problem($load(), 2, 12, $at('17:00'), true) !== null || $S::problem($load(), 3, 13, $at('17:00')) === null) {
+        $errors[] = 'Geçici öğretmen yalnız kendi aldığı yoklamayı gün içinde düzeltebilmeli.';
+    }
+
+    $ctl = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/AttendanceController.php');
+    if (substr_count($ctl, '$this->requireSubstitute($db') !== 2) {
+        $errors[] = 'Form ve kayıt requireSubstitute ile denetlenmeli.';
+    }
+    if (!str_contains((string) file_get_contents(APP_ROOT . '/config/routes.php'), "'/panel/yoklama/gecici'")
+        || !str_contains((string) file_get_contents(APP_ROOT . '/panel/index.php'), 'core/SubstituteAttendance.php')) {
+        $errors[] = 'Rota ya da panel/index.php require eksik.';
+    }
+    return ['errors' => $errors, 'note' => 'Boş saat, çakışma, süre payı, alınmış yoklama, dönem/şube süzgeci ve kayıt denetimi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";
