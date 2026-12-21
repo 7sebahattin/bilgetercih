@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-21 — Antigravity — antigravity/arastirma-kasa
+- Ne yapıldı: Yalnız araştırma belgesi `docs/arastirma/kasa-gelistirme.md` yazıldı (mevcut kasa özeti, sektör karşılaştırması, öncelikli öneriler, kullanıcıya açık sorular). Kod ve sürüm değişmedi.
+- Açık işler: Kullanıcı soruları yanıtlayıp önerileri onaylarsa uygulama Claude'da (Finans/Kasa).
+- Dokunma: Yok.
+
 ### 2026-12-21 — Claude — main (v71 birleştirme)
 - Ne yapıldı: `antigravity/bursluluk-sube-kodu` dalı (PR #51, 3 rakamlı şube kodundan sınıf düzeyi çözümü) incelendi, kullanıcının onayıyla main'e v71 olarak birleştirildi. `test_all.php` 58. bölüm başlığı (v70–v71).
 - Açık işler: Migrasyon gerekmez. Kullanıcı Eşitle önizlemesini yeniden açıp sonucu kontrol edecek.
