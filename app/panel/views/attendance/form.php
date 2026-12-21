@@ -81,6 +81,17 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
         </div>
     </div>
 
+    <?php if (!empty($copyFrom)): ?>
+    <!-- v75: aynı sınıfın sonraki dersinin yoklaması -->
+    <div class="card mb-2" style="padding:.75rem 1.25rem">
+        <div class="d-flex align-center justify-between" style="flex-wrap:wrap;gap:.5rem">
+            <span class="text-sm" id="copyInfo">Sonraki dersin yoklaması alınmış: <strong><?= htmlspecialchars($copyFrom['label']) ?></strong></span>
+            <button type="button" class="btn btn-sm btn-primary" id="copyNextBtn"
+                    data-rows="<?= htmlspecialchars((string) json_encode($copyFrom['rows'], JSON_UNESCAPED_UNICODE)) ?>">Aynı yoklamayı kullan</button>
+        </div>
+    </div>
+    <?php endif; ?>
+
     <!-- Hızlı Tümünü İşaretle -->
     <div class="card mb-2" style="padding:.75rem 1.25rem">
         <div class="d-flex align-center justify-between" style="flex-wrap:wrap;gap:.5rem">
@@ -302,6 +313,20 @@ function setAll(status) {
         r.dispatchEvent(new Event('change'));
     });
 }
+
+// v75: sonraki dersin yoklamasını forma doldurur; kaydı öğretmen kontrol edip yapar
+document.getElementById('copyNextBtn')?.addEventListener('click', function() {
+    for (const [sid, r] of Object.entries(JSON.parse(this.dataset.rows))) {
+        const radio = document.querySelector(`.status-radio[data-student="${sid}"][value="${r.status}"]`);
+        if (!radio) continue;
+        const row = radio.closest('.student-row');
+        row.querySelector('.late-input').value = r.late || '';
+        row.querySelector('.att-note-input').value = r.note;
+        radio.checked = true;
+        radio.dispatchEvent(new Event('change'));
+    }
+    document.getElementById('copyInfo').textContent = 'Yoklama dolduruldu. Kontrol edin, gerekirse değiştirin ve kaydedin.';
+});
 
 function updateCounter() {
     const absent  = document.querySelectorAll('.status-radio[value="absent"]:checked').length;

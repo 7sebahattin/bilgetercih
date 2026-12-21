@@ -103,7 +103,7 @@ Biçim:
 
 ### 2026-12-21 — Antigravity — antigravity/kasa-defteri
 - Ne yapıldı: Kullanıcı izni ve 12 sorunun onayıyla Günlük Kasa Defteri, Müdüre Devir ve Kuruculara Aylık Döküm eklendi. Yeni `core/CashLedger.php` (migrasyon kartı `cash_ledger`: `cash_handovers`, `cash_month_reports`, `cash_ledger_settings`, `cash_accounts.role_key` + `MÜDÜR KASASI` hesabı; kart çalışana kadar kasa bugünkü gibi çalışır). `FinanceCash::daySummary` devir hareketlerini açılışa katar, `closeDay` `MÜDÜR KASASI`'nı muhasebeci sayımından dışlar ve kör sayım desteği verir. Muhasebeci yalnız açık günü görür, banka/POS bakiyesini ve geçmiş toplamları/raporları/Excel'leri görmez, kapanış fişini yalnız kapatırken yazdırır, panodaki aylık toplam kutuları gizlenir, Tahsilatlar yalnız bugünü gösterir. Müdür (`yonetici`/`admin`) bekleyen devri teslim alır (bozukluk bırakma + devir farkı), kör sayımı açıp kapatır, ayın son günü kapanınca ayı kapatır (kuruculara panel bildirimi, gerekçeli yeniden açma + «DÜZELTİLDİ» notu). Yeni ekranlar: `cash_closed_today.php`, `cash_monthly.php`, `cash_monthly_print.php`; 7 yeni rota (`/panel/kasa/devir`, `/panel/kasa/kor-sayim`, `/panel/kasa/aylik*`); `test_all.php` 60. bölüm. Sürüm numarası değişmedi (`v72`).
-- Açık işler: Canlıya alındı: v76 (`test_all.php` 63. bölüm). Canlıya alındıktan sonra Süper Admin › Migrasyon Merkezi'nden `cash_ledger` kartı çalıştırılmalı.
+- Açık işler: Canlıya alındı: v77 (`test_all.php` 64. bölüm). Canlıya alındıktan sonra Süper Admin › Migrasyon Merkezi'nden `cash_ledger` kartı çalıştırılmalı.
 - Dokunma: Yok.
 
 ### 2026-12-22 — Antigravity — antigravity/odev-ekle-duzeltme
@@ -113,7 +113,12 @@ Biçim:
   3. **Yönetici rol tutarsızlığı:** Yönetici `assignments_create` yetkisiyle «+ Ödev Ekle» düğmesini görüyordu ancak `POST /panel/odev/kaydet` rotası ve `AssignmentController::store()` yalnız `admin,ogretmen` kabul ediyordu (kaydet deyince `/panel/yetkisiz`). Kullanıcı kararıyla yöneticiye ödev verme yetkisi tamamlandı (`config/routes.php` + `store()` → `admin,yonetici,ogretmen`). Ayrıca `show.php` içinde notlandırma formu ve Düzenle modalı `$canManage` yerine `$canUpdate` (`assignments_update`) ile tutarlı hale getirildi.
   4. **Form kısıtları, tema & mobil:** Başlık `maxlength="300"` → `255` (sunucu 255 sınırı ile eşitlendi), Son Tarih'e `min` (düzenlemede geçmiş mevcut tarih korunur, yeni geçmiş tarih engellenir), Maks. Puan'a `min="1" max="1000" step="1"` eklendi; sabit `#ef4444` renkleri `var(--t-red-fg)` token'ına çevrildi; ekle/düzenle modallarına mobil tam görünüm/safe-area düzeni (`.asg-modal-backdrop` / `.asg-modal`) eklendi.
   5. **Testler:** `scripts/test_all.php` 60. bölüm eklendi (SQLite bellek DB ile `TeacherScope::coursesByClass/classHasCourse`, `validateInput` aktif/pasif ders, şube/öğretmen kapsamı, `TrUpper`, güncelleme koruması, yönetici rota/store tutarlılığı ve görünüm kontrolleri). `lint.php`, `smoke_test.php`, `theme_check.php` ve `test_all.php` (60/60) geçti.
-- Açık işler: Migrasyon gerekmez. Canlıya alındı: v75 (`test_all.php` 62. bölüm).
+- Açık işler: Migrasyon gerekmez. Canlıya alındı: v76 (`test_all.php` 63. bölüm).
+- Dokunma: Yok.
+
+### 2026-12-21 — Claude — claude/happy-knuth-hyv610 (v75 Alınmayan yoklama bildirimleri)
+- Ne yapıldı: `core/AttendanceReminders.php` (öğretmene 4 hatırlatma, sonra yönetici + muhasebeye bildirim), `/panel/yoklama/alinmayan` + «Öğretmeni uyar», yoklama formunda sonraki dersten kopyalama. Sürüm v75, `test_all.php` 62. bölüm.
+- Açık işler: Canlıda `attendance_reminders` migrasyon kartı çalıştırılmalı; `dp_reminders_cron.php` cron'u her dakika çalışıyor olmalı.
 - Dokunma: Yok.
 
 ### 2026-12-21 — Claude — claude/happy-knuth-hyv610 (v74 Geçici ders yoklaması)

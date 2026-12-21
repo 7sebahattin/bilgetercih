@@ -7067,9 +7067,71 @@ $runSection(61, 'Geçici ders yoklaması: boş saatte başka öğretmenin dersi 
 });
 
 // =========================================================================
-// 62. Ödev Ekle/Düzenle: ders süzgeci, yönetici yetkisi & pasif ders koruması
+// 62. Alınmayan yoklama bildirimleri (v75)
 // =========================================================================
-$runSection(62, 'Ödev Ekle/Düzenle: ders süzgeci, yönetici yetkisi & pasif ders koruması', function (): array {
+$runSection(62, 'Alınmayan yoklama: öğretmene 4 hatırlatma, yönetime bildirim, kopyalama (v75)', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/core/AttendanceReminders.php';
+    $R = 'AttendanceReminders';
+    $eq = static function ($got, $want, string $msg) use (&$errors): void {
+        if ($got !== $want) {
+            $errors[] = $msg . ': ' . json_encode($got, JSON_UNESCAPED_UNICODE);
+        }
+    };
+    // 09:00–09:40, sonraki ders 09:50
+    $steps = $R::steps(540, 580, 590);
+    $eq($steps, [1 => 560, 2 => 578, 3 => 585, 4 => 595, 5 => 605], 'Adımlar +20 / −2 / +5 / sonraki +5 / sonraki +15 olmalı');
+    $eq($R::steps(540, 580, null), [1 => 560, 2 => 578, 3 => 585, 5 => 610], 'Son derste yönetim bildirimi bitiş +30 olmalı');
+    $eq(isset($R::steps(540, 560, null)[1]), false, 'Kısa derste 1. adım bitiş uyarısından sonra kalmamalı');
+    $eq($R::nextStart(580, [540, 590, 640]), 590, 'Sonraki ders saati');
+    $eq($R::nextStart(580, [540, 700]), null, 'Uzak ders sonraki ders sayılmamalı');
+    $got = [];
+    foreach ([559, 560, 564, 565, 578, 584, 585, 595, 604, 605, 619, 620] as $n) {
+        $got[$n] = $R::dueStep($steps, $n);
+    }
+    $eq($got, [559 => null, 560 => 1, 564 => 1, 565 => null, 578 => 2, 584 => null, 585 => 3, 595 => 4, 604 => null, 605 => 5, 619 => 5, 620 => null], 'dueStep zaman pencereleri');
+    $eq($R::dueStep($R::steps(540, 580, 580), 585), 4, 'Teneffüssüz derste aynı dakikaya düşen adımlardan yalnız sonuncusu gitmeli');
+
+    $L = static fn (int $id, int $class, int $teacher, string $s, string $e, ?int $sess = null): array => [
+        'schedule_id' => $id, 'class_id' => $class, 'teacher_id' => $teacher, 'time_start' => $s . ':00', 'time_end' => $e . ':00',
+        'class_name' => '90' . $class, 'course_name' => 'MATEMATİK', 'session_id' => $sess];
+    $day = [$L(1, 1, 5, '09:00', '09:40'), $L(2, 2, 5, '09:00', '09:40'), $L(3, 3, 6, '09:00', '09:40', 77), $L(4, 1, 6, '09:50', '10:30', 78), $L(5, 1, 5, '10:40', '11:20')];
+    $due = $R::due($day, 560);
+    $eq([count($due), array_column($due[0]['lessons'] ?? [], 'schedule_id')], [1, [1, 2]], 'Ortak ders tek bildirim olmalı, alınmış ders bildirilmemeli');
+    $eq($R::nextLesson($day, 1)['schedule_id'] ?? null, 4, 'Aynı şubenin hemen sonraki dersi (öğretmen fark etmez)');
+    $eq($R::nextLesson($day, 2), null, 'Başka şubenin dersi kopyalanmamalı');
+    $eq(array_column($R::missing($day, '2026-12-21', '2026-12-21', 600), 'schedule_id'), [1, 2], 'Yönetim listesi: bitmiş ve alınmamış');
+    $eq(count($R::missing($day, '2026-12-20', '2026-12-21', 0)), 3, 'Geçmiş günün tüm alınmayanları');
+    $eq($R::missing($day, '2026-12-22', '2026-12-21', 1400), [], 'İleri tarih boş');
+    $eq(str_contains($R::teacherText(4, [$day[0]], true), 'Sonraki dersin yoklamasını kullanabilirsiniz'), true, '4. bildirim kopyalamayı söylemeli');
+
+    if (!str_contains((string) file_get_contents(APP_ROOT . '/core/AttendanceReminders.php'), "SystemSettings::get(self::SETTING) !== '1'")) {
+        $errors[] = 'Ayar kaydı yokken hatırlatmalar açık olmalı (SystemSettings::bool varsayılanı okumaz).';
+    }
+    $src = static fn (string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
+    foreach ([
+        'panel/index.php' => 'core/AttendanceReminders.php',
+        'scripts/dp_reminders_cron.php' => 'AttendanceReminders::run($db)',
+        'config/routes.php' => "'/panel/yoklama/uyar'",
+        'core/SystemSettings.php' => "'attendance_reminders' => [",
+        'app/panel/controllers/SuperAdminController.php' => 'AttendanceReminders::apply($db)',
+        'app/panel/views/attendance/form.php' => 'copyNextBtn',
+    ] as $f => $needle) {
+        if (!str_contains($src($f), $needle)) {
+            $errors[] = "{$f}: {$needle} eksik.";
+        }
+    }
+    $eq(substr_count($src('config/navigation.php'), "'/panel/yoklama/alinmayan'"), 4, 'Menü: admin, yönetici, muhasebe, özel idareci');
+    if (!preg_match('/function warnTeacher.*?CSRF::verifyOrFail\(\);\s*SubmitGuard::once\(\);/s', $src('app/panel/controllers/AttendanceController.php'))) {
+        $errors[] = 'warnTeacher CSRF + çift gönderim koruması olmalı.';
+    }
+    return ['errors' => $errors, 'note' => 'Adım zamanları, telafi, ortak ders, son ders, kopyalama kaynağı, yönetim listesi, cron/rota/menü denetlendi'];
+});
+
+// =========================================================================
+// 63. Ödev Ekle/Düzenle: ders süzgeci, yönetici yetkisi & pasif ders koruması
+// =========================================================================
+$runSection(63, 'Ödev Ekle/Düzenle: ders süzgeci, yönetici yetkisi & pasif ders koruması', function (): array {
     $errors = [];
     $src = static fn(string $rel): string => (string) file_get_contents(APP_ROOT . '/' . ltrim($rel, '/'));
     require_once APP_ROOT . '/core/TeacherScope.php';
@@ -7228,9 +7290,9 @@ $runSection(62, 'Ödev Ekle/Düzenle: ders süzgeci, yönetici yetkisi & pasif d
 });
 
 // =========================================================================
-// 63. Kasa Defteri — Müdüre Devir, Kısıtlı Muhasebeci & Aylık Döküm
+// 64. Kasa Defteri — Müdüre Devir, Kısıtlı Muhasebeci & Aylık Döküm
 // =========================================================================
-$runSection(63, 'Kasa Defteri — Müdüre Devir & Aylık Döküm', function (): array {
+$runSection(64, 'Kasa Defteri — Müdüre Devir & Aylık Döküm', function (): array {
     $errors = [];
     $src = static fn(string $rel): string => (string) @file_get_contents(APP_ROOT . '/' . $rel);
 

@@ -501,7 +501,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'cash_ledger'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -540,6 +540,7 @@ class SuperAdminController extends PanelController
                 'security_v65'           => SecurityV65::apply($db),
                 'db_backup'              => DbBackup::apply($db),
                 'student_contract'       => StudentContract::apply($db),
+                'attendance_reminders'   => AttendanceReminders::apply($db),
                 'cash_ledger'            => CashLedger::apply($db),
             };
 
@@ -1668,7 +1669,21 @@ class SuperAdminController extends PanelController
             $this->securityV65Card($db),
             $this->dbBackupCard($db),
             $this->studentContractCard($db),
+            $this->attendanceRemindersCard($db),
             $this->cashLedgerCard($db),
+        ];
+    }
+
+    /** Alınmayan yoklama hatırlatmaları kartı (v75, core/AttendanceReminders.php). */
+    private function attendanceRemindersCard(PDO $db): array
+    {
+        $missing = array_keys(array_filter(AttendanceReminders::inspect($db), static fn($v) => !$v));
+        return [
+            'key'         => 'attendance_reminders',
+            'title'       => 'Yoklama Hatırlatmaları (v75)',
+            'description' => 'attendance_reminder_log ve attendance_warnings tablolarını kurar. Ardından yoklama alınmayan ders için öğretmene 4 hatırlatma, sonra yönetici ve muhasebeye bildirim gider (ders öncesi bildirimin dakikalık cron satırıyla çalışır; Sistem Ayarları › Yoklama\'dan kapatılabilir). Mevcut veriye dokunmaz; tekrar çalıştırılabilir.',
+            'applied'     => !$missing,
+            'detail'      => $missing ? 'Eksik: ' . implode(', ', $missing) . '.' : 'Hazır — tablolar mevcut.',
         ];
     }
 
