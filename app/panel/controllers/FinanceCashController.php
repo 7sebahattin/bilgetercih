@@ -14,6 +14,8 @@
  * GET  /panel/finans/tahsilatlar           → collections()    Tahsilatlar (?bas=, ?bit=, ?hesap=, ?excel=1)
  * GET  /panel/kasa/rapor                   → report()         Kasa raporu (?bas=, ?bit=, ?hesap=, ?kaynak=, ?yontem=, ?kategori=, ?iptal=, ?excel=1)
  * GET  /panel/kasa/farklar                 → diffs()          Açık / fazla geçmişi (?bas=, ?bit=, ?hesap=, ?excel=1)
+ * POST /panel/kasa/devir                   → receiveHandover() Müdür teslim aldı (v73, yalnız admin/yonetici)
+ * POST /panel/kasa/kor-sayim               → setBlind()        Kör sayım ayarı (v73, yalnız admin/yonetici)
  *
  * Kapanmış güne hareket yazılamaz (FinanceCash::assertOpen). Tutarlar tam lira; serbest metin Türkçe BÜYÜK HARF.
  * Masaüstünde finans PIN'i ister (PinLock::FINANCE_PATTERN: kasa, finans).
@@ -49,29 +51,63 @@ class FinanceCashController extends PanelController
             'accountId'  => $accountId,
         ];
         if ($ready) {
-            $moves    = FinanceCash::movements($db, $date);
-            $accounts = FinanceCash::dayAccounts($db, $date, $moves);
-            $until    = FinanceCash::lockedUntil($db);
+            // v73 Kasa defteri: kart çalıştıysa rol bazlı görünüm (müdür tam, kurucu salt okunur, muhasebeci yalnız açık gün)
+            $ledger  = CashLedger::ready($db);
+            $mode    = CashLedger::mode();
+            $limited = $ledger && $mode === 'accountant';
+            $until   = FinanceCash::lockedUntil($db);
+            if ($limited && !CashLedger::accountantDateAllowed($date, $until, $today)) {
+                $open = CashLedger::accountantDefaultDate($until, $today);
+                if ($open !== null) {
+                    $this->redirect(self::BACK . '?tarih=' . $open);
+                }
+                $this->view('finance/cash_closed_today', ['page_title' => 'Kasa']);
+                return;
+            }
+            $allMoves = FinanceCash::movements($db, $date);
+            $boxId    = $ledger ? CashLedger::boxAccountId($db) : null;
+            $accounts = FinanceCash::dayAccounts($db, $date, $allMoves);   // devir hareketleri açılışa katılır
+            $moves    = $allMoves;
+            $allAcc   = FinanceV2::cashAccounts($db, true);
+            if ($limited) {
+                $moves    = CashLedger::filterMovesForAccountant($allMoves, $boxId);
+                $accounts = CashLedger::withoutBox($db, $accounts);
+                $allAcc   = CashLedger::withoutBox($db, $allAcc);
+                foreach ($accounts as $aid => $a) {
+                    $accounts[$aid]['hide_bal'] = $a['type'] !== 'kasa'; // banka/POS: o günün girişleri görünür, bakiye görünmez
+                }
+            } elseif ($ledger && $mode === 'founder') {
+                // Devir farkı kaydı yalnız müdür ve Süper Admin görür (kullanıcı kararı)
+                $moves = array_values(array_filter($moves, static fn(array $m): bool => (string) ($m['source_type'] ?? '') !== 'devir_farki'));
+            }
+            $readOnly = $ledger && $mode === 'founder';
             $closing  = FinanceCash::closingFor($db, $date);
-            $last     = $until !== null ? FinanceCash::closingFor($db, $until) : null;
+            $last     = ($until !== null && !$limited) ? FinanceCash::closingFor($db, $until) : null;
             $shown    = FinanceCashReport::annotate($db, $accountId > 0 ? array_values(array_filter($moves, static fn(array $m): bool => (int) $m['account_id'] === $accountId)) : $moves);
             $data += [
                 'moves'       => $shown,
                 'breakdown'   => FinanceCashReport::breakdown($shown),
                 'accounts'    => $accounts,
-                'allAccounts' => FinanceV2::cashAccounts($db, true),
+                'allAccounts' => $allAcc,
                 'lockedUntil' => $until,
                 'locked'      => $until !== null && $date <= $until,
-                'closing'     => $closing,
+                'closing'     => $limited ? null : $closing,
                 'lastClosing' => $last,
                 'unclosed'    => FinanceCash::unclosedDays($db, $today),
-                'recent'      => FinanceCash::recentClosings($db, 8),
+                'recent'      => $limited ? [] : FinanceCash::recentClosings($db, 8),
                 'categories'  => $this->expenseCategories($db),
-                'canCreate'   => Auth::can('finance_create'),
-                'canVoid'     => Auth::can('finance_payment_void'),
-                'canClose'    => Auth::can('finance_cash_close'),
-                'canReopen'   => Auth::can('finance_cash_reopen'),
-                'canExpense'  => Auth::can('expenses_create') && FinanceCash::linkReady($db, 'expenses'),
+                'canCreate'   => !$readOnly && Auth::can('finance_create'),
+                'canVoid'     => !$readOnly && Auth::can('finance_payment_void'),
+                'canClose'    => !$readOnly && Auth::can('finance_cash_close'),
+                'canReopen'   => !$readOnly && Auth::can('finance_cash_reopen') && (!$ledger || $mode === 'manager'),
+                'canExpense'  => !$readOnly && Auth::can('expenses_create') && FinanceCash::linkReady($db, 'expenses'),
+                'ledger'      => $ledger,
+                'mode'        => $mode,
+                'limited'     => $limited,
+                'blind'       => $limited && CashLedger::blindCount($db),
+                'blindSetting' => $ledger && $mode === 'manager' ? CashLedger::blindCount($db) : false,
+                'pending'     => $ledger && $mode === 'manager' ? CashLedger::pending($db) : null,
+                'handovers'   => $ledger && $mode !== 'accountant' ? CashLedger::recent($db, 8) : [],
             ];
         }
         $this->view('finance/cash', $data);
@@ -193,14 +229,19 @@ class FinanceCashController extends PanelController
         $db   = $this->guardReady();
         $date = $this->postDate();
         $back = self::BACK . '?tarih=' . $date;
+        if (CashLedger::limited($db) && !CashLedger::accountantDateAllowed($date, FinanceCash::lockedUntil($db), date('Y-m-d'))) {
+            $this->fail(self::BACK, 'Bu gün sizin için kapatılamaz.');
+        }
         $counted = is_array($_POST['counted'] ?? null) ? $_POST['counted'] : [];
         $clean = [];
         foreach ($counted as $aid => $v) {
             $clean[(int) $aid] = is_scalar($v) ? (string) $v : '';
         }
         $note = FinancePayments::upper(trim((string) ($_POST['note'] ?? '')));
+        $limited = CashLedger::limited($db);
+        $blind   = $limited && CashLedger::blindCount($db);
         try {
-            $res = FinanceCash::closeDay($db, $date, $clean, $note, Auth::id());
+            $res = FinanceCash::closeDay($db, $date, $clean, $note, Auth::id(), null, !$blind);
         } catch (\DomainException $e) {
             $this->fail($back, $e->getMessage());
         } catch (\Throwable $e) {
@@ -209,6 +250,17 @@ class FinanceCashController extends PanelController
         AuditService::log('FINANCE_CASH_CLOSE', 'finance', 'cash_closing', $res['id'], null, [
             'date' => $date, 'difference' => $res['diff'], 'note' => $note, 'lines' => $res['lines'],
         ]);
+        try {
+            CashLedger::onClosed($db, (int) $res['id'], $date, Auth::id()); // v73: müdüre bekleyen devir + bildirim
+        } catch (\Throwable $e) {
+            error_log('CashLedger onClosed: ' . $e->getMessage());
+        }
+        if ($limited) {
+            // Muhasebeci fişi yalnız kapatırken yazdırır (kullanıcı kararı); sonra kapalı günü göremez
+            $_SESSION['cash_print_ok'][(int) $res['id']] = time();
+            $this->flash('success', date('d.m.Y', strtotime($date)) . ' kasa günü kapatıldı. Fişi şimdi yazdırın; sonradan açılamaz.');
+            $this->redirect(self::BACK . '/kapanis/' . (int) $res['id']);
+        }
         $msg = date('d.m.Y', strtotime($date)) . ' kasa günü kapatıldı.';
         if ($res['diff'] > 0) {
             $msg .= ' ' . FinanceV2::money($res['diff']) . ' sayım farkı kasaya işlendi.';
@@ -225,8 +277,13 @@ class FinanceCashController extends PanelController
         $db     = $this->guardReady();
         $back   = $this->backDate();
         $reason = $this->reason($back, 'Günü yeniden açma gerekçesini yazın.');
+        if (CashLedger::ready($db) && !CashLedger::isManager()) {
+            $this->fail($back, 'Kapanan günü yalnız müdür (Yönetici) ve Süper Admin yeniden açabilir.');
+        }
         try {
+            CashLedger::guardReopen($db, (int) ($params['id'] ?? 0));
             $c = FinanceCash::reopenDay($db, (int) ($params['id'] ?? 0), $reason, Auth::id());
+            CashLedger::onReopened($db, (int) $c['id']);
         } catch (\DomainException $e) {
             $this->fail($back, $e->getMessage());
         } catch (\Throwable $e) {
@@ -247,13 +304,30 @@ class FinanceCashController extends PanelController
         if (!$c) {
             $this->fail(self::BACK, 'Kapanış bulunamadı.');
         }
+        $limited = CashLedger::limited($db);
+        if ($limited) {
+            $at = (int) ($_SESSION['cash_print_ok'][(int) $c['id']] ?? 0);
+            if ($at < time() - 1800) {
+                $this->fail(self::BACK, 'Kapanış fişi yalnız günü kapatırken yazdırılabilir.');
+            }
+            // Banka/POS bakiyesi muhasebeciye gösterilmez (yalnız nakit kasalar satırda)
+            $c['lines'] = array_values(array_filter($c['lines'] ?? [], static fn(array $l): bool => ($l['account_type'] ?? '') === 'kasa'));
+        }
         AuditService::log('FINANCE_CASH_CLOSE_PRINT', 'finance', 'cash_closing', (int) $c['id'], null, ['date' => $c['close_date']]);
-        $moves = FinanceCashReport::annotate($db, array_values(array_filter(FinanceCash::movements($db, (string) $c['close_date']), static fn(array $m): bool => (int) $m['is_void'] === 0)));
+        $rawMoves = array_values(array_filter(FinanceCash::movements($db, (string) $c['close_date']), static fn(array $m): bool => (int) $m['is_void'] === 0));
+        if ($limited) {
+            $rawMoves = CashLedger::filterMovesForAccountant($rawMoves, CashLedger::boxAccountId($db));
+        } elseif (CashLedger::ready($db) && CashLedger::mode() === 'founder') {
+            $rawMoves = array_values(array_filter($rawMoves, static fn(array $m): bool => (string) ($m['source_type'] ?? '') !== 'devir_farki'));
+        }
+        $moves = FinanceCashReport::annotate($db, $rawMoves);
         $this->view('finance/cash_closing_print', [
             'closing'   => $c,
             'inst'      => FinancePayments::institution($db),
             'moves'     => $moves,
             'breakdown' => FinanceCashReport::breakdown($moves),
+            'limited'   => $limited,
+            'blind'     => $limited && CashLedger::blindCount($db),
         ], false);
     }
 
@@ -265,9 +339,10 @@ class FinanceCashController extends PanelController
     {
         Auth::requireRole(self::READ_ROLES);
         Auth::requirePermission('finance_read');
-        $db     = Database::getInstance()->getConnection();
-        $ready  = FinanceCash::ready($db);
-        $termId = TermController::activeTermId();
+        $db      = Database::getInstance()->getConnection();
+        $ready   = FinanceCash::ready($db);
+        $limited = $ready && CashLedger::limited($db);
+        $termId  = TermController::activeTermId();
         $f = [
             'only_overdue' => $this->query('gecikmis', '') === '1',
             'class_id'     => (int) $this->query('sube', 0),
@@ -276,6 +351,9 @@ class FinanceCashController extends PanelController
         $rows = $ready ? FinanceCash::debtors($db, $termId, $f) : [];
 
         if ($ready && $this->query('excel', '') === '1') {
+            if ($limited) {
+                $this->fail('/panel/finans/borclular', 'Excel çıktısı bu rol için kapalı.');
+            }
             Auth::requirePermission('finance_export');
             AuditService::log('FINANCE_DEBTORS_EXPORT', 'finance', 'report', null, null, ['count' => count($rows)]);
             require_once APP_ROOT . '/core/XlsxHelper.php';
@@ -300,6 +378,7 @@ class FinanceCashController extends PanelController
             'termName'   => TermController::activeTerm()['name'] ?? null,
             'canSms'     => $canSms = ($ready && self::canManualSms($db)),
             'smsText'    => $canSms ? FinanceReminders::settings($db)['manual_text'] : '',
+            'limited'    => $limited,
         ]);
     }
 
@@ -323,9 +402,16 @@ class FinanceCashController extends PanelController
             [$from, $to] = [$to, $from];
         }
         $accountId = (int) $this->query('hesap', 0);
+        $limited = $ready && CashLedger::limited($db);
+        if ($limited) {
+            $from = $to = $today; // muhasebeci yalnız bugünü görür (kullanıcı kararı)
+        }
         $res = $ready ? FinanceCash::collections($db, $from, $to, ['account_id' => $accountId]) : ['rows' => [], 'by_method' => [], 'by_account' => [], 'by_user' => [], 'totals' => FinanceCash::collectionTotals([])['totals']];
 
         if ($ready && $this->query('excel', '') === '1') {
+            if ($limited) {
+                $this->fail('/panel/finans/tahsilatlar', 'Excel çıktısı bu rol için kapalı.');
+            }
             Auth::requirePermission('finance_export');
             AuditService::log('FINANCE_COLLECTIONS_EXPORT', 'finance', 'report', null, null, ['from' => $from, 'to' => $to, 'count' => count($res['rows'])]);
             require_once APP_ROOT . '/core/XlsxHelper.php';
@@ -347,7 +433,8 @@ class FinanceCashController extends PanelController
             'from'       => $from,
             'to'         => $to,
             'accountId'  => $accountId,
-            'accounts'   => $ready ? FinanceV2::cashAccounts($db) : [],
+            'accounts'   => $ready ? ($limited ? CashLedger::withoutBox($db, FinanceV2::cashAccounts($db)) : FinanceV2::cashAccounts($db)) : [],
+            'limited'    => $limited,
         ] + $res);
     }
 
@@ -362,6 +449,7 @@ class FinanceCashController extends PanelController
         Auth::requirePermission('finance_read');
         $db    = Database::getInstance()->getConnection();
         $ready = FinanceCash::ready($db);
+        $this->denyLimited($db);
         [$from, $to] = $this->range();
         $f = FinanceCashReport::normFilters([
             'account_id'  => $this->query('hesap', 0),
@@ -371,6 +459,11 @@ class FinanceCashController extends PanelController
             'iptal'       => $this->query('iptal', ''),
         ]);
         $res = $ready ? FinanceCashReport::report($db, $from, $to, $f) : ['rows' => [], 'breakdown' => FinanceCashReport::breakdown([])];
+        if ($ready && CashLedger::ready($db) && !CashLedger::isManager()) {
+            // Devir farkı kaydı yalnız müdür ve Süper Admin görür
+            $res['rows'] = array_values(array_filter($res['rows'], static fn(array $m): bool => (string) ($m['source_type'] ?? '') !== 'devir_farki'));
+            $res['breakdown'] = FinanceCashReport::breakdown($res['rows']);
+        }
 
         if ($ready && $this->query('excel', '') === '1') {
             Auth::requirePermission('finance_export');
@@ -408,6 +501,7 @@ class FinanceCashController extends PanelController
         Auth::requirePermission('finance_read');
         $db    = Database::getInstance()->getConnection();
         $ready = FinanceCash::ready($db);
+        $this->denyLimited($db);
         [$from, $to] = $this->range(date('Y-m-d', strtotime('-89 days')));
         $accountId = max(0, (int) $this->query('hesap', 0));
         $rows = $ready ? FinanceCashReport::closingDiffs($db, $from, $to, $accountId) : [];
@@ -430,6 +524,240 @@ class FinanceCashController extends PanelController
             'accounts'   => $ready ? FinanceV2::cashAccounts($db) : [],
             'canExport'  => Auth::can('finance_export'),
         ]);
+    }
+
+    // ----------------------------------------------------------------
+    // MÜDÜRE DEVİR (v73)
+    // ----------------------------------------------------------------
+
+    /** Müdür: bekleyen devri teslim alır (tutar + bırakılan bozukluk + varsa fark açıklaması). */
+    public function receiveHandover(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('finance_read');
+        CSRF::verifyOrFail();
+        SubmitGuard::once();
+        $db = $this->guardReady();
+        if (!CashLedger::ready($db)) {
+            $this->fail(self::BACK, 'Kasa defteri için Migrasyon Merkezi › «Kasa Defteri» kartını çalıştırın.');
+        }
+        $received = FinanceV2::parseLira($_POST['received'] ?? '');
+        $float    = FinanceV2::parseLira($_POST['float_left'] ?? '0');
+        $note     = FinancePayments::upper(trim((string) ($_POST['note'] ?? '')));
+        $hid      = (int) ($_POST['handover_id'] ?? 0);
+        try {
+            $res = CashLedger::receive($db, $hid, (float) $received, (float) $float, $note, Auth::id());
+        } catch (\DomainException $e) {
+            $this->fail(self::BACK, $e->getMessage());
+        } catch (\Throwable $e) {
+            $this->fail(self::BACK, 'Devir kaydedilemedi.' . $this->errorDetail($e, 'CashLedger receive'));
+        }
+        AuditService::log('FINANCE_CASH_HANDOVER', 'finance', 'cash_handover', $hid, null, [
+            'received' => $res['plan']['received'], 'counted_total' => $res['plan']['total'], 'float' => $res['plan']['float'],
+            'diff' => $res['plan']['diff'], 'note' => $note, 'date' => $res['date'],
+        ]);
+        $msg = FinanceV2::money($res['plan']['moved']) . ' MÜDÜR KASASI\'na aktarıldı.';
+        if ($res['plan']['float'] > 0) {
+            $msg .= ' ' . FinanceV2::money($res['plan']['float']) . ' bozukluk kasada bırakıldı.';
+        }
+        if (abs($res['plan']['diff']) >= 0.005) {
+            $msg .= ' Devir farkı ' . FinanceV2::money(abs($res['plan']['diff'])) . ' kaydedildi.';
+        }
+        $this->flash('success', $msg);
+        $this->redirect(self::BACK);
+    }
+
+    /** Müdür: kör sayım (muhasebeciye beklenen kasa gösterilmesin) ayarını açar/kapatır. */
+    public function setBlind(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('finance_read');
+        CSRF::verifyOrFail();
+        $db = $this->guardReady();
+        if (!CashLedger::ready($db)) {
+            $this->fail(self::BACK, 'Kasa defteri kartı çalıştırılmamış.');
+        }
+        $on = ($_POST['blind'] ?? '') === '1' ? '1' : '0';
+        CashLedger::setSetting($db, CashLedger::SETTING_BLIND, $on, Auth::id());
+        AuditService::log('FINANCE_CASH_BLIND_SETTING', 'finance', 'cash_setting', null, null, ['blind_count' => $on]);
+        $this->flash('success', $on === '1' ? 'Kör sayım açıldı: muhasebeci beklenen kasayı görmez.' : 'Kör sayım kapatıldı.');
+        $this->redirect(self::BACK);
+    }
+
+    // ----------------------------------------------------------------
+    // AYLIK DÖKÜM (v73, kuruculara rapor)
+    // ----------------------------------------------------------------
+
+    /** Aylık döküm listesi: kurucu yalnız kesinleşmiş ayları, müdür/admin son 12 ayı + kesin dökümleri görür. */
+    public function monthly(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'kurucu']);
+        Auth::requirePermission('finance_read');
+        $db     = Database::getInstance()->getConnection();
+        $ready  = CashLedger::ready($db);
+        $isMgr  = CashLedger::isManager();
+        $until  = $ready ? FinanceCash::lockedUntil($db) : null;
+        $saved  = $ready ? CashLedger::reports($db, !$isMgr) : [];
+        $months = [];
+        if ($ready && $isMgr) {
+            $finalByYm = [];
+            foreach ($saved as $s) {
+                if ($s['reopened_at'] === null && !isset($finalByYm[$s['ym']])) {
+                    $finalByYm[$s['ym']] = $s;
+                }
+            }
+            $baseTs = strtotime(date('Y-m-01'));
+            for ($i = 0; $i < 12; $i++) {
+                $ym = date('Y-m', strtotime("-{$i} months", $baseTs));
+                $months[] = [
+                    'ym'       => $ym,
+                    'label'    => CashLedger::monthLabel($ym),
+                    'closable' => CashLedger::monthClosable($ym, $until),
+                    'final'    => $finalByYm[$ym] ?? null,
+                ];
+            }
+        }
+        $this->view('finance/cash_monthly', [
+            'page_title'  => 'Aylık Kasa Dökümü',
+            'ready'       => $ready,
+            'isManager'   => $isMgr,
+            'lockedUntil' => $until,
+            'saved'       => $saved,
+            'months'      => $months,
+            'selected'    => null,
+        ]);
+    }
+
+    /** Belirli ayın dökümü (kesinleşmişse saklanan, değilse müdür için canlı önizleme; ?excel=1 Excel indirir). */
+    public function monthlyShow(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'kurucu']);
+        Auth::requirePermission('finance_read');
+        $db    = Database::getInstance()->getConnection();
+        $ready = CashLedger::ready($db);
+        $ym    = (string) ($params['ym'] ?? '');
+        if (!$ready) {
+            $this->fail('/panel/kasa/aylik', 'Aylık döküm için Migrasyon Merkezi › «Kasa Defteri» kartını çalıştırın.');
+        }
+        if (CashLedger::monthRange($ym) === null) {
+            $this->fail('/panel/kasa/aylik', 'Geçersiz ay.');
+        }
+        $isMgr  = CashLedger::isManager();
+        $final  = CashLedger::finalReport($db, $ym);
+        if (!$final && !$isMgr) {
+            $this->fail('/panel/kasa/aylik', CashLedger::monthLabel($ym) . ' henüz kesinleşmedi.');
+        }
+        $payload = $final ? $final['data'] : CashLedger::computeMonth($db, $ym, TermController::activeTermId());
+        if ($this->query('excel', '') === '1') {
+            Auth::requirePermission('finance_export');
+            AuditService::log('FINANCE_CASH_MONTH_EXPORT', 'finance', 'cash_month_report', $final ? (int) $final['id'] : null, null, ['ym' => $ym, 'final' => (bool) $final]);
+            require_once APP_ROOT . '/core/XlsxHelper.php';
+            XlsxHelper::download(CashLedger::payloadRows($payload), 'aylik_kasa_' . $ym);
+        }
+        $until = FinanceCash::lockedUntil($db);
+        $this->view('finance/cash_monthly', [
+            'page_title'  => 'Aylık Kasa Dökümü · ' . CashLedger::monthLabel($ym),
+            'ready'       => true,
+            'isManager'   => $isMgr,
+            'lockedUntil' => $until,
+            'saved'       => CashLedger::reports($db, !$isMgr),
+            'months'      => [],
+            'selected'    => [
+                'ym'       => $ym,
+                'label'    => CashLedger::monthLabel($ym),
+                'final'    => $final,
+                'payload'  => $payload,
+                'closable' => CashLedger::monthClosable($ym, $until),
+            ],
+            'canExport'   => Auth::can('finance_export'),
+        ]);
+    }
+
+    /** Müdür: ayı kapatır ve dökümü saklar (kuruculara bildirim gider). */
+    public function monthlyClose(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('finance_read');
+        CSRF::verifyOrFail();
+        SubmitGuard::once();
+        $db = $this->guardReady();
+        $ym = (string) ($params['ym'] ?? '');
+        $back = '/panel/kasa/aylik/' . $ym;
+        if (!CashLedger::ready($db)) {
+            $this->fail('/panel/kasa/aylik', 'Kasa defteri kartı çalıştırılmamış.');
+        }
+        try {
+            $res = CashLedger::closeMonth($db, $ym, Auth::id(), TermController::activeTermId());
+        } catch (\DomainException $e) {
+            $this->fail($back, $e->getMessage());
+        } catch (\Throwable $e) {
+            $this->fail($back, 'Ay kapatılamadı.' . $this->errorDetail($e, 'CashLedger closeMonth'));
+        }
+        AuditService::log('FINANCE_CASH_MONTH_CLOSE', 'finance', 'cash_month_report', $res['id'], null, [
+            'ym' => $ym, 'version' => $res['version'],
+        ]);
+        $this->flash('success', CashLedger::monthLabel($ym) . ' kapatıldı ve kuruculara bildirildi.' . ($res['version'] > 1 ? ' (DÜZELTİLDİ)' : ''));
+        $this->redirect($back);
+    }
+
+    /** Müdür: kesinleşmiş ayı gerekçeyle yeniden açar (sonraki kapanış DÜZELTİLDİ notu alır). */
+    public function monthlyReopen(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('finance_read');
+        CSRF::verifyOrFail();
+        $db   = $this->guardReady();
+        $ym   = (string) ($params['ym'] ?? '');
+        $back = '/panel/kasa/aylik/' . $ym;
+        if (!CashLedger::ready($db)) {
+            $this->fail('/panel/kasa/aylik', 'Kasa defteri kartı çalıştırılmamış.');
+        }
+        $reason = $this->reason($back, 'Ayı yeniden açma gerekçesini yazın.');
+        try {
+            $r = CashLedger::reopenMonth($db, $ym, $reason, Auth::id());
+        } catch (\DomainException $e) {
+            $this->fail($back, $e->getMessage());
+        } catch (\Throwable $e) {
+            $this->fail($back, 'Ay yeniden açılamadı.' . $this->errorDetail($e, 'CashLedger reopenMonth'));
+        }
+        AuditService::log('FINANCE_CASH_MONTH_REOPEN', 'finance', 'cash_month_report', (int) $r['id'],
+            ['ym' => $ym, 'version' => (int) $r['version']], ['reopened' => true, 'reason' => $reason]);
+        $this->flash('success', CashLedger::monthLabel($ym) . ' yeniden açıldı. Tekrar kapattığınızda döküm «DÜZELTİLDİ» notuyla çıkar.');
+        $this->redirect($back);
+    }
+
+    /** Aylık döküm yazdırma sayfası (A4). */
+    public function monthlyPrint(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'kurucu']);
+        Auth::requirePermission('finance_read');
+        $db = $this->guardReady();
+        $ym = (string) ($params['ym'] ?? '');
+        if (!CashLedger::ready($db) || CashLedger::monthRange($ym) === null) {
+            $this->fail('/panel/kasa/aylik', 'Geçersiz ay.');
+        }
+        $isMgr = CashLedger::isManager();
+        $final = CashLedger::finalReport($db, $ym);
+        if (!$final && !$isMgr) {
+            $this->fail('/panel/kasa/aylik', CashLedger::monthLabel($ym) . ' henüz kesinleşmedi.');
+        }
+        $payload = $final ? $final['data'] : CashLedger::computeMonth($db, $ym, TermController::activeTermId());
+        AuditService::log('FINANCE_CASH_MONTH_PRINT', 'finance', 'cash_month_report', $final ? (int) $final['id'] : null, null, ['ym' => $ym]);
+        $this->view('finance/cash_monthly_print', [
+            'ym'      => $ym,
+            'label'   => CashLedger::monthLabel($ym),
+            'final'   => $final,
+            'payload' => $payload,
+            'inst'    => FinancePayments::institution($db),
+        ], false);
+    }
+
+    /** Kasa raporu / açık-fazla gibi geçmiş toplam ekranları kısıtlı muhasebeciye kapalıdır. */
+    private function denyLimited(\PDO $db): void
+    {
+        if (CashLedger::limited($db)) {
+            $this->fail(self::BACK, 'Bu rapor yalnız müdür, Süper Admin ve kurucu içindir.');
+        }
     }
 
     /** ?bas= / ?bit= tarih aralığı (ileri tarih bugüne çekilir, ters aralık düzeltilir). @return array{0:string,1:string} */
@@ -492,6 +820,9 @@ class FinanceCashController extends PanelController
         $a = $st->fetch(\PDO::FETCH_ASSOC);
         if (!$a) {
             $this->fail($back, 'Geçerli bir kasa/banka hesabı seçin.');
+        }
+        if (CashLedger::limited($db) && (int) $a['id'] === (int) CashLedger::boxAccountId($db)) {
+            $this->fail($back, 'Bu hesabı yalnız müdür kullanır.');
         }
         return $a;
     }

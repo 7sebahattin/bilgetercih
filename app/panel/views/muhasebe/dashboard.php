@@ -1,6 +1,7 @@
-<?php /* Muhasebe Dashboard */ ?>
+<?php /* Muhasebe Dashboard */ $limited = !empty($limited); ?>
 
 <div class="stats-grid">
+    <?php if (!$limited): ?>
     <div class="stat-card green">
         <div class="stat-card-icon green">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
@@ -9,6 +10,7 @@
         <div class="stat-card-value">₺<?= number_format($monthlyIncome, 0, ',', '.') ?></div>
         <div class="stat-card-sub stat-trend-up">↑ Gelir</div>
     </div>
+    <?php endif; ?>
     <div class="stat-card amber">
         <div class="stat-card-icon amber">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
@@ -25,6 +27,7 @@
         <div class="stat-card-value">₺<?= number_format($overdueTotal, 0, ',', '.') ?></div>
         <div class="stat-card-sub stat-trend-down">Acil takip</div>
     </div>
+    <?php if (!$limited): ?>
     <div class="stat-card <?= $netMonth >= 0 ? 'blue' : 'red' ?>">
         <div class="stat-card-icon <?= $netMonth >= 0 ? 'blue' : 'red' ?>">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
@@ -35,6 +38,7 @@
             <?= $netMonth >= 0 ? '↑ Kâr' : '↓ Zarar' ?> (Gider: ₺<?= number_format($monthlyExpense, 0, ',', '.') ?>)
         </div>
     </div>
+    <?php endif; ?>
 </div>
 
 <div class="grid-21" style="gap:1rem">

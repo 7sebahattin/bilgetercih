@@ -501,7 +501,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -541,6 +541,7 @@ class SuperAdminController extends PanelController
                 'db_backup'              => DbBackup::apply($db),
                 'student_contract'       => StudentContract::apply($db),
                 'attendance_reminders'   => AttendanceReminders::apply($db),
+                'cash_ledger'            => CashLedger::apply($db),
             };
 
             SchemaCache::forget(); // yeni tablo/kolonlar bir sonraki istekte hemen görülsün
@@ -1669,6 +1670,7 @@ class SuperAdminController extends PanelController
             $this->dbBackupCard($db),
             $this->studentContractCard($db),
             $this->attendanceRemindersCard($db),
+            $this->cashLedgerCard($db),
         ];
     }
 
@@ -1812,6 +1814,20 @@ class SuperAdminController extends PanelController
             'description' => 'student_profiles tablosuna anne_adi ve baba_adi, contracts tablosuna kaynak_bedeli kolonlarını ekler. Öğrenci «Yeni ekle» ve «Düzenle» formlarında Anne Adı / Baba Adı alanları görünür (boşsa sözleşmede yakınlığı Anne/Baba olan velinin adı yazılır); öğrenci kartı › Sözleşme sekmesinde Kaynak Bedeli kaydedilir (Ücret = Kaynak + Kurs; Ücret ve taksit planı değişmez). Kart çalışana kadar bu alanlar görünmez/kaydedilmez. Veriye dokunmaz; tekrar çalıştırılabilir (v68\'de çalıştırıldıysa v69 için yeniden çalıştırın).',
             'applied'     => $in['ready'],
             'detail'      => $in['ready'] ? 'Anne Adı / Baba Adı ve Kaynak Bedeli kolonları hazır.' : 'Eksik: ' . implode(', ', $in['missing']) . '.',
+        ];
+    }
+
+    /** Kasa Defteri kartı (core/CashLedger.php): müdüre devir, kör sayım, aylık döküm, MÜDÜR KASASI. */
+    private function cashLedgerCard(PDO $db): array
+    {
+        $missing = CashLedger::missing($db);
+        $ready   = $missing === [] && FinanceCash::ready($db);
+        return [
+            'key'         => 'cash_ledger',
+            'title'       => 'Kasa Defteri — Müdüre Devir & Aylık Döküm',
+            'description' => 'cash_handovers, cash_month_reports, cash_ledger_settings tablolarını, cash_accounts.role_key kolonunu ve MÜDÜR KASASI hesabını ekler. Çalıştırıldığında muhasebe için günlük defter görünümü, müdür teslim alma/bozukluk akışı, kör sayım ayarı ve kuruculara aylık döküm etkinleşir. Kart çalışana kadar kasa bugünkü gibi çalışır; veriye dokunmaz.',
+            'applied'     => $ready,
+            'detail'      => $ready ? 'Kasa defteri tabloları ve MÜDÜR KASASI hazır.' : 'Eksik: ' . implode(', ', $missing ?: ['Finans v2 kasa tabloları']) . '.',
         ];
     }
 

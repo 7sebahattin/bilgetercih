@@ -69,8 +69,9 @@ $reopened = $closing['reopened_at'] !== null;
     <div class="warn">Bu kapanış <?= $h(date('d.m.Y H:i', strtotime((string) $closing['reopened_at']))) ?> tarihinde <?= $h($closing['reopened_by_name'] ?? '') ?> tarafından yeniden açıldı. Gerekçe: <?= $h($closing['reopen_reason'] ?? '') ?></div>
     <?php endif; ?>
 
+    <?php $blind = !empty($blind); ?>
     <table>
-        <thead><tr><th>Hesap</th><th class="r">Devreden</th><th class="r">Giriş</th><th class="r">Çıkış</th><th class="r">Beklenen</th><th class="r">Sayılan</th><th class="r">Fark</th></tr></thead>
+        <thead><tr><th>Hesap</th><th class="r">Devreden</th><th class="r">Giriş</th><th class="r">Çıkış</th><?php if (!$blind): ?><th class="r">Beklenen</th><?php endif; ?><th class="r">Sayılan</th><?php if (!$blind): ?><th class="r">Fark</th><?php endif; ?></tr></thead>
         <tbody>
         <?php $t = ['opening' => 0, 'total_in' => 0, 'total_out' => 0, 'expected' => 0, 'counted' => 0, 'difference' => 0];
         foreach ($closing['lines'] as $l): foreach ($t as $k => $_) { $t[$k] += (float) $l[$k]; } ?>
@@ -79,9 +80,9 @@ $reopened = $closing['reopened_at'] !== null;
             <td class="r"><?= $h($money($l['opening'])) ?></td>
             <td class="r"><?= $h($money($l['total_in'])) ?></td>
             <td class="r"><?= $h($money($l['total_out'])) ?></td>
-            <td class="r"><?= $h($money($l['expected'])) ?></td>
+            <?php if (!$blind): ?><td class="r"><?= $h($money($l['expected'])) ?></td><?php endif; ?>
             <td class="r"><b><?= $h($money($l['counted'])) ?></b></td>
-            <td class="r"><?= abs((float) $l['difference']) >= 0.005 ? $h(((float) $l['difference'] > 0 ? '+' : '−') . $money(abs((float) $l['difference']))) : '—' ?></td>
+            <?php if (!$blind): ?><td class="r"><?= abs((float) $l['difference']) >= 0.005 ? $h(((float) $l['difference'] > 0 ? '+' : '−') . $money(abs((float) $l['difference']))) : '—' ?></td><?php endif; ?>
         </tr>
         <?php endforeach; ?>
         </tbody>
@@ -91,9 +92,9 @@ $reopened = $closing['reopened_at'] !== null;
             <td class="r"><?= $h($money($t['opening'])) ?></td>
             <td class="r"><?= $h($money($t['total_in'])) ?></td>
             <td class="r"><?= $h($money($t['total_out'])) ?></td>
-            <td class="r"><?= $h($money($t['expected'])) ?></td>
+            <?php if (!$blind): ?><td class="r"><?= $h($money($t['expected'])) ?></td><?php endif; ?>
             <td class="r"><b><?= $h($money($t['counted'])) ?></b></td>
-            <td class="r"><?= abs($t['difference']) >= 0.005 ? $h(($t['difference'] > 0 ? '+' : '−') . $money(abs($t['difference']))) : '—' ?></td>
+            <?php if (!$blind): ?><td class="r"><?= abs($t['difference']) >= 0.005 ? $h(($t['difference'] > 0 ? '+' : '−') . $money(abs($t['difference']))) : '—' ?></td><?php endif; ?>
         </tr>
         </tfoot>
     </table>

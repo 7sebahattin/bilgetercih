@@ -287,6 +287,13 @@ Router::post('/panel/kasa/kapanis/{id}/ac',        'FinanceCashController@reopen
 Router::get( '/panel/kasa/kapanis/{id}',           'FinanceCashController@closingPrint',   ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 Router::get( '/panel/kasa/rapor',                  'FinanceCashController@report',         ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 Router::get( '/panel/kasa/farklar',                'FinanceCashController@diffs',          ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::post('/panel/kasa/devir',                  'FinanceCashController@receiveHandover',['auth', 'role:admin,yonetici']);
+Router::post('/panel/kasa/kor-sayim',              'FinanceCashController@setBlind',       ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/kasa/aylik',                  'FinanceCashController@monthly',        ['auth', 'role:admin,yonetici,kurucu']);
+Router::get( '/panel/kasa/aylik/{ym}',             'FinanceCashController@monthlyShow',    ['auth', 'role:admin,yonetici,kurucu']);
+Router::post('/panel/kasa/aylik/{ym}/kapat',       'FinanceCashController@monthlyClose',   ['auth', 'role:admin,yonetici']);
+Router::post('/panel/kasa/aylik/{ym}/ac',          'FinanceCashController@monthlyReopen',  ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/kasa/aylik/{ym}/yazdir',      'FinanceCashController@monthlyPrint',   ['auth', 'role:admin,yonetici,kurucu']);
 Router::get( '/panel/finans/borclular',            'FinanceCashController@debtors',        ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 Router::get( '/panel/finans/tahsilatlar',          'FinanceCashController@collections',    ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 Router::get( '/panel/maaslar',                  'SalaryController@index',           ['auth', 'role:admin,yonetici,muhasebe']);
@@ -379,7 +386,7 @@ Router::get( '/panel/yoklama/alinmayan',        'AttendanceController@missing', 
 Router::post('/panel/yoklama/uyar',             'AttendanceController@warnTeacher', ['auth', 'role:admin,yonetici,muhasebe']);
 Router::post('/panel/yoklama/kaydet',           'AttendanceController@store',       ['auth', 'role:admin,ogretmen']);
 Router::get( '/panel/odevler',                  'AssignmentController@index',       ['auth', 'role:admin,yonetici,ogretmen,ogrenci']);
-Router::post('/panel/odev/kaydet',              'AssignmentController@store',       ['auth', 'role:admin,ogretmen']);
+Router::post('/panel/odev/kaydet',              'AssignmentController@store',       ['auth', 'role:admin,yonetici,ogretmen']);
 Router::get( '/panel/odev/{id}',                'AssignmentController@show',        ['auth', 'role:admin,yonetici,ogretmen,ogrenci']);
 Router::post('/panel/odev/{id}/teslim',         'AssignmentController@submit',      ['auth', 'role:ogrenci']);
 Router::post('/panel/odev/{id}/notla',          'AssignmentController@gradeSubmission', ['auth', 'role:admin,yonetici,ogretmen']);

@@ -37,6 +37,7 @@ final class ThemeLint
         'app/panel/views/errors/403.php',
         'app/panel/views/errors/404.php',
         'app/panel/views/finance/cash_closing_print.php',
+        'app/panel/views/finance/cash_monthly_print.php',
         'app/panel/views/finance/receipt_print.php',
         'app/panel/views/finance/receipt_v2.php',
         'app/panel/views/finance/statement.php',

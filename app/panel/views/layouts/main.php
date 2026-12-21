@@ -24,9 +24,16 @@ $portal       = Auth::portal();
 // Finans v2 (5c) menü sürümü: kasa kartı çalıştıysa Kasa/Tahsilatlar/Borçlular gösterilir
 if (class_exists('FinanceCash') && FinanceCash::$navReady === null && !in_array($role, ['ogrenci', 'veli', 'ogretmen'], true)) {
     try {
-        FinanceCash::$navReady = FinanceCash::ready(Database::getInstance()->getConnection());
+        $__navDb = Database::getInstance()->getConnection();
+        FinanceCash::$navReady = FinanceCash::ready($__navDb);
+        if (class_exists('CashLedger')) {
+            CashLedger::$navReady = CashLedger::ready($__navDb);
+        }
     } catch (\Throwable $e) {
         FinanceCash::$navReady = false;
+        if (class_exists('CashLedger')) {
+            CashLedger::$navReady = false;
+        }
     }
 }
 $navSections  = get_navigation($role, $portal);

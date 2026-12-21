@@ -51,6 +51,7 @@ require_once APP_ROOT . '/core/PerfIndexes.php';
 require_once APP_ROOT . '/core/FinanceV2.php';
 require_once APP_ROOT . '/core/FinancePayments.php';
 require_once APP_ROOT . '/core/FinanceCash.php';
+require_once APP_ROOT . '/core/CashLedger.php';
 require_once APP_ROOT . '/core/FinanceReminders.php';
 require_once APP_ROOT . '/core/RateLimit.php';
 require_once APP_ROOT . '/core/LoginGuard.php';
@@ -7129,6 +7130,279 @@ $runSection(62, 'Alınmayan yoklama: öğretmene 4 hatırlatma, yönetime bildir
         $errors[] = 'warnTeacher CSRF + çift gönderim koruması olmalı.';
     }
     return ['errors' => $errors, 'note' => 'Adım zamanları, telafi, ortak ders, son ders, kopyalama kaynağı, yönetim listesi, cron/rota/menü denetlendi'];
+});
+
+// =========================================================================
+// 63. Ödev Ekle/Düzenle: ders süzgeci, yönetici yetkisi & pasif ders koruması
+// =========================================================================
+$runSection(63, 'Ödev Ekle/Düzenle: ders süzgeci, yönetici yetkisi & pasif ders koruması', function (): array {
+    $errors = [];
+    $src = static fn(string $rel): string => (string) file_get_contents(APP_ROOT . '/' . ltrim($rel, '/'));
+    require_once APP_ROOT . '/core/TeacherScope.php';
+    require_once APP_ROOT . '/core/TrUpper.php';
+    require_once APP_ROOT . '/app/panel/controllers/AssignmentController.php';
+
+    if (in_array('sqlite', \PDO::getAvailableDrivers(), true)) {
+        $pdo = new \PDO('sqlite::memory:');
+        $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        $pdo->exec("
+            CREATE TABLE classes (id INTEGER PRIMARY KEY, name TEXT NOT NULL, is_active INTEGER NOT NULL);
+            CREATE TABLE courses (id INTEGER PRIMARY KEY, name TEXT NOT NULL, is_active INTEGER NOT NULL);
+            CREATE TABLE class_schedules (id INTEGER PRIMARY KEY, class_id INTEGER NOT NULL, course_id INTEGER NOT NULL, teacher_id INTEGER NOT NULL, is_active INTEGER NOT NULL);
+        ");
+        $pdo->exec("
+            INSERT INTO classes (id, name, is_active) VALUES
+                (1, '9-A', 1),
+                (2, '10-A', 1),
+                (3, '11-A', 0);
+            INSERT INTO courses (id, name, is_active) VALUES
+                (1, 'MATEMATİK', 1),
+                (2, 'FİZİK', 1),
+                (3, 'ESKİ DERS', 0);
+            INSERT INTO class_schedules (id, class_id, course_id, teacher_id, is_active) VALUES
+                (1, 1, 1, 6, 1),
+                (2, 1, 2, 7, 1),
+                (3, 1, 3, 6, 1),
+                (4, 1, 2, 6, 0);
+        ");
+
+        // 1) TeacherScope::coursesByClass: öğretmen yalnız o şubede girdiği aktif dersleri görür
+        $mapTeacher = TeacherScope::coursesByClass($pdo, [1, 2], 6);
+        $t1Ids = array_column($mapTeacher[1] ?? [], 'id');
+        if ($t1Ids !== [1] || ($mapTeacher[2] ?? null) !== []) {
+            $errors[] = 'TeacherScope::coursesByClass öğretmen için yalnız kendi girdiği aktif dersi döndürmeli: ' . json_encode($mapTeacher);
+        }
+
+        // 2) TeacherScope::coursesByClass: admin/yönetici şubedeki tüm aktif dersleri görür, pasif ders ve programsız şube boş
+        $mapAdmin = TeacherScope::coursesByClass($pdo, [1, 2], null);
+        $a1Ids = array_column($mapAdmin[1] ?? [], 'id');
+        sort($a1Ids);
+        if ($a1Ids !== [1, 2] || ($mapAdmin[2] ?? null) !== []) {
+            $errors[] = 'TeacherScope::coursesByClass idare için yalnız şubenin aktif derslerini döndürmeli: ' . json_encode($mapAdmin);
+        }
+
+        // 3) TeacherScope::classHasCourse kontrolleri
+        if (!TeacherScope::classHasCourse($pdo, 1, 1, 6)
+            || TeacherScope::classHasCourse($pdo, 1, 2, 6)
+            || TeacherScope::classHasCourse($pdo, 1, 3, 6)
+            || !TeacherScope::classHasCourse($pdo, 1, 2, 7)
+            || !TeacherScope::classHasCourse($pdo, 1, 2, null)
+            || TeacherScope::classHasCourse($pdo, 1, 3, null)
+            || TeacherScope::classHasCourse($pdo, 2, 1, null)
+        ) {
+            $errors[] = 'TeacherScope::classHasCourse aktif ders / şube / öğretmen kurallarını doğru uygulamalı.';
+        }
+
+        // 4) validateInput — Öğretmen geçerli kayıt + Türkçe BÜYÜK HARF
+        $okTeacher = AssignmentController::validateInput($pdo, [
+            'title'       => 'türev çalışma kağıdı',
+            'description' => "ilk 5 soru\nişlenecek",
+            'class_id'    => 1,
+            'course_id'   => 1,
+            'due_date'    => '2026-06-15',
+            'max_score'   => '100',
+        ], 6, true, '2026-06-01');
+        if ($okTeacher['error'] !== null
+            || ($okTeacher['data']['title'] ?? '') !== 'TÜREV ÇALIŞMA KAĞIDI'
+            || ($okTeacher['data']['desc'] ?? '') !== "İLK 5 SORU\nİŞLENECEK"
+        ) {
+            $errors[] = 'validateInput: geçerli öğretmen ödevi kabul edilmeli ve Başlık/Açıklama Türkçe BÜYÜK HARF olmalı: ' . json_encode($okTeacher, JSON_UNESCAPED_UNICODE);
+        }
+
+        // 5) validateInput — Öğretmen o şubede girmediği dersi seçemez
+        $wrongCourse = AssignmentController::validateInput($pdo, [
+            'title' => 'FİZİK ÖDEVİ', 'class_id' => 1, 'course_id' => 2, 'due_date' => '2026-06-15', 'max_score' => '100',
+        ], 6, true, '2026-06-01');
+        if (!is_string($wrongCourse['error']) || !str_contains($wrongCourse['error'], 'bu şubede girdiğiniz dersler')) {
+            $errors[] = 'validateInput: öğretmen o şubede girmediği dersi seçememeli: ' . json_encode($wrongCourse, JSON_UNESCAPED_UNICODE);
+        }
+
+        // 6) validateInput — Pasif ders hem öğretmen hem idare için reddedilmeli
+        foreach ([true, false] as $scoped) {
+            $inactiveCourse = AssignmentController::validateInput($pdo, [
+                'title' => 'ESKİ DERS ÖDEVİ', 'class_id' => 1, 'course_id' => 3, 'due_date' => '2026-06-15', 'max_score' => '100',
+            ], 6, $scoped, '2026-06-01');
+            if (!is_string($inactiveCourse['error']) || !str_contains($inactiveCourse['error'], 'aktif değil')) {
+                $errors[] = 'validateInput: pasif ders reddedilmeli (scoped=' . ($scoped ? '1' : '0') . ').';
+            }
+        }
+
+        // 7) validateInput — Admin/Yönetici şubedeki aktif derse verebilir, programsız şubede reddedilir
+        $okAdmin = AssignmentController::validateInput($pdo, [
+            'title' => 'FİZİK ÖDEVİ', 'class_id' => 1, 'course_id' => 2, 'due_date' => '2026-06-15', 'max_score' => '1000',
+        ], 1, false, '2026-06-01');
+        if ($okAdmin['error'] !== null || ($okAdmin['data']['max_score'] ?? 0) !== 1000) {
+            $errors[] = 'validateInput: admin/yönetici şubede okutulan aktif derse ödev verebilmeli: ' . json_encode($okAdmin, JSON_UNESCAPED_UNICODE);
+        }
+        $noSched = AssignmentController::validateInput($pdo, [
+            'title' => 'ÖDEV', 'class_id' => 2, 'course_id' => 1, 'due_date' => '2026-06-15', 'max_score' => '100',
+        ], 1, false, '2026-06-01');
+        if (!is_string($noSched['error']) || !str_contains($noSched['error'], 'aktif ders programında tanımlı değil')) {
+            $errors[] = 'validateInput: şubede ders programı yoksa admin/yönetici de ödev verememeli: ' . json_encode($noSched, JSON_UNESCAPED_UNICODE);
+        }
+
+        // 8) validateInput — Güncelleme: mevcut (class, course) ve geçmiş tarih değişmeden korunabilmeli, ama öğretmen başka derse taşıyamamalı
+        $keepEdit = AssignmentController::validateInput($pdo, [
+            'title' => 'güncel başlık', 'class_id' => 1, 'course_id' => 3, 'due_date' => '2026-01-10', 'max_score' => '1',
+        ], 6, true, '2026-06-01', '2026-01-10', 1, 3);
+        if ($keepEdit['error'] !== null || ($keepEdit['data']['title'] ?? '') !== 'GÜNCEL BAŞLIK') {
+            $errors[] = 'validateInput: güncellemede değişmeyen mevcut ders ve tarih korunabilmeli: ' . json_encode($keepEdit, JSON_UNESCAPED_UNICODE);
+        }
+        $badSwitch = AssignmentController::validateInput($pdo, [
+            'title' => 'GÜNCEL', 'class_id' => 1, 'course_id' => 2, 'due_date' => '2026-06-15', 'max_score' => '100',
+        ], 6, true, '2026-06-01', '2026-06-15', 1, 1);
+        if (!is_string($badSwitch['error'])) {
+            $errors[] = 'validateInput: güncellemede öğretmen aynı şubede girmediği derse geçiş yapamamalı.';
+        }
+        $tooLong = AssignmentController::validateInput($pdo, [
+            'title' => str_repeat('A', 256), 'class_id' => 1, 'course_id' => 1, 'due_date' => '2026-06-15', 'max_score' => '100',
+        ], 6, true, '2026-06-01');
+        if (!is_string($tooLong['error']) || !str_contains($tooLong['error'], '255')) {
+            $errors[] = 'validateInput: 255 karakter üstü başlık reddedilmeli.';
+        }
+    }
+
+    // Statik kontroller: yönetici yetki tutarlılığı, ders süzgeci, görünümler
+    $routes = $src('config/routes.php');
+    if (!preg_match("#Router::post\\('/panel/odev/kaydet'[^\\n]+role:admin,yonetici,ogretmen#", $routes)) {
+        $errors[] = 'config/routes.php: /panel/odev/kaydet rotası admin,yonetici,ogretmen rollerini içermeli.';
+    }
+    $ctl = $src('app/panel/controllers/AssignmentController.php');
+    if (!preg_match("/function store\\(.*?Auth::requireRole\\(\\['admin',\\s*'yonetici',\\s*'ogretmen'\\]\\);/s", $ctl)) {
+        $errors[] = 'AssignmentController::store() admin, yonetici ve ogretmen rollerini kabul etmeli.';
+    }
+    if (substr_count($ctl, 'TeacherScope::coursesByClass(') < 2) {
+        $errors[] = 'AssignmentController index() ve show() şube→ders haritasını TeacherScope::coursesByClass() ile üretmeli.';
+    }
+    if (!str_contains($ctl, 'TeacherScope::classHasCourse(')) {
+        $errors[] = 'AssignmentController::validateInput() ders-şube-öğretmen eşleşmesini TeacherScope::classHasCourse() ile doğrulamalı.';
+    }
+    $idxView = $src('app/panel/views/assignments/index.php');
+    foreach (['id="addCourseSelect" name="course_id" class="form-control" required disabled', 'Önce sınıf seçin', 'Bu şubede tanımlı aktif ders yok', 'maxlength="255"', 'max="1000"', 'min="<?= $todayStr ?>"', 'asg-modal-backdrop'] as $needle) {
+        if (!str_contains($idxView, $needle)) {
+            $errors[] = "app/panel/views/assignments/index.php: «{$needle}» eksik.";
+        }
+    }
+    $showView = $src('app/panel/views/assignments/show.php');
+    foreach (['id="editCourseSelect"', 'Bu şubede tanımlı aktif ders yok', 'maxlength="255"', 'max="1000"', 'asg-modal-backdrop', 'if (!empty($canUpdate))'] as $needle) {
+        if (!str_contains($showView, $needle)) {
+            $errors[] = "app/panel/views/assignments/show.php: «{$needle}» eksik.";
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'Şube→ders süzgeci (TeacherScope), pasif ders/programsız şube engeli, yönetici ödev oluşturma tutarlılığı, TrUpper, tarih/puan/255 sınırları ve mobil pencere denetlendi'];
+});
+
+// =========================================================================
+// 64. Kasa Defteri — Müdüre Devir, Kısıtlı Muhasebeci & Aylık Döküm
+// =========================================================================
+$runSection(64, 'Kasa Defteri — Müdüre Devir & Aylık Döküm', function (): array {
+    $errors = [];
+    $src = static fn(string $rel): string => (string) @file_get_contents(APP_ROOT . '/' . $rel);
+
+    // 60.1 daySummary: devir / devir_farki açılışa katılır, giriş/çıkış sayılmaz
+    $ds = FinanceCash::daySummary([1 => 5000.0, 9 => 0.0], [
+        ['account_id' => 1, 'direction' => 'cikis', 'amount' => 4500.0, 'source_type' => 'devir'],
+        ['account_id' => 9, 'direction' => 'giris', 'amount' => 4500.0, 'source_type' => 'devir'],
+        ['account_id' => 9, 'direction' => 'cikis', 'amount' => 100.0,  'source_type' => 'devir_farki'],
+        ['account_id' => 1, 'direction' => 'giris', 'amount' => 1200.0, 'source_type' => 'odeme'],
+    ]);
+    if (($ds[1]['opening'] ?? null) !== 500.0 || ($ds[1]['in'] ?? null) !== 1200.0 || ($ds[1]['out'] ?? null) !== 0.0 || ($ds[1]['closing'] ?? null) !== 1700.0) {
+        $errors[] = 'daySummary devir sonrası ana kasa açılışı bozukluk (500) olmalı, devir çıkış sayılmamalı.';
+    }
+    if (($ds[9]['opening'] ?? null) !== 4400.0 || ($ds[9]['in'] ?? null) !== 0.0 || ($ds[9]['out'] ?? null) !== 0.0) {
+        $errors[] = 'daySummary müdür kasası devir + devir_farki açılışa katılmalı.';
+    }
+
+    // 60.2 handoverPlan: normal, bozukluk, fark, fazla bozukluk hatası
+    $p1 = CashLedger::handoverPlan([1 => 5000, 2 => 1000], 5800.0, 500.0);
+    if ($p1['total'] !== 6000.0 || $p1['moved'] !== 5500.0 || $p1['float'] !== 500.0 || $p1['diff'] !== 200.0 || ($p1['transfers'][1] ?? null) !== 4500.0 || ($p1['transfers'][2] ?? null) !== 1000.0) {
+        $errors[] = 'handoverPlan: toplam/aktarım/bozukluk/fark hesabı hatalı.';
+    }
+    $threw = false;
+    try {
+        CashLedger::handoverPlan([1 => 300], 300.0, 500.0);
+    } catch (\DomainException $e) {
+        $threw = true;
+    }
+    if (!$threw) {
+        $errors[] = 'handoverPlan: bozukluk ilk nakit kasadan büyükse DomainException atmalı.';
+    }
+
+    // 60.3 Tarih ve hareket süzgeçleri
+    if (CashLedger::nextOpenDate('2026-12-20', '2026-12-21') !== '2026-12-21' || CashLedger::nextOpenDate('2026-12-21', '2026-12-21') !== '2026-12-22') {
+        $errors[] = 'nextOpenDate yanlış gün döndü.';
+    }
+    if (!CashLedger::accountantDateAllowed('2026-12-21', '2026-12-20', '2026-12-21')
+        || CashLedger::accountantDateAllowed('2026-12-20', '2026-12-20', '2026-12-21')
+        || CashLedger::accountantDateAllowed('2026-12-22', '2026-12-20', '2026-12-21')) {
+        $errors[] = 'accountantDateAllowed kilitli veya ileri günü yanlış değerlendirdi.';
+    }
+    if (CashLedger::accountantDefaultDate('2026-12-21', '2026-12-21') !== null || CashLedger::accountantDefaultDate('2026-12-20', '2026-12-21') !== '2026-12-21') {
+        $errors[] = 'accountantDefaultDate hatalı.';
+    }
+    $fm = CashLedger::filterMovesForAccountant([
+        ['account_id' => 1, 'source_type' => 'odeme'],
+        ['account_id' => 1, 'source_type' => 'devir'],
+        ['account_id' => 9, 'source_type' => 'devir_farki'],
+        ['account_id' => 9, 'source_type' => 'manuel'],
+    ], 9);
+    if (count($fm) !== 1 || $fm[0]['source_type'] !== 'odeme') {
+        $errors[] = 'filterMovesForAccountant devir ve müdür kasası hareketlerini gizlemeli.';
+    }
+
+    // 60.4 Aylık döküm yardımcıları
+    if (CashLedger::monthRange('2026-02') !== ['2026-02-01', '2026-02-28'] || CashLedger::monthRange('2026-13') !== null) {
+        $errors[] = 'monthRange geçerli/geçersiz ay ayrımı hatalı.';
+    }
+    if (CashLedger::monthLabel('2026-12') !== 'Aralık 2026') {
+        $errors[] = 'monthLabel hatalı.';
+    }
+    if (!CashLedger::monthClosable('2026-11', '2026-11-30') || CashLedger::monthClosable('2026-12', '2026-12-20')) {
+        $errors[] = 'monthClosable ayın son günü kapanış şartını yanlış denetledi.';
+    }
+    $pl = CashLedger::buildPayload(
+        '2026-12',
+        [
+            'methods'    => ['NAKİT' => ['in' => 10000, 'out' => 500, 'net' => 9500, 'count' => 2]],
+            'categories' => ['KİRA' => ['in' => 0, 'out' => 4000, 'count' => 1]],
+            'sources'    => ['maas' => ['in' => 0, 'out' => 3000, 'count' => 1], 'manuel' => ['in' => 200, 'out' => 0, 'count' => 1]],
+        ],
+        [['name' => 'ANA KASA', 'type' => 'kasa', 'opening' => 0, 'closing' => 2700]],
+        ['count' => 1, 'received' => 2500, 'float' => 200, 'diff_short' => 0, 'diff_over' => 0],
+        ['short' => 0, 'over' => 50, 'days' => 1],
+        ['remaining' => 50000, 'overdue' => 12000, 'count' => 15, 'overdue_count' => 4],
+        20
+    );
+    $xrows = CashLedger::payloadRows($pl);
+    if ($pl['tahsilat_top'] !== 10000.0 || $pl['iade_top'] !== 500.0 || $pl['gider_top'] !== 4000.0 || $pl['maas_top'] !== 3000.0 || count($xrows) < 10) {
+        $errors[] = 'buildPayload / payloadRows aylık döküm toplamları hatalı.';
+    }
+
+    // 60.5 Rotalar, migrasyon kartı, görünümler ve güvenlik
+    $routes = $src('config/routes.php');
+    foreach (['/panel/kasa/devir', '/panel/kasa/kor-sayim', '/panel/kasa/aylik', '/panel/kasa/aylik/{ym}', '/panel/kasa/aylik/{ym}/kapat', '/panel/kasa/aylik/{ym}/ac', '/panel/kasa/aylik/{ym}/yazdir'] as $r) {
+        if (!str_contains($routes, $r)) {
+            $errors[] = "config/routes.php: {$r} rotası yok.";
+        }
+    }
+    $sa = $src('app/panel/controllers/SuperAdminController.php');
+    if (!str_contains($sa, "'cash_ledger'") || !str_contains($sa, 'CashLedger::apply($db)')) {
+        $errors[] = 'SuperAdminController: cash_ledger migrasyon kartı yok.';
+    }
+    foreach (['app/panel/views/finance/cash_closed_today.php', 'app/panel/views/finance/cash_monthly.php', 'app/panel/views/finance/cash_monthly_print.php'] as $v) {
+        if (!is_file(APP_ROOT . '/' . $v)) {
+            $errors[] = "Eksik görünüm: {$v}";
+        }
+    }
+    if (!str_contains($src('panel/index.php'), 'core/CashLedger.php')) {
+        $errors[] = 'panel/index.php: CashLedger.php yüklenmemiş.';
+    }
+    if (!str_contains($src('config/navigation.php'), "'/panel/kasa/aylik'")) {
+        $errors[] = 'config/navigation.php: Aylık Döküm menü girişi yok.';
+    }
+
+    return ['errors' => $errors, 'note' => 'daySummary devir, handoverPlan, tarih/hareket kısıtları, aylık döküm payload/Excel, rotalar, migrasyon kartı ve görünümler denetlendi'];
 });
 
 // =========================================================================
