@@ -355,7 +355,7 @@ class BurslulukController extends PanelController
             }
             if ($q !== '') {
                 $where   .= ' AND ad_soyad LIKE ?';
-                $qParam[] = '%' . $q . '%';
+                $qParam[] = '%' . addcslashes($q, '\\%_') . '%';
             }
             $st = $pdo->prepare("SELECT * FROM students WHERE {$where}{$tw} ORDER BY sira, ad_soyad");
             $st->execute(array_merge($qParam, $twp));
@@ -826,7 +826,7 @@ class BurslulukController extends PanelController
         }
         if ($search !== '') {
             $where    .= ' AND ad_soyad LIKE ?';
-            $qParams[] = '%' . $search . '%';
+            $qParams[] = '%' . addcslashes($search, '\\%_') . '%';
         }
 
         [$tw, $twp] = $this->termWhere($pdo);
@@ -1067,8 +1067,14 @@ class BurslulukController extends PanelController
                     break;
                 }
             }
-            if ($sheetRows === null && !empty($allSheets)) {
+            if ($sheetRows === null && count($allSheets) === 1) {
+                // Tek sayfalı eski şablon: sayfa adı ne olursa olsun onu oku.
                 $sheetRows = array_values($allSheets)[0];
+            }
+            if ($sheetRows === null && count($allSheets) > 1) {
+                // Çok sayfalı şablonda yanlış sınıfın sayfasını yüklememek için.
+                throw new RuntimeException('Excel dosyasında «' . $sinif . '» adlı sayfa bulunamadı. '
+                    . 'Şablondaki sınıf sayfasını doldurup aynı sınıfı seçerek yükleyin.');
             }
             if (empty($sheetRows)) {
                 throw new RuntimeException('Excel sayfası boş.');
@@ -1172,7 +1178,7 @@ class BurslulukController extends PanelController
                 $row     = $sheetRows[$ri];
                 $adIdx   = $colMap['AD VE SOYAD'] ?? null;
                 $adSoyad = trim((string) ($row[$adIdx] ?? ''));
-                if ($adSoyad === '' || TrUpper::text($adSoyad) === 'AD VE SOYAD') {
+                if ($adSoyad === '' || in_array(TrUpper::text($adSoyad), ['AD VE SOYAD', 'ÖRNEK ÖĞRENCİ'], true)) {
                     continue;
                 }
                 $adSoyad = TrUpper::text($adSoyad); // Türkçe BÜYÜK HARF kuralı
@@ -1272,42 +1278,56 @@ class BurslulukController extends PanelController
     // ================================================================
     // 8. ŞABLON EXCEL İNDİR (/panel/bursluluk/sablon-indir?sinif=...)
     // ================================================================
+    /** Şablondaki sınıf sayfalarının sırası (tek dosyada her sınıf ayrı sayfa). */
+    private const TEMPLATE_SHEET_ORDER = ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM'];
+
     public function downloadTemplate(array $params = []): void
     {
         $this->requireBursPermission('bursluluk_import', self::ADMIN_ROLES);
 
-        $sinif   = (string) ($_GET['sinif'] ?? '9.SINIF');
-        $dersler = self::SINIF_DERSLER_TEMPLATE[$sinif] ?? self::SINIF_DERSLER_TEMPLATE['9.SINIF'];
-        if (!isset(self::SINIF_DERSLER_TEMPLATE[$sinif])) {
-            $sinif = '9.SINIF';
+        // ?sinif= verilirse yalnız o sınıfın sayfası (eski bağlantılar), verilmezse
+        // tek dosyada her sınıf ayrı sayfa olarak gelir.
+        $istenen = trim((string) ($_GET['sinif'] ?? ''));
+        if ($istenen !== '' && isset(self::SINIF_DERSLER_TEMPLATE[$istenen])) {
+            $siniflar = [$istenen];
+            $filename = $istenen . '_SABLON.xlsx';
+        } else {
+            $siniflar = array_values(array_filter(
+                self::TEMPLATE_SHEET_ORDER,
+                static fn(string $s): bool => isset(self::SINIF_DERSLER_TEMPLATE[$s])
+            ));
+            $filename = 'BURSLULUK_SABLON.xlsx';
         }
 
-        $contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-<Default Extension="xml" ContentType="application/xml"/>
-<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
-<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
-</Types>';
+        $xlsx = self::buildTemplateXlsx($siniflar);
 
-        $rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
-</Relationships>';
+        $tmpFile = tempnam(sys_get_temp_dir(), 'burs_xlsx_');
+        file_put_contents($tmpFile, $xlsx);
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Content-Length: ' . filesize($tmpFile));
+        header('Cache-Control: no-cache');
+        readfile($tmpFile);
+        @unlink($tmpFile);
+        exit;
+    }
 
-        $wbRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
-<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>
-<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
-</Relationships>';
-
-        $workbook = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-<sheets><sheet name="' . htmlspecialchars($sinif, ENT_XML1, 'UTF-8') . '" sheetId="1" r:id="rId1"/></sheets>
-</workbook>';
+    /**
+     * Bursluluk sonuç şablonunu (.xlsx baytları) üretir; her sınıf ayrı sayfa.
+     * Sayfa adı sınıf kodudur (8.SINIF, 9.SINIF, 10.SINIF, 11SAY, 11TM): içe
+     * aktarma seçilen sınıfla aynı adlı sayfayı okur. Saf: DB'ye dokunmaz.
+     *
+     * @param string[] $siniflar
+     */
+    public static function buildTemplateXlsx(array $siniflar): string
+    {
+        $siniflar = array_values(array_filter(
+            $siniflar,
+            static fn($s): bool => is_string($s) && isset(self::SINIF_DERSLER_TEMPLATE[$s])
+        ));
+        if ($siniflar === []) {
+            $siniflar = ['9.SINIF'];
+        }
 
         $strings = [];
         $addStr  = static function (string $str) use (&$strings): int {
@@ -1319,34 +1339,66 @@ class BurslulukController extends PanelController
             return (int) $idx;
         };
 
-        $idxSira  = $addStr('Sıralama');
-        $idxAd    = $addStr('AD VE SOYAD');
-        $idxSinif = $addStr('SINIF');
-        $idxTel   = $addStr('TELEFON');
+        $colLetter = static function (int $n): string {
+            $s = '';
+            $n++;
+            while ($n > 0) {
+                $n--;
+                $s = chr(65 + ($n % 26)) . $s;
+                $n = intdiv($n, 26);
+            }
+            return $s;
+        };
 
-        $dersHeaders = [];
-        foreach ($dersler as $key => $label) {
-            $dersHeaders[$key] = [
-                'dogru'  => $addStr($label . ' DOĞRU'),
-                'yanlis' => $addStr($label . ' YANLIŞ'),
-                'net'    => $addStr($label . ' Net'),
-            ];
+        $sheets = [];
+        foreach ($siniflar as $no => $sinif) {
+            $sheets[] = self::templateSheetXml(
+                $sinif,
+                self::SINIF_DERSLER_TEMPLATE[$sinif],
+                $addStr,
+                $colLetter,
+                $no === 0
+            );
         }
 
-        $idxTopD   = $addStr('Toplam DOĞRU');
-        $idxTopY   = $addStr('Toplam YANLIŞ');
-        $idxTopN   = $addStr('Toplam Net');
-        $idxKis    = $addStr('KIŞ');
-        $idxBurs   = $addStr('BURS%');
-        $idxUcretK = $addStr('KIŞ-BURS ÜCRETİ');
-        $idxYaz    = $addStr('YAZ');
-        $idxYayin  = $addStr('YAYIN');
-        $idxKisY   = $addStr('KIŞ+YAYIN');
-        $idxTop    = $addStr('GENEL TOPLAM');
-        $idxTek    = $addStr('TEKLİF');
-        $idxDet    = $addStr('DETAY');
-        $idxOrn1   = $addStr('ÖRNEK ÖĞRENCİ');
-        $idxSinifV = $addStr($sinif);
+        $n = count($siniflar);
+        $contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+';
+        for ($i = 1; $i <= $n; $i++) {
+            $contentTypes .= '<Override PartName="/xl/worksheets/sheet' . $i . '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+';
+        }
+        $contentTypes .= '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
+<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>';
+
+        $rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>';
+
+        $wbRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+';
+        $sheetTags = '';
+        for ($i = 1; $i <= $n; $i++) {
+            $wbRels .= '<Relationship Id="rId' . $i . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' . $i . '.xml"/>
+';
+            $sheetTags .= '<sheet name="' . htmlspecialchars($siniflar[$i - 1], ENT_XML1, 'UTF-8')
+                . '" sheetId="' . $i . '" r:id="rId' . $i . '"/>';
+        }
+        $wbRels .= '<Relationship Id="rId' . ($n + 1) . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>
+<Relationship Id="rId' . ($n + 2) . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>';
+
+        $workbook = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheets>' . $sheetTags . '</sheets>
+</workbook>';
 
         $ssXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="' . count($strings) . '" uniqueCount="' . count($strings) . '">';
@@ -1394,16 +1446,55 @@ class BurslulukController extends PanelController
 </cellXfs>
 </styleSheet>';
 
-        $colLetter = static function (int $n): string {
-            $s = '';
-            $n++;
-            while ($n > 0) {
-                $n--;
-                $s = chr(65 + ($n % 26)) . $s;
-                $n = intdiv($n, 26);
-            }
-            return $s;
-        };
+        $tmpFile = tempnam(sys_get_temp_dir(), 'burs_xlsx_');
+        $zip     = new ZipArchive();
+        $zip->open($tmpFile, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        $zip->addFromString('[Content_Types].xml', $contentTypes);
+        $zip->addFromString('_rels/.rels', $rels);
+        $zip->addFromString('xl/workbook.xml', $workbook);
+        $zip->addFromString('xl/_rels/workbook.xml.rels', $wbRels);
+        $zip->addFromString('xl/sharedStrings.xml', $ssXml);
+        $zip->addFromString('xl/styles.xml', $styles);
+        foreach ($sheets as $i => $sheetXml) {
+            $zip->addFromString('xl/worksheets/sheet' . ($i + 1) . '.xml', $sheetXml);
+        }
+        $zip->close();
+        $bytes = (string) file_get_contents($tmpFile);
+        @unlink($tmpFile);
+        return $bytes;
+    }
+
+    /** Bir sınıfın şablon sayfası (başlık + örnek satır + boş satır). */
+    private static function templateSheetXml(string $sinif, array $dersler, callable $addStr, callable $colLetter, bool $selected): string
+    {
+        $idxSira  = $addStr('Sıralama');
+        $idxAd    = $addStr('AD VE SOYAD');
+        $idxSinif = $addStr('SINIF');
+        $idxTel   = $addStr('TELEFON');
+
+        $dersHeaders = [];
+        foreach ($dersler as $key => $label) {
+            $dersHeaders[$key] = [
+                'dogru'  => $addStr($label . ' DOĞRU'),
+                'yanlis' => $addStr($label . ' YANLIŞ'),
+                'net'    => $addStr($label . ' Net'),
+            ];
+        }
+
+        $idxTopD   = $addStr('Toplam DOĞRU');
+        $idxTopY   = $addStr('Toplam YANLIŞ');
+        $idxTopN   = $addStr('Toplam Net');
+        $idxKis    = $addStr('KIŞ');
+        $idxBurs   = $addStr('BURS%');
+        $idxUcretK = $addStr('KIŞ-BURS ÜCRETİ');
+        $idxYaz    = $addStr('YAZ');
+        $idxYayin  = $addStr('YAYIN');
+        $idxKisY   = $addStr('KIŞ+YAYIN');
+        $idxTop    = $addStr('GENEL TOPLAM');
+        $idxTek    = $addStr('TEKLİF');
+        $idxDet    = $addStr('DETAY');
+        $idxOrn1   = $addStr('ÖRNEK ÖĞRENCİ');
+        $idxSinifV = $addStr($sinif);
 
         $sharedCell = static fn(int $c, int $r, int $sIdx, int $st): string =>
             '<c r="' . $colLetter($c) . $r . '" t="s" s="' . $st . '"><v>' . $sIdx . '</v></c>';
@@ -1507,7 +1598,7 @@ class BurslulukController extends PanelController
 
         $sheetXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane xSplit="4" ySplit="1" topLeftCell="E2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>
+<sheetViews><sheetView' . ($selected ? ' tabSelected="1"' : '') . ' workbookViewId="0"><pane xSplit="4" ySplit="1" topLeftCell="E2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>
 ' . $colWidthXml . '
 <sheetData>
 ' . $row1 . '
@@ -1516,26 +1607,7 @@ class BurslulukController extends PanelController
 </sheetData>
 </worksheet>';
 
-        $tmpFile = tempnam(sys_get_temp_dir(), 'burs_xlsx_');
-        $zip     = new ZipArchive();
-        $zip->open($tmpFile, ZipArchive::CREATE | ZipArchive::OVERWRITE);
-        $zip->addFromString('[Content_Types].xml', $contentTypes);
-        $zip->addFromString('_rels/.rels', $rels);
-        $zip->addFromString('xl/workbook.xml', $workbook);
-        $zip->addFromString('xl/_rels/workbook.xml.rels', $wbRels);
-        $zip->addFromString('xl/sharedStrings.xml', $ssXml);
-        $zip->addFromString('xl/styles.xml', $styles);
-        $zip->addFromString('xl/worksheets/sheet1.xml', $sheetXml);
-        $zip->close();
-
-        $filename = $sinif . '_SABLON.xlsx';
-        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        header('Content-Disposition: attachment; filename="' . $filename . '"');
-        header('Content-Length: ' . filesize($tmpFile));
-        header('Cache-Control: no-cache');
-        readfile($tmpFile);
-        @unlink($tmpFile);
-        exit;
+        return $sheetXml;
     }
 
     // ================================================================
@@ -1657,7 +1729,11 @@ class BurslulukController extends PanelController
     }
 
     // ================================================================
-    // 10. KESİN KAYDA TEK TIK AKTARIM (/panel/bursluluk/ogrenci/{id}/kesin-kayit)
+    // 10. KESİN KAYDA AKTARIM (/panel/bursluluk/ogrenci/{id}/kesin-kayit)
+    //     Öğrenci listesindeki «Yeni Öğrenci Ekle» penceresinin aynısı
+    //     bursluluk bilgileriyle doldurulmuş açılır; kayıt aynı yoldan
+    //     (StudentController::storeFromBursluluk) yapılır. Ücret, öğrenci
+    //     kartının Finans sekmesinde onaylanır.
     // ================================================================
     public function convertForm(array $params = []): void
     {
@@ -1681,65 +1757,25 @@ class BurslulukController extends PanelController
         }
 
         $mainDb = Database::getInstance()->getConnection();
-        $classes = $mainDb->query("
-            SELECT c.id, c.name, c.academic_year, c.capacity,
-                   COUNT(ce.id) AS enrolled
-            FROM classes c
-            LEFT JOIN class_enrollments ce ON ce.class_id = c.id AND ce.left_at IS NULL
-            WHERE c.is_active = 1
-            GROUP BY c.id
-            ORDER BY c.name
-        ")->fetchAll();
 
-        [$defaultFirstName, $defaultLastName] = $this->splitFullName((string) ($student['ad_soyad'] ?? ''));
+        $modalErrors = $_SESSION['form_errors'] ?? [];
+        $sessionOld  = $_SESSION['form_old'] ?? [];
+        unset($_SESSION['form_errors'], $_SESSION['form_old']);
 
-        $rawTotal    = (float) ($student['kis_ucreti'] ?? 0)
-                     + (float) ($student['yaz_ucreti'] ?? 0)
-                     + (float) ($student['yayin_ucreti'] ?? 0);
-        $ucretHepsi  = (float) ($student['ucret_hepsi'] ?? 0);
-        $kayitUcreti = (float) ($student['kayit_ucreti'] ?? 0);
-
-        if ($kayitUcreti > 0) {
-            $defaultTotal    = $kayitUcreti;
-            $defaultDiscount = 0.0;
-        } elseif ($rawTotal > 0 && $ucretHepsi > 0 && $rawTotal >= $ucretHepsi) {
-            $defaultTotal    = $rawTotal;
-            $defaultDiscount = round($rawTotal - $ucretHepsi, 2);
-        } else {
-            $defaultTotal    = max(0.0, $ucretHepsi);
-            $defaultDiscount = 0.0;
+        $application = $this->findOnlineApplication($mainDb, $student);
+        $kayitTuru   = trim((string) ($sessionOld['kayit_turu'] ?? ''));
+        if (!in_array($kayitTuru, self::KAYIT_TURLERI, true)) {
+            $kayitTuru = $this->defaultKayitTuru($student);
         }
 
-        $defaultKayitTuru = trim((string) ($student['kayit_turu'] ?? ''));
-        if ($defaultKayitTuru === '') {
-            $talepMap = [
-                'Yaz + Kış'            => 'YAZ+KIŞ',
-                'Sadece Yaz'           => 'SADECE YAZ',
-                'Sadece Kış'           => 'SADECE KIŞ',
-                'Sadece Deneme Sınavı' => 'SADECE DENEME',
-                'Sadece Yayın'         => 'SADECE YAYIN',
-            ];
-            $defaultKayitTuru = $talepMap[trim((string) ($student['talep_turu'] ?? ''))] ?? 'YAZ+KIŞ';
-        }
+        $modalOld = $sessionOld ?: $this->convertPrefill($student, $application);
 
-        $defaults = [
-            'first_name'            => $defaultFirstName,
-            'last_name'             => $defaultLastName,
-            'tc_no'                 => '',
-            'phone'                 => Phone::normalize((string) ($student['telefon'] ?? '')) ?? preg_replace('/\D/', '', (string) ($student['telefon'] ?? '')),
-            'class_id'              => 0,
-            'guardian_first_name'   => '',
-            'guardian_last_name'    => '',
-            'guardian_phone'        => '',
-            'guardian_relationship' => 'anne',
-            'total_amount'          => $defaultTotal,
-            'discount_amount'       => $defaultDiscount,
-            'down_payment'          => 0,
-            'installment_count'     => 1,
-            'first_due_date'        => date('Y-m-d', strtotime('+1 month')),
-            'kayit_turu'            => $defaultKayitTuru,
-            'notes'                 => trim((string) ($student['teklif'] ?? '')),
-        ];
+        StudentDefinitions::ensureSchema($mainDb);
+
+        $fees = [];
+        foreach (self::KAYIT_TURLERI as $tur) {
+            $fees[$tur] = $this->kesinKayitUcreti($student, $tur);
+        }
 
         $this->view('bursluluk/convert_form', [
             'page_title'    => 'Kesin Kayda Aktar — ' . $student['ad_soyad'],
@@ -1747,423 +1783,274 @@ class BurslulukController extends PanelController
             'burs_tab'      => 'search',
             'is_burs_admin' => $this->isBursAdmin(),
             's'             => $student,
-            'classes'       => $classes,
-            'defaults'      => $defaults,
+            'application'   => $application,
             'kayitTurleri'  => self::KAYIT_TURLERI,
+            'kayitTuru'     => $kayitTuru,
+            'fees'          => $fees,
             'activeTerm'    => TermController::activeTerm(),
-            'errors'        => $_SESSION['form_errors'] ?? [],
-            'old'           => $_SESSION['form_old'] ?? [],
+            'classes'       => $mainDb->query("SELECT id, name FROM classes WHERE is_active = 1 ORDER BY name")->fetchAll(),
+            'terms'         => TermController::allTerms(),
+            'studentDefs'   => StudentDefinitions::grouped($mainDb, true),
+            'teachers'      => StudentDefinitions::teachers($mainDb),
+            'activeTermId'  => TermController::activeTermId(),
+            'modalErrors'   => $modalErrors,
+            'modalOld'      => $modalOld,
+            'openNewModal'  => true,
         ]);
-        unset($_SESSION['form_errors'], $_SESSION['form_old']);
     }
 
     public function convertSubmit(array $params = []): void
     {
         $this->requireBursPermission('bursluluk_convert', self::CONVERT_ROLES);
         CSRF::verifyOrFail();
+        SubmitGuard::once();
+
+        $id       = (int) ($params['id'] ?? 0);
+        $formPath = '/panel/bursluluk/ogrenci/' . $id . '/kesin-kayit';
+        $isAjax   = ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest';
 
         try {
             $pdo = $this->db();
+            $st  = $pdo->prepare("SELECT * FROM students WHERE id = ? LIMIT 1");
+            $st->execute([$id]);
+            $bursStudent = $st->fetch();
         } catch (Throwable $e) {
-            $this->renderDbError($e);
-            return;
+            error_log('Bursluluk kesin kayıt: ' . $e->getMessage());
+            $bursStudent = false;
         }
 
-        $id = (int) ($params['id'] ?? 0);
-        $st = $pdo->prepare("SELECT * FROM students WHERE id = ? LIMIT 1");
-        $st->execute([$id]);
-        $bursStudent = $st->fetch();
-
         if (!$bursStudent) {
+            if ($isAjax) {
+                http_response_code(404);
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['success' => false, 'errors' => ['general' => 'Bursluluk öğrencisi bulunamadı.']], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
             $this->flash('error', 'Bursluluk öğrencisi bulunamadı.');
             $this->redirect('/panel/bursluluk/ara');
         }
 
-        $mainDb = Database::getInstance()->getConnection();
-
-        $firstName        = trim((string) ($_POST['first_name'] ?? ''));
-        $lastName         = trim((string) ($_POST['last_name'] ?? ''));
-        $tcNo             = preg_replace('/\D/', '', trim((string) ($_POST['tc_no'] ?? '')));
-        $phone            = Phone::clean(trim((string) ($_POST['phone'] ?? '')));
-        $classId          = (int) ($_POST['class_id'] ?? 0);
-        $guardianFirst    = trim((string) ($_POST['guardian_first_name'] ?? ''));
-        $guardianLast     = trim((string) ($_POST['guardian_last_name'] ?? ''));
-        $guardianPhone    = Phone::clean(trim((string) ($_POST['guardian_phone'] ?? '')));
-        $guardianRelRaw   = trim((string) ($_POST['guardian_relationship'] ?? 'diger'));
-        $allowedRels      = ['anne', 'baba', 'kardes', '1derece', '2derece', 'diger'];
-        $guardianRel      = in_array($guardianRelRaw, $allowedRels, true) ? $guardianRelRaw : 'diger';
-
-        $totalAmount      = $this->parseMoneyInput((string) ($_POST['total_amount'] ?? '0'));
-        $discountAmount   = $this->parseMoneyInput((string) ($_POST['discount_amount'] ?? '0'));
-        $downPayment      = $this->parseMoneyInput((string) ($_POST['down_payment'] ?? '0'));
-        $installmentCount = (int) ($_POST['installment_count'] ?? 1);
-        $firstDueDate     = trim((string) ($_POST['first_due_date'] ?? ''));
-        $kayitTuru        = trim((string) ($_POST['kayit_turu'] ?? ''));
-        $notes            = trim((string) ($_POST['notes'] ?? ''));
-
-        $errors = [];
-        if ($firstName === '') {
-            $errors['first_name'] = 'Öğrenci adı zorunludur.';
-        }
-        if ($lastName === '') {
-            $errors['last_name'] = 'Öğrenci soyadı zorunludur.';
-        }
-        if ($tcNo !== '') {
-            if (!preg_match('/^\d{11}$/', $tcNo)) {
-                $errors['tc_no'] = 'TC Kimlik No 11 haneli olmalıdır.';
-            } else {
-                $dupTc = $mainDb->prepare("SELECT id FROM users WHERE tc_no = ? LIMIT 1");
-                $dupTc->execute([$tcNo]);
-                if ($dupTc->fetch()) {
-                    $errors['tc_no'] = 'Bu TC Kimlik No ana sistemde zaten kayıtlı.';
-                }
+        $kayitTuru = trim((string) ($_POST['kayit_turu'] ?? ''));
+        if (!in_array($kayitTuru, self::KAYIT_TURLERI, true)) {
+            if ($isAjax) {
+                http_response_code(422);
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['success' => false, 'errors' => ['kayit_turu' => 'Kayıt türünü seçin.']], JSON_UNESCAPED_UNICODE);
+                exit;
             }
-        }
-        if ($totalAmount < 0) {
-            $errors['total_amount'] = 'Toplam ücret negatif olamaz.';
-        }
-        if ($discountAmount < 0) {
-            $errors['discount_amount'] = 'İndirim tutarı negatif olamaz.';
-        } elseif ($discountAmount > $totalAmount) {
-            $errors['discount_amount'] = 'İndirim tutarı toplam ücretten büyük olamaz.';
-        }
-
-        $netAmount = round(max(0.0, $totalAmount - $discountAmount), 2);
-        if ($downPayment < 0) {
-            $errors['down_payment'] = 'Peşinat tutarı negatif olamaz.';
-        } elseif ($downPayment > $netAmount) {
-            $errors['down_payment'] = 'Peşinat tutarı net ücretten büyük olamaz.';
-        }
-
-        if ($netAmount > 0) {
-            if ($installmentCount < 1 || $installmentCount > 12) {
-                $errors['installment_count'] = 'Taksit sayısı 1 ile 12 arasında olmalıdır.';
-            }
-            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $firstDueDate) || !strtotime($firstDueDate)) {
-                $errors['first_due_date'] = 'Geçerli bir ilk vade tarihi girin.';
-            }
-        }
-
-        if (!empty($errors)) {
-            $_SESSION['form_errors'] = $errors;
+            $_SESSION['form_errors'] = ['kayit_turu' => 'Kayıt türünü seçin.'];
             $_SESSION['form_old']    = $_POST;
-            $this->redirect('/panel/bursluluk/ogrenci/' . $id . '/kesin-kayit');
+            $this->redirect($formPath);
         }
 
-        $studentRoleId  = $this->resolveRoleId($mainDb, 'ogrenci', 7);
-        $guardianRoleId = $this->resolveRoleId($mainDb, 'veli', 8);
-        $termId         = TermController::activeTermId() ?: TermController::findTermByDate();
+        $fee = $this->kesinKayitUcreti($bursStudent, $kayitTuru);
 
-        $studentUserId           = 0;
-        $studentNo               = '';
-        $studentUsername         = '';
-        $tempPassword            = '';
-        $guardianUserId          = null;
-        $guardianCreated         = false;
-        $guardianUsername        = null;
-        $guardianTempPass        = null;
-        $contractId              = null;
-        $createdInstallmentCount = 0;
+        require_once APP_ROOT . '/app/panel/controllers/StudentController.php';
 
-        $mainDb->beginTransaction();
-        try {
-            // 1. Öğrenci kullanıcı hesabı
-            $studentUsername = $this->generateUniqueUsername($mainDb, $firstName, $lastName, $tcNo);
-            $tempPassword    = $this->generateTempPassword(8);
-            $passHash        = password_hash($tempPassword, PASSWORD_DEFAULT);
+        (new StudentController())->storeFromBursluluk([
+            'error_redirect' => $formPath,
+            'after_commit'   => function (int $userId, string $studentNo) use ($pdo, $id, $bursStudent, $kayitTuru, $fee): string {
+                $pdo->prepare(
+                    "UPDATE students SET kayit_durumu = 1, kayit_ucreti = ?, kayit_turu = ?, goruldu = 1 WHERE id = ?"
+                )->execute([$fee, $kayitTuru, $id]);
 
-            $mainDb->prepare("
-                INSERT INTO users
-                    (role_id, tc_no, username, first_name, last_name, phone,
-                     password_hash, status, must_change_password, created_at)
-                VALUES
-                    (:role_id, :tc, :uname, :fn, :ln, :phone,
-                     :pass, 'active', 1, NOW())
-            ")->execute([
-                ':role_id' => $studentRoleId,
-                ':tc'      => $tcNo !== '' ? $tcNo : null,
-                ':uname'   => $studentUsername,
-                ':fn'      => $firstName,
-                ':ln'      => $lastName,
-                ':phone'   => $phone !== '' ? $phone : null,
-                ':pass'    => $passHash,
-            ]);
-            $studentUserId = (int) $mainDb->lastInsertId();
+                $user = Auth::user();
+                $logNot = '🎓 KESİN KAYDA AKTARILDI! [Öğrenci No: ' . $studentNo . '] [Tür: ' . $kayitTuru . ']'
+                    . ' - [Ücret: ' . number_format($fee, 0, '', '.') . ' TL]';
+                $this->recordInterview(
+                    $pdo,
+                    $id,
+                    (int) ($user['id'] ?? 0),
+                    trim((string) ($user['full_name'] ?? 'Sistem')),
+                    $logNot
+                );
 
-            // 2. Öğrenci profili
-            $studentNo = $this->generateStudentNo($mainDb);
-            $profileNoteParts = ["Bursluluk #{$id} aktarımı"];
-            if ($kayitTuru !== '') {
-                $profileNoteParts[] = "Kayıt Türü: {$kayitTuru}";
-            }
-            if ($notes !== '') {
-                $profileNoteParts[] = $notes;
-            }
-            $mainDb->prepare("
-                INSERT INTO student_profiles (user_id, student_number, school_grade, notes)
-                VALUES (:uid, :sno, :grade, :notes)
-            ")->execute([
-                ':uid'   => $studentUserId,
-                ':sno'   => $studentNo,
-                ':grade' => trim((string) ($bursStudent['sinif'] ?? '')) ?: null,
-                ':notes' => implode(' | ', $profileNoteParts),
-            ]);
-
-            // 3. Veli hesabı + bağlantı (opsiyonel)
-            if ($guardianPhone !== '' || $guardianFirst !== '' || $guardianLast !== '') {
-                if ($guardianPhone !== '') {
-                    $gStmt = $mainDb->prepare("SELECT id FROM users WHERE phone IN (?, ?) AND role_id = ? LIMIT 1");
-                    $gStmt->execute([...Phone::eqParams($guardianPhone), $guardianRoleId]);
-                    $existingGId = $gStmt->fetchColumn();
-                    if ($existingGId) {
-                        $guardianUserId = (int) $existingGId;
-                        if ($guardianFirst !== '' || $guardianLast !== '') {
-                            $mainDb->prepare("
-                                UPDATE users
-                                SET first_name = COALESCE(NULLIF(?, ''), first_name),
-                                    last_name  = COALESCE(NULLIF(?, ''), last_name)
-                                WHERE id = ?
-                            ")->execute([$guardianFirst ?: null, $guardianLast ?: null, $guardianUserId]);
-                        }
-                    }
-                }
-
-                if ($guardianUserId === null) {
-                    $guardianUsername = $this->generateUniqueUsername(
-                        $mainDb,
-                        $guardianFirst !== '' ? $guardianFirst : 'veli',
-                        $guardianLast !== '' ? $guardianLast : $lastName,
-                        $guardianPhone !== '' ? $guardianPhone : ''
+                if (class_exists('AuditService')) {
+                    AuditService::log(
+                        'BURSLULUK_CONVERT',
+                        'bursluluk',
+                        'student',
+                        $userId,
+                        [
+                            'bursluluk_student_id' => $id,
+                            'kayit_durumu'         => (int) ($bursStudent['kayit_durumu'] ?? 0),
+                            'kayit_ucreti'         => (float) ($bursStudent['kayit_ucreti'] ?? 0),
+                            'kayit_turu'           => $bursStudent['kayit_turu'] ?? null,
+                        ],
+                        [
+                            'bursluluk_student_id' => $id,
+                            'student_user_id'      => $userId,
+                            'student_number'       => $studentNo,
+                            'kayit_turu'           => $kayitTuru,
+                            'kayit_ucreti'         => $fee,
+                        ]
                     );
-                    $guardianTempPass = $this->generateTempPassword(8);
-                    $gPassHash        = password_hash($guardianTempPass, PASSWORD_DEFAULT);
-
-                    $mainDb->prepare("
-                        INSERT INTO users
-                            (role_id, username, first_name, last_name, phone,
-                             password_hash, status, must_change_password, created_at)
-                        VALUES
-                            (:role_id, :uname, :fn, :ln, :phone,
-                             :pass, 'active', 1, NOW())
-                    ")->execute([
-                        ':role_id' => $guardianRoleId,
-                        ':uname'   => $guardianUsername,
-                        ':fn'      => $guardianFirst !== '' ? $guardianFirst : 'Veli',
-                        ':ln'      => $guardianLast !== '' ? $guardianLast : $lastName,
-                        ':phone'   => $guardianPhone !== '' ? $guardianPhone : null,
-                        ':pass'    => $gPassHash,
-                    ]);
-                    $guardianUserId  = (int) $mainDb->lastInsertId();
-                    $guardianCreated = true;
                 }
-
-                $mainDb->prepare("
-                    INSERT INTO student_guardian_links (student_id, guardian_id, relationship, is_primary)
-                    VALUES (?, ?, ?, 1)
-                ")->execute([$studentUserId, $guardianUserId, $guardianRel]);
-            }
-
-            // 4. Şube kaydı (seçildiyse kontenjan kontrollü)
-            if ($classId > 0) {
-                $clsStmt = $mainDb->prepare("SELECT id, name, capacity, is_active FROM classes WHERE id = ? LIMIT 1 FOR UPDATE");
-                $clsStmt->execute([$classId]);
-                $cls = $clsStmt->fetch();
-                if (!$cls || empty($cls['is_active'])) {
-                    throw new RuntimeException('Seçilen şube bulunamadı veya pasif durumda.');
+                return 'Bursluluk kaydı «Kayıtlı» olarak işaretlendi.';
+            },
+            'success_url'    => static function (int $userId) use ($fee): string {
+                $url = APP_BASE . '/panel/ogrenci/' . $userId . '/finans';
+                if ($fee > 0) {
+                    $url .= '?ucret=' . (int) round($fee);
                 }
-
-                $capacity = (int) ($cls['capacity'] ?? 0);
-                if ($capacity > 0) {
-                    $cntStmt = $mainDb->prepare("SELECT COUNT(*) FROM class_enrollments WHERE class_id = ? AND left_at IS NULL");
-                    $cntStmt->execute([$classId]);
-                    $enrolledCount = (int) $cntStmt->fetchColumn();
-                    if ($enrolledCount >= $capacity) {
-                        throw new RuntimeException("Seçilen şubenin (\"{$cls['name']}\") kontenjanı dolu ({$enrolledCount}/{$capacity}).");
-                    }
-                }
-
-                $mainDb->prepare("
-                    INSERT INTO class_enrollments (student_id, class_id, term_id, enrolled_at)
-                    VALUES (?, ?, ?, CURDATE())
-                ")->execute([$studentUserId, $classId, $termId ?: null]);
-            }
-
-            // 5. Sözleşme + taksit planı (net ücret > 0 ise)
-            if ($netAmount > 0) {
-                $plan = [];
-                if ($downPayment > 0 && $downPayment >= $netAmount) {
-                    $plan[] = [
-                        'due_date' => date('Y-m-d'),
-                        'amount'   => $netAmount,
-                    ];
-                } elseif ($downPayment > 0) {
-                    $plan[] = [
-                        'due_date' => date('Y-m-d'),
-                        'amount'   => $downPayment,
-                    ];
-                    $remAmount  = round($netAmount - $downPayment, 2);
-                    $perInstall = round($remAmount / $installmentCount, 2);
-                    $lastAmount = round($remAmount - ($perInstall * ($installmentCount - 1)), 2);
-                    for ($i = 0; $i < $installmentCount; $i++) {
-                        $due = $i === 0
-                            ? $firstDueDate
-                            : date('Y-m-d', strtotime("{$firstDueDate} +{$i} month"));
-                        $plan[] = [
-                            'due_date' => $due,
-                            'amount'   => ($i === $installmentCount - 1) ? $lastAmount : $perInstall,
-                        ];
-                    }
-                } else {
-                    $perInstall = round($netAmount / $installmentCount, 2);
-                    $lastAmount = round($netAmount - ($perInstall * ($installmentCount - 1)), 2);
-                    for ($i = 0; $i < $installmentCount; $i++) {
-                        $due = $i === 0
-                            ? $firstDueDate
-                            : date('Y-m-d', strtotime("{$firstDueDate} +{$i} month"));
-                        $plan[] = [
-                            'due_date' => $due,
-                            'amount'   => ($i === $installmentCount - 1) ? $lastAmount : $perInstall,
-                        ];
-                    }
-                }
-
-                $createdInstallmentCount = count($plan);
-                $contractNoteParts       = ["Bursluluk #{$id}"];
-                if ($kayitTuru !== '') {
-                    $contractNoteParts[] = "Kayıt Türü: {$kayitTuru}";
-                }
-                if ($downPayment > 0) {
-                    $contractNoteParts[] = 'Peşinat: ' . number_format($downPayment, 2, ',', '.') . ' TL';
-                }
-                if ($notes !== '') {
-                    $contractNoteParts[] = $notes;
-                }
-
-                $mainDb->prepare("
-                    INSERT INTO contracts
-                        (student_id, class_id, term_id, total_amount, discount_amount, net_amount,
-                         installment_count, start_date, end_date, notes, created_by, created_at)
-                    VALUES
-                        (:sid, :cid, :tid, :total, :disc, :net,
-                         :cnt, :sdate, :edate, :notes, :by, NOW())
-                ")->execute([
-                    ':sid'   => $studentUserId,
-                    ':cid'   => $classId > 0 ? $classId : null,
-                    ':tid'   => $termId ?: null,
-                    ':total' => $totalAmount,
-                    ':disc'  => $discountAmount,
-                    ':net'   => $netAmount,
-                    ':cnt'   => $createdInstallmentCount,
-                    ':sdate' => $plan[0]['due_date'],
-                    ':edate' => $plan[$createdInstallmentCount - 1]['due_date'],
-                    ':notes' => implode(' | ', $contractNoteParts),
-                    ':by'    => Auth::id(),
-                ]);
-                $contractId = (int) $mainDb->lastInsertId();
-
-                $instStmt = $mainDb->prepare("
-                    INSERT INTO installments
-                        (contract_id, student_id, installment_no, due_date, amount, paid_amount, remaining_amount, status)
-                    VALUES (?, ?, ?, ?, ?, 0, ?, 'pending')
-                ");
-                foreach ($plan as $idx => $item) {
-                    $amt = $item['amount'];
-                    $instStmt->execute([
-                        $contractId,
-                        $studentUserId,
-                        $idx + 1,
-                        $item['due_date'],
-                        $amt,
-                        $amt,
-                    ]);
-                }
-            }
-
-            $mainDb->commit();
-        } catch (Throwable $e) {
-            if ($mainDb->inTransaction()) {
-                $mainDb->rollBack();
-            }
-            $_SESSION['form_errors'] = ['general' => 'Kesin kayıt aktarımı başarısız: ' . $e->getMessage()];
-            $_SESSION['form_old']    = $_POST;
-            $this->redirect('/panel/bursluluk/ogrenci/' . $id . '/kesin-kayit');
-        }
-
-        // Commit sonrası Bursluluk DB güncelle + görüşme kaydı düş
-        $user        = Auth::user();
-        $staffName   = trim((string) ($user['full_name'] ?? 'Sistem'));
-        $staffUserId = (int) ($user['id'] ?? 0);
-
-        $bursUpdateWarning = '';
-        try {
-            $pdo->prepare(
-                "UPDATE students SET kayit_durumu = 1, kayit_ucreti = ?, kayit_turu = ?, goruldu = 1 WHERE id = ?"
-            )->execute([$netAmount, $kayitTuru !== '' ? $kayitTuru : null, $id]);
-
-            $logNot = "🎓 KESİN KAYDA AKTARILDI! [Öğrenci No: {$studentNo}] [Tür: "
-                . ($kayitTuru !== '' ? $kayitTuru : 'Belirtilmedi')
-                . "] - [Net Ücret: " . number_format($netAmount, 0, '', '.') . " TL]";
-            if ($contractId) {
-                $logNot .= " [Sözleşme #{$contractId}]";
-            }
-            if ($notes !== '') {
-                $logNot .= " - Not: {$notes}";
-            }
-            $this->recordInterview($pdo, $id, $staffUserId, $staffName, $logNot);
-        } catch (Throwable $e) {
-            error_log('Bursluluk convert post-commit sync error: ' . $e->getMessage());
-            $bursUpdateWarning = ' (Uyarı: Bursluluk DB durumu güncellenirken hata oluştu, lütfen manuel kontrol edin.)';
-        }
-
-        if (class_exists('AuditService')) {
-            AuditService::log(
-                'BURSLULUK_CONVERT',
-                'bursluluk',
-                'student',
-                $studentUserId,
-                [
-                    'bursluluk_student_id' => $id,
-                    'ad_soyad'             => $bursStudent['ad_soyad'],
-                    'sinif'                => $bursStudent['sinif'],
-                    'kayit_durumu'         => (int) ($bursStudent['kayit_durumu'] ?? 0),
-                    'kayit_ucreti'         => (float) ($bursStudent['kayit_ucreti'] ?? 0),
-                ],
-                [
-                    'bursluluk_student_id' => $id,
-                    'student_user_id'      => $studentUserId,
-                    'student_number'       => $studentNo,
-                    'username'             => $studentUsername,
-                    'class_id'             => $classId > 0 ? $classId : null,
-                    'guardian_user_id'     => $guardianUserId,
-                    'contract_id'          => $contractId,
-                    'total_amount'         => $totalAmount,
-                    'discount_amount'      => $discountAmount,
-                    'down_payment'         => $downPayment,
-                    'net_amount'           => $netAmount,
-                    'installment_count'    => $createdInstallmentCount,
-                    'kayit_turu'           => $kayitTuru !== '' ? $kayitTuru : null,
-                ]
-            );
-        }
-
-        $msgParts = [
-            "Kesin kayıt tamamlandı: {$firstName} {$lastName} (No: {$studentNo}).",
-            "Öğrenci Giriş — Kullanıcı Adı: {$studentUsername} | Geçici Şifre: {$tempPassword} (ilk girişte şifre değişimi zorunlu).",
-        ];
-        if ($guardianCreated && $guardianUsername !== null && $guardianTempPass !== null) {
-            $msgParts[] = "Veli Giriş — Kullanıcı Adı: {$guardianUsername} | Geçici Şifre: {$guardianTempPass}.";
-        }
-        if ($contractId) {
-            $msgParts[] = "Sözleşme #{$contractId} ({$createdInstallmentCount} taksit) oluşturuldu.";
-        }
-
-        $this->flash('success', implode(' ', $msgParts) . $bursUpdateWarning);
-        $this->redirect('/panel/ogrenci/' . $studentUserId);
+                return $url . '#ucret';
+            },
+        ]);
     }
 
     // ================================================================
     // PRIVATE HELPERS (Kesin Kayıt Aktarımı)
     // ================================================================
+
+    /** Bursluluk talep türünden kayıt türü önerisi (kayıtlı tür varsa o). */
+    private function defaultKayitTuru(array $s): string
+    {
+        $stored = trim((string) ($s['kayit_turu'] ?? ''));
+        if (in_array($stored, self::KAYIT_TURLERI, true)) {
+            return $stored;
+        }
+        $talepMap = [
+            'Yaz + Kış'            => 'YAZ+KIŞ',
+            'Sadece Yaz'           => 'SADECE YAZ',
+            'Sadece Kış'           => 'SADECE KIŞ',
+            'Sadece Deneme Sınavı' => 'SADECE DENEME',
+            'Sadece Yayın'         => 'SADECE YAYIN',
+        ];
+        return $talepMap[trim((string) ($s['talep_turu'] ?? ''))] ?? 'YAZ+KIŞ';
+    }
+
+    /**
+     * Kayıt türüne göre Finans sekmesine önerilecek ücret.
+     * Daha önce elle girilmiş kayıt ücreti varsa o; yoksa bursluluk tablosundaki
+     * burs sonrası tutar (Yaz+Kış = genel toplam).
+     */
+    public static function kesinKayitUcreti(array $s, string $kayitTuru): float
+    {
+        $kayitUcreti = (float) ($s['kayit_ucreti'] ?? 0);
+        if ($kayitUcreti > 0 && trim((string) ($s['kayit_turu'] ?? '')) === $kayitTuru) {
+            return round($kayitUcreti);
+        }
+        $fee = match ($kayitTuru) {
+            'YAZ+KIŞ'      => (float) ($s['ucret_hepsi'] ?? 0),
+            'SADECE KIŞ'   => (float) ($s['ucret_kis'] ?? 0),
+            'SADECE YAZ'   => (float) ($s['yaz_ucreti'] ?? 0),
+            'SADECE YAYIN' => (float) ($s['yayin_ucreti'] ?? 0),
+            default        => 0.0,
+        };
+        return max(0.0, round($fee));
+    }
+
+    /** «9.SINIF» → «10. Sınıf» (bursluluk yeni dönem için: bir üst sınıf). */
+    public static function nextSchoolGrade(string $sinif): string
+    {
+        if (!preg_match('/\d+/', $sinif, $m)) {
+            return '';
+        }
+        $n = (int) $m[0] + 1;
+        if ($n < 5) {
+            return '';
+        }
+        return $n > 12 ? 'Mezun' : $n . '. Sınıf';
+    }
+
+    /**
+     * Aynı ad soyad + telefonla yapılmış online bursluluk başvurusu (ana DB).
+     * Telefon veli ya da öğrenci telefonuyla eşleşebilir; iptal edilenler hariç.
+     */
+    private function findOnlineApplication(PDO $mainDb, array $s): ?array
+    {
+        $phone = Phone::normalize((string) ($s['telefon'] ?? ''));
+        $name  = self::foldName((string) ($s['ad_soyad'] ?? ''));
+        if ($phone === null || $name === '') {
+            return null;
+        }
+        try {
+            if (!SchemaCache::tableExists($mainDb, 'bursluluk_applications')) {
+                return null;
+            }
+            $pv = Phone::eqParams($phone);
+            $st = $mainDb->prepare("
+                SELECT ad_soyad, tc_no, okul_adi, ogrenci_telefon, veli_ad_soyad, veli_telefon
+                FROM bursluluk_applications
+                WHERE status <> 'iptal'
+                  AND (
+                    REPLACE(REPLACE(REPLACE(REPLACE(veli_telefon, ' ', ''), '-', ''), '(', ''), ')', '') IN (?, ?)
+                    OR REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(ogrenci_telefon, ''), ' ', ''), '-', ''), '(', ''), ')', '') IN (?, ?)
+                  )
+                ORDER BY id DESC
+                LIMIT 20
+            ");
+            $st->execute([$pv[0], $pv[1], $pv[0], $pv[1]]);
+            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                if (self::foldName((string) ($row['ad_soyad'] ?? '')) === $name) {
+                    return $row;
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('Bursluluk kesin kayıt başvuru eşleştirme: ' . $e->getMessage());
+        }
+        return null;
+    }
+
+    private static function foldName(string $v): string
+    {
+        return TrUpper::text(trim((string) preg_replace('/\s+/u', ' ', $v)));
+    }
+
+    /** Yeni Öğrenci Ekle penceresinin ön doldurma değerleri. */
+    private function convertPrefill(array $s, ?array $app): array
+    {
+        [$first, $last] = $this->splitFullName((string) ($s['ad_soyad'] ?? ''));
+
+        $veliPhone  = Phone::normalize((string) ($s['telefon'] ?? '')) ?? '';
+        $veliFirst  = '';
+        $veliLast   = '';
+        $tc         = '';
+        $school     = '';
+        $studentTel = '';
+        if ($app) {
+            $tc         = preg_replace('/\D/', '', (string) ($app['tc_no'] ?? '')) ?? '';
+            $school     = TrUpper::text((string) ($app['okul_adi'] ?? ''));
+            $studentTel = Phone::normalize((string) ($app['ogrenci_telefon'] ?? '')) ?? '';
+            [$veliFirst, $veliLast] = $this->splitFullName(TrUpper::text((string) ($app['veli_ad_soyad'] ?? '')));
+            $appVeliTel = Phone::normalize((string) ($app['veli_telefon'] ?? ''));
+            if ($appVeliTel !== null) {
+                $veliPhone = $appVeliTel;
+            }
+        }
+
+        $notes = 'BURSLULUK AKTARIMI';
+        $burs  = (int) ($s['burs_orani'] ?? 0);
+        if ($burs > 0) {
+            $notes .= ' · BURS %' . $burs;
+        }
+        $teklif = TrUpper::text((string) ($s['teklif'] ?? ''));
+        if ($teklif !== '') {
+            $notes .= ' · ' . $teklif;
+        }
+
+        $old = [
+            'first_name'   => TrUpper::text($first),
+            'last_name'    => TrUpper::text($last),
+            'tc_no'        => $tc,
+            'phone'        => $studentTel,
+            'school_name'  => $school,
+            'school_grade' => self::nextSchoolGrade((string) ($s['sinif'] ?? '')),
+            'city'         => IlIlce::DEFAULT_IL,
+            'district'     => IlIlce::DEFAULT_ILCE,
+            'term_id'      => TermController::activeTermId() ?? 0,
+            'notes'        => $notes,
+        ];
+        if ($veliPhone !== '') {
+            $old['veli_phone']        = [$veliPhone];
+            $old['veli_first_name']   = [$veliFirst];
+            $old['veli_last_name']    = [$veliLast];
+            $old['veli_relationship'] = ['anne'];
+            $old['veli_is_primary']   = [1];
+        }
+        return $old;
+    }
+
     private function splitFullName(string $fullName): array
     {
         $clean = trim((string) preg_replace('/\s+/u', ' ', $fullName));
@@ -2177,128 +2064,6 @@ class BurslulukController extends PanelController
         $last  = array_pop($parts);
         $first = implode(' ', $parts);
         return [$first, $last];
-    }
-
-    private function parseMoneyInput(string $raw): float
-    {
-        $s = trim(str_replace([' ', 'TL', '₺'], '', $raw));
-        if ($s === '') {
-            return 0.0;
-        }
-        if (str_contains($s, '.') && str_contains($s, ',')) {
-            $s = str_replace('.', '', $s);
-            $s = str_replace(',', '.', $s);
-        } elseif (str_contains($s, ',')) {
-            $s = str_replace(',', '.', $s);
-        } elseif (preg_match('/^-?\d{1,3}(\.\d{3})+$/', $s)) {
-            $s = str_replace('.', '', $s);
-        }
-        return round((float) $s, 2);
-    }
-
-    private function resolveRoleId(PDO $db, string $roleName, int $fallback): int
-    {
-        try {
-            $stmt = $db->prepare("SELECT id FROM roles WHERE name = ? LIMIT 1");
-            $stmt->execute([$roleName]);
-            $id = $stmt->fetchColumn();
-            if ($id) {
-                return (int) $id;
-            }
-        } catch (Throwable $ignore) {
-        }
-        return $fallback;
-    }
-
-    private function generateUniqueUsername(PDO $db, string $firstName, string $lastName, string $preferred = ''): string
-    {
-        $check = $db->prepare("SELECT id FROM users WHERE username = ? LIMIT 1");
-
-        if ($preferred !== '') {
-            $check->execute([$preferred]);
-            if (!$check->fetch()) {
-                return $preferred;
-            }
-        }
-
-        $trMap = [
-            'Ç' => 'c', 'ç' => 'c', 'Ğ' => 'g', 'ğ' => 'g',
-            'İ' => 'i', 'I' => 'i', 'ı' => 'i', 'Ö' => 'o',
-            'ö' => 'o', 'Ş' => 's', 'ş' => 's', 'Ü' => 'u', 'ü' => 'u',
-        ];
-        $slugify = static function (string $v) use ($trMap): string {
-            $v = strtr($v, $trMap);
-            $v = strtolower($v);
-            return (string) preg_replace('/[^a-z0-9]/', '', $v);
-        };
-
-        $fnSlug = substr($slugify($firstName), 0, 12);
-        $lnSlug = substr($slugify($lastName), 0, 12);
-        $base   = trim($fnSlug . ($fnSlug !== '' && $lnSlug !== '' ? '.' : '') . $lnSlug, '.');
-        if ($base === '') {
-            $base = 'ogr';
-        }
-
-        $candidate = $base;
-        $check->execute([$candidate]);
-        if (!$check->fetch()) {
-            return $candidate;
-        }
-
-        for ($attempt = 0; $attempt < 50; $attempt++) {
-            $candidate = $base . random_int(100, 9999);
-            $check->execute([$candidate]);
-            if (!$check->fetch()) {
-                return $candidate;
-            }
-        }
-
-        return $base . time();
-    }
-
-    private function generateTempPassword(int $length = 8): string
-    {
-        $upper  = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-        $lower  = 'abcdefghjkmnpqrstuvwxyz';
-        $digits = '23456789';
-        $all    = $upper . $lower . $digits;
-
-        $chars = [
-            $upper[random_int(0, strlen($upper) - 1)],
-            $lower[random_int(0, strlen($lower) - 1)],
-            $digits[random_int(0, strlen($digits) - 1)],
-        ];
-        for ($i = count($chars); $i < max(8, $length); $i++) {
-            $chars[] = $all[random_int(0, strlen($all) - 1)];
-        }
-        for ($i = count($chars) - 1; $i > 0; $i--) {
-            $j         = random_int(0, $i);
-            $tmp       = $chars[$i];
-            $chars[$i] = $chars[$j];
-            $chars[$j] = $tmp;
-        }
-        return implode('', $chars);
-    }
-
-    private function generateStudentNo(PDO $db): string
-    {
-        $prefix = 'BT' . date('Y');
-        $stmt   = $db->prepare(
-            "SELECT student_number FROM student_profiles WHERE student_number LIKE ? ORDER BY student_number DESC LIMIT 1"
-        );
-        $stmt->execute([$prefix . '%']);
-        $last = $stmt->fetchColumn();
-        $num  = $last ? ((int) substr((string) $last, -4) + 1) : 1;
-
-        $check = $db->prepare("SELECT user_id FROM student_profiles WHERE student_number = ? LIMIT 1");
-        while (true) {
-            $candidate = $prefix . str_pad((string) $num, 4, '0', STR_PAD_LEFT);
-            $check->execute([$candidate]);
-            if (!$check->fetch()) {
-                return $candidate;
-            }
-            $num++;
-        }
     }
 
     // ================================================================
@@ -3376,7 +3141,7 @@ class BurslulukController extends PanelController
         $seans = trim((string) ($src['seans'] ?? ''));
 
         if ($q !== '') {
-            $like     = '%' . $q . '%';
+            $like     = '%' . addcslashes($q, '\\%_') . '%';
             $where[]  = '(ad_soyad LIKE ? OR tc_no LIKE ? OR veli_ad_soyad LIKE ? OR veli_telefon LIKE ? OR ogrenci_telefon LIKE ? OR application_no LIKE ?)';
             array_push($params, $like, $like, $like, $like, $like, $like);
         }

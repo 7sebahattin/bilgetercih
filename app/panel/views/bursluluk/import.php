@@ -10,7 +10,8 @@
             </div>
             <div class="burs-card-body">
                 <div class="burs-alert burs-a-info">
-                    Ek kurulum gerektirmez. Aşağıdan şablon Excel'i indirip doldurun, ardından buradan yükleyin.
+                    Aşağıdaki «Şablonu indir» düğmesiyle şablonu indirin. Dosyada her sınıf ayrı sayfadır:
+                    ilgili sınıfın sayfasını doldurun, burada aynı sınıfı seçip yükleyin.
                 </div>
                 <form method="POST" action="<?= $base ?>/panel/bursluluk/excel-yukle" enctype="multipart/form-data">
                     <?= CSRF::field() ?>
@@ -40,37 +41,26 @@
             </div>
         </div>
 
-        <!-- Şablon İndir -->
-        <div class="burs-card">
-            <div class="burs-card-head">
-                <h3>Şablon Excel'i İndir</h3>
-            </div>
-            <div class="burs-card-body">
-                <p style="font-size:13px;color:var(--t-blue-fg);margin-bottom:14px;line-height:1.65">
-                    Aşağıdaki şablon dosyayı indirin. İlgili ders sütunlarına <strong>doğru</strong> ve
-                    <strong>yanlış</strong> sayılarını girin. Net, Toplam ve Ücret sütunları otomatik hesaplanır.
-                </p>
-                <div style="display:flex;gap:8px;flex-wrap:wrap">
-                    <a href="<?= $base ?>/panel/bursluluk/sablon-indir?sinif=8.SINIF" class="burs-btn burs-btn-blue burs-btn-sm">8. Sınıf Şablonu</a>
-                    <a href="<?= $base ?>/panel/bursluluk/sablon-indir?sinif=9.SINIF" class="burs-btn burs-btn-blue burs-btn-sm">9. Sınıf Şablonu</a>
-                    <a href="<?= $base ?>/panel/bursluluk/sablon-indir?sinif=10.SINIF" class="burs-btn burs-btn-blue burs-btn-sm">10. Sınıf Şablonu</a>
-                    <a href="<?= $base ?>/panel/bursluluk/sablon-indir?sinif=11SAY" class="burs-btn burs-btn-blue burs-btn-sm">11 Sayısal Şablonu</a>
-                    <a href="<?= $base ?>/panel/bursluluk/sablon-indir?sinif=11TM" class="burs-btn burs-btn-blue burs-btn-sm">11 TM Şablonu</a>
-                </div>
-            </div>
-        </div>
-
         <!-- Sütun Rehberi -->
         <div class="burs-card">
-            <div class="burs-card-head">
+            <div class="burs-card-head" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
                 <h3>Excel Sütun Yapısı</h3>
+                <a href="<?= $base ?>/panel/bursluluk/sablon-indir" class="burs-btn burs-btn-blue burs-btn-sm">&#128229; Şablonu indir</a>
             </div>
             <div class="burs-card-body" style="font-size:13px;color:var(--t-blue-fg);line-height:1.9">
                 <p>&#9989; <strong>1. satır başlık</strong>, 2. satırdan itibaren veri</p>
                 <p>&#9989; Her ders için: <strong>DERS DOĞRU</strong> | <strong>DERS YANLIŞ</strong> | <strong>DERS Net</strong></p>
                 <p>&#9989; Toplam sütunları: <strong>Toplam DOĞRU</strong> | <strong>Toplam YANLIŞ</strong> | <strong>Toplam Net</strong></p>
                 <p>&#9989; Ücret sütunları: <strong>KIŞ</strong> | <strong>BURS%</strong> | <strong>YAZ</strong> | <strong>YAYIN</strong></p>
+                <p>&#9989; Şablonda her sınıf ayrı sayfadır (8.SINIF, 9.SINIF, 10.SINIF, 11SAY, 11TM); yüklerken seçtiğiniz sınıfın sayfası okunur</p>
+                <p>&#9989; <strong>TELEFON</strong> sütununa velinin telefonu yazılır</p>
             </div>
         </div>
+        <?php if (Auth::can('bursluluk_update')): ?>
+        <p style="font-size:12.5px;color:var(--text-muted);margin:4px 2px 0">
+            Yüklenmiş sınıfların adını değiştirmek için
+            <a href="<?= $base ?>/panel/bursluluk/sinif-duzenle" style="color:var(--brand-navy-text);font-weight:700">Sınıf Adı Düzenle</a>.
+        </p>
+        <?php endif; ?>
     </div>
 </div>

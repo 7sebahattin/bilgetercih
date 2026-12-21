@@ -4258,7 +4258,7 @@ $runSection(34, 'İl / İlçe Sabit Listesi & Okul Listesi (v44)', function (): 
     if (strpos($routes, "'/panel/okullar/liste'") === false || strpos($routes, "'/panel/okullar/ekle'") === false) $errors[] = 'Okul rotaları yok.';
     $idx = (string) file_get_contents(APP_ROOT . '/panel/index.php');
     if (strpos($idx, '/core/IlIlce.php') === false || strpos($idx, '/core/SchoolList.php') === false) $errors[] = 'panel/index.php yeni sınıfları yüklemeli.';
-    foreach (['students/form.php', 'students/index.php'] as $v) {
+    foreach (['students/form.php', 'students/_new_student_window.php'] as $v) {
         $c = (string) file_get_contents(APP_ROOT . '/app/panel/views/' . $v);
         if (strpos($c, '_il_ilce_fields.php') === false || strpos($c, 'data-okul-sec') === false) $errors[] = $v . ': il/ilçe seçimi ve okul önerisi bağlı değil.';
     }
@@ -5126,7 +5126,7 @@ $runSection(45, 'Öğrenci Tanımları, Profil Ek Alanları & DP Düğmeleri (v5
     }
 
     // 3) Öğrenci formları: yeni alanlar var, Okul Şubesi kaldırıldı
-    foreach (['app/panel/views/students/form.php', 'app/panel/views/students/index.php'] as $rel) {
+    foreach (['app/panel/views/students/form.php', 'app/panel/views/students/_new_student_window.php'] as $rel) {
         $src = (string) file_get_contents(APP_ROOT . '/' . $rel);
         foreach (['name="reference_source"', 'name="course_type"', 'name="advisor_teacher_id"', 'name="department_field"', 'veli_no_payment_reminder[]', 'Veli Ödeme ikazı gönderilmesin'] as $n) {
             if (!str_contains($src, $n)) $errors[] = "{$rel} «{$n}» içermeli.";
@@ -5614,7 +5614,7 @@ $runSection(51, 'Öğrenci/Veli Varsayılan Şifresi & Herkese Açık Kayıt Ba�
     if (str_contains($reg, 'son 4 hanesi') || str_contains($reg, 'mevcut veli hesabına bağlanır')) {
         $errors[] = 'Kayıt formu eski şifre / veli bağlama ipuçlarını göstermemeli.';
     }
-    foreach (['app/panel/views/students/index.php', 'app/panel/views/students/form.php'] as $f) {
+    foreach (['app/panel/views/students/index.php', 'app/panel/views/students/_new_student_window.php', 'app/panel/views/students/form.php', 'app/panel/views/bursluluk/convert_form.php'] as $f) {
         if (str_contains((string) file_get_contents(APP_ROOT . '/' . $f), 'son 4 hanesi')) {
             $errors[] = "{$f}: «Şifre: telefonun son 4 hanesi» ipucu kalmamalı.";
         }
@@ -6034,6 +6034,123 @@ $runSection(53, 'Orta & Düşük Öncelikli Düzeltmeler: Çift Gönderim, Ödev
     }
 
     return ['errors' => $errors, 'note' => 'Çift gönderim jetonu + kilit, ödev doğrulaması, öğretmen şube kapsamı, temiz kurulum yetkileri, GET DDL kaldırma, mesaj alıcı kapsamı, jeton özeti, CSRF dizi, bildirim bağlantısı, rol kimliği, bursluluk IP sınırı denetlendi'];
+});
+
+$runSection(54, 'Bursluluk Menüsü, Tek Şablon & Kesin Kayda Aktar = Yeni Öğrenci Penceresi (v66)', function (): array {
+    $errors = [];
+    $src = static fn(string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
+    if (!class_exists('BurslulukController', false)) {
+        require_once APP_ROOT . '/app/panel/controllers/BurslulukController.php';
+    }
+
+    // Menü: «Bursluluk Özet» her rolde bursluluk bölümünün en altında, «Sınıf Adı Düzenle» menüde yok
+    $nav = $src('config/navigation.php');
+    if (str_contains($nav, "'Sınıf Adı Düzenle'")) {
+        $errors[] = 'Sınıf Adı Düzenle menüde olmamalı (Excel Yükle sayfasından açılır).';
+    }
+    if (preg_match_all('/\[[^\[\]]*\/panel\/bursluluk[^\[\]]*\]/u', $nav, $m, PREG_OFFSET_CAPTURE)) {
+        $groups = [];
+        $prevEnd = -1;
+        foreach ($m[0] as [$txt, $off]) {
+            $between = $prevEnd >= 0 ? substr($nav, $prevEnd, $off - $prevEnd) : '';
+            if ($prevEnd < 0 || trim(str_replace([',', "\n", "\r", ' '], '', $between)) !== '') {
+                $groups[] = [];
+            }
+            $groups[count($groups) - 1][] = $txt;
+            $prevEnd = $off + strlen($txt);
+        }
+        $groups = array_values(array_filter($groups, static fn(array $g): bool => count($g) > 1)); // alt bar tek kısayolları hariç
+        if (count($groups) < 4) {
+            $errors[] = 'Bursluluk menü grupları bulunamadı.';
+        }
+        foreach ($groups as $i => $g) {
+            $last = end($g);
+            if (!str_contains($last, "'Bursluluk Özet'")) {
+                $errors[] = 'Bursluluk menü grubu #' . ($i + 1) . ' «Bursluluk Özet» ile bitmeli.';
+            }
+            foreach ($g as $line) {
+                if (str_contains($line, "'Öğrenci Listesi'") && str_contains($line, "'perm'") && !str_contains($line, "'bursluluk_update'")) {
+                    $errors[] = 'Bursluluk «Öğrenci Listesi» menüde yalnız bursluluk_update ile görünmeli.';
+                }
+            }
+        }
+    } else {
+        $errors[] = 'navigation.php bursluluk menüsü okunamadı.';
+    }
+
+    // Excel Yükle: tek «Şablonu indir» düğmesi, sınıf başına sayfa; Sınıf Adı Düzenle bağlantısı
+    $imp = $src('app/panel/views/bursluluk/import.php');
+    if (substr_count($imp, '/panel/bursluluk/sablon-indir') !== 1 || !str_contains($imp, 'Şablonu indir')) {
+        $errors[] = 'Excel Yükle sayfasında tek «Şablonu indir» düğmesi olmalı.';
+    }
+    if (!str_contains($imp, '/panel/bursluluk/sinif-duzenle')) {
+        $errors[] = 'Excel Yükle sayfası Sınıf Adı Düzenle ekranına bağlanmalı.';
+    }
+    $ctl = $src('app/panel/controllers/BurslulukController.php');
+    if (!str_contains($ctl, 'TEMPLATE_SHEET_ORDER') || !str_contains($ctl, 'buildTemplateXlsx')) {
+        $errors[] = 'Şablon tüm sınıfları ayrı sayfa olarak üretmeli (TEMPLATE_SHEET_ORDER).';
+    }
+
+    // Kesin Kayda Aktar: Yeni Öğrenci penceresi + StudentController kayıt yolu
+    $form = $src('app/panel/views/bursluluk/convert_form.php');
+    if (!str_contains($form, "students/_new_student_window.php") || !str_contains($form, 'kesin-kayit')) {
+        $errors[] = 'convert_form.php Yeni Öğrenci penceresini (_new_student_window.php) kullanmalı.';
+    }
+    $idx = $src('app/panel/views/students/index.php');
+    if (!str_contains($idx, "_new_student_window.php")) {
+        $errors[] = 'students/index.php yeni öğrenci penceresini ortak parçadan almalı.';
+    }
+    $win = $src('app/panel/views/students/_new_student_window.php');
+    if (!str_contains($win, 'function renewSubmitId') || !str_contains($win, 'data-err-for')) {
+        $errors[] = 'Yeni öğrenci penceresi hatalı gönderimden sonra _submit_id yenilemeli ve alan hatalarını göstermeli.';
+    }
+    if (!preg_match('/function convertSubmit\(.*?CSRF::verifyOrFail\(\);\s*SubmitGuard::once\(\);/s', $ctl)) {
+        $errors[] = 'convertSubmit CSRF + SubmitGuard::once() kullanmalı.';
+    }
+    if (!str_contains($ctl, '->storeFromBursluluk(') || !str_contains($ctl, "'/finans'")) {
+        $errors[] = 'convertSubmit StudentController::storeFromBursluluk ile kaydedip Finans sekmesine gitmeli.';
+    }
+    $conv = '';
+    if (preg_match('/function convertForm\(.*?(?=\n    \/\/ =+\n|\n}\s*$)/s', $ctl, $cm)) {
+        $conv = $cm[0];
+    }
+    foreach (['generateTempPassword', 'password_hash(', 'INSERT INTO contracts', 'INSERT INTO installments', 'son 4 hane'] as $bad) {
+        if ($conv !== '' && str_contains($conv, $bad)) {
+            $errors[] = "Kesin Kayda Aktar artık «{$bad}» kullanmamalı (görünür şifre / eski sözleşme yok).";
+        }
+    }
+    $stu = $src('app/panel/controllers/StudentController.php');
+    if (!str_contains($stu, 'public function storeFromBursluluk(') || !str_contains($stu, 'private function createStudentFromPost(')) {
+        $errors[] = 'StudentController ortak createStudentFromPost + storeFromBursluluk içermeli.';
+    }
+
+    // Okul sınıfı = yeni dönem sınıfı; ücret talep türüne göre
+    $grades = ['8.SINIF' => '9. Sınıf', '9.SINIF' => '10. Sınıf', '10.SINIF' => '11. Sınıf', '11SAY' => '12. Sınıf', '11TM' => '12. Sınıf', '' => ''];
+    foreach ($grades as $in => $want) {
+        $got = BurslulukController::nextSchoolGrade($in);
+        if ($got !== $want) {
+            $errors[] = "nextSchoolGrade('{$in}') {$want} olmalı, {$got} döndü.";
+        }
+    }
+    $s = ['ucret_hepsi' => 60000, 'ucret_kis' => 45000, 'yaz_ucreti' => 15000, 'yayin_ucreti' => 3000, 'kayit_ucreti' => 0, 'kayit_turu' => ''];
+    $fees = ['YAZ+KIŞ' => 60000.0, 'SADECE KIŞ' => 45000.0, 'SADECE YAZ' => 15000.0, 'SADECE YAYIN' => 3000.0, 'SADECE DENEME' => 0.0];
+    foreach ($fees as $tur => $want) {
+        $got = BurslulukController::kesinKayitUcreti($s, $tur);
+        if (abs($got - $want) > 0.001) {
+            $errors[] = "kesinKayitUcreti({$tur}) {$want} olmalı, {$got} döndü.";
+        }
+    }
+    if (abs(BurslulukController::kesinKayitUcreti(['kayit_ucreti' => 50000, 'kayit_turu' => 'YAZ+KIŞ', 'ucret_hepsi' => 60000], 'YAZ+KIŞ') - 50000.0) > 0.001) {
+        $errors[] = 'Kayıtlı kayıt ücreti aynı kayıt türünde öncelikli olmalı.';
+    }
+
+    // Finans: ?ucret= yalnız kutuyu doldurur
+    $fin = $src('app/panel/views/students/_finance_v2.php');
+    if (!str_contains($fin, "\$_GET['ucret']") || !str_contains($fin, 'ctype_digit(')) {
+        $errors[] = '_finance_v2.php önerilen ücreti (?ucret=) yalnız rakamsa kutuya yazmalı.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Bursluluk menü sırası, tek şablon, Kesin Kayda Aktar → Yeni Öğrenci penceresi, yeni dönem sınıfı, ücret eşlemesi ve Finans ücret önerisi denetlendi'];
 });
 
 // =========================================================================
