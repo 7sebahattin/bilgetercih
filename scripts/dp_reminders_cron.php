@@ -38,14 +38,22 @@ require_once APP_ROOT . '/core/TermIsolation.php';
 require_once APP_ROOT . '/core/WebPush.php';
 require_once APP_ROOT . '/core/DersProgrami.php';
 require_once APP_ROOT . '/core/DersProgramiYayin.php';
+require_once APP_ROOT . '/core/AttendanceReminders.php';
 SystemSettings::applyTimezone();
 
 try {
     $db = Database::getInstance()->getConnection();
     try { $db->exec("SET time_zone = '" . date('P') . "'"); } catch (\Throwable $e) { /* saat dilimi ayarlanamadı; devam */ }
     $res = DersProgramiYayin::runReminders($db);
+    // v75: alınmayan yoklama hatırlatmaları (hatası ders öncesi bildirimi etkilemez)
+    try {
+        $att = AttendanceReminders::run($db);
+    } catch (\Throwable $e) {
+        error_log('[attendance_reminders] ' . get_class($e) . ': ' . $e->getMessage());
+        $att = ['state' => 'hata', 'sent' => 0];
+    }
     WebPush::flush();
-    echo date('Y-m-d H:i') . sprintf(' %s (bildirim %d, açılan yayın %d)', $res['state'], (int) $res['sent'], (int) $res['activated']) . "\n";
+    echo date('Y-m-d H:i') . sprintf(' %s (bildirim %d, açılan yayın %d) yoklama: %s (bildirim %d)', $res['state'], (int) $res['sent'], (int) $res['activated'], $att['state'], (int) $att['sent']) . "\n";
     exit(0);
 } catch (\Throwable $e) {
     error_log('[dp_reminders_cron] ' . get_class($e) . ': ' . $e->getMessage());

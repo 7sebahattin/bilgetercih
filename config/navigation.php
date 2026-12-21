@@ -69,6 +69,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Şubeler',       'url' => '/panel/siniflar',            'icon' => 'class'],
                     ['label' => 'Birebir / Etüt','url' => '/panel/etut',                'icon' => 'calendar'],
                     ['label' => 'Devamsızlık',   'url' => '/panel/devamsizlik',         'icon' => 'attendance'],
+                    ['label' => 'Alınmayan Yoklamalar', 'url' => '/panel/yoklama/alinmayan', 'icon' => 'attendance'],
                     ['label' => 'Ödevler',       'url' => '/panel/odevler',             'icon' => 'assignment'],
                     ['label' => 'Rehberlik',     'url' => '/panel/rehberlik',           'icon' => 'guidance'],
                 ],
@@ -169,6 +170,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'Akademik',
                 'items'   => [
                     ['label' => 'Devamsızlık',  'url' => '/panel/devamsizlik',     'icon' => 'attendance', 'perm' => 'attendance_read'],
+                    ['label' => 'Alınmayan Yoklamalar', 'url' => '/panel/yoklama/alinmayan', 'icon' => 'attendance', 'perm' => 'attendance_read'],
                     ['label' => 'Ödevler',      'url' => '/panel/odevler',         'icon' => 'assignment', 'perm' => 'assignments_read'],
                     ['label' => 'Birebir / Etüt','url' => '/panel/etut',           'icon' => 'calendar',   'perm' => 'etut_read'],
                     ['label' => 'Rehberlik',    'url' => '/panel/rehberlik',       'icon' => 'guidance',   'perm' => 'guidance_read'],
@@ -237,6 +239,12 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Maaşlar',         'url' => '/panel/maaslar',        'icon' => 'salary',      'perm' => 'salaries_read'],
                     ['label' => 'Raporlar',        'url' => '/panel/raporlar',       'icon' => 'report',      'perm' => 'reports_read'],
                     ['label' => 'Finans Ayarları', 'url' => '/panel/finans/ayarlar', 'icon' => 'settings',    'perm' => 'finance_settings'],
+                ],
+            ],
+            [
+                'section' => 'Yoklama',
+                'items'   => [
+                    ['label' => 'Alınmayan Yoklamalar', 'url' => '/panel/yoklama/alinmayan', 'icon' => 'attendance'],
                 ],
             ],
             [
@@ -424,6 +432,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                     'items'   => [
                         ['label' => 'Ödevler',         'url' => '/panel/odevler',          'icon' => 'assignment', 'perm' => 'assignments_read'],
                         ['label' => 'Devamsızlık',     'url' => '/panel/devamsizlik',      'icon' => 'attendance', 'perm' => 'attendance_read'],
+                        ['label' => 'Alınmayan Yoklamalar', 'url' => '/panel/yoklama/alinmayan', 'icon' => 'attendance', 'perm' => 'attendance_read'],
                         ['label' => 'Birebir / Etüt',  'url' => '/panel/etut',             'icon' => 'calendar',   'perm' => 'etut_read'],
                         ['label' => 'Rehberlik',       'url' => '/panel/rehberlik',        'icon' => 'guidance',   'perm' => 'guidance_read'],
                         ['label' => 'Görüşme Notları', 'url' => '/panel/rehberlik/notlar', 'icon' => 'guidance',   'perm' => 'guidance_read'],
