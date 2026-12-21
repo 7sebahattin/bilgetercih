@@ -2435,6 +2435,23 @@ class BurslulukController extends PanelController
         return array_values(array_filter(array_map('trim', is_array($lines) ? $lines : []), fn($v) => $v !== ''));
     }
 
+    /** Başvuru aramasında bakılan kolonlar (v64). */
+    private const SEARCH_COLUMNS = ['ad_soyad', 'veli_ad_soyad', 'veli_telefon', 'ogrenci_telefon', 'application_no', 'okul_adi', 'tc_no'];
+
+    /**
+     * Süzgeç kolonlarının (takma adlı) SQL adları. Takma ad yalnız harf/rakam olabilir.
+     * @return array<string,string>
+     */
+    public static function filterColumns(string $alias): array
+    {
+        $prefix = preg_match('/^[a-z][a-z0-9_]*$/i', $alias) ? $alias . '.' : '';
+        $out = [];
+        foreach (array_merge(['sinif', 'status', 'seans'], self::SEARCH_COLUMNS) as $col) {
+            $out[$col] = $prefix . $col;
+        }
+        return $out;
+    }
+
     private function buildApplicationsFilterSql(array $get, ?PDO $mainDb = null, string $alias = ''): array
     {
         $sinif  = trim((string) ($get['sinif'] ?? ''));
@@ -2453,28 +2470,29 @@ class BurslulukController extends PanelController
             }
         }
 
+        // v64: kolonlar takma adla burada yazılır (eski str_replace «veli_ad_soyad» içindeki
+        // «ad_soyad LIKE ?» parçasını da değiştirip geçersiz bir «veli_» + «a.» kolon adı üretiyordu → arama 500 veriyordu)
+        $c = self::filterColumns($alias);
         if ($sinif !== '') {
-            $where[]  = 'sinif = ?';
+            $where[]  = $c['sinif'] . ' = ?';
             $params[] = $sinif;
         }
         if ($status !== '' && in_array($status, ['yeni', 'onaylandi', 'sinava_girdi', 'iptal'], true)) {
-            $where[]  = 'status = ?';
+            $where[]  = $c['status'] . ' = ?';
             $params[] = $status;
         }
         if ($seans !== '') {
-            $where[]  = 'seans = ?';
+            $where[]  = $c['seans'] . ' = ?';
             $params[] = $seans;
         }
         if ($q !== '') {
-            $like     = '%' . $q . '%';
-            $where[]  = '(ad_soyad LIKE ? OR veli_ad_soyad LIKE ? OR veli_telefon LIKE ? OR ogrenci_telefon LIKE ? OR application_no LIKE ? OR okul_adi LIKE ? OR tc_no LIKE ?)';
-            $params[] = $like;
-            $params[] = $like;
-            $params[] = $like;
-            $params[] = $like;
-            $params[] = $like;
-            $params[] = $like;
-            $params[] = $like;
+            $like  = '%' . addcslashes(mb_substr($q, 0, 100), '\\%_') . '%';
+            $parts = [];
+            foreach (self::SEARCH_COLUMNS as $col) {
+                $parts[]  = $c[$col] . ' LIKE ?';
+                $params[] = $like;
+            }
+            $where[] = '(' . implode(' OR ', $parts) . ')';
         }
 
         return [
@@ -2515,11 +2533,7 @@ class BurslulukController extends PanelController
             $filters = $f['filters'];
 
             if ($roomsReady) {
-                $whereA = str_replace(
-                    ['sinif = ?', 'status = ?', 'seans = ?', 'ad_soyad LIKE ?', 'veli_ad_soyad LIKE ?', 'veli_telefon LIKE ?', 'ogrenci_telefon LIKE ?', 'application_no LIKE ?', 'okul_adi LIKE ?', 'tc_no LIKE ?'],
-                    ['a.sinif = ?', 'a.status = ?', 'a.seans = ?', 'a.ad_soyad LIKE ?', 'a.veli_ad_soyad LIKE ?', 'a.veli_telefon LIKE ?', 'a.ogrenci_telefon LIKE ?', 'a.application_no LIKE ?', 'a.okul_adi LIKE ?', 'a.tc_no LIKE ?'],
-                    $f['where']
-                );
+                $whereA = $f['where']; // takma ad buildApplicationsFilterSql içinde (v64)
                 $stmt = $mainDb->prepare("
                     SELECT a.*, r.floor AS room_floor, r.name AS room_name
                     FROM bursluluk_applications a
@@ -2625,11 +2639,7 @@ class BurslulukController extends PanelController
         $f          = $this->buildApplicationsFilterSql($_GET, $mainDb, $roomsReady ? 'a' : '');
 
         if ($roomsReady) {
-            $whereA = str_replace(
-                ['sinif = ?', 'status = ?', 'seans = ?', 'ad_soyad LIKE ?', 'veli_ad_soyad LIKE ?', 'veli_telefon LIKE ?', 'ogrenci_telefon LIKE ?', 'application_no LIKE ?', 'okul_adi LIKE ?', 'tc_no LIKE ?'],
-                ['a.sinif = ?', 'a.status = ?', 'a.seans = ?', 'a.ad_soyad LIKE ?', 'a.veli_ad_soyad LIKE ?', 'a.veli_telefon LIKE ?', 'a.ogrenci_telefon LIKE ?', 'a.application_no LIKE ?', 'a.okul_adi LIKE ?', 'a.tc_no LIKE ?'],
-                $f['where']
-            );
+            $whereA = $f['where']; // takma ad buildApplicationsFilterSql içinde (v64)
             $stmt = $mainDb->prepare("
                 SELECT a.application_no, a.ad_soyad, a.tc_no, a.sinif, a.okul_adi, a.ogrenci_telefon,
                        a.veli_ad_soyad, a.veli_telefon, a.seans, r.floor AS room_floor, r.name AS room_name, a.seat_no,

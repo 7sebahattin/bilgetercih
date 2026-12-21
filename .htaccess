@@ -3,6 +3,30 @@
 # ================================================================
 
 Options -Indexes
+
+# >>> BT-GUVENLIK-BASLA (deploy bu bloğu depodaki .htaccess'ten eşitler; elle değiştirmeyin) >>>
+# Geliştirme dosyaları web'e kapalı: belgeler, CI/ayar, kilit, döküm ve yedek dosyaları,
+# manifest.json dışındaki .json dosyaları (v64).
+<FilesMatch "\.(md|markdown|ya?ml|lock|dist|sql|sh|ini|log|env|bak|swp|json)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+<Files "manifest.json">
+    <IfModule mod_authz_core.c>
+        Require all granted
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order deny,allow
+        Allow from all
+    </IfModule>
+</Files>
+# <<< BT-GUVENLIK-BITIR <<<
+
 RewriteEngine On
 
 # ── Güvenlik: HTTP → HTTPS zorunlu yönlendirme (yerel geliştirme ve AutoSSL hariç) ──

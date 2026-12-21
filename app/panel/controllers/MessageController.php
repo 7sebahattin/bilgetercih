@@ -316,15 +316,20 @@ class MessageController extends PanelController
             ")->execute([$id, $userId]);
         }
 
+        // v64 — toplu mesaj gizliliği (BCC): alıcılar birbirini ve birbirinin yanıtını görmez.
+        // Gönderen tüm alıcıları ve tüm yanıtları görür; alıcı yalnız kendini, kendi yanıtlarını
+        // ve kendisine gönderilen yanıtları (gönderenin yanıtı) görür.
+        $isSender = (int) $message['sender_id'] === (int) $userId;
+
         // Alıcılar
         $recipients = $db->prepare("
             SELECT u.id, CONCAT(u.first_name,' ',u.last_name) AS name,
                    mr.is_read, mr.read_at
             FROM message_recipients mr
             JOIN users u ON u.id = mr.recipient_id
-            WHERE mr.message_id=?
+            WHERE mr.message_id = ?" . ($isSender ? '' : ' AND mr.recipient_id = ?') . "
         ");
-        $recipients->execute([$id]);
+        $recipients->execute($isSender ? [$id] : [$id, $userId]);
         $recipients = $recipients->fetchAll();
 
         // Yanıtlar (thread)
@@ -333,10 +338,13 @@ class MessageController extends PanelController
                    CONCAT(u.first_name,' ',u.last_name) AS sender_name
             FROM messages m
             JOIN users u ON u.id = m.sender_id
-            WHERE m.parent_id=?
+            WHERE m.parent_id = ?" . ($isSender ? '' : "
+              AND (m.sender_id = ? OR EXISTS (
+                    SELECT 1 FROM message_recipients rr
+                    WHERE rr.message_id = m.id AND rr.recipient_id = ? AND rr.is_deleted = 0))") . "
             ORDER BY m.created_at ASC
         ");
-        $replies->execute([$id]);
+        $replies->execute($isSender ? [$id] : [$id, $userId, $userId]);
         $replies = $replies->fetchAll();
 
         $this->view('messages/show', [
@@ -344,6 +352,7 @@ class MessageController extends PanelController
             'message'    => $message,
             'recipients' => $recipients,
             'replies'    => $replies,
+            'isSender'   => $isSender,
         ]);
     }
 
@@ -393,21 +402,22 @@ class MessageController extends PanelController
             ")->execute([$userId, 'Re: ' . ($parent['subject'] ?? ''), $body, $parentId]);
             $replyId = (int) $db->lastInsertId();
 
-            // Üst mesajı gönderene bildir (yanıt veren kendisi değilse)
-            if ((int)$parent['sender_id'] !== $userId) {
-                $db->prepare("
-                    INSERT INTO message_recipients (message_id, recipient_id)
-                    VALUES (?, ?)
-                ")->execute([$replyId, $parent['sender_id']]);
-                $db->prepare("
-                    INSERT INTO notifications (user_id, type, title, action_url)
-                    VALUES (?, 'message', 'Yanıt aldınız', ?)
-                ")->execute([$parent['sender_id'], '/panel/mesaj/' . $parentId]);
+            // Yanıtın alıcıları (v64): alıcı yanıtlarsa yalnız üst mesajı gönderene gider (öteki
+            // alıcılar görmez); gönderen yanıtlarsa üst mesajın tüm alıcılarına gider.
+            $targets = self::replyTargets($db, $parentId, (int) $parent['sender_id'], (int) $userId);
+            $insRec = $db->prepare("INSERT INTO message_recipients (message_id, recipient_id) VALUES (?, ?)");
+            $insNot = $db->prepare("
+                INSERT INTO notifications (user_id, type, title, action_url)
+                VALUES (?, 'message', 'Yanıt aldınız', ?)
+            ");
+            foreach ($targets as $tid) {
+                $insRec->execute([$replyId, $tid]);
+                $insNot->execute([$tid, '/panel/mesaj/' . $parentId]);
             }
 
             $db->commit();
-            if (class_exists('WebPush') && (int) $parent['sender_id'] !== $userId) {
-                WebPush::queue([(int) $parent['sender_id']], 'Yanıt aldınız', '', '/panel/mesaj/' . $parentId);
+            if (class_exists('WebPush') && $targets) {
+                WebPush::queue($targets, 'Yanıt aldınız', '', '/panel/mesaj/' . $parentId);
             }
         } catch (\Exception $e) {
             $db->rollBack();
@@ -448,6 +458,24 @@ class MessageController extends PanelController
 
         $this->flash('success', 'Mesaj silindi.');
         $this->redirect('/panel/mesajlar');
+    }
+
+    /**
+     * Bir yanıtın alıcıları: yanıtlayan üst mesajın göndereni değilse yalnız gönderen;
+     * göndereniyse üst mesajın (silmemiş) tüm alıcıları. Yanıtlayan hiçbir zaman listede olmaz.
+     * @return list<int>
+     */
+    public static function replyTargets(\PDO $db, int $parentId, int $parentSenderId, int $replierId): array
+    {
+        if ($parentSenderId !== $replierId) {
+            return $parentSenderId > 0 ? [$parentSenderId] : [];
+        }
+        $st = $db->prepare("SELECT recipient_id FROM message_recipients WHERE message_id = ? AND is_deleted = 0");
+        $st->execute([$parentId]);
+        return array_values(array_filter(
+            array_unique(array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN))),
+            static fn(int $id): bool => $id > 0 && $id !== $replierId
+        ));
     }
 
     private function denyAccess(): void

@@ -5624,6 +5624,173 @@ $runSection(51, 'Öğrenci/Veli Varsayılan Şifresi & Herkese Açık Kayıt Ba�
 });
 
 // =========================================================================
+// 52. Yüksek Öncelikli Güvenlik Düzeltmeleri (v64)
+// =========================================================================
+$runSection(52, 'Yüksek Öncelikli Güvenlik Düzeltmeleri: XSS, IDOR, Mesaj, Yoklama, Profil, Bursluluk, Deploy (v64)', function (): array {
+    $errors = [];
+    $src = static fn(string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
+
+    // YÜKSEK-01: Maaşlar «ay» parametresi
+    require_once APP_ROOT . '/app/panel/controllers/SalaryController.php';
+    foreach (['2026-12' => '2026-12', '2026-1' => null, '2026-13' => null, '<script>alert(1)</script>' => null, "2026-12\"><svg onload=x>" => null, '2026-00' => null] as $in => $want) {
+        if (SalaryController::validMonth((string) $in) !== $want) {
+            $errors[] = 'SalaryController::validMonth(' . json_encode($in) . ') ' . json_encode($want) . ' olmalı.';
+        }
+    }
+    $sal = $src('app/panel/views/finance/salaries/index.php');
+    if (preg_match('/<\?=\s*\$month\s*\?>/', $sal)) {
+        $errors[] = 'maaslar görünümü $month değerini kaçışsız basmamalı.';
+    }
+    $idx = $src('panel/index.php');
+    foreach (["object-src 'none'", "base-uri 'self'", "form-action 'self'"] as $csp) {
+        if (!str_contains($idx, $csp)) {
+            $errors[] = "CSP {$csp} içermeli.";
+        }
+    }
+
+    // YÜKSEK-02: Duyuru görünürlüğü
+    require_once APP_ROOT . '/app/panel/controllers/AnnouncementController.php';
+    [$visSql, $visBinds] = AnnouncementController::visibilityCondition(55, 8);
+    foreach (['a.published_at <= NOW()', 'a.expires_at', 'a.target_role_id', 'a.target_class_id', 'class_enrollments', 'student_guardian_links', 'class_schedules', 'a.author_id'] as $part) {
+        if (!str_contains($visSql, $part)) {
+            $errors[] = "Duyuru görünürlük koşulu «{$part}» içermeli.";
+        }
+    }
+    preg_match_all('/:[a-z_]+/', $visSql, $mm);
+    if (count($mm[0]) !== count(array_unique($mm[0])) || array_diff($mm[0], array_keys($visBinds))) {
+        $errors[] = 'Duyuru görünürlük koşulundaki bağlama adları benzersiz ve tanımlı olmalı.';
+    }
+    $ann = $src('app/panel/controllers/AnnouncementController.php');
+    if (!str_contains($ann, 'self::canView(') || substr_count($ann, 'self::visibilityCondition(') < 2) {
+        $errors[] = 'AnnouncementController show() canView(), index() visibilityCondition() kullanmalı.';
+    }
+    if (!str_contains($src('app/panel/controllers/VeliController.php'), 'AnnouncementController::visibilityCondition(')) {
+        $errors[] = 'Veli panosu duyuruları da aynı görünürlük kuralını kullanmalı.';
+    }
+
+    // YÜKSEK-03: Mesaj gizliliği
+    $msg = $src('app/panel/controllers/MessageController.php');
+    if (!str_contains($msg, '$isSender') || !str_contains($msg, "AND mr.recipient_id = ?") || !str_contains($msg, 'rr.recipient_id = ?')) {
+        $errors[] = 'MessageController::show() alıcıya yalnız kendini ve kendisine gelen/kendi yanıtlarını göstermeli.';
+    }
+    if (!str_contains($msg, 'self::replyTargets(')) {
+        $errors[] = 'MessageController::reply() alıcıları replyTargets() ile belirlemeli.';
+    }
+    if (!str_contains($src('app/panel/views/messages/show.php'), "!empty(\$isSender)")) {
+        $errors[] = 'Mesaj görünümü alıcı listesini yalnız gönderene göstermeli.';
+    }
+
+    // YÜKSEK-04: Yoklama doğrulaması
+    require_once APP_ROOT . '/app/panel/controllers/AttendanceController.php';
+    $today = '2026-12-21';
+    $dateCases = ['2026-12-21' => null, '2026-12-01' => null, '2026-12-22' => 'İleri', '2026-02-30' => 'Geçersiz', 'dün' => 'Geçersiz', "2026-12-21' OR 1=1" => 'Geçersiz'];
+    foreach ($dateCases as $d => $want) {
+        $got = AttendanceController::dateProblem((string) $d, $today);
+        if (($want === null) !== ($got === null) || ($want !== null && !str_starts_with((string) $got, $want))) {
+            $errors[] = 'AttendanceController::dateProblem(' . json_encode($d) . ') beklenen sonucu vermedi: ' . json_encode($got);
+        }
+    }
+    if (AttendanceController::normLateMinutes('late', '9999') !== AttendanceController::MAX_LATE_MINUTES
+        || AttendanceController::normLateMinutes('late', '-5') !== 0
+        || AttendanceController::normLateMinutes('present', '15') !== 0
+        || AttendanceController::normLateMinutes('late', ['x']) !== 0
+        || AttendanceController::normLateMinutes('late', '12') !== 12) {
+        $errors[] = 'normLateMinutes() yalnız «geç» durumunda 0–' . AttendanceController::MAX_LATE_MINUTES . ' arası değer vermeli.';
+    }
+    if (AttendanceController::normStatus('hacked') !== 'present' || AttendanceController::normStatus('absent') !== 'absent') {
+        $errors[] = 'normStatus() bilinmeyen durumu present yapmalı.';
+    }
+    $att = $src('app/panel/controllers/AttendanceController.php');
+    if (!str_contains($att, 'self::rosterIds(') || !str_contains($att, 'isset($rosterIds[$studentId])')) {
+        $errors[] = 'Yoklama yalnız şubeye kayıtlı öğrencileri yazmalı (rosterIds).';
+    }
+    if (!str_contains($att, "r.status IN ('absent', 'late')")) {
+        $errors[] = 'Veliye devamsızlık bildirimi gerçek bir devamsızlık/geç kaydına dayanmalı.';
+    }
+
+    // YÜKSEK-05: Profil ve giriş çakışması
+    $prof = $src('app/panel/controllers/ProfileController.php');
+    if (!str_contains($prof, 'FILTER_VALIDATE_EMAIL') || !str_contains($prof, '(email = ? OR username = ? OR tc_no = ?)') || !str_contains($prof, 'username IN (?, ?)')) {
+        $errors[] = 'Profil e-postayı doğrulamalı ve e-posta/telefon başka hesabın giriş kimliğiyle çakışmamalı.';
+    }
+    $hash = password_hash('Dogru123', PASSWORD_DEFAULT);
+    $other = password_hash('Saldiri99', PASSWORD_DEFAULT);
+    $cands = [['id' => 9, 'password_hash' => $other], ['id' => 3, 'password_hash' => $hash]];
+    $pick = Auth::pickLoginCandidate($cands, 'Dogru123');
+    if (!$pick || (int) $pick['id'] !== 3 || empty($pick['_password_ok'])) {
+        $errors[] = 'pickLoginCandidate() şifresi uyan hesabı seçmeli (çakışan hesap asıl sahibini kilitleyememeli).';
+    }
+    $miss = Auth::pickLoginCandidate($cands, 'Yanlis000');
+    if (!$miss || (int) $miss['id'] !== 9 || !empty($miss['_password_ok']) || Auth::pickLoginCandidate([], 'x') !== null) {
+        $errors[] = 'pickLoginCandidate() eşleşme yoksa öncelikli adayı _password_ok=false ile vermeli, aday yoksa null.';
+    }
+    $auth = $src('core/Auth.php');
+    if (!str_contains($auth, 'ORDER BY (u.username = :o1') || !str_contains($auth, 'LIMIT 5')) {
+        $errors[] = 'Auth::attempt() adayları kullanıcı adı > TC > e-posta önceliğiyle sıralamalı.';
+    }
+
+    // YÜKSEK-06: Bursluluk arama kolonları
+    require_once APP_ROOT . '/app/panel/controllers/BurslulukController.php';
+    $cols = BurslulukController::filterColumns('a');
+    if (($cols['veli_ad_soyad'] ?? '') !== 'a.veli_ad_soyad' || ($cols['ad_soyad'] ?? '') !== 'a.ad_soyad' || (BurslulukController::filterColumns('')['sinif'] ?? '') !== 'sinif'
+        || (BurslulukController::filterColumns('a; DROP')['sinif'] ?? '') !== 'sinif') {
+        $errors[] = 'BurslulukController::filterColumns() takma adı doğru eklemeli (veli_ad_soyad → a.veli_ad_soyad).';
+    }
+    $burs = $src('app/panel/controllers/BurslulukController.php');
+    if (str_contains($burs, "'veli_ad_soyad LIKE ?'") || str_contains($burs, 'veli_a.')) {
+        $errors[] = 'Bursluluk aramasında str_replace ile takma ad ekleme kalmamalı.';
+    }
+
+    // YÜKSEK-07: Geliştirme dosyaları web'e kapalı
+    $ht = $src('.htaccess');
+    if (!preg_match('/# >>> BT-GUVENLIK-BASLA.*FilesMatch.*md.*ya\?ml.*lock.*json.*manifest\.json.*# <<< BT-GUVENLIK-BITIR <<</s', $ht)) {
+        $errors[] = '.htaccess BT-GUVENLIK bloğunda .md/.yml/.lock/.json engeli (manifest.json hariç) olmalı.';
+    }
+    $blocks = [];
+    foreach (['scripts/deploy.php', 'scripts/deploy_webhook.php'] as $f) {
+        if (!preg_match('#// BT-DEPLOY-KURAL-BASLA.*?// BT-DEPLOY-KURAL-BITIR#s', $src($f), $bm)) {
+            $errors[] = "{$f}: BT-DEPLOY-KURAL bloğu yok.";
+            continue;
+        }
+        $blocks[$f] = $bm[0];
+        if (!str_contains($src($f), 'bt_deploy_skip($rel)') || !str_contains($src($f), 'bt_htaccess_sync(')) {
+            $errors[] = "{$f}: yazma döngüsü bt_deploy_skip() ve bt_htaccess_sync() kullanmalı.";
+        }
+    }
+    if (count($blocks) === 2 && count(array_unique($blocks)) !== 1) {
+        $errors[] = 'deploy.php ve deploy_webhook.php içindeki BT-DEPLOY-KURAL blokları birebir aynı olmalı.';
+    }
+    if ($blocks && !function_exists('bt_deploy_skip')) {
+        eval(reset($blocks));
+    }
+    if (function_exists('bt_deploy_skip')) {
+        $cases = ['CLAUDE.md' => true, 'docs/DEPLOY_WORKFLOW.md' => true, '.github/workflows/ci.yml' => true, 'composer.lock' => true,
+                  'scripts/fixtures/dp_otomat_progmatic.json' => true, 'manifest.json' => false, 'index.php' => false,
+                  'docs/.htaccess' => false, '.htaccess' => false, 'assets/panel/js/panel.js' => false, 'robots.txt' => false];
+        foreach ($cases as $rel => $want) {
+            if (bt_deploy_skip($rel) !== $want) {
+                $errors[] = "bt_deploy_skip('{$rel}') " . ($want ? 'true' : 'false') . ' olmalı.';
+            }
+        }
+        $server = "# özel kural\nRewriteEngine On\n";
+        $once = bt_htaccess_sync($server, $ht);
+        if ($once === null || !str_contains($once, '# özel kural') || !str_contains($once, 'BT-GUVENLIK-BASLA')) {
+            $errors[] = 'bt_htaccess_sync() sunucudaki kuralları koruyup güvenlik bloğunu eklemeli.';
+        } elseif (bt_htaccess_sync($once, $ht) !== null) {
+            $errors[] = 'bt_htaccess_sync() blok güncelken değişiklik üretmemeli.';
+        } else {
+            $old = str_replace('json', 'jsonx', $once);
+            $re  = bt_htaccess_sync($old, $ht);
+            if ($re === null || substr_count($re, 'BT-GUVENLIK-BASLA') !== 1 || !str_contains($re, '# özel kural')) {
+                $errors[] = 'bt_htaccess_sync() eski bloğu tek blokla değiştirmeli.';
+            }
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'Maaş ay doğrulaması + CSP, duyuru görünürlüğü, mesaj BCC, yoklama şube/tarih/dakika, profil/giriş çakışması, bursluluk arama, deploy dosya engeli denetlendi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

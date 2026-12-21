@@ -26,6 +26,9 @@
   - `config/database.php` (sunucuda mevcutsa **ASLA ezilmez** — canlı şifre korunur)
   - `config/bursluluk.local.php` (isteğe bağlı ayrı Bursluluk DB ayarı)
   - `deploy.php`, `deploy.log`, `storage/deploy.log`, `.htaccess`, `uploads/*`
+  - Kök `.htaccess` korunur, ancak **v64'ten beri** içindeki `# >>> BT-GUVENLIK-BASLA … # <<< BT-GUVENLIK-BITIR <<<` bloğu her deploy'da depodaki `.htaccess`'ten eşitlenir (`bt_htaccess_sync`; sunucuda blok yoksa dosyanın başına eklenir, elle eklenmiş öteki kurallar korunur). Blok `.md/.yml/.lock/.json` (manifest.json hariç) ve döküm/yedek dosyalarını web'e kapatır.
+  - Geliştirme dosyaları (`*.md`, `*.yml`, `*.lock`, `.github/`, `.claude/`, `docs/`, manifest.json ve `assets/` dışındaki `*.json`) web köküne **yazılmaz**, sunucudaki eski kopyaları silinir (`bt_deploy_skip`; klasörlerin kendi `.htaccess` dosyası hariç).
+  - **Sunucudaki `deploy.php` kendini güncellemez:** bu kurallar ancak sunucudaki `deploy.php`, `scripts/deploy_webhook.php`'nin güncel içeriğiyle (mevcut `DEPLOY_SECRET` değeri korunarak) bir kez değiştirildikten sonra çalışır. O zamana kadar aynı bloğu sunucudaki `.htaccess`'e elle ekleyin.
 - `core/BurslulukDatabase.php`, varsayılan olarak `config/database.php` içindeki `DB_HOST`, `DB_USER` (`derspros_sebo`) ve `DB_PASS` bilgilerini kullanarak `derspros_bilgetercih` veritabanına bağlanır.
 - Eğer Bursluluk veritabanı için farklı şifre/kullanıcı gerekirse sunucuda `/home/derspros/bilgetercih.com/config/bursluluk.local.php` oluşturulabilir:
   ```php

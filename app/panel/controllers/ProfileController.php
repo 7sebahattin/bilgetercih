@@ -52,12 +52,31 @@ class ProfileController extends PanelController
             $this->redirect('/panel/profil');
         }
 
-        // Email benzersizlik kontrolü (kendi email'i hariç)
-        if ($email) {
-            $eStmt = $db->prepare("SELECT id FROM users WHERE email=? AND id!=? LIMIT 1");
-            $eStmt->execute([$email, $userId]);
-            if ($eStmt->fetch()) {
-                $this->flash('error', 'Bu e-posta adresi başka bir hesapta kullanılıyor.');
+        // v64: e-posta ve telefon giriş kimliğiyle çakışamaz. E-posta da giriş kimliği olduğu için
+        // başka hesabın e-postası, kullanıcı adı ya da TC'si olamaz (çakışan hesap girişte öne çıkıp
+        // asıl sahibini kilitleyebiliyordu). Telefon, veli eşleştirmesinde ve kayıtta tekil kullanılır.
+        $curStmt = $db->prepare("SELECT email, phone FROM users WHERE id = ? LIMIT 1");
+        $curStmt->execute([$userId]);
+        $cur = $curStmt->fetch() ?: ['email' => null, 'phone' => null];
+
+        if ($email !== null && $email !== (string) ($cur['email'] ?? '')) {
+            if (($problem = self::emailProblem($db, $email, (int) $userId)) !== null) {
+                $this->flash('error', $problem);
+                $this->redirect('/panel/profil');
+            }
+        }
+        if ($phone !== null && Phone::normalize($phone) !== Phone::normalize((string) ($cur['phone'] ?? ''))) {
+            $norm = Phone::normalize($phone);
+            if ($norm === null) {
+                $this->flash('error', 'Telefon 0 olmadan 10 rakam olmalı (5xx xxx xx xx).');
+                $this->redirect('/panel/profil');
+            }
+            $phone = $norm;
+            [$p1, $p2] = Phone::eqParams($norm);
+            $pStmt = $db->prepare("SELECT id FROM users WHERE id <> ? AND (phone IN (?, ?) OR username IN (?, ?)) LIMIT 1");
+            $pStmt->execute([$userId, $p1, $p2, $p1, $p2]);
+            if ($pStmt->fetch()) {
+                $this->flash('error', 'Bu telefon numarası başka bir hesapta kayıtlı. Değiştirmek için kurumla iletişime geçin.');
                 $this->redirect('/panel/profil');
             }
         }
@@ -74,6 +93,17 @@ class ProfileController extends PanelController
 
         $this->flash('success', 'Profil güncellendi.');
         $this->redirect('/panel/profil');
+    }
+
+    /** Profilde yazılan e-postanın sorunu (biçim / başka hesabın giriş kimliği). Sorun yoksa null. */
+    public static function emailProblem(\PDO $db, string $email, int $userId): ?string
+    {
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 190) {
+            return 'Geçerli bir e-posta adresi girin.';
+        }
+        $st = $db->prepare("SELECT id FROM users WHERE id <> ? AND (email = ? OR username = ? OR tc_no = ?) LIMIT 1");
+        $st->execute([$userId, $email, $email, $email]);
+        return $st->fetch() ? 'Bu e-posta adresi başka bir hesapta kullanılıyor.' : null;
     }
 
     public function changePassword(array $params = []): void

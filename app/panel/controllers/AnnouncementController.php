@@ -38,10 +38,10 @@ class AnnouncementController extends PanelController
         if ($isAdmin) {
             // Adminler tüm duyuruları görür
         } else {
-            $where[] = 'a.published_at IS NOT NULL AND a.published_at <= NOW()';
-            $where[] = '(a.expires_at IS NULL OR a.expires_at > NOW())';
-            $where[] = '(a.target_role_id IS NULL OR a.target_role_id = :rid)';
-            $binds[':rid'] = $roleId;
+            // v64: yayın tarihi, bitiş, hedef rol VE hedef sınıf (detay sayfasıyla aynı kural)
+            [$visSql, $visBinds] = self::visibilityCondition((int) $userId, (int) $roleId);
+            $where[] = $visSql;
+            $binds  += $visBinds;
         }
 
         if ($search !== '') {
@@ -171,6 +171,11 @@ class AnnouncementController extends PanelController
         Auth::requirePermission('announcements_read');
         $id = (int) ($params['id'] ?? 0);
         $announcement = $this->fetchAnnouncement($id);
+        // v64 (IDOR): yönetici dışındakiler yalnız kendilerine yayınlanmış duyuruyu açar
+        if (!Auth::hasRole(['admin', 'yonetici']) && !self::canView(Database::getInstance()->getConnection(), $id)) {
+            $this->flash('error', 'Bu duyuruyu görüntüleme yetkiniz yok.');
+            $this->redirect('/panel/duyurular');
+        }
         $isAdmin = Auth::hasRole(['admin', 'yonetici', 'ogretmen']);
         $isOwnerOrMgr = ((int) $announcement['author_id'] === Auth::id() || Auth::hasRole(['admin', 'yonetici']));
 
@@ -274,6 +279,42 @@ class AnnouncementController extends PanelController
     // ────────────────────────────────────────────────────────────────
     // PRIVATE HELPERS
     // ────────────────────────────────────────────────────────────────
+
+    /**
+     * Yönetici olmayan bir kullanıcının görebileceği duyuru koşulu (v64). Yazar kendi duyurusunu her zaman
+     * görür; ötekiler yalnız yayınlanmış, süresi dolmamış, hedef rolü kendisi (ya da hedefsiz) olan ve
+     * hedef sınıfı varsa o sınıfla bağı bulunan (öğrenci: şube kaydı; veli: çocuğunun kaydı;
+     * öğretmen: şubede dersi) duyuruyu görür. Bağlama adları benzersiz (yerel PDO hazırlamasıyla uyumlu).
+     * @return array{0:string,1:array<string,int>}
+     */
+    public static function visibilityCondition(int $userId, int $roleId): array
+    {
+        $sql = "(a.author_id = :vis_author OR ("
+             . "a.published_at IS NOT NULL AND a.published_at <= NOW()"
+             . " AND (a.expires_at IS NULL OR a.expires_at > NOW())"
+             . " AND (a.target_role_id IS NULL OR a.target_role_id = :vis_rid)"
+             . " AND (a.target_class_id IS NULL"
+             . " OR EXISTS (SELECT 1 FROM class_enrollments vce WHERE vce.class_id = a.target_class_id AND vce.left_at IS NULL"
+             . " AND (vce.student_id = :vis_student OR vce.student_id IN (SELECT vsg.student_id FROM student_guardian_links vsg WHERE vsg.guardian_id = :vis_guardian)))"
+             . " OR EXISTS (SELECT 1 FROM class_schedules vcs WHERE vcs.class_id = a.target_class_id AND vcs.teacher_id = :vis_teacher)"
+             . ")))";
+        return [$sql, [
+            ':vis_author'   => $userId,
+            ':vis_rid'      => $roleId,
+            ':vis_student'  => $userId,
+            ':vis_guardian' => $userId,
+            ':vis_teacher'  => $userId,
+        ]];
+    }
+
+    /** Oturumdaki (yönetici olmayan) kullanıcı bu duyuruyu görebilir mi? */
+    private static function canView(\PDO $db, int $annId): bool
+    {
+        [$visSql, $visBinds] = self::visibilityCondition((int) Auth::id(), (int) (Auth::user()['role_id'] ?? 0));
+        $st = $db->prepare("SELECT 1 FROM announcements a WHERE a.id = :ann_id AND {$visSql} LIMIT 1");
+        $st->execute([':ann_id' => $annId] + $visBinds);
+        return (bool) $st->fetchColumn();
+    }
 
     private function fetchAnnouncement(int $id): array
     {

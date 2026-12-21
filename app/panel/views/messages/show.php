@@ -31,8 +31,8 @@
             <?= nl2br(htmlspecialchars($message['body'])) ?>
         </div>
 
-        <!-- Alıcılar -->
-        <?php if (!empty($recipients)): ?>
+        <?php /* Alıcılar (v64): yalnız gönderen görür — toplu mesajda alıcılar birbirini görmez */ ?>
+        <?php if (!empty($recipients) && !empty($isSender)): ?>
         <div style="border-top:1px solid var(--border);padding-top:.75rem;margin-top:.75rem">
             <div class="text-xs text-muted mb-1">Alıcılar</div>
             <div class="d-flex" style="gap:.375rem;flex-wrap:wrap">
