@@ -101,9 +101,12 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
-### 2026-12-21 — Claude — claude/stoic-rubin-lol6q7 (v75 Sözleşme Tarihi)
+### 2026-12-21 — Claude — claude/stoic-rubin-lol6q7 (v76 Sözleşme Tarihi)
 - Ne yapıldı: Sözleşmedeki Tarih artık öğrencinin sisteme ilk kaydedildiği gün (`users.created_at`); okunamazsa sözleşme günü (kullanıcı kararı). Yalnız `core/StudentContract.php`, sekme notu, test 57. bölüm, sürüm.
 - Açık işler: Yok.
+### 2026-12-21 — Claude — claude/happy-knuth-hyv610 (v75 Alınmayan yoklama bildirimleri)
+- Ne yapıldı: `core/AttendanceReminders.php` (öğretmene 4 hatırlatma, sonra yönetici + muhasebeye bildirim), `/panel/yoklama/alinmayan` + «Öğretmeni uyar», yoklama formunda sonraki dersten kopyalama. Sürüm v75, `test_all.php` 62. bölüm.
+- Açık işler: Canlıda `attendance_reminders` migrasyon kartı çalıştırılmalı; `dp_reminders_cron.php` cron'u her dakika çalışıyor olmalı.
 - Dokunma: Yok.
 
 ### 2026-12-21 — Claude — claude/happy-knuth-hyv610 (v74 Geçici ders yoklaması)

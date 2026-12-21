@@ -105,7 +105,7 @@ final class SubstituteAttendance
     {
         [$frag, $binds] = TermIsolation::classScope($db, 'class_schedules', 'cs', $termId, $academicYear);
         $st = $db->prepare("
-            SELECT cs.id AS schedule_id, cs.teacher_id, cs.time_start, cs.time_end,
+            SELECT cs.id AS schedule_id, cs.class_id, cs.teacher_id, cs.time_start, cs.time_end,
                    cl.name AS class_name, co.name AS course_name, co.color_hex,
                    u.first_name AS teacher_first, u.last_name AS teacher_last,
                    ast.id AS session_id, ast.teacher_id AS session_teacher_id

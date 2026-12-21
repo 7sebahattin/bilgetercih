@@ -27,7 +27,7 @@ final class SystemSettings
         'guvenlik' => ['Güvenlik', 'Giriş denemesi sınırı, PIN kilidi süresi ve «Beni hatırla» süresi.'],
         'mail'     => ['E-posta (SMTP)', 'Sistemin e-posta gönderebilmesi için SMTP hesabı ve bildirim adresi.'],
         'push'     => ['Anlık Bildirim (Web Push)', 'Panel bildirimlerinin telefona/bilgisayara da düşmesi.'],
-        'yoklama'  => ['Yoklama', 'Devamsızlıkta veliye otomatik bildirim.'],
+        'yoklama'  => ['Yoklama', 'Veliye otomatik bildirim ve alınmayan yoklama hatırlatmaları.'],
     ];
 
     private static ?array $rows = null;
@@ -207,6 +207,11 @@ final class SystemSettings
                 'group' => 'yoklama', 'type' => 'toggle', 'label' => 'Devamsız öğrencinin velisine otomatik SMS',
                 'default' => '0',
                 'help' => 'Yoklamada «gelmedi» işaretlenen öğrencinin velisine SMS gider (SMS servisi açık olmalı).',
+            ],
+            'attendance_reminders' => [
+                'group' => 'yoklama', 'type' => 'toggle', 'label' => 'Alınmayan yoklama bildirimleri',
+                'default' => '1',
+                'help' => 'Yoklama alınmadıkça öğretmene 4 hatırlatma, sonra yönetici ve muhasebeye bildirim gider. Tatil günlerinde kapatın.',
             ],
         ];
     }
