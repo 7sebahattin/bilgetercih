@@ -111,6 +111,7 @@ class MuhasebeController extends PanelController
             'netMonth'                => $monthlyIncome - $monthlyExpense,
             'recentPayments'          => $recentPayments,
             'overdueStudents'         => $overdueStudents,
+            'limited'                 => class_exists('CashLedger') && CashLedger::limited($db),
         ]);
     }
 }

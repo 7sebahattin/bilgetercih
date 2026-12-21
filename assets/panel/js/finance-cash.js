@@ -51,6 +51,34 @@
     update();
   }
 
+  const hoForm = document.getElementById('kasaHandoverForm');
+  if (hoForm) {
+    const exp  = parseFloat(hoForm.dataset.expected || '0');
+    const rec  = document.getElementById('kasaHoReceived');
+    const note = document.getElementById('kasaHoNote');
+    const box  = document.getElementById('kasaHoDiffBox');
+    const updateHo = () => {
+      const val = rec ? parseLira(rec.value) : NaN;
+      if (Number.isNaN(val)) {
+        if (box) box.textContent = '';
+        if (note) note.required = false;
+        return;
+      }
+      const d = Math.round((exp - val) * 100) / 100;
+      if (Math.abs(d) < 0.005) {
+        if (box) box.textContent = '';
+        if (note) note.required = false;
+        return;
+      }
+      if (box) {
+        box.textContent = 'Devir farkı: ' + fmt(Math.abs(d)) + (d > 0 ? ' eksik (açıklama zorunlu)' : ' fazla (açıklama zorunlu)');
+      }
+      if (note) note.required = true;
+    };
+    hoForm.addEventListener('input', updateHo);
+    updateHo();
+  }
+
   document.querySelectorAll('form[method="POST"]').forEach((f) => {
     f.addEventListener('submit', (ev) => {
       if (f.dataset.sent === '1') { ev.preventDefault(); return; }
