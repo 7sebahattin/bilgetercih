@@ -11,12 +11,19 @@ $days = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cuma
 $prev = date('Y-m-d', strtotime($date . ' -1 day'));
 $next = date('Y-m-d', strtotime($date . ' +1 day'));
 $url  = static fn(string $d, int $acc = 0): string => $base . '/panel/kasa?tarih=' . $d . ($acc ? '&hesap=' . $acc : '');
+$ledger       = !empty($ledger);
+$mode         = (string) ($mode ?? 'manager');
+$limited      = !empty($limited);
+$blind        = !empty($blind);
+$blindSetting = !empty($blindSetting);
+$pending      = $pending ?? null;
+$handovers    = $handovers ?? [];
 ?>
 
 <div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
     <div>
         <h1 style="font-size:1.375rem;font-weight:700;margin:0">Kasa</h1>
-        <div class="text-sm text-muted">Kasa ve banka hesaplarının günlük hareketleri ve gün sonu kapanışı</div>
+        <div class="text-sm text-muted"><?= $limited ? 'Günlük kasa defteri ve gün sonu kapanışı' : 'Kasa ve banka hesaplarının günlük hareketleri ve gün sonu kapanışı' ?></div>
     </div>
     <?php if ($ready): ?>
     <div class="kasa-actions">
@@ -32,8 +39,20 @@ $url  = static fn(string $d, int $acc = 0): string => $base . '/panel/kasa?tarih
         <?php if ($canClose && !$locked && $accounts): ?>
         <button type="button" class="btn btn-primary btn-sm" data-modal-open="kasaCloseModal">Günü kapat</button>
         <?php endif; ?>
+        <?php if (!$limited): ?>
         <a class="btn btn-secondary btn-sm" href="<?= $base ?>/panel/kasa/rapor?bas=<?= $h($date) ?>&amp;bit=<?= $h($date) ?>">Kasa raporu</a>
         <a class="btn btn-secondary btn-sm" href="<?= $base ?>/panel/kasa/farklar">Açık / fazla geçmişi</a>
+        <?php if ($ledger): ?>
+        <a class="btn btn-secondary btn-sm" href="<?= $base ?>/panel/kasa/aylik">Aylık döküm</a>
+        <?php endif; ?>
+        <?php endif; ?>
+        <?php if ($ledger && $mode === 'manager'): ?>
+        <form method="POST" action="<?= $base ?>/panel/kasa/kor-sayim" style="display:inline">
+            <?= CSRF::field() ?>
+            <input type="hidden" name="blind" value="<?= $blindSetting ? '0' : '1' ?>">
+            <button type="submit" class="btn btn-secondary btn-sm" title="Kör sayım açıkken muhasebeci beklenen kasayı görmez">Kör sayım: <?= $blindSetting ? 'Açık' : 'Kapalı' ?></button>
+        </form>
+        <?php endif; ?>
     </div>
     <?php endif; ?>
 </div>
@@ -44,7 +63,27 @@ $url  = static fn(string $d, int $acc = 0): string => $base . '/panel/kasa?tarih
 </div>
 <?php else: ?>
 
+<?php if ($ledger && $mode === 'manager' && $pending): ?>
+<!-- BEKLEYEN DEVİR (v73) -->
+<div class="alert alert-warning d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
+    <div>
+        <strong>Bekleyen kasa devri:</strong>
+        <?= $h($fmtDate((string) $pending['close_date'])) ?> kapanışı ·
+        Sayılan nakit <strong><?= $h($money($pending['cash_total'])) ?></strong>
+        <?php if (!empty($pending['closed_by_name'])): ?> · Kapatan: <?= $h($pending['closed_by_name']) ?><?php endif; ?>
+    </div>
+    <button type="button" class="btn btn-primary btn-sm" data-modal-open="kasaHandoverModal">Teslim aldım</button>
+</div>
+<?php endif; ?>
+
 <!-- TARİH ÇUBUĞU -->
+<?php if ($limited): ?>
+<div class="card kasa-datebar">
+    <strong><?= $h($fmtDate($date)) ?></strong>
+    <span class="kasa-day"><?= $h($days[(int) date('w', strtotime($date))]) ?></span>
+    <span class="kasa-state"><span class="badge badge-green no-dot">Açık gün</span></span>
+</div>
+<?php else: ?>
 <form method="GET" action="<?= $base ?>/panel/kasa" class="card kasa-datebar">
     <a class="btn btn-secondary btn-sm" href="<?= $h($url($prev, $accountId)) ?>" aria-label="Önceki gün">‹</a>
     <input type="date" name="tarih" value="<?= $h($date) ?>" max="<?= $h($today) ?>" class="form-control" onchange="this.form.submit()" aria-label="Tarih">
@@ -66,6 +105,7 @@ $url  = static fn(string $d, int $acc = 0): string => $base . '/panel/kasa?tarih
         <?php endif; ?>
     </span>
 </form>
+<?php endif; ?>
 
 <?php if ($unclosed && !$locked): ?>
 <div class="alert alert-warning kasa-warn">
@@ -85,21 +125,27 @@ $tot = ['opening' => 0.0, 'in' => 0.0, 'out' => 0.0, 'closing' => 0.0];
 foreach ($accounts as $a) { foreach ($tot as $k => $_) { $tot[$k] += $a[$k]; } }
 ?>
 <div class="kasa-grid">
-    <?php foreach ($accounts as $a): $sel = $accountId === (int) $a['id']; ?>
+    <?php foreach ($accounts as $a): $sel = $accountId === (int) $a['id']; $hideBal = !empty($a['hide_bal']); ?>
     <a class="card kasa-acc<?= $sel ? ' sel' : '' ?>" href="<?= $h($url($date, $sel ? 0 : (int) $a['id'])) ?>" title="<?= $sel ? 'Tüm hesapları göster' : 'Yalnız bu hesabın hareketleri' ?>">
         <div class="kasa-acc-head">
             <span class="fw-600"><?= $h($a['name']) ?></span>
             <span class="badge badge-gray no-dot"><?= $h(FinanceV2::ACCOUNT_TYPES[$a['type']] ?? $a['type']) ?></span>
         </div>
+        <?php if (!$hideBal && !$blind): ?>
         <div class="kasa-acc-bal"><?= $h($money($a['closing'])) ?></div>
+        <?php elseif ($hideBal): ?>
+        <div class="text-sm text-muted" style="margin:.35rem 0">Günlük hareket</div>
+        <?php else: ?>
+        <div class="text-sm text-muted" style="margin:.35rem 0">Kör sayım açık</div>
+        <?php endif; ?>
         <div class="kasa-acc-rows">
-            <span>Devreden <b><?= $h($money($a['opening'])) ?></b></span>
+            <?php if (!$hideBal): ?><span>Devreden <b><?= $h($money($a['opening'])) ?></b></span><?php endif; ?>
             <span class="in">Giriş <b><?= $h($money($a['in'])) ?></b></span>
             <span class="out">Çıkış <b><?= $h($money($a['out'])) ?></b></span>
         </div>
     </a>
     <?php endforeach; ?>
-    <?php if (count($accounts) > 1): ?>
+    <?php if (!$limited && count($accounts) > 1): ?>
     <div class="card kasa-acc kasa-total">
         <div class="kasa-acc-head"><span class="fw-600">Toplam</span></div>
         <div class="kasa-acc-bal"><?= $h($money($tot['closing'])) ?></div>
@@ -235,6 +281,59 @@ foreach ($accounts as $a) { foreach ($tot as $k => $_) { $tot[$k] += $a[$k]; } }
                     <?php endif; ?>
                 </td>
                 <td data-label=""><a class="text-sm" href="<?= $base ?>/panel/kasa/kapanis/<?= (int) $c['id'] ?>" target="_blank" rel="noopener">Fiş</a></td>
+            </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+<?php endif; ?>
+
+<?php if ($ledger && !$limited && $handovers): ?>
+<div class="card mb-4">
+    <div class="card-header"><h2 class="card-title">Son devirler</h2></div>
+    <div class="table-wrap">
+        <table class="table bt-responsive-table">
+            <thead>
+                <tr>
+                    <th>Kapanış günü</th>
+                    <th class="text-right">Sayılan nakit</th>
+                    <th class="text-right">Teslim alınan</th>
+                    <th class="text-right">Bozukluk</th>
+                    <?php if ($mode === 'manager'): ?><th class="text-right">Devir farkı</th><?php endif; ?>
+                    <th>Teslim alan</th>
+                    <th>Durum</th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($handovers as $ho):
+                $st = (string) ($ho['status'] ?? '');
+                $d  = (float) ($ho['diff'] ?? 0);
+            ?>
+            <tr>
+                <td data-label="Kapanış günü"><?= $h($fmtDate((string) $ho['close_date'])) ?></td>
+                <td data-label="Sayılan nakit" class="text-right"><?= $h($money($ho['cash_total'])) ?></td>
+                <td data-label="Teslim alınan" class="text-right"><?= $ho['received_amount'] !== null ? $h($money($ho['received_amount'])) : '—' ?></td>
+                <td data-label="Bozukluk" class="text-right"><?= $ho['float_left'] !== null && (float) $ho['float_left'] > 0 ? $h($money($ho['float_left'])) : '—' ?></td>
+                <?php if ($mode === 'manager'): ?>
+                <td data-label="Devir farkı" class="text-right">
+                    <?php if ($st === 'teslim' && abs($d) >= 0.005): ?>
+                        <span class="<?= $d > 0 ? 'kasa-out' : 'kasa-in' ?>" title="<?= $h($ho['diff_note'] ?? '') ?>">
+                            <?= $d > 0 ? '−' : '+' ?><?= $h($money(abs($d))) ?>
+                        </span>
+                    <?php else: ?>—<?php endif; ?>
+                </td>
+                <?php endif; ?>
+                <td data-label="Teslim alan"><?= !empty($ho['received_by_name']) ? $h($ho['received_by_name']) . ' · ' . $h(dt_tr((string) $ho['received_at'])) : '—' ?></td>
+                <td data-label="Durum">
+                    <?php if ($st === 'teslim'): ?>
+                        <span class="badge badge-green no-dot">Teslim alındı</span>
+                    <?php elseif ($st === 'bekliyor'): ?>
+                        <span class="badge badge-amber no-dot">Bekliyor</span>
+                    <?php else: ?>
+                        <span class="badge badge-gray no-dot">Sonraki devirle kapatıldı</span>
+                    <?php endif; ?>
+                </td>
             </tr>
             <?php endforeach; ?>
             </tbody>
@@ -387,7 +486,11 @@ $accOptions = static function (string $empty = '— Seçin —') use ($allAccoun
 </div>
 <?php endif; ?>
 
-<?php if ($canClose && !$locked && $accounts): ?>
+<?php if ($canClose && !$locked && $accounts):
+    $closeAccounts = $limited
+        ? array_values(array_filter($accounts, static fn(array $a): bool => ($a['type'] ?? '') === 'kasa'))
+        : array_values($accounts);
+?>
 <!-- GÜNÜ KAPAT -->
 <div id="kasaCloseModal" class="modal-backdrop" data-static-backdrop="1">
     <div class="modal" style="max-width:640px">
@@ -400,26 +503,38 @@ $accOptions = static function (string $empty = '— Seçin —') use ($allAccoun
             </div>
             <div class="modal-body">
                 <p class="text-sm text-muted" style="margin-top:0">
-                    Her hesap için sayılan ya da hesap ekstresindeki tutarı girin. Fark varsa açıklama zorunludur ve fark kasaya «Kapanış farkı» olarak işlenir.
-                    Kapatılan gün ve öncesine yeni kayıt girilemez.
+                    <?php if ($blind): ?>
+                        Kör sayım açık: kasada fiilen saydığınız nakit tutarı girin. Kapatılan gün ve öncesine yeni kayıt girilemez.
+                    <?php else: ?>
+                        <?= $limited ? 'Nakit kasada saydığınız tutarı girin.' : 'Her hesap için sayılan ya da hesap ekstresindeki tutarı girin.' ?>
+                        Fark varsa açıklama zorunludur ve fark kasaya «Kapanış farkı» olarak işlenir.
+                        Kapatılan gün ve öncesine yeni kayıt girilemez.
+                    <?php endif; ?>
                 </p>
                 <div class="table-wrap">
                     <table class="table kasa-close-table">
-                        <thead><tr><th>Hesap</th><th class="text-right">Beklenen</th><th class="text-right">Sayılan</th><th class="text-right">Fark</th></tr></thead>
+                        <thead>
+                            <tr>
+                                <th>Hesap</th>
+                                <?php if (!$blind): ?><th class="text-right">Beklenen</th><?php endif; ?>
+                                <th class="text-right">Sayılan</th>
+                                <?php if (!$blind): ?><th class="text-right">Fark</th><?php endif; ?>
+                            </tr>
+                        </thead>
                         <tbody>
-                        <?php foreach ($accounts as $a): ?>
-                        <tr data-expected="<?= $h(round($a['closing'], 2)) ?>">
+                        <?php foreach ($closeAccounts as $a): ?>
+                        <tr<?= $blind ? '' : ' data-expected="' . $h(round($a['closing'], 2)) . '"' ?>>
                             <td><?= $h($a['name']) ?></td>
-                            <td class="text-right"><?= $h($money($a['closing'])) ?></td>
-                            <td class="text-right"><input type="text" inputmode="decimal" data-money="lira" data-money-neg name="counted[<?= (int) $a['id'] ?>]" class="form-control kasa-count" value="<?= $h((string) (int) round($a['closing'])) ?>" aria-label="<?= $h($a['name']) ?> sayılan"></td>
-                            <td class="text-right kasa-diff">—</td>
+                            <?php if (!$blind): ?><td class="text-right"><?= $h($money($a['closing'])) ?></td><?php endif; ?>
+                            <td class="text-right"><input type="text" inputmode="decimal" data-money="lira" data-money-neg name="counted[<?= (int) $a['id'] ?>]" class="form-control kasa-count" value="<?= $blind ? '' : $h((string) (int) round($a['closing'])) ?>"<?= $blind ? ' required' : '' ?> aria-label="<?= $h($a['name']) ?> sayılan"></td>
+                            <?php if (!$blind): ?><td class="text-right kasa-diff">—</td><?php endif; ?>
                         </tr>
                         <?php endforeach; ?>
                         </tbody>
                     </table>
                 </div>
                 <div class="form-group" style="margin-top:.75rem">
-                    <label class="form-label" for="kasaCloseNote">Açıklama <span class="text-muted text-sm">(fark varsa zorunlu)</span></label>
+                    <label class="form-label" for="kasaCloseNote">Açıklama <span class="text-muted text-sm">(<?= $blind ? 'isteğe bağlı' : 'fark varsa zorunlu' ?>)</span></label>
                     <input type="text" id="kasaCloseNote" name="note" data-upper class="form-control" maxlength="500">
                 </div>
                 <?php if ($unclosed): ?>
@@ -429,6 +544,47 @@ $accOptions = static function (string $empty = '— Seçin —') use ($allAccoun
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-modal-close>Vazgeç</button>
                 <button type="submit" class="btn btn-primary">Günü kapat</button>
+            </div>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
+
+<?php if ($ledger && $mode === 'manager' && $pending): ?>
+<!-- MÜDÜR TESLİM ALDI (v73) -->
+<div id="kasaHandoverModal" class="modal-backdrop" data-static-backdrop="1">
+    <div class="modal" style="max-width:540px">
+        <form method="POST" action="<?= $base ?>/panel/kasa/devir" autocomplete="off" id="kasaHandoverForm" data-expected="<?= $h(round((float) $pending['cash_total'], 2)) ?>">
+            <?= CSRF::field() ?>
+            <input type="hidden" name="handover_id" value="<?= (int) $pending['id'] ?>">
+            <div class="modal-header">
+                <h3 class="modal-title">Kasayı teslim al · <?= $h($fmtDate((string) $pending['close_date'])) ?></h3>
+                <button type="button" class="modal-close" data-modal-close aria-label="Kapat">×</button>
+            </div>
+            <div class="modal-body">
+                <p class="text-sm text-muted" style="margin-top:0">
+                    Muhasebeci kapanışta <strong><?= $h($money($pending['cash_total'])) ?></strong> nakit saydı.
+                    Teslim aldığınız tutar MÜDÜR KASASI'na aktarılır; ertesi gün için bırakılan bozukluk nakit kasada kalır.
+                </p>
+                <div class="form-row cols-2">
+                    <div class="form-group">
+                        <label class="form-label" for="kasaHoReceived">Teslim alınan (₺)</label>
+                        <input type="text" inputmode="decimal" data-money="lira" id="kasaHoReceived" name="received" class="form-control" value="<?= $h((string) (int) round((float) $pending['cash_total'])) ?>" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="kasaHoFloat">Bırakılan bozukluk (₺)</label>
+                        <input type="text" inputmode="decimal" data-money="lira" id="kasaHoFloat" name="float_left" class="form-control" value="0">
+                    </div>
+                </div>
+                <div class="text-sm mb-3" id="kasaHoDiffBox"></div>
+                <div class="form-group" style="margin-bottom:0">
+                    <label class="form-label" for="kasaHoNote">Fark açıklaması <span class="text-muted text-sm">(tutar farklıysa zorunlu)</span></label>
+                    <input type="text" id="kasaHoNote" name="note" data-upper class="form-control" maxlength="500">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-modal-close>Vazgeç</button>
+                <button type="submit" class="btn btn-primary">Teslim aldım</button>
             </div>
         </form>
     </div>

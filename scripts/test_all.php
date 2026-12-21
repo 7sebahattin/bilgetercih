@@ -51,6 +51,7 @@ require_once APP_ROOT . '/core/PerfIndexes.php';
 require_once APP_ROOT . '/core/FinanceV2.php';
 require_once APP_ROOT . '/core/FinancePayments.php';
 require_once APP_ROOT . '/core/FinanceCash.php';
+require_once APP_ROOT . '/core/CashLedger.php';
 require_once APP_ROOT . '/core/FinanceReminders.php';
 require_once APP_ROOT . '/core/RateLimit.php';
 require_once APP_ROOT . '/core/LoginGuard.php';
@@ -6947,6 +6948,118 @@ $runSection(59, 'Kasa raporları: yönteme göre gün özeti, açık/fazla geçm
     }
 
     return ['errors' => $errors, 'note' => 'Yöntem/tür/kategori kırılımı (iptaller ayrı), süzgeçler, Excel satırları, açık/fazla toplamları (yeniden açılan hariç), rotalar, yetki/PIN, denetim ve görünümler denetlendi'];
+});
+
+// =========================================================================
+// 60. Kasa Defteri — Müdüre Devir, Kısıtlı Muhasebeci & Aylık Döküm
+// =========================================================================
+$runSection(60, 'Kasa Defteri — Müdüre Devir & Aylık Döküm', function (): array {
+    $errors = [];
+    $src = static fn(string $rel): string => (string) @file_get_contents(APP_ROOT . '/' . $rel);
+
+    // 60.1 daySummary: devir / devir_farki açılışa katılır, giriş/çıkış sayılmaz
+    $ds = FinanceCash::daySummary([1 => 5000.0, 9 => 0.0], [
+        ['account_id' => 1, 'direction' => 'cikis', 'amount' => 4500.0, 'source_type' => 'devir'],
+        ['account_id' => 9, 'direction' => 'giris', 'amount' => 4500.0, 'source_type' => 'devir'],
+        ['account_id' => 9, 'direction' => 'cikis', 'amount' => 100.0,  'source_type' => 'devir_farki'],
+        ['account_id' => 1, 'direction' => 'giris', 'amount' => 1200.0, 'source_type' => 'odeme'],
+    ]);
+    if (($ds[1]['opening'] ?? null) !== 500.0 || ($ds[1]['in'] ?? null) !== 1200.0 || ($ds[1]['out'] ?? null) !== 0.0 || ($ds[1]['closing'] ?? null) !== 1700.0) {
+        $errors[] = 'daySummary devir sonrası ana kasa açılışı bozukluk (500) olmalı, devir çıkış sayılmamalı.';
+    }
+    if (($ds[9]['opening'] ?? null) !== 4400.0 || ($ds[9]['in'] ?? null) !== 0.0 || ($ds[9]['out'] ?? null) !== 0.0) {
+        $errors[] = 'daySummary müdür kasası devir + devir_farki açılışa katılmalı.';
+    }
+
+    // 60.2 handoverPlan: normal, bozukluk, fark, fazla bozukluk hatası
+    $p1 = CashLedger::handoverPlan([1 => 5000, 2 => 1000], 5800.0, 500.0);
+    if ($p1['total'] !== 6000.0 || $p1['moved'] !== 5500.0 || $p1['float'] !== 500.0 || $p1['diff'] !== 200.0 || ($p1['transfers'][1] ?? null) !== 4500.0 || ($p1['transfers'][2] ?? null) !== 1000.0) {
+        $errors[] = 'handoverPlan: toplam/aktarım/bozukluk/fark hesabı hatalı.';
+    }
+    $threw = false;
+    try {
+        CashLedger::handoverPlan([1 => 300], 300.0, 500.0);
+    } catch (\DomainException $e) {
+        $threw = true;
+    }
+    if (!$threw) {
+        $errors[] = 'handoverPlan: bozukluk ilk nakit kasadan büyükse DomainException atmalı.';
+    }
+
+    // 60.3 Tarih ve hareket süzgeçleri
+    if (CashLedger::nextOpenDate('2026-12-20', '2026-12-21') !== '2026-12-21' || CashLedger::nextOpenDate('2026-12-21', '2026-12-21') !== '2026-12-22') {
+        $errors[] = 'nextOpenDate yanlış gün döndü.';
+    }
+    if (!CashLedger::accountantDateAllowed('2026-12-21', '2026-12-20', '2026-12-21')
+        || CashLedger::accountantDateAllowed('2026-12-20', '2026-12-20', '2026-12-21')
+        || CashLedger::accountantDateAllowed('2026-12-22', '2026-12-20', '2026-12-21')) {
+        $errors[] = 'accountantDateAllowed kilitli veya ileri günü yanlış değerlendirdi.';
+    }
+    if (CashLedger::accountantDefaultDate('2026-12-21', '2026-12-21') !== null || CashLedger::accountantDefaultDate('2026-12-20', '2026-12-21') !== '2026-12-21') {
+        $errors[] = 'accountantDefaultDate hatalı.';
+    }
+    $fm = CashLedger::filterMovesForAccountant([
+        ['account_id' => 1, 'source_type' => 'odeme'],
+        ['account_id' => 1, 'source_type' => 'devir'],
+        ['account_id' => 9, 'source_type' => 'devir_farki'],
+        ['account_id' => 9, 'source_type' => 'manuel'],
+    ], 9);
+    if (count($fm) !== 1 || $fm[0]['source_type'] !== 'odeme') {
+        $errors[] = 'filterMovesForAccountant devir ve müdür kasası hareketlerini gizlemeli.';
+    }
+
+    // 60.4 Aylık döküm yardımcıları
+    if (CashLedger::monthRange('2026-02') !== ['2026-02-01', '2026-02-28'] || CashLedger::monthRange('2026-13') !== null) {
+        $errors[] = 'monthRange geçerli/geçersiz ay ayrımı hatalı.';
+    }
+    if (CashLedger::monthLabel('2026-12') !== 'Aralık 2026') {
+        $errors[] = 'monthLabel hatalı.';
+    }
+    if (!CashLedger::monthClosable('2026-11', '2026-11-30') || CashLedger::monthClosable('2026-12', '2026-12-20')) {
+        $errors[] = 'monthClosable ayın son günü kapanış şartını yanlış denetledi.';
+    }
+    $pl = CashLedger::buildPayload(
+        '2026-12',
+        [
+            'methods'    => ['NAKİT' => ['in' => 10000, 'out' => 500, 'net' => 9500, 'count' => 2]],
+            'categories' => ['KİRA' => ['in' => 0, 'out' => 4000, 'count' => 1]],
+            'sources'    => ['maas' => ['in' => 0, 'out' => 3000, 'count' => 1], 'manuel' => ['in' => 200, 'out' => 0, 'count' => 1]],
+        ],
+        [['name' => 'ANA KASA', 'type' => 'kasa', 'opening' => 0, 'closing' => 2700]],
+        ['count' => 1, 'received' => 2500, 'float' => 200, 'diff_short' => 0, 'diff_over' => 0],
+        ['short' => 0, 'over' => 50, 'days' => 1],
+        ['remaining' => 50000, 'overdue' => 12000, 'count' => 15, 'overdue_count' => 4],
+        20
+    );
+    $xrows = CashLedger::payloadRows($pl);
+    if ($pl['tahsilat_top'] !== 10000.0 || $pl['iade_top'] !== 500.0 || $pl['gider_top'] !== 4000.0 || $pl['maas_top'] !== 3000.0 || count($xrows) < 10) {
+        $errors[] = 'buildPayload / payloadRows aylık döküm toplamları hatalı.';
+    }
+
+    // 60.5 Rotalar, migrasyon kartı, görünümler ve güvenlik
+    $routes = $src('config/routes.php');
+    foreach (['/panel/kasa/devir', '/panel/kasa/kor-sayim', '/panel/kasa/aylik', '/panel/kasa/aylik/{ym}', '/panel/kasa/aylik/{ym}/kapat', '/panel/kasa/aylik/{ym}/ac', '/panel/kasa/aylik/{ym}/yazdir'] as $r) {
+        if (!str_contains($routes, $r)) {
+            $errors[] = "config/routes.php: {$r} rotası yok.";
+        }
+    }
+    $sa = $src('app/panel/controllers/SuperAdminController.php');
+    if (!str_contains($sa, "'cash_ledger'") || !str_contains($sa, 'CashLedger::apply($db)')) {
+        $errors[] = 'SuperAdminController: cash_ledger migrasyon kartı yok.';
+    }
+    foreach (['app/panel/views/finance/cash_closed_today.php', 'app/panel/views/finance/cash_monthly.php', 'app/panel/views/finance/cash_monthly_print.php'] as $v) {
+        if (!is_file(APP_ROOT . '/' . $v)) {
+            $errors[] = "Eksik görünüm: {$v}";
+        }
+    }
+    if (!str_contains($src('panel/index.php'), 'core/CashLedger.php')) {
+        $errors[] = 'panel/index.php: CashLedger.php yüklenmemiş.';
+    }
+    if (!str_contains($src('config/navigation.php'), "'/panel/kasa/aylik'")) {
+        $errors[] = 'config/navigation.php: Aylık Döküm menü girişi yok.';
+    }
+
+    return ['errors' => $errors, 'note' => 'daySummary devir, handoverPlan, tarih/hareket kısıtları, aylık döküm payload/Excel, rotalar, migrasyon kartı ve görünümler denetlendi'];
 });
 
 // =========================================================================

@@ -7,14 +7,15 @@ $h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
 $money = static fn($v): string => FinanceV2::money((float) $v);
 $qs = http_build_query(array_filter(['bas' => $from, 'bit' => $to, 'hesap' => $accountId ?: null]));
 $groups = ['by_method' => 'Ödeme yöntemine göre', 'by_account' => 'Hesaba göre', 'by_user' => 'İşlemi yapana göre'];
+$limited = !empty($limited);
 ?>
 
 <div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
     <div>
         <h1 style="font-size:1.375rem;font-weight:700;margin:0">Tahsilatlar</h1>
-        <div class="text-sm text-muted"><?= $h(date('d.m.Y', strtotime($from))) ?> – <?= $h(date('d.m.Y', strtotime($to))) ?> arası tahsilat ve geri ödemeler</div>
+        <div class="text-sm text-muted"><?= $limited ? $h(date('d.m.Y', strtotime($from))) . ' (bugün) tahsilat ve geri ödemeleri' : $h(date('d.m.Y', strtotime($from))) . ' – ' . $h(date('d.m.Y', strtotime($to))) . ' arası tahsilat ve geri ödemeler' ?></div>
     </div>
-    <?php if ($ready && $rows && Auth::can('finance_export')): ?>
+    <?php if ($ready && $rows && !$limited && Auth::can('finance_export')): ?>
     <a class="btn btn-secondary btn-sm" href="<?= $base ?>/panel/finans/tahsilatlar?<?= $h($qs) ?>&amp;excel=1">Excel</a>
     <?php endif; ?>
 </div>
@@ -25,6 +26,7 @@ $groups = ['by_method' => 'Ödeme yöntemine göre', 'by_account' => 'Hesaba gö
 
 <form method="GET" action="<?= $base ?>/panel/finans/tahsilatlar" class="card mb-4" style="padding:1rem">
     <div class="d-flex" style="gap:.75rem;flex-wrap:wrap;align-items:flex-end">
+        <?php if (!$limited): ?>
         <div style="min-width:150px">
             <label class="form-label" for="tsBas">Başlangıç</label>
             <input type="date" id="tsBas" name="bas" value="<?= $h($from) ?>" class="form-control">
@@ -33,6 +35,7 @@ $groups = ['by_method' => 'Ödeme yöntemine göre', 'by_account' => 'Hesaba gö
             <label class="form-label" for="tsBit">Bitiş</label>
             <input type="date" id="tsBit" name="bit" value="<?= $h($to) ?>" class="form-control">
         </div>
+        <?php endif; ?>
         <div style="flex:1;min-width:160px">
             <label class="form-label" for="tsHesap">Hesap</label>
             <select id="tsHesap" name="hesap" class="form-control">
@@ -44,7 +47,9 @@ $groups = ['by_method' => 'Ödeme yöntemine göre', 'by_account' => 'Hesaba gö
         </div>
         <div>
             <button type="submit" class="btn btn-primary">Göster</button>
+            <?php if (!$limited): ?>
             <a href="<?= $base ?>/panel/finans/tahsilatlar" class="btn btn-secondary">Bu ay</a>
+            <?php endif; ?>
         </div>
     </div>
 </form>

@@ -35,7 +35,12 @@ class FinanceCash
         'transfer'      => 'Transfer',
         'manuel'        => 'Elle kayıt',
         'kapanis_farki' => 'Kapanış farkı',
+        'devir'         => 'Müdüre devir',
+        'devir_farki'   => 'Devir farkı',
     ];
+
+    /** Müdüre devir hareketleri (v73): hedef günün DEVREDEN tutarına katılır, giriş/çıkış sayılmaz (daySummary). */
+    public const DEVIR_SOURCES = ['devir', 'devir_farki'];
 
     /** Bir hareket/transfer için en yüksek tutar (₺) */
     public const MAX_AMOUNT = 100000000;
@@ -221,6 +226,10 @@ class FinanceCash
                 $out[$aid] = ['opening' => 0.0, 'in' => 0.0, 'out' => 0.0, 'closing' => 0.0];
             }
             $amt = round((float) $m['amount'], 2);
+            if (in_array((string) ($m['source_type'] ?? ''), self::DEVIR_SOURCES, true)) {
+                $out[$aid]['opening'] = round($out[$aid]['opening'] + ($m['direction'] === 'giris' ? $amt : -$amt), 2);
+                continue;
+            }
             if ($m['direction'] === 'giris') {
                 $out[$aid]['in'] += $amt;
             } else {
@@ -605,7 +614,7 @@ class FinanceCash
      * @param array<int,mixed> $counted hesap => sayılan
      * @return array{id:int,diff:float,lines:array}
      */
-    public static function closeDay(\PDO $db, string $date, array $counted, string $note, ?int $userId, ?string $today = null): array
+    public static function closeDay(\PDO $db, string $date, array $counted, string $note, ?int $userId, ?string $today = null, bool $requireDiffNote = true): array
     {
         $today = $today ?? date('Y-m-d');
         if ($date > $today) {
@@ -618,11 +627,14 @@ class FinanceCash
                 throw new \DomainException(date('d.m.Y', strtotime($date)) . ' günü zaten kapalı (son kapanış ' . date('d.m.Y', strtotime((string) $last)) . ').');
             }
             $accounts = self::dayAccounts($db, $date);
+            if (class_exists('CashLedger')) {
+                $accounts = CashLedger::withoutBox($db, $accounts); // v73: müdür kasası muhasebeci sayımına girmez
+            }
             if (!$accounts) {
                 throw new \DomainException('Kapatılacak kasa/banka hesabı yok. Önce Finans Ayarları\'ndan hesap tanımlayın.');
             }
             $calc = self::closingLines($accounts, $counted);
-            if ($calc['diff'] > 0 && trim($note) === '') {
+            if ($requireDiffNote && $calc['diff'] > 0 && trim($note) === '') {
                 throw new \DomainException('Sayılan tutar beklenenden farklı. Farkın açıklamasını yazın.');
             }
             $tin = 0.0;

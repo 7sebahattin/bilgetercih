@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-21 — Antigravity — antigravity/kasa-defteri
+- Ne yapıldı: Kullanıcı izni ve 12 sorunun onayıyla Günlük Kasa Defteri, Müdüre Devir ve Kuruculara Aylık Döküm eklendi. Yeni `core/CashLedger.php` (migrasyon kartı `cash_ledger`: `cash_handovers`, `cash_month_reports`, `cash_ledger_settings`, `cash_accounts.role_key` + `MÜDÜR KASASI` hesabı; kart çalışana kadar kasa bugünkü gibi çalışır). `FinanceCash::daySummary` devir hareketlerini açılışa katar, `closeDay` `MÜDÜR KASASI`'nı muhasebeci sayımından dışlar ve kör sayım desteği verir. Muhasebeci yalnız açık günü görür, banka/POS bakiyesini ve geçmiş toplamları/raporları/Excel'leri görmez, kapanış fişini yalnız kapatırken yazdırır, panodaki aylık toplam kutuları gizlenir, Tahsilatlar yalnız bugünü gösterir. Müdür (`yonetici`/`admin`) bekleyen devri teslim alır (bozukluk bırakma + devir farkı), kör sayımı açıp kapatır, ayın son günü kapanınca ayı kapatır (kuruculara panel bildirimi, gerekçeli yeniden açma + «DÜZELTİLDİ» notu). Yeni ekranlar: `cash_closed_today.php`, `cash_monthly.php`, `cash_monthly_print.php`; 7 yeni rota (`/panel/kasa/devir`, `/panel/kasa/kor-sayim`, `/panel/kasa/aylik*`); `test_all.php` 60. bölüm. Sürüm numarası değişmedi (`v72`).
+- Açık işler: PR incelemesi ve canlıya alımda sürüm numarası verilmesi Claude'da. Canlıya alındıktan sonra Süper Admin › Migrasyon Merkezi'nden `cash_ledger` kartı çalıştırılmalı.
+- Dokunma: Yok.
+
 ### 2026-12-22 — Claude — claude/project-thread-vzjjeh (Kasa raporları, v72)
 - Ne yapıldı: Antigravity'nin Kasa araştırmasındaki ilk üç madde (kullanıcı kararı «İlk üçünü yap»): Kasa ekranında ve kapanış fişinde ödeme yöntemine / işlem türüne göre gün özeti, `/panel/kasa/farklar` açık / fazla geçmişi, `/panel/kasa/rapor` süzgeçli kasa raporu + Excel. Yeni `core/FinanceCashReport.php` (yalnız okur), `test_all.php` 59. bölüm. Migrasyon yok.
 - Açık işler: Kullanıcının onayıyla v72 olarak canlıya alındı (PR #53). `antigravity/arastirma-kasa` belgesindeki öteki maddeler henüz yapılmadı.
