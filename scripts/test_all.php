@@ -6262,6 +6262,10 @@ $runSection(55, 'Excel Eşleştir: Sütun Kayması, Veliler, Okul Sınıfı & Do
     foreach (['StudentExcel::birthDate(', 'StudentExcel::schoolGrade(', 'syncGuardianFromExcel(', "last_name=COALESCE(NULLIF(?,''),last_name)"] as $need) {
         if (!str_contains($apply, $need)) $errors[] = "excelSyncApply «{$need}» kullanmalı.";
     }
+    // Kullanıcı kararı: sistemde olmayan şube açılmaz, şube ataması atlanır
+    if (str_contains($apply, 'resolveClassId(') || !str_contains($apply, 'findClassId(')) {
+        $errors[] = 'excelSyncApply yeni şube AÇMAMALI: resolveClassId yerine findClassId kullanmalı (olmayan şube atlanır).';
+    }
     $prev = preg_match('/public function excelSyncPreview\(.*?(?=\n    public function excelSyncApply)/s', $ctl, $m) ? $m[0] : '';
     foreach (["'skipped'", "'warnings'", "'missing_cols'", 'StudentExcel::guardiansFromRow(', 'findClassId('] as $need) {
         if (!str_contains($prev, $need)) $errors[] = "excelSyncPreview «{$need}» içermeli (atlanan satırlar / uyarılar / veliler).";

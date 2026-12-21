@@ -1889,12 +1889,12 @@ class StudentController extends PanelController
                 'health_notes' => TrUpper::text((string) ($row[$col['health_notes']] ?? ''), true),
             ];
 
-            // Şube sistemde yoksa uygulamada YENİ ŞUBE açılır: önizlemede uyar
+            // Şube sistemde yoksa (ör. «DENEME KULÜBÜ») uygulamada şube ataması ATLANIR (kullanıcı kararı v67): önizlemede uyar
             if ($excelData['sube'] !== '') {
                 $k = StudentExcel::fold($excelData['sube']);
                 if (!array_key_exists($k, $classCache)) $classCache[$k] = $this->findClassId($db, $excelData['sube']);
                 if (!$classCache[$k]) {
-                    $warnings[] = '«' . $excelData['sube'] . '» adlı şube yok; uygularsanız bu adla yeni şube açılır';
+                    $warnings[] = '«' . $excelData['sube'] . '» adlı şube yok; şube ataması atlanacak (öğrencinin öteki bilgileri güncellenir)';
                 }
             }
 
@@ -2146,11 +2146,17 @@ class StudentController extends PanelController
                     continue;
                 }
 
-                // Şube varsa → class enrollment
+                // Şube varsa → class enrollment. Sistemde olmayan şube AÇILMAZ, atama atlanır (kullanıcı kararı v67)
                 $subeName = $data['sube'] ?? '';
+                $subeOk   = false;
                 if ($subeName !== '') {
-                    $classId = $this->resolveClassId($db, $subeName);
-                    if ($classId) $this->enrollStudentInClass($db, $targetId, $classId);
+                    $classId = $this->findClassId($db, $subeName);
+                    if ($classId) {
+                        $this->enrollStudentInClass($db, $targetId, $classId);
+                        $subeOk = true;
+                    } else {
+                        $notes[] = "«{$subeName}» adlı şube yok, şube ataması atlandı";
+                    }
                 }
 
                 // Veliler 1–3 (v67: önceden bu ekranda hiç işlenmiyordu)
@@ -2175,7 +2181,7 @@ class StudentController extends PanelController
                     $updated++;
                     $msg = 'Güncellendi';
                 }
-                if ($subeName !== '') $msg .= " — Şube: $subeName";
+                if ($subeOk)          $msg .= " — Şube: $subeName";
                 if ($vCount)          $msg .= " — {$vCount} veli";
                 if ($notes)           $msg .= ' — Not: ' . implode('; ', $notes);
                 $log[] = ['row' => $rowNo, 'name' => $name, 'status' => $before === null ? 'inserted' : 'updated', 'msg' => $msg];
