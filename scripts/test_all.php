@@ -7066,6 +7066,167 @@ $runSection(61, 'Geçici ders yoklaması: boş saatte başka öğretmenin dersi 
 });
 
 // =========================================================================
+// 62. Ödev Ekle/Düzenle: ders süzgeci, yönetici yetkisi & pasif ders koruması
+// =========================================================================
+$runSection(62, 'Ödev Ekle/Düzenle: ders süzgeci, yönetici yetkisi & pasif ders koruması', function (): array {
+    $errors = [];
+    $src = static fn(string $rel): string => (string) file_get_contents(APP_ROOT . '/' . ltrim($rel, '/'));
+    require_once APP_ROOT . '/core/TeacherScope.php';
+    require_once APP_ROOT . '/core/TrUpper.php';
+    require_once APP_ROOT . '/app/panel/controllers/AssignmentController.php';
+
+    if (in_array('sqlite', \PDO::getAvailableDrivers(), true)) {
+        $pdo = new \PDO('sqlite::memory:');
+        $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        $pdo->exec("
+            CREATE TABLE classes (id INTEGER PRIMARY KEY, name TEXT NOT NULL, is_active INTEGER NOT NULL);
+            CREATE TABLE courses (id INTEGER PRIMARY KEY, name TEXT NOT NULL, is_active INTEGER NOT NULL);
+            CREATE TABLE class_schedules (id INTEGER PRIMARY KEY, class_id INTEGER NOT NULL, course_id INTEGER NOT NULL, teacher_id INTEGER NOT NULL, is_active INTEGER NOT NULL);
+        ");
+        $pdo->exec("
+            INSERT INTO classes (id, name, is_active) VALUES
+                (1, '9-A', 1),
+                (2, '10-A', 1),
+                (3, '11-A', 0);
+            INSERT INTO courses (id, name, is_active) VALUES
+                (1, 'MATEMATİK', 1),
+                (2, 'FİZİK', 1),
+                (3, 'ESKİ DERS', 0);
+            INSERT INTO class_schedules (id, class_id, course_id, teacher_id, is_active) VALUES
+                (1, 1, 1, 6, 1),
+                (2, 1, 2, 7, 1),
+                (3, 1, 3, 6, 1),
+                (4, 1, 2, 6, 0);
+        ");
+
+        // 1) TeacherScope::coursesByClass: öğretmen yalnız o şubede girdiği aktif dersleri görür
+        $mapTeacher = TeacherScope::coursesByClass($pdo, [1, 2], 6);
+        $t1Ids = array_column($mapTeacher[1] ?? [], 'id');
+        if ($t1Ids !== [1] || ($mapTeacher[2] ?? null) !== []) {
+            $errors[] = 'TeacherScope::coursesByClass öğretmen için yalnız kendi girdiği aktif dersi döndürmeli: ' . json_encode($mapTeacher);
+        }
+
+        // 2) TeacherScope::coursesByClass: admin/yönetici şubedeki tüm aktif dersleri görür, pasif ders ve programsız şube boş
+        $mapAdmin = TeacherScope::coursesByClass($pdo, [1, 2], null);
+        $a1Ids = array_column($mapAdmin[1] ?? [], 'id');
+        sort($a1Ids);
+        if ($a1Ids !== [1, 2] || ($mapAdmin[2] ?? null) !== []) {
+            $errors[] = 'TeacherScope::coursesByClass idare için yalnız şubenin aktif derslerini döndürmeli: ' . json_encode($mapAdmin);
+        }
+
+        // 3) TeacherScope::classHasCourse kontrolleri
+        if (!TeacherScope::classHasCourse($pdo, 1, 1, 6)
+            || TeacherScope::classHasCourse($pdo, 1, 2, 6)
+            || TeacherScope::classHasCourse($pdo, 1, 3, 6)
+            || !TeacherScope::classHasCourse($pdo, 1, 2, 7)
+            || !TeacherScope::classHasCourse($pdo, 1, 2, null)
+            || TeacherScope::classHasCourse($pdo, 1, 3, null)
+            || TeacherScope::classHasCourse($pdo, 2, 1, null)
+        ) {
+            $errors[] = 'TeacherScope::classHasCourse aktif ders / şube / öğretmen kurallarını doğru uygulamalı.';
+        }
+
+        // 4) validateInput — Öğretmen geçerli kayıt + Türkçe BÜYÜK HARF
+        $okTeacher = AssignmentController::validateInput($pdo, [
+            'title'       => 'türev çalışma kağıdı',
+            'description' => "ilk 5 soru\nişlenecek",
+            'class_id'    => 1,
+            'course_id'   => 1,
+            'due_date'    => '2026-06-15',
+            'max_score'   => '100',
+        ], 6, true, '2026-06-01');
+        if ($okTeacher['error'] !== null
+            || ($okTeacher['data']['title'] ?? '') !== 'TÜREV ÇALIŞMA KAĞIDI'
+            || ($okTeacher['data']['desc'] ?? '') !== "İLK 5 SORU\nİŞLENECEK"
+        ) {
+            $errors[] = 'validateInput: geçerli öğretmen ödevi kabul edilmeli ve Başlık/Açıklama Türkçe BÜYÜK HARF olmalı: ' . json_encode($okTeacher, JSON_UNESCAPED_UNICODE);
+        }
+
+        // 5) validateInput — Öğretmen o şubede girmediği dersi seçemez
+        $wrongCourse = AssignmentController::validateInput($pdo, [
+            'title' => 'FİZİK ÖDEVİ', 'class_id' => 1, 'course_id' => 2, 'due_date' => '2026-06-15', 'max_score' => '100',
+        ], 6, true, '2026-06-01');
+        if (!is_string($wrongCourse['error']) || !str_contains($wrongCourse['error'], 'bu şubede girdiğiniz dersler')) {
+            $errors[] = 'validateInput: öğretmen o şubede girmediği dersi seçememeli: ' . json_encode($wrongCourse, JSON_UNESCAPED_UNICODE);
+        }
+
+        // 6) validateInput — Pasif ders hem öğretmen hem idare için reddedilmeli
+        foreach ([true, false] as $scoped) {
+            $inactiveCourse = AssignmentController::validateInput($pdo, [
+                'title' => 'ESKİ DERS ÖDEVİ', 'class_id' => 1, 'course_id' => 3, 'due_date' => '2026-06-15', 'max_score' => '100',
+            ], 6, $scoped, '2026-06-01');
+            if (!is_string($inactiveCourse['error']) || !str_contains($inactiveCourse['error'], 'aktif değil')) {
+                $errors[] = 'validateInput: pasif ders reddedilmeli (scoped=' . ($scoped ? '1' : '0') . ').';
+            }
+        }
+
+        // 7) validateInput — Admin/Yönetici şubedeki aktif derse verebilir, programsız şubede reddedilir
+        $okAdmin = AssignmentController::validateInput($pdo, [
+            'title' => 'FİZİK ÖDEVİ', 'class_id' => 1, 'course_id' => 2, 'due_date' => '2026-06-15', 'max_score' => '1000',
+        ], 1, false, '2026-06-01');
+        if ($okAdmin['error'] !== null || ($okAdmin['data']['max_score'] ?? 0) !== 1000) {
+            $errors[] = 'validateInput: admin/yönetici şubede okutulan aktif derse ödev verebilmeli: ' . json_encode($okAdmin, JSON_UNESCAPED_UNICODE);
+        }
+        $noSched = AssignmentController::validateInput($pdo, [
+            'title' => 'ÖDEV', 'class_id' => 2, 'course_id' => 1, 'due_date' => '2026-06-15', 'max_score' => '100',
+        ], 1, false, '2026-06-01');
+        if (!is_string($noSched['error']) || !str_contains($noSched['error'], 'aktif ders programında tanımlı değil')) {
+            $errors[] = 'validateInput: şubede ders programı yoksa admin/yönetici de ödev verememeli: ' . json_encode($noSched, JSON_UNESCAPED_UNICODE);
+        }
+
+        // 8) validateInput — Güncelleme: mevcut (class, course) ve geçmiş tarih değişmeden korunabilmeli, ama öğretmen başka derse taşıyamamalı
+        $keepEdit = AssignmentController::validateInput($pdo, [
+            'title' => 'güncel başlık', 'class_id' => 1, 'course_id' => 3, 'due_date' => '2026-01-10', 'max_score' => '1',
+        ], 6, true, '2026-06-01', '2026-01-10', 1, 3);
+        if ($keepEdit['error'] !== null || ($keepEdit['data']['title'] ?? '') !== 'GÜNCEL BAŞLIK') {
+            $errors[] = 'validateInput: güncellemede değişmeyen mevcut ders ve tarih korunabilmeli: ' . json_encode($keepEdit, JSON_UNESCAPED_UNICODE);
+        }
+        $badSwitch = AssignmentController::validateInput($pdo, [
+            'title' => 'GÜNCEL', 'class_id' => 1, 'course_id' => 2, 'due_date' => '2026-06-15', 'max_score' => '100',
+        ], 6, true, '2026-06-01', '2026-06-15', 1, 1);
+        if (!is_string($badSwitch['error'])) {
+            $errors[] = 'validateInput: güncellemede öğretmen aynı şubede girmediği derse geçiş yapamamalı.';
+        }
+        $tooLong = AssignmentController::validateInput($pdo, [
+            'title' => str_repeat('A', 256), 'class_id' => 1, 'course_id' => 1, 'due_date' => '2026-06-15', 'max_score' => '100',
+        ], 6, true, '2026-06-01');
+        if (!is_string($tooLong['error']) || !str_contains($tooLong['error'], '255')) {
+            $errors[] = 'validateInput: 255 karakter üstü başlık reddedilmeli.';
+        }
+    }
+
+    // Statik kontroller: yönetici yetki tutarlılığı, ders süzgeci, görünümler
+    $routes = $src('config/routes.php');
+    if (!preg_match("#Router::post\\('/panel/odev/kaydet'[^\\n]+role:admin,yonetici,ogretmen#", $routes)) {
+        $errors[] = 'config/routes.php: /panel/odev/kaydet rotası admin,yonetici,ogretmen rollerini içermeli.';
+    }
+    $ctl = $src('app/panel/controllers/AssignmentController.php');
+    if (!preg_match("/function store\\(.*?Auth::requireRole\\(\\['admin',\\s*'yonetici',\\s*'ogretmen'\\]\\);/s", $ctl)) {
+        $errors[] = 'AssignmentController::store() admin, yonetici ve ogretmen rollerini kabul etmeli.';
+    }
+    if (substr_count($ctl, 'TeacherScope::coursesByClass(') < 2) {
+        $errors[] = 'AssignmentController index() ve show() şube→ders haritasını TeacherScope::coursesByClass() ile üretmeli.';
+    }
+    if (!str_contains($ctl, 'TeacherScope::classHasCourse(')) {
+        $errors[] = 'AssignmentController::validateInput() ders-şube-öğretmen eşleşmesini TeacherScope::classHasCourse() ile doğrulamalı.';
+    }
+    $idxView = $src('app/panel/views/assignments/index.php');
+    foreach (['id="addCourseSelect" name="course_id" class="form-control" required disabled', 'Önce sınıf seçin', 'Bu şubede tanımlı aktif ders yok', 'maxlength="255"', 'max="1000"', 'min="<?= $todayStr ?>"', 'asg-modal-backdrop'] as $needle) {
+        if (!str_contains($idxView, $needle)) {
+            $errors[] = "app/panel/views/assignments/index.php: «{$needle}» eksik.";
+        }
+    }
+    $showView = $src('app/panel/views/assignments/show.php');
+    foreach (['id="editCourseSelect"', 'Bu şubede tanımlı aktif ders yok', 'maxlength="255"', 'max="1000"', 'asg-modal-backdrop', 'if (!empty($canUpdate))'] as $needle) {
+        if (!str_contains($showView, $needle)) {
+            $errors[] = "app/panel/views/assignments/show.php: «{$needle}» eksik.";
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'Şube→ders süzgeci (TeacherScope), pasif ders/programsız şube engeli, yönetici ödev oluşturma tutarlılığı, TrUpper, tarih/puan/255 sınırları ve mobil pencere denetlendi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

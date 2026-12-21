@@ -131,7 +131,7 @@ $submitCnt = count(array_filter($submissions, fn($r) => in_array($r['status'] ??
                     <?= !empty($s['submitted_at']) ? date('d.m.Y H:i', strtotime($s['submitted_at'])) : '—' ?>
                 </td>
                 <td data-label="Notlandırma / Geri Bildirim">
-                    <?php if (!empty($canManage)): ?>
+                    <?php if (!empty($canUpdate)): ?>
                     <form method="POST" action="<?= $base ?>/panel/odev/<?= (int) $assignment['id'] ?>/notla"
                           id="gradeForm-<?= $sid ?>" style="display:flex;flex-direction:column;gap:.375rem;margin:0">
                         <?= CSRF::field() ?>
@@ -179,98 +179,210 @@ $submitCnt = count(array_filter($submissions, fn($r) => in_array($r['status'] ??
     <?php endif; ?>
 </div>
 
-<?php if (!empty($canManage)): ?>
+<?php if (!empty($canUpdate)): ?>
+<?php
+$todayStr       = date('Y-m-d');
+$origDueStr     = substr((string) $assignment['due_date'], 0, 10);
+$origClassId    = (int) $assignment['class_id'];
+$origCourseId   = (int) $assignment['course_id'];
+$coursesMapJson = json_encode($coursesByClass ?? [], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+?>
+<style>
+.asg-modal { max-width: 520px; width: 100%; overflow: hidden; }
+.asg-course-hint { margin-top: .35rem; font-size: .78rem; color: var(--t-amber-fg); }
+@media (max-width: 640px) {
+    .asg-modal-backdrop { padding: .5rem; align-items: flex-end; }
+    .asg-modal { max-height: calc(var(--vh100) - 1rem); max-height: calc(100dvh - 1rem); border-radius: var(--r-lg); }
+    .asg-modal .modal-header { padding: .9rem 1rem .75rem; }
+    .asg-modal .modal-body { padding: .9rem 1rem; }
+    .asg-modal .modal-footer { padding: .75rem 1rem calc(.75rem + env(safe-area-inset-bottom, 0px)); }
+}
+</style>
 <!-- Ödev Düzenle Modal (btModal) -->
-<div id="editAssignmentModal" class="modal-backdrop">
-    <div class="modal" style="max-width:520px;width:100%">
+<div id="editAssignmentModal" class="modal-backdrop asg-modal-backdrop">
+    <div class="modal asg-modal">
         <div class="modal-header">
             <h3 class="modal-title">Ödevi Düzenle</h3>
-            <button type="button" class="modal-close" onclick="closeEditAssignmentModal()" aria-label="Kapat">✕</button>
+            <button type="button" class="modal-close" data-modal-close onclick="closeEditAssignmentModal()" aria-label="Kapat">✕</button>
         </div>
-        <form method="POST" action="<?= $base ?>/panel/odev/<?= (int) $assignment['id'] ?>/guncelle">
+        <form method="POST" action="<?= $base ?>/panel/odev/<?= (int) $assignment['id'] ?>/guncelle" id="editAssignmentForm">
             <?= CSRF::field() ?>
             <div class="modal-body">
                 <div class="form-group mb-3">
-                    <label class="form-label">Başlık <span class="req">*</span></label>
-                    <input type="text" name="title" class="form-control" required maxlength="300"
+                    <label class="form-label" for="editTitle">Başlık <span class="req">*</span></label>
+                    <input type="text" id="editTitle" name="title" class="form-control" required maxlength="255"
                            value="<?= htmlspecialchars($assignment['title']) ?>">
                 </div>
                 <div class="form-row cols-2">
                     <div class="form-group">
-                        <label class="form-label">Sınıf <span class="req">*</span></label>
-                        <select name="class_id" class="form-control" required>
+                        <label class="form-label" for="editClassSelect">Sınıf <span class="req">*</span></label>
+                        <select id="editClassSelect" name="class_id" class="form-control" required>
                             <?php foreach ($classes ?? [] as $cl): ?>
-                            <option value="<?= (int) $cl['id'] ?>" <?= (int) $assignment['class_id'] === (int) $cl['id'] ? 'selected' : '' ?>>
+                            <option value="<?= (int) $cl['id'] ?>" <?= $origClassId === (int) $cl['id'] ? 'selected' : '' ?>>
                                 <?= htmlspecialchars($cl['name']) ?>
                             </option>
                             <?php endforeach; ?>
                         </select>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Ders <span class="req">*</span></label>
-                        <select name="course_id" class="form-control" required>
-                            <?php foreach ($courses ?? [] as $co): ?>
-                            <option value="<?= (int) $co['id'] ?>" <?= (int) $assignment['course_id'] === (int) $co['id'] ? 'selected' : '' ?>>
+                        <label class="form-label" for="editCourseSelect">Ders <span class="req">*</span></label>
+                        <select id="editCourseSelect" name="course_id" class="form-control" required>
+                            <?php foreach ($coursesByClass[$origClassId] ?? [] as $co): ?>
+                            <option value="<?= (int) $co['id'] ?>" <?= $origCourseId === (int) $co['id'] ? 'selected' : '' ?>>
                                 <?= htmlspecialchars($co['name']) ?>
                             </option>
                             <?php endforeach; ?>
                         </select>
+                        <div id="editCourseHint" class="asg-course-hint" role="alert" hidden></div>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Son Tarih <span class="req">*</span></label>
-                        <input type="date" name="due_date" class="form-control" required
-                               value="<?= htmlspecialchars(substr((string) $assignment['due_date'], 0, 10)) ?>">
+                        <label class="form-label" for="editDueDate">Son Tarih <span class="req">*</span></label>
+                        <input type="date" id="editDueDate" name="due_date" class="form-control" required
+                               <?= $origDueStr >= $todayStr ? 'min="' . $todayStr . '"' : '' ?>
+                               value="<?= htmlspecialchars($origDueStr) ?>">
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Maks. Puan</label>
-                        <input type="number" name="max_score" class="form-control" min="1"
+                        <label class="form-label" for="editMaxScore">Maks. Puan</label>
+                        <input type="number" id="editMaxScore" name="max_score" class="form-control" min="1" max="1000" step="1"
                                value="<?= (int) ($assignment['max_score'] ?? 100) ?>">
                     </div>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Açıklama</label>
-                    <textarea name="description" class="form-control" rows="4" style="resize:vertical"><?= htmlspecialchars((string) ($assignment['description'] ?? '')) ?></textarea>
+                    <label class="form-label" for="editDescription">Açıklama</label>
+                    <textarea id="editDescription" name="description" class="form-control" rows="4" style="resize:vertical"><?= htmlspecialchars((string) ($assignment['description'] ?? '')) ?></textarea>
                 </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" onclick="closeEditAssignmentModal()">İptal</button>
-                <button type="submit" class="btn btn-primary">Değişiklikleri Kaydet</button>
+                <button type="submit" id="editSubmitBtn" class="btn btn-primary">Değişiklikleri Kaydet</button>
             </div>
         </form>
     </div>
 </div>
 <script>
-function quickGrade(studentId, score) {
-    var form  = document.getElementById('gradeForm-' + studentId);
-    var input = document.getElementById('gradeScore-' + studentId);
-    if (!form || !input) return;
-    input.value = score;
-    form.submit();
-}
-function openEditAssignmentModal() {
-    var el = document.getElementById('editAssignmentModal');
-    if (!el) return;
-    if (window.btModal && typeof window.btModal.open === 'function') {
-        window.btModal.open('editAssignmentModal');
-    } else if (typeof openModal === 'function') {
-        openModal('editAssignmentModal');
-    } else {
-        el.classList.add('open');
-        document.body.style.overflow = 'hidden';
+(function() {
+    var coursesByClass = <?= $coursesMapJson ?: '{}' ?>;
+    var origClassId    = <?= json_encode((string) $origClassId) ?>;
+    var origCourseId   = <?= json_encode((string) $origCourseId) ?>;
+    var origDue        = <?= json_encode($origDueStr) ?>;
+    var todayStr       = <?= json_encode($todayStr) ?>;
+    var classSel       = document.getElementById('editClassSelect');
+    var courseSel      = document.getElementById('editCourseSelect');
+    var courseHint     = document.getElementById('editCourseHint');
+    var dueInput       = document.getElementById('editDueDate');
+    var submitBtn      = document.getElementById('editSubmitBtn');
+
+    function syncEditCourses(preferredCourseId) {
+        if (!classSel || !courseSel) return;
+        var cid = classSel.value;
+        courseSel.innerHTML = '';
+        if (courseHint) {
+            courseHint.textContent = '';
+            courseHint.hidden = true;
+        }
+        if (!cid) {
+            var opt0 = document.createElement('option');
+            opt0.value = '';
+            opt0.textContent = '— Önce sınıf seçin —';
+            courseSel.appendChild(opt0);
+            courseSel.disabled = true;
+            if (submitBtn) submitBtn.disabled = true;
+            return;
+        }
+        var list = coursesByClass[cid] || [];
+        if (!list.length) {
+            var optEmpty = document.createElement('option');
+            optEmpty.value = '';
+            optEmpty.textContent = '— Bu şubede tanımlı aktif ders yok —';
+            courseSel.appendChild(optEmpty);
+            courseSel.disabled = true;
+            if (courseHint) {
+                courseHint.textContent = 'Bu şubede tanımlı aktif ders yok.';
+                courseHint.hidden = false;
+            }
+            if (submitBtn) submitBtn.disabled = true;
+            return;
+        }
+        var pickVal = preferredCourseId ? String(preferredCourseId) : '';
+        var matched = false;
+        if (list.length > 1) {
+            var optPick = document.createElement('option');
+            optPick.value = '';
+            optPick.textContent = '— Seçin —';
+            courseSel.appendChild(optPick);
+        }
+        for (var i = 0; i < list.length; i++) {
+            var o = document.createElement('option');
+            o.value = String(list[i].id);
+            o.textContent = list[i].name;
+            if (o.value === pickVal) {
+                o.selected = true;
+                matched = true;
+            }
+            courseSel.appendChild(o);
+        }
+        if (!matched && list.length === 1) {
+            courseSel.value = String(list[0].id);
+        }
+        courseSel.disabled = false;
+        if (submitBtn) submitBtn.disabled = false;
     }
-}
-function closeEditAssignmentModal() {
-    var el = document.getElementById('editAssignmentModal');
-    if (!el) return;
-    if (window.btModal && typeof window.btModal.close === 'function') {
-        window.btModal.close('editAssignmentModal');
-    } else if (typeof closeModal === 'function') {
-        closeModal('editAssignmentModal');
-    } else {
-        el.classList.remove('open');
-        document.body.style.overflow = '';
+
+    function checkDueDate() {
+        if (!dueInput) return;
+        var v = dueInput.value || '';
+        if (v && v < todayStr && v !== origDue) {
+            dueInput.setCustomValidity('Son tarih geçmiş bir gün olamaz.');
+        } else {
+            dueInput.setCustomValidity('');
+        }
     }
-}
+
+    if (classSel) {
+        classSel.addEventListener('change', function() {
+            syncEditCourses(classSel.value === origClassId ? origCourseId : '');
+        });
+        syncEditCourses(origCourseId);
+    }
+    if (dueInput) {
+        dueInput.addEventListener('input', checkDueDate);
+        dueInput.addEventListener('change', checkDueDate);
+        checkDueDate();
+    }
+
+    window.quickGrade = function(studentId, score) {
+        var form  = document.getElementById('gradeForm-' + studentId);
+        var input = document.getElementById('gradeScore-' + studentId);
+        if (!form || !input) return;
+        input.value = score;
+        form.submit();
+    };
+    window.openEditAssignmentModal = function() {
+        var el = document.getElementById('editAssignmentModal');
+        if (!el) return;
+        syncEditCourses(classSel && classSel.value === origClassId ? origCourseId : (courseSel ? courseSel.value : ''));
+        if (window.btModal && typeof window.btModal.open === 'function') {
+            window.btModal.open('editAssignmentModal');
+        } else if (typeof openModal === 'function') {
+            openModal('editAssignmentModal');
+        } else {
+            el.classList.add('open');
+            document.body.style.overflow = 'hidden';
+        }
+    };
+    window.closeEditAssignmentModal = function() {
+        var el = document.getElementById('editAssignmentModal');
+        if (!el) return;
+        if (window.btModal && typeof window.btModal.close === 'function') {
+            window.btModal.close('editAssignmentModal');
+        } else if (typeof closeModal === 'function') {
+            closeModal('editAssignmentModal');
+        } else {
+            el.classList.remove('open');
+            document.body.style.overflow = '';
+        }
+    };
+})();
 </script>
 <?php endif; ?>
 
@@ -332,7 +444,7 @@ $isSubmitted = in_array($ms, ['submitted','graded','late']);
         <?php else: ?>
         <?php $isOverdue = date('Y-m-d') > $assignment['due_date']; ?>
         <?php if ($isOverdue): ?>
-        <div class="text-sm" style="color:#ef4444;margin-bottom:.75rem">⚠️ Son teslim tarihi geçti. Geç teslim olarak kaydedilecek.</div>
+        <div class="text-sm" style="color:var(--t-red-fg);margin-bottom:.75rem">⚠️ Son teslim tarihi geçti. Geç teslim olarak kaydedilecek.</div>
         <?php endif; ?>
         <form method="POST"
               action="<?= $base ?>/panel/odev/<?= $assignment['id'] ?>/teslim"

@@ -100,40 +100,49 @@ class AssignmentController extends PanelController
         $stmt->execute();
         $assignments = $stmt->fetchAll();
 
-        // Öğretmene sınıf listesi
-        $classes = [];
+        // Öğretmene/idareye sınıf ve şube→ders listesi (aktif ders programına göre)
+        $teacherScoped  = TeacherScope::applies();
+        $classes        = [];
+        $coursesByClass = [];
         if ($isTeacher) {
-            $classes = TeacherScope::applies()
-                ? TeacherScope::classes($db, (int) $userId)
-                : $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll();
+            if ($teacherScoped) {
+                $classes = TeacherScope::classes($db, (int) $userId);
+            } else {
+                [$cFrag, $cBinds] = TermIsolation::classScope(
+                    $db, 'classes', 'c', TermController::activeTermId(), TermController::academicYear()
+                );
+                $cStmt = $db->prepare("SELECT c.id, c.name FROM classes c WHERE c.is_active = 1 {$cFrag} ORDER BY c.name");
+                $cStmt->execute($cBinds);
+                $classes = $cStmt->fetchAll();
+            }
+            if ($canCreate && !empty($classes)) {
+                $classIds       = array_map(static fn(array $cl): int => (int) $cl['id'], $classes);
+                $coursesByClass = TeacherScope::coursesByClass($db, $classIds, $teacherScoped ? (int) $userId : null);
+            }
         }
-
-        // Ders listesi (öğretmen için yeni ödev formu)
-        $courses = $isTeacher
-            ? $db->query("SELECT id, name FROM courses WHERE is_active=1 ORDER BY name")->fetchAll()
-            : [];
 
         $totalPages = (int) ceil($total / $pag['limit']);
 
         $this->view('assignments/index', [
-            'page_title'  => 'Ödevler',
-            'assignments' => $assignments,
-            'classes'     => $classes,
-            'courses'     => $courses,
-            'total'       => $total,
-            'totalPages'  => $totalPages,
-            'page'        => $pag['page'],
-            'classId'     => $classId,
-            'status'      => $status,
-            'isTeacher'   => $isTeacher,
-            'canSeeAll'   => $canSeeAll,
-            'canCreate'   => $canCreate,
+            'page_title'     => 'Ödevler',
+            'assignments'    => $assignments,
+            'classes'        => $classes,
+            'coursesByClass' => $coursesByClass,
+            'teacherScoped'  => $teacherScoped,
+            'total'          => $total,
+            'totalPages'     => $totalPages,
+            'page'           => $pag['page'],
+            'classId'        => $classId,
+            'status'         => $status,
+            'isTeacher'      => $isTeacher,
+            'canSeeAll'      => $canSeeAll,
+            'canCreate'      => $canCreate,
         ]);
     }
 
     public function store(array $params = []): void
     {
-        Auth::requireRole(['admin', 'ogretmen']);
+        Auth::requireRole(['admin', 'yonetici', 'ogretmen']);
         Auth::requirePermission('assignments_create');
         CSRF::verifyOrFail();
         SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
@@ -196,15 +205,25 @@ class AssignmentController extends PanelController
     }
 
     /**
-     * Ödev formu doğrulaması (v65): zorunlu alanlar, gerçek tarih (geçmiş gün yalnız eski değer
-     * aynen kalıyorsa), pozitif puan, var olan aktif şube/ders; öğretmen yalnız dersine girdiği şube.
+     * Ödev formu doğrulaması: Türkçe büyük harf (TrUpper), zorunlu alanlar, gerçek tarih (geçmiş gün
+     * yalnız eski değer aynen kalıyorsa), 1–1000 puan, aktif şube ve aktif ders (courses.is_active=1),
+     * dersin seçilen şubenin aktif ders programında tanımlı olması (öğretmen için yalnız o şubede
+     * kendisinin girdiği ders).
+     *
      * @return array{error:?string, data:array<string,mixed>}
      */
     public static function validateInput(\PDO $db, array $in, int $userId, bool $teacherScoped, string $today,
-                                         ?string $keepDue = null, ?int $keepClassId = null): array
+                                         ?string $keepDue = null, ?int $keepClassId = null, ?int $keepCourseId = null): array
     {
-        $title    = trim(is_string($in['title'] ?? null) ? $in['title'] : '');
-        $descRaw  = is_string($in['description'] ?? null) ? trim($in['description']) : '';
+        if (!class_exists('TrUpper', false)) {
+            require_once __DIR__ . '/../../../core/TrUpper.php';
+        }
+        if (!class_exists('TeacherScope', false)) {
+            require_once __DIR__ . '/../../../core/TeacherScope.php';
+        }
+
+        $title    = TrUpper::text(is_string($in['title'] ?? null) ? $in['title'] : '', false);
+        $descRaw  = TrUpper::text(is_string($in['description'] ?? null) ? $in['description'] : '', true);
         $classId  = (int) ($in['class_id'] ?? 0);
         $courseId = (int) ($in['course_id'] ?? 0);
         $dueRaw   = is_string($in['due_date'] ?? null) ? $in['due_date'] : '';
@@ -213,7 +232,7 @@ class AssignmentController extends PanelController
         if ($title === '' || $classId <= 0 || $courseId <= 0 || trim($dueRaw) === '') {
             return $fail('Başlık, sınıf, ders ve son tarih zorunludur.');
         }
-        if (mb_strlen($title) > 255) {
+        if (mb_strlen($title, 'UTF-8') > 255) {
             return $fail('Başlık en çok 255 karakter olabilir.');
         }
         $due = self::normDueDate($dueRaw);
@@ -233,13 +252,32 @@ class AssignmentController extends PanelController
         if (!$st->fetchColumn() && $classId !== $keepClassId) {
             return $fail('Seçilen şube bulunamadı.');
         }
-        $st = $db->prepare("SELECT 1 FROM courses WHERE id = ? LIMIT 1");
+
+        $samePair = ($keepClassId !== null && $keepCourseId !== null
+            && $classId === $keepClassId && $courseId === $keepCourseId);
+
+        $st = $db->prepare("SELECT is_active FROM courses WHERE id = ? LIMIT 1");
         $st->execute([$courseId]);
-        if (!$st->fetchColumn()) {
+        $courseActive = $st->fetchColumn();
+        if ($courseActive === false) {
             return $fail('Seçilen ders bulunamadı.');
         }
+        if ((int) $courseActive !== 1 && !$samePair) {
+            return $fail('Seçilen ders aktif değil.');
+        }
+
         if ($teacherScoped && $classId !== $keepClassId && !TeacherScope::canSeeClass($db, $userId, $classId)) {
             return $fail('Yalnızca dersine girdiğiniz şubelere ödev verebilirsiniz.');
+        }
+
+        if (!$samePair) {
+            if ($teacherScoped) {
+                if (!TeacherScope::classHasCourse($db, $classId, $courseId, $userId)) {
+                    return $fail('Yalnızca bu şubede girdiğiniz dersler için ödev verebilirsiniz.');
+                }
+            } elseif (!TeacherScope::classHasCourse($db, $classId, $courseId, null)) {
+                return $fail('Seçilen ders bu şubenin aktif ders programında tanımlı değil.');
+            }
         }
 
         return ['error' => null, 'data' => [
@@ -287,9 +325,12 @@ class AssignmentController extends PanelController
         }
 
         // Teslimler ve sınıftaki tüm aktif öğrenciler (öğretmen/yönetici/admin görür)
-        $submissions = [];
-        $classes     = [];
-        $courses     = [];
+        $submissions    = [];
+        $classes        = [];
+        $coursesByClass = [];
+        $canUpdate      = $canManage && Auth::can('assignments_update');
+        $canDelete      = $canManage && Auth::can('assignments_delete');
+        $teacherScoped  = TeacherScope::applies();
         if ($isTeacher) {
             // Sınıftaki tüm aktif öğrenciler + varsa teslimleri
             $enrolledStmt = $db->prepare("
@@ -362,11 +403,48 @@ class AssignmentController extends PanelController
 
             $submissions = array_values($byStudent);
 
-            if ($canManage) {
-                $classes = TeacherScope::applies()
-                    ? TeacherScope::classes($db, (int) $userId)
-                    : $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll();
-                $courses = $db->query("SELECT id, name FROM courses WHERE is_active=1 ORDER BY name")->fetchAll();
+            if ($canUpdate) {
+                if ($teacherScoped) {
+                    $classes = TeacherScope::classes($db, (int) $userId);
+                } else {
+                    [$cFrag, $cBinds] = TermIsolation::classScope(
+                        $db, 'classes', 'c', TermController::activeTermId(), TermController::academicYear()
+                    );
+                    $cStmt = $db->prepare("SELECT c.id, c.name FROM classes c WHERE c.is_active = 1 {$cFrag} ORDER BY c.name");
+                    $cStmt->execute($cBinds);
+                    $classes = $cStmt->fetchAll();
+                }
+
+                // Mevcut ödevin şubesi sonradan pasife/başka döneme geçtiyse düzenlemede kaybolmasın
+                $curCid = (int) $assignment['class_id'];
+                $curCoid = (int) $assignment['course_id'];
+                $hasCurClass = false;
+                foreach ($classes as $cl) {
+                    if ((int) $cl['id'] === $curCid) {
+                        $hasCurClass = true;
+                        break;
+                    }
+                }
+                if (!$hasCurClass && $curCid > 0) {
+                    array_unshift($classes, ['id' => $curCid, 'name' => (string) $assignment['class_name']]);
+                }
+
+                $classIds       = array_map(static fn(array $cl): int => (int) $cl['id'], $classes);
+                $coursesByClass = TeacherScope::coursesByClass($db, $classIds, $teacherScoped ? (int) $userId : null);
+
+                // Mevcut ödevin dersi o şubede sonradan pasif/program dışı kaldıysa yalnız kendi şubesinde korunsun
+                $curList = $coursesByClass[$curCid] ?? [];
+                $hasCurCourse = false;
+                foreach ($curList as $co) {
+                    if ((int) $co['id'] === $curCoid) {
+                        $hasCurCourse = true;
+                        break;
+                    }
+                }
+                if (!$hasCurCourse && $curCid > 0 && $curCoid > 0) {
+                    array_unshift($curList, ['id' => $curCoid, 'name' => (string) $assignment['course_name']]);
+                    $coursesByClass[$curCid] = $curList;
+                }
             }
         }
 
@@ -380,16 +458,17 @@ class AssignmentController extends PanelController
         }
 
         $this->view('assignments/show', [
-            'page_title'   => $assignment['title'],
-            'assignment'   => $assignment,
-            'submissions'  => $submissions,
-            'mySubmission' => $mySubmission,
-            'isTeacher'    => $isTeacher,
-            'canManage'    => $canManage,
-            'canUpdate'    => $canManage && Auth::can('assignments_update'),
-            'canDelete'    => $canManage && Auth::can('assignments_delete'),
-            'classes'      => $classes,
-            'courses'      => $courses,
+            'page_title'     => $assignment['title'],
+            'assignment'     => $assignment,
+            'submissions'    => $submissions,
+            'mySubmission'   => $mySubmission,
+            'isTeacher'      => $isTeacher,
+            'canManage'      => $canManage,
+            'canUpdate'      => $canUpdate,
+            'canDelete'      => $canDelete,
+            'classes'        => $classes,
+            'coursesByClass' => $coursesByClass,
+            'teacherScoped'  => $teacherScoped,
         ]);
     }
 
@@ -550,10 +629,12 @@ class AssignmentController extends PanelController
             $this->redirect('/panel/yetkisiz');
         }
 
-        // Geçmiş son tarih yalnız değişmeden kalıyorsa kabul edilir; öğretmen şubeyi kendi şubesi dışına taşıyamaz
+        // Geçmiş son tarih yalnız değişmeden kalıyorsa kabul edilir; öğretmen şube/dersi kendi girdiği derslerin dışına taşıyamaz
         $chk = self::validateInput(
             $db, $_POST, (int) Auth::id(), TeacherScope::applies(), date('Y-m-d'),
-            substr((string) $assignment['due_date'], 0, 10), (int) $assignment['class_id']
+            substr((string) $assignment['due_date'], 0, 10),
+            (int) $assignment['class_id'],
+            (int) $assignment['course_id']
         );
         if ($chk['error'] !== null) {
             $this->flash('error', $chk['error']);
@@ -567,6 +648,9 @@ class AssignmentController extends PanelController
             SET class_id = ?, course_id = ?, title = ?, description = ?, due_date = ?, max_score = ?
             WHERE id = ?
         ")->execute([$classId, $courseId, $title, $desc, $dueDate, $maxScore, $id]);
+        if ($dueDate !== substr((string) $assignment['due_date'], 0, 10)) {
+            TermIsolation::stamp($db, 'assignments', $id, TermIsolation::termForDate($db, $dueDate));
+        }
 
         if (class_exists('AuditService')) {
             AuditService::log(
