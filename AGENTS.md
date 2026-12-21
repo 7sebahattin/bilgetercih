@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-21 — Claude — claude/happy-knuth-hyv610 (v75 Alınmayan yoklama bildirimleri)
+- Ne yapıldı: `core/AttendanceReminders.php` (öğretmene 4 hatırlatma, sonra yönetici + muhasebeye bildirim), `/panel/yoklama/alinmayan` + «Öğretmeni uyar», yoklama formunda sonraki dersten kopyalama. Sürüm v75, `test_all.php` 62. bölüm.
+- Açık işler: Canlıda `attendance_reminders` migrasyon kartı çalıştırılmalı; `dp_reminders_cron.php` cron'u her dakika çalışıyor olmalı.
+- Dokunma: Yok.
+
 ### 2026-12-21 — Claude — claude/happy-knuth-hyv610 (v74 Geçici ders yoklaması)
 - Ne yapıldı: Öğretmen Yoklama ekranına «Geçici Derse Gir» düğmesi (`/panel/yoklama/gecici`, `core/SubstituteAttendance.php`). Migrasyon yok. Sürüm v74, `test_all.php` 61. bölüm.
 - Açık işler: Yok.

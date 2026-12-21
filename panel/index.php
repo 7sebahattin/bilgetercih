@@ -152,6 +152,7 @@ require_once APP_ROOT . '/core/DersProgramiYayin.php';
 require_once APP_ROOT . '/core/SecurityV65.php';
 require_once APP_ROOT . '/core/TeacherScope.php';
 require_once APP_ROOT . '/core/SubstituteAttendance.php';
+require_once APP_ROOT . '/core/AttendanceReminders.php';
 require_once APP_ROOT . '/core/SubmitGuard.php';
 require_once APP_ROOT . '/core/DbBackup.php';
 

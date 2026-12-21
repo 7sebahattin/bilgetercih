@@ -5,6 +5,8 @@
  * Routes:
  *   GET  /panel/yoklama                → index()        ?program_id=X&tarih=YYYY-MM-DD
  *   GET  /panel/yoklama/gecici         → substitute()   (v74: geçici girilen ders)
+ *   GET  /panel/yoklama/alinmayan      → missing()      (v75: yönetici/muhasebe takibi)
+ *   POST /panel/yoklama/uyar           → warnTeacher()
  *   POST /panel/yoklama/kaydet         → store()
  *   GET  /panel/devamsizlik            → summary()
  *   POST /panel/devamsizlik/veli-bildir → notifyParent()
@@ -151,6 +153,7 @@ class AttendanceController extends PanelController
             'autoSmsDefault' => $autoSmsDefault,
             'isSubstitute'   => $isSubstitute,
             'takenBy'        => $takenBy,
+            'copyFrom'       => $session ? null : $this->nextAttendance($db, $scheduleId, (string) $date),
         ]);
     }
 
@@ -189,8 +192,102 @@ class AttendanceController extends PanelController
         if (TermController::viewStatus() !== null) {
             return [];
         }
+        return $this->lessonsOn($db, date('Y-m-d'));
+    }
+
+    private function lessonsOn(\PDO $db, string $date): array
+    {
         $termId = TermController::activeTermId();
-        return SubstituteAttendance::lessons($db, date('Y-m-d'), $termId, $termId ? TermController::academicYear($termId) : null);
+        return SubstituteAttendance::lessons($db, $date, $termId, $termId ? TermController::academicYear($termId) : null);
+    }
+
+    /** v75: aynı şubenin hemen sonraki dersinin alınmış yoklaması (forma kopyalanabilir); yoksa null. */
+    private function nextAttendance(\PDO $db, int $scheduleId, string $date): ?array
+    {
+        $next = AttendanceReminders::nextLesson($this->lessonsOn($db, $date), $scheduleId);
+        if (empty($next['session_id'])) {
+            return null;
+        }
+        $st = $db->prepare("SELECT student_id, status, late_minutes, note FROM attendance_records WHERE session_id = ?");
+        $st->execute([(int) $next['session_id']]);
+        $rows = [];
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+            $rows[(int) $r['student_id']] = [
+                'status' => self::normStatus($r['status']), 'late' => (int) $r['late_minutes'], 'note' => (string) $r['note'],
+            ];
+        }
+        return $rows ? ['label' => AttendanceReminders::label([$next]), 'rows' => $rows] : null;
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // ALINMAYAN YOKLAMALAR (v75): yönetici + muhasebe
+    // ────────────────────────────────────────────────────────────────
+
+    /** Muhasebe bu ekranı kullanıcı kararıyla rolüyle görür; ötekilerde attendance_read aranır. */
+    private function requireMissingAccess(): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe']);
+        if (!Auth::hasRole('muhasebe')) {
+            Auth::requirePermission('attendance_read');
+        }
+    }
+
+    public function missing(array $params = []): void
+    {
+        $this->requireMissingAccess();
+        $db    = Database::getInstance()->getConnection();
+        $today = date('Y-m-d');
+        $date  = (string) $this->query('tarih', $today);
+        if (self::dateProblem($date, $today) !== null) {
+            $date = $today;
+        }
+        $lessons = $this->lessonsOn($db, $date);
+        $now     = SubstituteAttendance::minutes(date('H:i'));
+        $ready   = AttendanceReminders::ready($db);
+        $this->view('attendance/missing', [
+            'page_title' => 'Alınmayan Yoklamalar',
+            'date'       => $date,
+            'lessons'    => AttendanceReminders::missing($lessons, $date, $today, $now),
+            'endedCount' => count(array_filter($lessons, static fn (array $l): bool =>
+                $date < $today || SubstituteAttendance::minutes((string) $l['time_end']) <= $now)),
+            'warnings'   => $ready ? AttendanceReminders::warnings($db, $date) : [],
+            'ready'      => $ready,
+        ]);
+    }
+
+    public function warnTeacher(array $params = []): void
+    {
+        $this->requireMissingAccess();
+        CSRF::verifyOrFail();
+        SubmitGuard::once();
+        $db         = Database::getInstance()->getConnection();
+        $today      = date('Y-m-d');
+        $date       = is_string($_POST['session_date'] ?? null) ? $_POST['session_date'] : '';
+        $scheduleId = (int) ($_POST['schedule_id'] ?? 0);
+        if (self::dateProblem($date, $today) !== null || !AttendanceReminders::ready($db)) {
+            $this->flash('error', 'Uyarı gönderilemedi.');
+            $this->redirect('/panel/yoklama/alinmayan');
+        }
+        $back   = '/panel/yoklama/alinmayan?tarih=' . $date;
+        $lesson = null;
+        foreach (AttendanceReminders::missing($this->lessonsOn($db, $date), $date, $today, SubstituteAttendance::minutes(date('H:i'))) as $l) {
+            if ((int) $l['schedule_id'] === $scheduleId) {
+                $lesson = $l;
+            }
+        }
+        if ($lesson === null) {
+            $this->flash('warning', 'Bu dersin yoklaması alınmış ya da ders bulunamadı; uyarı gönderilmedi.');
+            $this->redirect($back);
+        }
+        $teacherId = (int) $lesson['teacher_id'];
+        $db->prepare("INSERT INTO attendance_warnings (schedule_id, lesson_date, teacher_id, warned_by, created_at) VALUES (?, ?, ?, ?, ?)")
+            ->execute([$scheduleId, $date, $teacherId, (int) Auth::id(), date('Y-m-d H:i:s')]);
+        AttendanceReminders::notify($db, [$teacherId], 'Yoklama uyarısı',
+            date('d.m.Y', strtotime($date)) . ' ' . AttendanceReminders::label([$lesson]) . ' dersinin yoklamasını almadınız. Lütfen hemen alın.',
+            '/panel/yoklama?program_id=' . $scheduleId . '&tarih=' . $date);
+        AuditService::log('ATTENDANCE_WARN', 'attendance', 'user', $teacherId, null, ['schedule_id' => $scheduleId, 'session_date' => $date]);
+        $this->flash('success', $lesson['teacher_first'] . ' ' . $lesson['teacher_last'] . ' uyarıldı.');
+        $this->redirect($back);
     }
 
     /** Kendi dersi olmayan yoklamaya erişim; kurala uymuyorsa yönlendirir. */
