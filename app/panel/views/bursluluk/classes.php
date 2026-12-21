@@ -3,6 +3,9 @@
     <?php include __DIR__ . '/_subnav.php'; ?>
 
     <div style="max-width:640px">
+        <p style="margin:0 0 10px">
+            <a href="<?= $base ?>/panel/bursluluk/excel-yukle" class="burs-btn burs-btn-outline burs-btn-sm">&larr; Excel Yükle</a>
+        </p>
         <div class="burs-card">
             <div class="burs-card-head">
                 <h3>Sınıf Adı Değiştir</h3>

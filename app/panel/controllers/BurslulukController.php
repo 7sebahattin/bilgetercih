@@ -355,7 +355,7 @@ class BurslulukController extends PanelController
             }
             if ($q !== '') {
                 $where   .= ' AND ad_soyad LIKE ?';
-                $qParam[] = '%' . $q . '%';
+                $qParam[] = '%' . addcslashes($q, '\\%_') . '%';
             }
             $st = $pdo->prepare("SELECT * FROM students WHERE {$where}{$tw} ORDER BY sira, ad_soyad");
             $st->execute(array_merge($qParam, $twp));
@@ -826,7 +826,7 @@ class BurslulukController extends PanelController
         }
         if ($search !== '') {
             $where    .= ' AND ad_soyad LIKE ?';
-            $qParams[] = '%' . $search . '%';
+            $qParams[] = '%' . addcslashes($search, '\\%_') . '%';
         }
 
         [$tw, $twp] = $this->termWhere($pdo);
@@ -1067,8 +1067,14 @@ class BurslulukController extends PanelController
                     break;
                 }
             }
-            if ($sheetRows === null && !empty($allSheets)) {
+            if ($sheetRows === null && count($allSheets) === 1) {
+                // Tek sayfalı eski şablon: sayfa adı ne olursa olsun onu oku.
                 $sheetRows = array_values($allSheets)[0];
+            }
+            if ($sheetRows === null && count($allSheets) > 1) {
+                // Çok sayfalı şablonda yanlış sınıfın sayfasını yüklememek için.
+                throw new RuntimeException('Excel dosyasında «' . $sinif . '» adlı sayfa bulunamadı. '
+                    . 'Şablondaki sınıf sayfasını doldurup aynı sınıfı seçerek yükleyin.');
             }
             if (empty($sheetRows)) {
                 throw new RuntimeException('Excel sayfası boş.');
@@ -1172,7 +1178,7 @@ class BurslulukController extends PanelController
                 $row     = $sheetRows[$ri];
                 $adIdx   = $colMap['AD VE SOYAD'] ?? null;
                 $adSoyad = trim((string) ($row[$adIdx] ?? ''));
-                if ($adSoyad === '' || TrUpper::text($adSoyad) === 'AD VE SOYAD') {
+                if ($adSoyad === '' || in_array(TrUpper::text($adSoyad), ['AD VE SOYAD', 'ÖRNEK ÖĞRENCİ'], true)) {
                     continue;
                 }
                 $adSoyad = TrUpper::text($adSoyad); // Türkçe BÜYÜK HARF kuralı
@@ -1272,42 +1278,56 @@ class BurslulukController extends PanelController
     // ================================================================
     // 8. ŞABLON EXCEL İNDİR (/panel/bursluluk/sablon-indir?sinif=...)
     // ================================================================
+    /** Şablondaki sınıf sayfalarının sırası (tek dosyada her sınıf ayrı sayfa). */
+    private const TEMPLATE_SHEET_ORDER = ['8.SINIF', '9.SINIF', '10.SINIF', '11SAY', '11TM'];
+
     public function downloadTemplate(array $params = []): void
     {
         $this->requireBursPermission('bursluluk_import', self::ADMIN_ROLES);
 
-        $sinif   = (string) ($_GET['sinif'] ?? '9.SINIF');
-        $dersler = self::SINIF_DERSLER_TEMPLATE[$sinif] ?? self::SINIF_DERSLER_TEMPLATE['9.SINIF'];
-        if (!isset(self::SINIF_DERSLER_TEMPLATE[$sinif])) {
-            $sinif = '9.SINIF';
+        // ?sinif= verilirse yalnız o sınıfın sayfası (eski bağlantılar), verilmezse
+        // tek dosyada her sınıf ayrı sayfa olarak gelir.
+        $istenen = trim((string) ($_GET['sinif'] ?? ''));
+        if ($istenen !== '' && isset(self::SINIF_DERSLER_TEMPLATE[$istenen])) {
+            $siniflar = [$istenen];
+            $filename = $istenen . '_SABLON.xlsx';
+        } else {
+            $siniflar = array_values(array_filter(
+                self::TEMPLATE_SHEET_ORDER,
+                static fn(string $s): bool => isset(self::SINIF_DERSLER_TEMPLATE[$s])
+            ));
+            $filename = 'BURSLULUK_SABLON.xlsx';
         }
 
-        $contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-<Default Extension="xml" ContentType="application/xml"/>
-<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
-<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
-</Types>';
+        $xlsx = self::buildTemplateXlsx($siniflar);
 
-        $rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
-</Relationships>';
+        $tmpFile = tempnam(sys_get_temp_dir(), 'burs_xlsx_');
+        file_put_contents($tmpFile, $xlsx);
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Content-Length: ' . filesize($tmpFile));
+        header('Cache-Control: no-cache');
+        readfile($tmpFile);
+        @unlink($tmpFile);
+        exit;
+    }
 
-        $wbRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
-<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>
-<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
-</Relationships>';
-
-        $workbook = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-<sheets><sheet name="' . htmlspecialchars($sinif, ENT_XML1, 'UTF-8') . '" sheetId="1" r:id="rId1"/></sheets>
-</workbook>';
+    /**
+     * Bursluluk sonuç şablonunu (.xlsx baytları) üretir; her sınıf ayrı sayfa.
+     * Sayfa adı sınıf kodudur (8.SINIF, 9.SINIF, 10.SINIF, 11SAY, 11TM): içe
+     * aktarma seçilen sınıfla aynı adlı sayfayı okur. Saf: DB'ye dokunmaz.
+     *
+     * @param string[] $siniflar
+     */
+    public static function buildTemplateXlsx(array $siniflar): string
+    {
+        $siniflar = array_values(array_filter(
+            $siniflar,
+            static fn($s): bool => is_string($s) && isset(self::SINIF_DERSLER_TEMPLATE[$s])
+        ));
+        if ($siniflar === []) {
+            $siniflar = ['9.SINIF'];
+        }
 
         $strings = [];
         $addStr  = static function (string $str) use (&$strings): int {
@@ -1319,34 +1339,66 @@ class BurslulukController extends PanelController
             return (int) $idx;
         };
 
-        $idxSira  = $addStr('Sıralama');
-        $idxAd    = $addStr('AD VE SOYAD');
-        $idxSinif = $addStr('SINIF');
-        $idxTel   = $addStr('TELEFON');
+        $colLetter = static function (int $n): string {
+            $s = '';
+            $n++;
+            while ($n > 0) {
+                $n--;
+                $s = chr(65 + ($n % 26)) . $s;
+                $n = intdiv($n, 26);
+            }
+            return $s;
+        };
 
-        $dersHeaders = [];
-        foreach ($dersler as $key => $label) {
-            $dersHeaders[$key] = [
-                'dogru'  => $addStr($label . ' DOĞRU'),
-                'yanlis' => $addStr($label . ' YANLIŞ'),
-                'net'    => $addStr($label . ' Net'),
-            ];
+        $sheets = [];
+        foreach ($siniflar as $no => $sinif) {
+            $sheets[] = self::templateSheetXml(
+                $sinif,
+                self::SINIF_DERSLER_TEMPLATE[$sinif],
+                $addStr,
+                $colLetter,
+                $no === 0
+            );
         }
 
-        $idxTopD   = $addStr('Toplam DOĞRU');
-        $idxTopY   = $addStr('Toplam YANLIŞ');
-        $idxTopN   = $addStr('Toplam Net');
-        $idxKis    = $addStr('KIŞ');
-        $idxBurs   = $addStr('BURS%');
-        $idxUcretK = $addStr('KIŞ-BURS ÜCRETİ');
-        $idxYaz    = $addStr('YAZ');
-        $idxYayin  = $addStr('YAYIN');
-        $idxKisY   = $addStr('KIŞ+YAYIN');
-        $idxTop    = $addStr('GENEL TOPLAM');
-        $idxTek    = $addStr('TEKLİF');
-        $idxDet    = $addStr('DETAY');
-        $idxOrn1   = $addStr('ÖRNEK ÖĞRENCİ');
-        $idxSinifV = $addStr($sinif);
+        $n = count($siniflar);
+        $contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+';
+        for ($i = 1; $i <= $n; $i++) {
+            $contentTypes .= '<Override PartName="/xl/worksheets/sheet' . $i . '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+';
+        }
+        $contentTypes .= '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
+<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>';
+
+        $rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>';
+
+        $wbRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+';
+        $sheetTags = '';
+        for ($i = 1; $i <= $n; $i++) {
+            $wbRels .= '<Relationship Id="rId' . $i . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' . $i . '.xml"/>
+';
+            $sheetTags .= '<sheet name="' . htmlspecialchars($siniflar[$i - 1], ENT_XML1, 'UTF-8')
+                . '" sheetId="' . $i . '" r:id="rId' . $i . '"/>';
+        }
+        $wbRels .= '<Relationship Id="rId' . ($n + 1) . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>
+<Relationship Id="rId' . ($n + 2) . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>';
+
+        $workbook = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheets>' . $sheetTags . '</sheets>
+</workbook>';
 
         $ssXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="' . count($strings) . '" uniqueCount="' . count($strings) . '">';
@@ -1394,16 +1446,55 @@ class BurslulukController extends PanelController
 </cellXfs>
 </styleSheet>';
 
-        $colLetter = static function (int $n): string {
-            $s = '';
-            $n++;
-            while ($n > 0) {
-                $n--;
-                $s = chr(65 + ($n % 26)) . $s;
-                $n = intdiv($n, 26);
-            }
-            return $s;
-        };
+        $tmpFile = tempnam(sys_get_temp_dir(), 'burs_xlsx_');
+        $zip     = new ZipArchive();
+        $zip->open($tmpFile, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        $zip->addFromString('[Content_Types].xml', $contentTypes);
+        $zip->addFromString('_rels/.rels', $rels);
+        $zip->addFromString('xl/workbook.xml', $workbook);
+        $zip->addFromString('xl/_rels/workbook.xml.rels', $wbRels);
+        $zip->addFromString('xl/sharedStrings.xml', $ssXml);
+        $zip->addFromString('xl/styles.xml', $styles);
+        foreach ($sheets as $i => $sheetXml) {
+            $zip->addFromString('xl/worksheets/sheet' . ($i + 1) . '.xml', $sheetXml);
+        }
+        $zip->close();
+        $bytes = (string) file_get_contents($tmpFile);
+        @unlink($tmpFile);
+        return $bytes;
+    }
+
+    /** Bir sınıfın şablon sayfası (başlık + örnek satır + boş satır). */
+    private static function templateSheetXml(string $sinif, array $dersler, callable $addStr, callable $colLetter, bool $selected): string
+    {
+        $idxSira  = $addStr('Sıralama');
+        $idxAd    = $addStr('AD VE SOYAD');
+        $idxSinif = $addStr('SINIF');
+        $idxTel   = $addStr('TELEFON');
+
+        $dersHeaders = [];
+        foreach ($dersler as $key => $label) {
+            $dersHeaders[$key] = [
+                'dogru'  => $addStr($label . ' DOĞRU'),
+                'yanlis' => $addStr($label . ' YANLIŞ'),
+                'net'    => $addStr($label . ' Net'),
+            ];
+        }
+
+        $idxTopD   = $addStr('Toplam DOĞRU');
+        $idxTopY   = $addStr('Toplam YANLIŞ');
+        $idxTopN   = $addStr('Toplam Net');
+        $idxKis    = $addStr('KIŞ');
+        $idxBurs   = $addStr('BURS%');
+        $idxUcretK = $addStr('KIŞ-BURS ÜCRETİ');
+        $idxYaz    = $addStr('YAZ');
+        $idxYayin  = $addStr('YAYIN');
+        $idxKisY   = $addStr('KIŞ+YAYIN');
+        $idxTop    = $addStr('GENEL TOPLAM');
+        $idxTek    = $addStr('TEKLİF');
+        $idxDet    = $addStr('DETAY');
+        $idxOrn1   = $addStr('ÖRNEK ÖĞRENCİ');
+        $idxSinifV = $addStr($sinif);
 
         $sharedCell = static fn(int $c, int $r, int $sIdx, int $st): string =>
             '<c r="' . $colLetter($c) . $r . '" t="s" s="' . $st . '"><v>' . $sIdx . '</v></c>';
@@ -1507,7 +1598,7 @@ class BurslulukController extends PanelController
 
         $sheetXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane xSplit="4" ySplit="1" topLeftCell="E2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>
+<sheetViews><sheetView' . ($selected ? ' tabSelected="1"' : '') . ' workbookViewId="0"><pane xSplit="4" ySplit="1" topLeftCell="E2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>
 ' . $colWidthXml . '
 <sheetData>
 ' . $row1 . '
@@ -1516,26 +1607,7 @@ class BurslulukController extends PanelController
 </sheetData>
 </worksheet>';
 
-        $tmpFile = tempnam(sys_get_temp_dir(), 'burs_xlsx_');
-        $zip     = new ZipArchive();
-        $zip->open($tmpFile, ZipArchive::CREATE | ZipArchive::OVERWRITE);
-        $zip->addFromString('[Content_Types].xml', $contentTypes);
-        $zip->addFromString('_rels/.rels', $rels);
-        $zip->addFromString('xl/workbook.xml', $workbook);
-        $zip->addFromString('xl/_rels/workbook.xml.rels', $wbRels);
-        $zip->addFromString('xl/sharedStrings.xml', $ssXml);
-        $zip->addFromString('xl/styles.xml', $styles);
-        $zip->addFromString('xl/worksheets/sheet1.xml', $sheetXml);
-        $zip->close();
-
-        $filename = $sinif . '_SABLON.xlsx';
-        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        header('Content-Disposition: attachment; filename="' . $filename . '"');
-        header('Content-Length: ' . filesize($tmpFile));
-        header('Cache-Control: no-cache');
-        readfile($tmpFile);
-        @unlink($tmpFile);
-        exit;
+        return $sheetXml;
     }
 
     // ================================================================
@@ -3376,7 +3448,7 @@ class BurslulukController extends PanelController
         $seans = trim((string) ($src['seans'] ?? ''));
 
         if ($q !== '') {
-            $like     = '%' . $q . '%';
+            $like     = '%' . addcslashes($q, '\\%_') . '%';
             $where[]  = '(ad_soyad LIKE ? OR tc_no LIKE ? OR veli_ad_soyad LIKE ? OR veli_telefon LIKE ? OR ogrenci_telefon LIKE ? OR application_no LIKE ?)';
             array_push($params, $like, $like, $like, $like, $like, $like);
         }

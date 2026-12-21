@@ -97,7 +97,6 @@ function get_navigation(string $role, ?string $portalType = null): array
             [
                 'section' => 'Bursluluk',
                 'items'   => [
-                    ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',              'icon' => 'bursluluk', 'exact' => true],
                     ['label' => 'Online Başvurular','url' => '/panel/bursluluk/basvurular',   'icon' => 'log'],
                     ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',          'icon' => 'users'],
                     ['label' => 'Öğrenci Listesi',  'url' => '/panel/bursluluk/ogrenciler',   'icon' => 'class'],
@@ -105,7 +104,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Sınav Salonları',  'url' => '/panel/bursluluk/salonlar',     'icon' => 'class'],
                     ['label' => 'Bursluluk Raporlar','url' => '/panel/bursluluk/raporlar',    'icon' => 'report'],
                     ['label' => 'Excel Yükle',      'url' => '/panel/bursluluk/excel-yukle',  'icon' => 'assignment'],
-                    ['label' => 'Sınıf Adı Düzenle','url' => '/panel/bursluluk/sinif-duzenle','icon' => 'settings'],
+                    ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',              'icon' => 'bursluluk', 'exact' => true],
                 ],
             ],
             [
@@ -190,15 +189,14 @@ function get_navigation(string $role, ?string $portalType = null): array
             [
                 'section' => 'Bursluluk',
                 'items'   => [
-                    ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',              'icon' => 'bursluluk',  'exact' => true, 'perm' => 'bursluluk_read'],
                     ['label' => 'Online Başvurular','url' => '/panel/bursluluk/basvurular',   'icon' => 'log',        'perm' => 'bursluluk_read'],
                     ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',          'icon' => 'users',      'perm' => 'bursluluk_read'],
-                    ['label' => 'Öğrenci Listesi',  'url' => '/panel/bursluluk/ogrenciler',   'icon' => 'class',      'perm' => 'bursluluk_read'],
+                    ['label' => 'Öğrenci Listesi',  'url' => '/panel/bursluluk/ogrenciler',   'icon' => 'class',      'perm' => 'bursluluk_update'],
                     ['label' => 'Kurum İçi Öğrenci Ekle/Düzenle', 'url' => '/panel/bursluluk/kurum-ogrencileri', 'icon' => 'users', 'perm' => 'bursluluk_update'],
                     ['label' => 'Sınav Salonları',  'url' => '/panel/bursluluk/salonlar',     'icon' => 'class',      'perm' => 'bursluluk_read'],
                     ['label' => 'Bursluluk Raporlar','url' => '/panel/bursluluk/raporlar',    'icon' => 'report',     'perm' => 'bursluluk_read'],
                     ['label' => 'Excel Yükle',      'url' => '/panel/bursluluk/excel-yukle',  'icon' => 'assignment', 'perm' => 'bursluluk_import'],
-                    ['label' => 'Sınıf Adı Düzenle','url' => '/panel/bursluluk/sinif-duzenle','icon' => 'settings',   'perm' => 'bursluluk_update'],
+                    ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',              'icon' => 'bursluluk',  'exact' => true, 'perm' => 'bursluluk_read'],
                 ],
             ],
             [
@@ -265,11 +263,11 @@ function get_navigation(string $role, ?string $portalType = null): array
             [
                 'section' => 'Bursluluk',
                 'items'   => [
-                    ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',          'icon' => 'bursluluk', 'exact' => true, 'perm' => 'bursluluk_read'],
                     ['label' => 'Online Başvurular','url' => '/panel/bursluluk/basvurular','icon' => 'log',       'perm' => 'bursluluk_read'],
-                    ['label' => 'Sınav Salonları',  'url' => '/panel/bursluluk/salonlar',  'icon' => 'class',     'perm' => 'bursluluk_read'],
                     ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',      'icon' => 'users',     'perm' => 'bursluluk_read'],
+                    ['label' => 'Sınav Salonları',  'url' => '/panel/bursluluk/salonlar',  'icon' => 'class',     'perm' => 'bursluluk_read'],
                     ['label' => 'Bursluluk Raporlar','url' => '/panel/bursluluk/raporlar','icon' => 'report',    'perm' => 'bursluluk_read'],
+                    ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',          'icon' => 'bursluluk', 'exact' => true, 'perm' => 'bursluluk_read'],
                 ],
             ],
             [
@@ -296,11 +294,11 @@ function get_navigation(string $role, ?string $portalType = null): array
             [
                 'section' => 'Bursluluk',
                 'items'   => [
-                    ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',          'icon' => 'bursluluk', 'exact' => true, 'perm' => 'bursluluk_read'],
                     ['label' => 'Online Başvurular','url' => '/panel/bursluluk/basvurular','icon' => 'log',       'perm' => 'bursluluk_read'],
-                    ['label' => 'Sınav Salonları',  'url' => '/panel/bursluluk/salonlar',  'icon' => 'class',     'perm' => 'bursluluk_read'],
                     ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',      'icon' => 'users',     'perm' => 'bursluluk_read'],
+                    ['label' => 'Sınav Salonları',  'url' => '/panel/bursluluk/salonlar',  'icon' => 'class',     'perm' => 'bursluluk_read'],
                     ['label' => 'Bursluluk Raporlar','url' => '/panel/bursluluk/raporlar','icon' => 'report',    'perm' => 'bursluluk_read'],
+                    ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',          'icon' => 'bursluluk', 'exact' => true, 'perm' => 'bursluluk_read'],
                 ],
             ],
             [
@@ -328,11 +326,11 @@ function get_navigation(string $role, ?string $portalType = null): array
             [
                 'section' => 'Bursluluk',
                 'items'   => [
-                    ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',          'icon' => 'bursluluk', 'exact' => true, 'perm' => 'bursluluk_read'],
                     ['label' => 'Online Başvurular','url' => '/panel/bursluluk/basvurular','icon' => 'log',       'perm' => 'bursluluk_read'],
-                    ['label' => 'Sınav Salonları',  'url' => '/panel/bursluluk/salonlar',  'icon' => 'class',     'perm' => 'bursluluk_read'],
                     ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',      'icon' => 'users',     'perm' => 'bursluluk_read'],
+                    ['label' => 'Sınav Salonları',  'url' => '/panel/bursluluk/salonlar',  'icon' => 'class',     'perm' => 'bursluluk_read'],
                     ['label' => 'Bursluluk Raporlar','url' => '/panel/bursluluk/raporlar','icon' => 'report',    'perm' => 'bursluluk_read'],
+                    ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',          'icon' => 'bursluluk', 'exact' => true, 'perm' => 'bursluluk_read'],
                 ],
             ],
             [
@@ -430,15 +428,14 @@ function get_navigation(string $role, ?string $portalType = null): array
                 [
                     'section' => 'Bursluluk',
                     'items'   => [
-                        ['label' => 'Bursluluk Özet',    'url' => '/panel/bursluluk',               'icon' => 'bursluluk',  'exact' => true, 'perm' => 'bursluluk_read'],
                         ['label' => 'Online Başvurular', 'url' => '/panel/bursluluk/basvurular',    'icon' => 'log',        'perm' => 'bursluluk_read'],
+                        ['label' => 'Öğrenci Bul',       'url' => '/panel/bursluluk/ara',           'icon' => 'users',      'perm' => 'bursluluk_read'],
+                        ['label' => 'Öğrenci Listesi',   'url' => '/panel/bursluluk/ogrenciler',    'icon' => 'class',      'perm' => 'bursluluk_update'],
                         ['label' => 'Kurum İçi Öğrenci Ekle/Düzenle', 'url' => '/panel/bursluluk/kurum-ogrencileri', 'icon' => 'users', 'perm' => 'bursluluk_update'],
                         ['label' => 'Sınav Salonları',   'url' => '/panel/bursluluk/salonlar',      'icon' => 'class',      'perm' => 'bursluluk_read'],
-                        ['label' => 'Öğrenci Bul',       'url' => '/panel/bursluluk/ara',           'icon' => 'users',      'perm' => 'bursluluk_read'],
-                        ['label' => 'Öğrenci Listesi',   'url' => '/panel/bursluluk/ogrenciler',    'icon' => 'class',      'perm' => 'bursluluk_read'],
                         ['label' => 'Bursluluk Raporlar','url' => '/panel/bursluluk/raporlar',      'icon' => 'report',     'perm' => 'bursluluk_read'],
                         ['label' => 'Excel Yükle',       'url' => '/panel/bursluluk/excel-yukle',   'icon' => 'assignment', 'perm' => 'bursluluk_import'],
-                        ['label' => 'Sınıf Adı Düzenle', 'url' => '/panel/bursluluk/sinif-duzenle', 'icon' => 'settings',   'perm' => 'bursluluk_update'],
+                        ['label' => 'Bursluluk Özet',    'url' => '/panel/bursluluk',               'icon' => 'bursluluk',  'exact' => true, 'perm' => 'bursluluk_read'],
                     ],
                 ],
                 [
