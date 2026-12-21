@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-21 — Antigravity — antigravity/bursluluk-kurum-ogrenci-esitle
+- Ne yapıldı: Bursluluk › Kurum İçi Öğrenci Ekle/Düzenle sayfasına («Kurum Öğrencileri» kart başlığı) sistemdeki aktif kurum öğrencilerini (seçili dönem, 8–11. sınıflar; 12. sınıf ve mezunlar kapsam dışı) önizleyip onaylı eşitleyen akış eklendi. Şube kurum şubesinden (`classes.name`), 11. sınıf alanı önce `student_profiles.department_field`, boşsa şube adından (SAY/EA/TM) okunur; mevcut seanslar korunur, boş sistem alanı mevcut dolu bilgiyi silmez, listeden kayıt silinmez. Yeni uçlar: `GET /panel/bursluluk/kurum-ogrencileri/esitle-onizle` (JSON, TC maskeli) ve `POST /panel/bursluluk/kurum-ogrencileri/esitle` (CSRF + `SubmitGuard::once()` + denetim `BURSLULUK_INTERNAL_SYNC`). Saf mantık `core/BurslulukInternal.php`, `scripts/test_all.php` 58. bölüm.
+- Açık işler: Yeni migrasyon gerekmez (mevcut `bursluluk_internal` yeterlidir). PR incelemesi ve canlıya alımda sürüm/bölüm numarası kesinleştirilmesi Claude'da.
+- Dokunma: Yok.
+
 ### 2026-12-21 — Claude — claude/stoic-rubin-lol6q7 (v68 Öğrenci Kayıt Sözleşmesi)
 - Ne yapıldı: Öğrenci kartı › Sözleşme sekmesi kâğıt kayıt sözleşmesini sistem verisiyle doldurur, A4 çıktı `/panel/ogrenci/{id}/sozlesme/yazdir`. Yeni alanlar: Anne/Baba Adı (migrasyon kartı `student_contract`), veli TC. Bursluluk tarafında yalnız Kesin Kayda Aktar (`BurslulukController::convertForm`) forma `parentNamesReady` bayrağını geçirir. Sürüm v68, `test_all.php` 57. bölüm.
 - Açık işler: Canlıda Süper Admin › Migrasyon Merkezi'nde `student_contract` kartı çalıştırılmalı.

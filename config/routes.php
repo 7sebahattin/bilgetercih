@@ -337,6 +337,8 @@ Router::post('/panel/bursluluk/kurum-ogrencileri/ekle',               'Bursluluk
 Router::post('/panel/bursluluk/kurum-ogrencileri/excel-yukle',        'BurslulukController@internalImport',   $bursAdmin);
 Router::get( '/panel/bursluluk/kurum-ogrencileri/sablon',             'BurslulukController@internalTemplate', $bursAdmin);
 Router::post('/panel/bursluluk/kurum-ogrencileri/seans-ata',          'BurslulukController@internalAssign',   $bursAdmin);
+Router::get( '/panel/bursluluk/kurum-ogrencileri/esitle-onizle',      'BurslulukController@internalSyncPreview', $bursAdmin);
+Router::post('/panel/bursluluk/kurum-ogrencileri/esitle',             'BurslulukController@internalSyncApply',   $bursAdmin);
 Router::post('/panel/bursluluk/kurum-ogrencileri/{id}/guncelle',      'BurslulukController@internalUpdate',   $bursAdmin);
 Router::post('/panel/bursluluk/kurum-ogrencileri/{id}/sil',           'BurslulukController@internalDelete',   $bursAdmin);
 Router::get( '/panel/bursluluk/salonlar',               'BurslulukController@rooms',            $bursStaff);

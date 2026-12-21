@@ -242,12 +242,17 @@ $seansLines = static function (string $label): array {
     <div class="burs-card">
         <div class="burs-card-head">
             <h3>Kurum Öğrencileri (<?= count($rows) ?> kayıt)</h3>
-            <?php if (!empty($rows)): ?>
-            <button type="button" class="burs-btn burs-btn-sm burs-btn-outline no-print"
-                    onclick="bursPrintTable('internalTable', {title:'Kurum İçi Öğrenci Bursluluk Listesi', meta:[['Dönem', <?= json_encode($termName, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>], ['Sınıf', <?= json_encode($filters['sinif'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>], ['Şube', <?= json_encode($filters['sube'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>]]})">
-                &#128424; Yazdır
-            </button>
-            <?php endif; ?>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center" class="no-print">
+                <button type="button" class="burs-btn burs-btn-sm burs-btn-green" onclick="btbInternalSyncOpen()">
+                    &#128260; Kurum Öğrencileriyle Eşitle
+                </button>
+                <?php if (!empty($rows)): ?>
+                <button type="button" class="burs-btn burs-btn-sm burs-btn-outline"
+                        onclick="bursPrintTable('internalTable', {title:'Kurum İçi Öğrenci Bursluluk Listesi', meta:[['Dönem', <?= json_encode($termName, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>], ['Sınıf', <?= json_encode($filters['sinif'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>], ['Şube', <?= json_encode($filters['sube'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>]]})">
+                    &#128424; Yazdır
+                </button>
+                <?php endif; ?>
+            </div>
         </div>
         <div class="burs-card-body" style="padding:0">
             <?php if ($limited): ?>
@@ -349,9 +354,40 @@ $seansLines = static function (string $label): array {
         </div>
     </div>
 
+    <!-- Kurum öğrencileriyle eşitleme önizleme penceresi -->
+    <div id="internalSyncModal" class="burs-modal-overlay no-print" onclick="if(event.target===this)btbInternalSyncClose()">
+        <div class="burs-modal-box burs-sync-modal" role="dialog" aria-modal="true" aria-labelledby="syncModalTitle">
+            <div class="burs-sync-head">
+                <h3 id="syncModalTitle">&#128260; Kurum Öğrencileriyle Eşitle — Önizleme</h3>
+                <button type="button" class="burs-btn burs-btn-sm burs-btn-outline" onclick="btbInternalSyncClose()" aria-label="Kapat">&times;</button>
+            </div>
+            <div id="syncModalBody" class="burs-sync-body">
+                <div class="burs-sync-empty">Sistemdeki aktif kurum öğrencileri kontrol ediliyor...</div>
+            </div>
+            <div class="burs-sync-foot">
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <button type="button" class="burs-btn burs-btn-sm burs-btn-outline" onclick="btbInternalSyncLoad()">&#128260; Yenile</button>
+                    <button type="button" class="burs-btn burs-btn-sm burs-btn-outline" onclick="btbInternalSyncClose()">Vazgeç</button>
+                </div>
+                <form id="internalSyncForm" method="POST" action="<?= $base ?>/panel/bursluluk/kurum-ogrencileri/esitle" style="margin:0">
+                    <?= CSRF::field() ?>
+                    <button type="submit" id="syncApplyBtn" class="burs-btn burs-btn-green" disabled>Eşitlemeyi Uygula</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
     <script>
     (function () {
         var base = <?= json_encode($base, JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+        function esc(s) {
+            return String(s == null ? '' : s)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
         function boxes() { return Array.prototype.slice.call(document.querySelectorAll('.rowChk')); }
         function refresh() {
             var n = boxes().filter(function (b) { return b.checked; }).length;
@@ -394,6 +430,153 @@ $seansLines = static function (string $label): array {
             document.getElementById('internalEditModal').classList.add('open');
         };
         window.btbInternalClose = function () { document.getElementById('internalEditModal').classList.remove('open'); };
+
+        // Kurum öğrencileriyle eşitleme önizlemesi
+        var syncData = null;
+        var syncActiveTab = 'add';
+
+        function renderSyncTab(tabKey) {
+            syncActiveTab = tabKey;
+            var wrap = document.getElementById('syncTabContent');
+            if (!wrap || !syncData) return;
+            var tabs = document.querySelectorAll('.burs-sync-tab');
+            for (var i = 0; i < tabs.length; i++) {
+                tabs[i].classList.toggle('active', tabs[i].getAttribute('data-sync-tab') === tabKey);
+            }
+            var list = syncData[tabKey] || [];
+            var total = (syncData.counts && syncData.counts[tabKey]) || list.length;
+            var lim = syncData.limit || 300;
+            var note = total > list.length
+                ? '<div class="burs-alert burs-a-info" style="margin-bottom:10px">İlk ' + esc(lim) + ' kayıt gösteriliyor; onayladığınızda ' + esc(total) + ' kaydın tamamı işlenir.</div>'
+                : '';
+
+            if (!list.length) {
+                wrap.innerHTML = '<div class="burs-sync-empty">Bu bölümde kayıt yok.</div>';
+                return;
+            }
+
+            var html = note + '<div class="burs-tbl-wrap"><table class="burs-table"><thead><tr>';
+            if (tabKey === 'add') {
+                html += '<th>Öğrenci</th><th>TC Kimlik No</th><th>Sınıf</th><th>Şube</th><th>Öğrenci Tel</th><th>Veli / Tel</th></tr></thead><tbody>';
+                list.forEach(function (r) {
+                    var veli = [r.veli_ad_soyad || '', r.veli_telefon || ''].filter(Boolean).join(' · ');
+                    html += '<tr><td><strong>' + esc(r.ad_soyad) + '</strong></td><td>' + esc(r.tc_no) + '</td><td>' + esc(r.sinif) + '</td><td>' + esc(r.sube || '—') + '</td><td>' + esc(r.ogrenci_telefon || '—') + '</td><td>' + esc(veli || '—') + '</td></tr>';
+                });
+            } else if (tabKey === 'update') {
+                html += '<th>Öğrenci</th><th>TC Kimlik No</th><th>Sınıf / Şube</th><th>Değişecek Alanlar</th></tr></thead><tbody>';
+                list.forEach(function (r) {
+                    var pills = (r.changes || []).map(function (c) { return '<span class="burs-sync-chg">' + esc(c) + '</span>'; }).join('');
+                    html += '<tr><td><strong>' + esc(r.ad_soyad) + '</strong></td><td>' + esc(r.tc_no) + '</td><td>' + esc(r.sinif) + (r.sube ? ' · ' + esc(r.sube) : '') + '</td><td>' + pills + '</td></tr>';
+                });
+            } else if (tabKey === 'convert') {
+                html += '<th>Öğrenci</th><th>TC Kimlik No</th><th>Sınıf / Şube</th><th>Mevcut Seans (Korunur)</th><th>Güncelleme</th></tr></thead><tbody>';
+                list.forEach(function (r) {
+                    var pills = (r.changes || []).map(function (c) { return '<span class="burs-sync-chg">' + esc(c) + '</span>'; }).join('');
+                    html += '<tr><td><strong>' + esc(r.ad_soyad) + '</strong></td><td>' + esc(r.tc_no) + '</td><td>' + esc(r.sinif) + (r.sube ? ' · ' + esc(r.sube) : '') + '</td><td>' + esc(r.seans || 'Atanmadı') + '</td><td>' + (pills || 'Kurum öğrencisi işareti') + '</td></tr>';
+                });
+            } else {
+                html += '<th>Öğrenci</th><th>TC Kimlik No</th><th>Şube</th><th>Atlanma Nedeni</th></tr></thead><tbody>';
+                list.forEach(function (r) {
+                    html += '<tr><td><strong>' + esc(r.ad_soyad || '—') + '</strong></td><td>' + esc(r.tc_no || '—') + '</td><td>' + esc(r.sube || '—') + '</td><td>' + esc(r.reason) + '</td></tr>';
+                });
+            }
+            html += '</tbody></table></div>';
+            wrap.innerHTML = html;
+        }
+
+        window.btbInternalSyncTab = renderSyncTab;
+
+        window.btbInternalSyncLoad = function () {
+            var body = document.getElementById('syncModalBody');
+            var btn = document.getElementById('syncApplyBtn');
+            if (body) body.innerHTML = '<div class="burs-sync-empty">Sistemdeki aktif kurum öğrencileri kontrol ediliyor...</div>';
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Eşitlemeyi Uygula';
+            }
+
+            fetch(base + '/panel/bursluluk/kurum-ogrencileri/esitle-onizle', {
+                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                credentials: 'same-origin'
+            })
+                .then(function (resp) {
+                    return resp.json().catch(function () {
+                        return { success: false, error: resp.status === 423 ? 'Oturum kilitli; önce PIN kilidini açın.' : 'Sunucudan geçerli yanıt alınamadı (' + resp.status + ').' };
+                    });
+                })
+                .then(function (data) {
+                    if (!data || !data.success) {
+                        body.innerHTML = '<div class="burs-alert burs-a-err">' + esc((data && data.error) || 'Önizleme yüklenemedi.') + '</div>';
+                        return;
+                    }
+                    syncData = data;
+                    var c = data.counts || {};
+                    var toApply = (c.add || 0) + (c.convert || 0) + (c.update || 0);
+
+                    var termInfo = data.term_name ? '<strong>' + esc(data.term_name) + '</strong> dönemindeki ' : '';
+                    var html = '<p class="burs-sync-note">'
+                        + termInfo + '<strong>' + esc(c.total_system || 0) + '</strong> aktif kurum öğrencisi incelendi. '
+                        + 'Mevcut seanslar korunur, listeden hiçbir kayıt silinmez. 12. sınıflar ve mezunlar kapsam dışıdır.'
+                        + '</p>';
+
+                    html += '<div class="burs-sync-stats">'
+                        + '<div class="burs-sync-stat st-add"><div class="n">' + esc(c.add || 0) + '</div><div class="l">Yeni Eklenecek</div></div>'
+                        + '<div class="burs-sync-stat st-convert"><div class="n">' + esc(c.convert || 0) + '</div><div class="l">Online → Kurum</div></div>'
+                        + '<div class="burs-sync-stat st-update"><div class="n">' + esc(c.update || 0) + '</div><div class="l">Güncellenecek</div></div>'
+                        + '<div class="burs-sync-stat st-neutral"><div class="n">' + esc(c.unchanged || 0) + '</div><div class="l">Zaten Güncel</div></div>'
+                        + '<div class="burs-sync-stat st-neutral"><div class="n">' + esc(c.excluded || 0) + '</div><div class="l">Kapsam Dışı (12/Mezun)</div></div>'
+                        + '<div class="burs-sync-stat st-skip"><div class="n">' + esc(c.skipped || 0) + '</div><div class="l">Atlanacak (Eksik)</div></div>'
+                        + '</div>';
+
+                    if (toApply === 0) {
+                        html += '<div class="burs-alert burs-a-ok">Tüm uygun kurum öğrencileri zaten güncel; uygulanacak yeni değişiklik yok.</div>';
+                    }
+
+                    var tabDefs = [
+                        { key: 'add', label: 'Eklenecekler (' + (c.add || 0) + ')', count: c.add || 0 },
+                        { key: 'update', label: 'Güncellenecekler (' + (c.update || 0) + ')', count: c.update || 0 },
+                        { key: 'convert', label: 'Online → Kurum (' + (c.convert || 0) + ')', count: c.convert || 0 },
+                        { key: 'skipped', label: 'Atlanacaklar (' + (c.skipped || 0) + ')', count: c.skipped || 0 }
+                    ];
+                    var firstTab = null;
+                    var tabButtons = '';
+                    tabDefs.forEach(function (t) {
+                        if (t.count > 0) {
+                            if (!firstTab) firstTab = t.key;
+                            tabButtons += '<button type="button" class="burs-sync-tab" data-sync-tab="' + t.key + '" onclick="btbInternalSyncTab(\'' + t.key + '\')">' + esc(t.label) + '</button>';
+                        }
+                    });
+
+                    if (firstTab) {
+                        html += '<div class="burs-sync-tabs">' + tabButtons + '</div><div id="syncTabContent"></div>';
+                    }
+                    body.innerHTML = html;
+                    if (firstTab) {
+                        renderSyncTab(firstTab);
+                    }
+
+                    if (btn) {
+                        btn.disabled = toApply === 0;
+                        btn.textContent = toApply > 0 ? ('Eşitlemeyi Uygula (' + toApply + ' kayıt)') : 'Tüm Kayıtlar Güncel';
+                    }
+                })
+                .catch(function () {
+                    body.innerHTML = '<div class="burs-alert burs-a-err">Bağlantı hatası nedeniyle önizleme alınamadı.</div>';
+                });
+        };
+
+        window.btbInternalSyncOpen = function () {
+            document.getElementById('internalSyncModal').classList.add('open');
+            window.btbInternalSyncLoad();
+        };
+        window.btbInternalSyncClose = function () {
+            document.getElementById('internalSyncModal').classList.remove('open');
+        };
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') {
+                window.btbInternalSyncClose();
+            }
+        });
     })();
     </script>
 

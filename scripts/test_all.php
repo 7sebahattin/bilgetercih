@@ -6549,6 +6549,185 @@ $runSection(57, 'Öğrenci Kayıt Sözleşmesi çıktısı (v68)', function (): 
 });
 
 // =========================================================================
+// 58. Bursluluk Kurum İçi Öğrenci Eşitleme (Önizleme + Onay)
+// =========================================================================
+$runSection(58, 'Bursluluk Kurum İçi Öğrenci Eşitleme', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/core/BurslulukInternal.php';
+    $src = static fn(string $rel): string => (string) file_get_contents(APP_ROOT . '/' . ltrim($rel, '/'));
+
+    // 1) Sınıf ve 11. sınıf alan çözümleme (önce department_field, boşsa şube adı)
+    $gradeCases = [
+        ['8. Sınıf',  null,           '8-A',     '8.SINIF',  false],
+        ['9. Sınıf',  '',             '9A',      '9.SINIF',  false],
+        ['10',        null,           '10-B',    '10.SINIF', false],
+        ['',          null,           '9-C',     '9.SINIF',  false],
+        ['11. Sınıf', 'Sayısal',      '11-A',    '11SAY',    false],
+        ['11. Sınıf', 'Eşit Ağırlık', '11SAY1',  '11TM',     false], // department_field şubeden öncelikli
+        ['11. Sınıf', '',             '11SAY1',  '11SAY',    false],
+        ['11. Sınıf', null,           '11-EA-2', '11TM',     false],
+        ['11. Sınıf', null,           '11TM1',   '11TM',     false],
+        ['11. Sınıf', 'Sözel',        '11-B',    '11TM',     false],
+        ['11. Sınıf', '',             '11-A',    null,       false], // alan belirsiz → atlanır
+        ['12. Sınıf', 'Sayısal',      '12SAY1',  null,       true],  // kapsam dışı
+        ['Mezun',     null,           'MEZUN-1', null,       true],  // kapsam dışı
+        ['7. Sınıf',  null,           '7-A',     null,       true],  // kapsam dışı
+        ['',          null,           '',        null,       false], // sınıf eksik → atlanır
+    ];
+    foreach ($gradeCases as [$g, $d, $c, $wantSinif, $wantExcl]) {
+        $res = BurslulukInternal::resolveSinifFromSystem($g, $d, $c);
+        if ($res['sinif'] !== $wantSinif || $res['excluded'] !== $wantExcl) {
+            $errors[] = "resolveSinifFromSystem({$g}, {$d}, {$c}) beklenen=(" . var_export($wantSinif, true) . "," . var_export($wantExcl, true) . ") gelen=(" . var_export($res['sinif'], true) . "," . var_export($res['excluded'], true) . ")";
+        }
+    }
+
+    // 2) Veli seçimi (öncelikli veli → diğer telefonlu veli → anne/baba fallback)
+    $g1 = BurslulukInternal::pickGuardianFromSystem([
+        ['first_name' => 'Ayşe', 'last_name' => 'Kaya', 'phone' => ''],
+        ['first_name' => 'Ali',  'last_name' => 'Kaya', 'phone' => '0532 111 22 33'],
+    ]);
+    if ($g1['veli_ad_soyad'] !== 'Ali Kaya' || $g1['veli_telefon'] !== '5321112233') {
+        $errors[] = 'pickGuardianFromSystem: ilk geçerli telefonlu veli seçilmeli.';
+    }
+    $g2 = BurslulukInternal::pickGuardianFromSystem([], ['anne_adi' => 'Fatma', 'anne_tlf' => '533 444 55 66']);
+    if ($g2['veli_ad_soyad'] !== 'Fatma' || $g2['veli_telefon'] !== '5334445566') {
+        $errors[] = 'pickGuardianFromSystem: veli yoksa anne_tlf fallback çalışmalı.';
+    }
+
+    // 3) buildSyncPlan (ekle, online→kurum, güncelle, güncel, kapsam dışı, atlanan; boş veri mevcut doluyu silmez; seans korunur)
+    $systemRows = [
+        // Yeni eklenecek (11SAY şube adından)
+        [
+            'user_id' => 1, 'first_name' => 'Zeynep', 'last_name' => 'Yılmaz', 'tc_no' => '10000000146',
+            'phone' => '5321002030', 'school_grade' => '11. Sınıf', 'department_field' => '', 'class_name' => '11SAY1',
+            'school_name' => 'Manavgat Anadolu Lisesi',
+            'guardians' => [['first_name' => 'Mehmet', 'last_name' => 'Yılmaz', 'phone' => '5332003040']],
+        ],
+        // Online başvuru → kurum öğrencisine çevrilecek (seans korunur)
+        [
+            'user_id' => 2, 'first_name' => 'Ali', 'last_name' => 'Demir', 'tc_no' => '11111111110',
+            'phone' => '', 'school_grade' => '9. Sınıf', 'department_field' => null, 'class_name' => '9-A',
+            'school_name' => '',
+            'guardians' => [['first_name' => 'Hasan', 'last_name' => 'Demir', 'phone' => '0535 777 88 99']],
+        ],
+        // Mevcut kurum öğrencisi güncellenecek (şube değişti, boş okul mevcut gerçek okulu silmemeli)
+        [
+            'user_id' => 3, 'first_name' => 'Deniz', 'last_name' => 'Çelik', 'tc_no' => '22222222220',
+            'phone' => '5361112233', 'school_grade' => '10. Sınıf', 'department_field' => null, 'class_name' => '10-B',
+            'school_name' => '',
+            'guardians' => [],
+        ],
+        // Zaten güncel (0537... biçimindeki aynı telefon gereksiz güncelleme üretmemeli)
+        [
+            'user_id' => 4, 'first_name' => 'Ece', 'last_name' => 'Aydın', 'tc_no' => '33333333330',
+            'phone' => '5371234567', 'school_grade' => '8. Sınıf', 'department_field' => null, 'class_name' => '8-A',
+            'school_name' => 'Örnek Ortaokulu',
+            'guardians' => [['first_name' => 'Selin', 'last_name' => 'Aydın', 'phone' => '5381234567']],
+        ],
+        // 12. sınıf → kapsam dışı
+        [
+            'user_id' => 5, 'first_name' => 'Kerem', 'last_name' => 'Şahin', 'tc_no' => '44444444440',
+            'phone' => '5391112233', 'school_grade' => '12. Sınıf', 'department_field' => 'Sayısal', 'class_name' => '12SAY1',
+            'school_name' => 'Lise', 'guardians' => [],
+        ],
+        // 11. sınıf alanı belirsiz → atlanan
+        [
+            'user_id' => 6, 'first_name' => 'Can', 'last_name' => 'Koç', 'tc_no' => '55555555550',
+            'phone' => '5301112233', 'school_grade' => '11. Sınıf', 'department_field' => '', 'class_name' => '11-A',
+            'school_name' => '', 'guardians' => [],
+        ],
+        // Tekrar eden TC → atlanan
+        [
+            'user_id' => 7, 'first_name' => 'Zeynep', 'last_name' => 'Tekrar', 'tc_no' => '10000000146',
+            'phone' => '5321002030', 'school_grade' => '10. Sınıf', 'department_field' => '', 'class_name' => '10-A',
+            'school_name' => '', 'guardians' => [],
+        ],
+    ];
+    $existingByTc = [
+        '11111111110' => [
+            'id' => 102, 'tc_no' => '11111111110', 'ad_soyad' => 'ALİ DEMİR', 'sinif' => '9.SINIF', 'sube' => null,
+            'okul_adi' => 'CUMHURİYET LİSESİ', 'ogrenci_telefon' => '', 'veli_ad_soyad' => 'HASAN DEMİR',
+            'veli_telefon' => '5357778899', 'seans' => '1. Gün — Cumartesi 10:00 (1. Seans)', 'is_internal' => 0,
+        ],
+        '22222222220' => [
+            'id' => 103, 'tc_no' => '22222222220', 'ad_soyad' => 'DENİZ ÇELİK', 'sinif' => '10.SINIF', 'sube' => '10-A',
+            'okul_adi' => 'ATATÜRK LİSESİ', 'ogrenci_telefon' => '5361112233', 'veli_ad_soyad' => 'VELİ ÇELİK',
+            'veli_telefon' => '5349998877', 'seans' => '1. Gün — Cumartesi 14:00 (2. Seans)', 'is_internal' => 1,
+        ],
+        '33333333330' => [
+            'id' => 104, 'tc_no' => '33333333330', 'ad_soyad' => 'ECE AYDIN', 'sinif' => '8.SINIF', 'sube' => '8-A',
+            'okul_adi' => 'ÖRNEK ORTAOKULU', 'ogrenci_telefon' => '0537 123 45 67', 'veli_ad_soyad' => 'SELİN AYDIN',
+            'veli_telefon' => '0538 123 45 67', 'seans' => '', 'is_internal' => 1,
+        ],
+    ];
+
+    $plan = BurslulukInternal::buildSyncPlan($systemRows, $existingByTc);
+    if (count($plan['add']) !== 1 || $plan['add'][0]['record']['sinif'] !== '11SAY' || $plan['add'][0]['record']['sube'] !== '11SAY1') {
+        $errors[] = 'buildSyncPlan: 1 yeni kayıt (11SAY / 11SAY1) eklenmeli.';
+    }
+    if (count($plan['convert']) !== 1 || $plan['convert'][0]['seans'] !== '1. Gün — Cumartesi 10:00 (1. Seans)' || $plan['convert'][0]['merged']['okul_adi'] !== 'CUMHURİYET LİSESİ') {
+        $errors[] = 'buildSyncPlan: online başvuru kurum öğrencisine çevrilirken seans ve mevcut okul korunmalı.';
+    }
+    if (count($plan['update']) !== 1
+        || $plan['update'][0]['merged']['sube'] !== '10-B'
+        || $plan['update'][0]['merged']['okul_adi'] !== 'ATATÜRK LİSESİ'
+        || $plan['update'][0]['merged']['veli_telefon'] !== '5349998877'
+        || !isset($plan['update'][0]['changes']['sube'])
+        || count($plan['update'][0]['changes']) !== 1
+    ) {
+        $errors[] = 'buildSyncPlan: güncellemede yalnız şube değişmeli; boş sistem alanları mevcut okul/veli bilgilerini silmemeli.';
+    }
+    if ($plan['unchanged'] !== 1) {
+        $errors[] = 'buildSyncPlan: eski telefon formatlı aynı kayıt unchanged=1 olmalı (gelen: ' . $plan['unchanged'] . ').';
+    }
+    if ($plan['excluded'] !== 1) {
+        $errors[] = 'buildSyncPlan: 12. sınıf excluded=1 olmalı (gelen: ' . $plan['excluded'] . ').';
+    }
+    if (count($plan['skipped']) !== 2) {
+        $errors[] = 'buildSyncPlan: belirsiz 11. sınıf + tekrar eden TC → 2 atlanan olmalı (gelen: ' . count($plan['skipped']) . ').';
+    }
+
+    // 4) Rota, denetleyici güvenliği ve görünüm (statik denetim)
+    $routes = $src('config/routes.php');
+    foreach (['/panel/bursluluk/kurum-ogrencileri/esitle-onizle', '/panel/bursluluk/kurum-ogrencileri/esitle'] as $rNeedle) {
+        if (!str_contains($routes, $rNeedle)) {
+            $errors[] = "config/routes.php: {$rNeedle} rotası eksik.";
+        }
+    }
+    $ctl = $src('app/panel/controllers/BurslulukController.php');
+    if (!preg_match('/function internalSyncPreview\(.*?\n    \}\n/s', $ctl, $mPrev)
+        || !str_contains($mPrev[0], "requireBursPermission('bursluluk_update'")
+        || !str_contains($mPrev[0], 'tc_display(')
+    ) {
+        $errors[] = 'BurslulukController::internalSyncPreview: bursluluk_update yetkisi ve tc_display maskelemesi zorunlu.';
+    }
+    if (!preg_match('/function internalSyncApply\(.*?\n    \}\n/s', $ctl, $mApp)
+        || !str_contains($mApp[0], "requireBursPermission('bursluluk_update'")
+        || !str_contains($mApp[0], 'CSRF::verifyOrFail()')
+        || !str_contains($mApp[0], 'SubmitGuard::once()')
+        || !str_contains($mApp[0], "'BURSLULUK_INTERNAL_SYNC'")
+        || str_contains($mApp[0], 'DELETE FROM')
+        || str_contains($mApp[0], 'seans =')
+    ) {
+        $errors[] = 'BurslulukController::internalSyncApply: yetki, CSRF, SubmitGuard, denetim olmalı; seans değiştirmemeli ve kayıt silmemeli.';
+    }
+    if (!preg_match('/function buildInternalSyncPlan\(.*?\n    \}\n/s', $ctl, $mPlan)
+        || !str_contains($mPlan[0], 'Roles::student(')
+        || !str_contains($mPlan[0], 'SchemaCache::columnExists(')
+    ) {
+        $errors[] = 'BurslulukController::buildInternalSyncPlan: Roles::student ve SchemaCache kullanmalı.';
+    }
+    $view = $src('app/panel/views/bursluluk/kurum_ogrencileri.php');
+    foreach (['btbInternalSyncOpen', 'internalSyncModal', '/panel/bursluluk/kurum-ogrencileri/esitle-onizle', '/panel/bursluluk/kurum-ogrencileri/esitle'] as $vNeedle) {
+        if (!str_contains($view, $vNeedle)) {
+            $errors[] = "kurum_ogrencileri.php: {$vNeedle} eksik.";
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'Sınıf/11. sınıf alan çözümleme, veli seçimi, eşitleme planı (seans koruma + boş alan koruması), rotalar, CSRF/SubmitGuard/denetim ve önizleme penceresi denetlendi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";
