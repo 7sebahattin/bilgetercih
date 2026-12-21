@@ -140,6 +140,114 @@ class PermissionCatalog
         'attendance_sms'          => ['yonetici'],
     ];
 
+    /** Personel temel yetkileri bir kez uygulandı işareti (system_settings). */
+    public const STAFF_BASELINE_KEY = 'rbac_v65_staff_baseline';
+
+    /**
+     * Temiz kurulum personel varsayılanları (v65). YALNIZ yapılandırılmamış (bu listedeki yetkilerin
+     * hiçbirine sahip olmayan) personel rolüne ve yalnız bir kez (STAFF_BASELINE_KEY) uygulanır; yapılandırılmış rol değişmez,
+     * hiçbir yetki silinmez. Süper Admin (admin) her kapıdan geçtiği için listede yoktur.
+     */
+    public const STAFF_BASELINE = [
+        'yonetici' => [
+            'students_read', 'students_create', 'students_update', 'students_delete', 'students_export', 'students_import',
+            'teachers_read', 'teachers_create', 'teachers_update', 'teachers_delete', 'teachers_password_share',
+            'classes_read', 'classes_create', 'classes_update', 'classes_delete',
+            'schedule_read', 'schedule_create', 'schedule_update', 'schedule_delete',
+            'attendance_read', 'attendance_create', 'attendance_update', 'attendance_delete', 'attendance_sms',
+            'assignments_read', 'assignments_create', 'assignments_update', 'assignments_delete',
+            'exams_read', 'exams_create', 'exams_update', 'exams_delete',
+            'bursluluk_read', 'bursluluk_create', 'bursluluk_update', 'bursluluk_delete',
+            'bursluluk_import', 'bursluluk_export', 'bursluluk_convert',
+            'guidance_read', 'guidance_create', 'guidance_update',
+            'finance_read', 'finance_create', 'finance_update', 'finance_receipt', 'finance_close', 'finance_export',
+            'expenses_read', 'expenses_create', 'expenses_update', 'expenses_delete',
+            'salaries_read', 'salaries_create', 'salaries_update', 'salaries_delete',
+            'reports_read', 'reports_export',
+            'announcements_read', 'announcements_create', 'announcements_update', 'announcements_delete',
+            'messages_read', 'messages_create', 'messages_delete',
+            'website_read', 'website_create', 'website_update', 'website_delete',
+            'sms_read', 'sms_send', 'sms_templates',
+        ],
+        'ogretmen' => [
+            'students_read', 'classes_read', 'schedule_read',
+            'attendance_read', 'attendance_create', 'attendance_update',
+            'assignments_read', 'assignments_create', 'assignments_update', 'assignments_delete',
+            'exams_read', 'announcements_read', 'messages_read', 'messages_create',
+        ],
+        'muhasebe' => [
+            'students_read', 'students_update',
+            'finance_read', 'finance_create', 'finance_update', 'finance_receipt', 'finance_close', 'finance_export',
+            'expenses_read', 'expenses_create', 'expenses_update', 'expenses_delete',
+            'salaries_read', 'salaries_create', 'salaries_update',
+            'reports_read', 'reports_export', 'announcements_read', 'messages_read', 'messages_create',
+        ],
+        'rehberlik' => [
+            'students_read', 'classes_read', 'schedule_read', 'attendance_read', 'exams_read',
+            'guidance_read', 'guidance_create', 'guidance_update', 'guidance_delete', 'guidance_confidential',
+            'bursluluk_read', 'bursluluk_export', 'reports_read',
+            'announcements_read', 'messages_read', 'messages_create',
+        ],
+        'kurucu' => [
+            'students_read', 'finance_read', 'finance_export', 'expenses_read', 'salaries_read',
+            'reports_read', 'reports_export', 'bursluluk_read', 'bursluluk_export',
+            'announcements_read', 'messages_read', 'messages_create',
+        ],
+    ];
+
+    /**
+     * Rol başına sahip olunan yetki kodları (module_action). @return array<string,string[]>
+     */
+    public static function roleSlugs(\PDO $db): array
+    {
+        $out = [];
+        try {
+            foreach ($db->query("
+                SELECT r.name, CONCAT(p.module, '_', p.action) AS slug
+                FROM roles r
+                JOIN role_permissions rp ON rp.role_id = r.id
+                JOIN permissions p ON p.id = rp.permission_id
+            ")->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+                $out[(string) $row['name']][] = (string) $row['slug'];
+            }
+            foreach ($db->query("SELECT name FROM roles")->fetchAll(\PDO::FETCH_COLUMN) as $name) {
+                $out[(string) $name] = $out[(string) $name] ?? [];
+            }
+        } catch (\Throwable $e) {
+            return [];
+        }
+        return $out;
+    }
+
+    /**
+     * Temel yetkiler verilecek roller (saf; test edilir). Rol «yapılandırılmamış» sayılır: tabloda var ve
+     * temel listesindeki yetkilerin HİÇBİRİNE sahip değil (başka kartın verdiği tek tük yetki, ör. etüt
+     * ya da finans v2, rolü yapılandırılmış yapmaz). Tabloda olmayan rol plana girmez.
+     * @param array<string,string[]> $roleSlugs rol adı => sahip olunan yetki kodları
+     * @return array<string,string[]>
+     */
+    public static function staffBaselinePlan(array $roleSlugs): array
+    {
+        $plan = [];
+        foreach (self::STAFF_BASELINE as $role => $slugs) {
+            if (array_key_exists($role, $roleSlugs) && array_intersect($slugs, $roleSlugs[$role]) === []) {
+                $plan[$role] = $slugs;
+            }
+        }
+        return $plan;
+    }
+
+    public static function isStaffBaselineApplied(\PDO $db): bool
+    {
+        try {
+            $st = $db->prepare("SELECT setting_value FROM system_settings WHERE setting_key = ? LIMIT 1");
+            $st->execute([self::STAFF_BASELINE_KEY]);
+            return $st->fetchColumn() === '1';
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
     /**
      * SQL ORDER BY FIELD(...) için sıralama listesi.
      */
@@ -235,6 +343,8 @@ class PermissionCatalog
     public static function applyMigration(\PDO $db): string
     {
         $notes = [];
+        // Temiz kurulum tespiti: bu çalıştırma bir şey vermeden ÖNCEKİ rol yetkileri
+        $slugsBefore = self::isStaffBaselineApplied($db) ? [] : self::roleSlugs($db);
 
         // 1. ENUM → VARCHAR(50) dönüşümü (eski kurulumlarla uyumluluk)
         foreach (['module', 'action'] as $colName) {
@@ -353,6 +463,34 @@ class PermissionCatalog
             $notes[] = 'v59 yetki senkronizasyonu işaretlendi';
         }
 
+        // 4. Temiz kurulum personel temel yetkileri (v65, tek seferlik; yalnız hiç yetkisi olmayan roller)
+        if (!self::isStaffBaselineApplied($db)) {
+            $roleIds = self::roleIdMap($db);
+            $permIds = self::permIdMap($db);
+            $grant   = $db->prepare("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)");
+            $given   = [];
+            foreach (self::staffBaselinePlan($slugsBefore) as $roleName => $slugs) {
+                $rid = $roleIds[$roleName] ?? 0;
+                if (!$rid) {
+                    continue;
+                }
+                $cnt = 0;
+                foreach ($slugs as $slug) {
+                    if (!empty($permIds[$slug])) {
+                        $grant->execute([$rid, $permIds[$slug]]);
+                        $cnt += $grant->rowCount() > 0 ? 1 : 0;
+                    }
+                }
+                if ($cnt > 0) {
+                    $given[] = "{$roleName} ({$cnt})";
+                }
+            }
+            self::markSetting($db, self::STAFF_BASELINE_KEY);
+            $notes[] = $given !== []
+                ? 'Yetkisi olmayan personel rollerine temel yetkiler verildi: ' . implode(', ', $given)
+                : 'Personel temel yetkileri: tüm roller zaten yapılandırılmış, değişiklik yok';
+        }
+
         if (class_exists('Auth', false)) {
             Auth::flushPermissionCache();
         }
@@ -368,6 +506,19 @@ class PermissionCatalog
             return $st->fetchColumn() === '1';
         } catch (\Throwable $e) {
             return false;
+        }
+    }
+
+    private static function markSetting(\PDO $db, string $key): void
+    {
+        try {
+            $db->prepare("
+                INSERT INTO system_settings (setting_key, setting_value)
+                VALUES (?, '1')
+                ON DUPLICATE KEY UPDATE setting_value = '1'
+            ")->execute([$key]);
+        } catch (\Throwable $e) {
+            error_log('PermissionCatalog::markSetting: ' . $e->getMessage());
         }
     }
 

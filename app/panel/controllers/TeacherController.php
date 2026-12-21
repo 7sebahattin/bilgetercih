@@ -170,6 +170,7 @@ class TeacherController extends PanelController
         Auth::requireRole(self::ROLES);
         Auth::requirePermission('teachers_create');
         CSRF::verifyOrFail();
+        SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
         $this->requireReady();
 
         $db      = Database::getInstance()->getConnection();

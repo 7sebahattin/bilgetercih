@@ -128,7 +128,7 @@ class RehberlikController extends PanelController
             LEFT JOIN student_profiles sp ON sp.user_id = u.id
             LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
             LEFT JOIN classes cl ON cl.id = ce.class_id
-            WHERE u.id = ? AND u.role_id = 7 LIMIT 1
+            WHERE u.id = ? AND u.role_id = " . Roles::student() . " LIMIT 1
         ");
         $stStmt->execute([$studentId]);
         $student = $stStmt->fetch();

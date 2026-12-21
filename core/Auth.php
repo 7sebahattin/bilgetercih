@@ -541,8 +541,8 @@ class Auth
         if (!empty($_COOKIE['bt_remember'])) {
             try {
                 $db = Database::getInstance()->getConnection();
-                $db->prepare("DELETE FROM user_sessions WHERE session_token = ?")
-                   ->execute([$_COOKIE['bt_remember']]);
+                $db->prepare("DELETE FROM user_sessions WHERE session_token IN (?, ?)")
+                   ->execute(self::rememberLookup((string) $_COOKIE['bt_remember']));
             } catch (Exception $e) { /* devam et */ }
 
             setcookie('bt_remember', '', [
@@ -706,6 +706,31 @@ class Auth
     // PRIVATE — YARDIMCI METODLAR
     // ----------------------------------------------------------------
 
+    /** Veritabanındaki «Beni hatırla» kaydının öneki: jetonun kendisi değil SHA-256 özeti saklanır (v65). */
+    public const REMEMBER_PREFIX = 'h$';
+
+    /** Çerezdeki jetondan veritabanında saklanan değer: 'h$' + sha256(jeton). */
+    public static function rememberDigest(string $token): string
+    {
+        return self::REMEMBER_PREFIX . hash('sha256', $token);
+    }
+
+    /** Çerez jetonu biçimi: 64 onaltılık karakter (bin2hex(random_bytes(32))). */
+    public static function isRememberToken(string $token): bool
+    {
+        return preg_match('/^[a-f0-9]{64}$/', $token) === 1;
+    }
+
+    /**
+     * Arama değerleri [özet, düz]: özet yeni kayıtları, düz değer «remember_token_hash» migrasyon kartı
+     * çalışmadan önce açılmış eski kayıtları bulur (eşleşen eski kayıt hemen özete çevrilir).
+     * @return array{0:string,1:string}
+     */
+    public static function rememberLookup(string $token): array
+    {
+        return [self::rememberDigest($token), $token];
+    }
+
     private static function createRememberToken(int $userId): void
     {
         try {
@@ -721,7 +746,7 @@ class Auth
                 VALUES (?, ?, ?, ?, ?)
             ")->execute([
                 $userId,
-                $token,
+                self::rememberDigest($token), // v65: veritabanında jetonun kendisi değil özeti durur
                 $_SERVER['REMOTE_ADDR'] ?? '',
                 substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500),
                 $expires,
@@ -739,23 +764,34 @@ class Auth
 
     private static function loginFromCookie(string $token): bool
     {
+        if (!self::isRememberToken($token)) {
+            return false;
+        }
         try {
             $db   = Database::getInstance()->getConnection();
             $stmt = $db->prepare("
-                SELECT u.*, r.name AS role_name, r.label AS role_label, r.dashboard_path" . self::roleBaseSelect($db) . "
+                SELECT u.*, r.name AS role_name, r.label AS role_label, r.dashboard_path" . self::roleBaseSelect($db) . ",
+                       us.session_token AS remember_stored
                 FROM user_sessions us
                 JOIN users u ON u.id = us.user_id
                 JOIN roles r ON r.id = u.role_id
-                WHERE us.session_token = ?
+                WHERE us.session_token IN (?, ?)
                   AND us.expires_at > NOW()
                   AND u.status = 'active'
                 LIMIT 1
             ");
-            $stmt->execute([$token]);
+            $stmt->execute(self::rememberLookup($token));
             $row = $stmt->fetch();
 
             if (!$row) {
                 return false;
+            }
+            // Eski (düz metin) kayıt: ilk kullanımda özete çevrilir
+            $stored = (string) ($row['remember_stored'] ?? '');
+            unset($row['remember_stored']);
+            if ($stored !== '' && hash_equals($stored, $token)) {
+                $db->prepare("UPDATE user_sessions SET session_token = ? WHERE session_token = ?")
+                   ->execute([self::rememberDigest($token), $token]);
             }
 
             session_regenerate_id(true);
@@ -763,8 +799,8 @@ class Auth
             self::touchAuthSession((int) $row['id']);
             PinLock::onCookieLogin($row);
 
-            $db->prepare("UPDATE user_sessions SET last_used_at = NOW() WHERE session_token = ?")
-               ->execute([$token]);
+            $db->prepare("UPDATE user_sessions SET last_used_at = NOW() WHERE session_token IN (?, ?)")
+               ->execute(self::rememberLookup($token));
             $db->prepare("UPDATE users SET last_login_at = NOW() WHERE id = ?")
                ->execute([$row['id']]);
 
@@ -915,7 +951,7 @@ class Auth
         try {
             $db = Database::getInstance()->getConnection();
             if (!empty($_COOKIE['bt_remember'])) {
-                $db->prepare("DELETE FROM user_sessions WHERE session_token = ?")->execute([$_COOKIE['bt_remember']]);
+                $db->prepare("DELETE FROM user_sessions WHERE session_token IN (?, ?)")->execute(self::rememberLookup((string) $_COOKIE['bt_remember']));
                 setcookie('bt_remember', '', ['expires' => time() - 3600, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax']);
                 unset($_COOKIE['bt_remember']);
             }

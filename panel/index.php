@@ -113,6 +113,7 @@ try {
 }
 require_once APP_ROOT . '/core/CSRF.php';
 require_once APP_ROOT . '/core/SchemaCache.php';
+require_once APP_ROOT . '/core/Roles.php';
 require_once APP_ROOT . '/core/RateLimit.php';
 require_once APP_ROOT . '/core/LoginGuard.php';
 require_once APP_ROOT . '/core/Portal.php';
@@ -145,6 +146,9 @@ require_once APP_ROOT . '/core/SchoolList.php';
 require_once APP_ROOT . '/core/StudentDefinitions.php';
 require_once APP_ROOT . '/core/DersProgrami.php';
 require_once APP_ROOT . '/core/DersProgramiYayin.php';
+require_once APP_ROOT . '/core/SecurityV65.php';
+require_once APP_ROOT . '/core/TeacherScope.php';
+require_once APP_ROOT . '/core/SubmitGuard.php';
 
 // ── Ortak Controller'lar (diğer controller'lar tarafından kullanılır) ──
 require_once APP_ROOT . '/app/panel/controllers/TermController.php';

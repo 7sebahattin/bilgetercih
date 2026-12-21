@@ -1,0 +1,83 @@
+<?php
+/**
+ * TeacherScope — öğretmenin görebileceği şube ve öğrenciler (v65).
+ *
+ * Öğretmen rolü (ya da öğretmen tabanlı özel rol) yalnız:
+ *   - aktif ders programında (class_schedules, is_active=1) dersine girdiği şubeleri,
+ *   - bu şubelere aktif kayıtlı (class_enrollments.left_at IS NULL) öğrencileri,
+ *   - danışman öğretmeni olduğu öğrencileri (student_profiles.advisor_teacher_id, kolon varsa)
+ * görür. Yönetici, rehberlik, Süper Admin vb. bu kuraldan etkilenmez (applies() false).
+ */
+final class TeacherScope
+{
+    /** Oturumdaki kullanıcı öğretmen kapsamına mı tabi? (Süper Admin / idare değil) */
+    public static function applies(): bool
+    {
+        return Auth::check() && Auth::hasRole('ogretmen');
+    }
+
+    /**
+     * Öğrenci sütunu için WHERE parçası. $col: öğrenci kullanıcı kimliği ifadesi (ör. 'u.id').
+     * Bağlama adları $tag ile önekli (aynı sorguda iki kez kullanılabilsin).
+     * @return array{0:string,1:array<string,int>}
+     */
+    public static function studentCondition(\PDO $db, string $col, int $teacherId, string $tag = 'ts'): array
+    {
+        if (!preg_match('/^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$/i', $col) || !preg_match('/^[a-z][a-z0-9_]*$/i', $tag)) {
+            throw new \InvalidArgumentException('TeacherScope: geçersiz sütun/etiket');
+        }
+        $sql = "EXISTS (SELECT 1 FROM class_enrollments {$tag}_ce
+                        JOIN class_schedules {$tag}_cs ON {$tag}_cs.class_id = {$tag}_ce.class_id AND {$tag}_cs.is_active = 1
+                        WHERE {$tag}_ce.student_id = {$col} AND {$tag}_ce.left_at IS NULL
+                          AND {$tag}_cs.teacher_id = :{$tag}_t1)";
+        $binds = [":{$tag}_t1" => $teacherId];
+        if (SchemaCache::columnExists($db, 'student_profiles', 'advisor_teacher_id')) {
+            $sql = "({$sql} OR EXISTS (SELECT 1 FROM student_profiles {$tag}_sp
+                                       WHERE {$tag}_sp.user_id = {$col} AND {$tag}_sp.advisor_teacher_id = :{$tag}_t2))";
+            $binds[":{$tag}_t2"] = $teacherId;
+        }
+        return [$sql, $binds];
+    }
+
+    /** Şube sütunu için WHERE parçası ($col ör. 'c.id'). @return array{0:string,1:array<string,int>} */
+    public static function classCondition(string $col, int $teacherId, string $tag = 'tc'): array
+    {
+        if (!preg_match('/^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$/i', $col) || !preg_match('/^[a-z][a-z0-9_]*$/i', $tag)) {
+            throw new \InvalidArgumentException('TeacherScope: geçersiz sütun/etiket');
+        }
+        return [
+            "EXISTS (SELECT 1 FROM class_schedules {$tag}_cs WHERE {$tag}_cs.class_id = {$col} AND {$tag}_cs.is_active = 1 AND {$tag}_cs.teacher_id = :{$tag}_t)",
+            [":{$tag}_t" => $teacherId],
+        ];
+    }
+
+    public static function canSeeStudent(\PDO $db, int $teacherId, int $studentId): bool
+    {
+        [$sql, $binds] = self::studentCondition($db, 'u.id', $teacherId);
+        $st = $db->prepare("SELECT 1 FROM users u WHERE u.id = :sid AND {$sql} LIMIT 1");
+        $st->execute([':sid' => $studentId] + $binds);
+        return (bool) $st->fetchColumn();
+    }
+
+    public static function canSeeClass(\PDO $db, int $teacherId, int $classId): bool
+    {
+        [$sql, $binds] = self::classCondition('c.id', $teacherId);
+        $st = $db->prepare("SELECT 1 FROM classes c WHERE c.id = :cid AND {$sql} LIMIT 1");
+        $st->execute([':cid' => $classId] + $binds);
+        return (bool) $st->fetchColumn();
+    }
+
+    /** Öğretmenin ders verdiği aktif şubeler (id, name). @return array<int,array{id:int,name:string}> */
+    public static function classes(\PDO $db, int $teacherId): array
+    {
+        $st = $db->prepare("
+            SELECT DISTINCT c.id, c.name
+            FROM classes c
+            JOIN class_schedules cs ON cs.class_id = c.id AND cs.is_active = 1
+            WHERE cs.teacher_id = ? AND c.is_active = 1
+            ORDER BY c.name
+        ");
+        $st->execute([$teacherId]);
+        return $st->fetchAll(\PDO::FETCH_ASSOC);
+    }
+}

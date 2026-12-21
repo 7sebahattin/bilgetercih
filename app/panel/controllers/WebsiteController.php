@@ -10,31 +10,15 @@
  */
 class WebsiteController extends PanelController
 {
-    private function ensurePermissions(\PDO $db): void
-    {
-        $perms = [
-            ['website', 'read',   'Web Sitesi — Görüntüle'],
-            ['website', 'create', 'Web Sitesi — Ekle'],
-            ['website', 'update', 'Web Sitesi — Düzenle'],
-            ['website', 'delete', 'Web Sitesi — Sil'],
-        ];
-        foreach ($perms as [$module, $action, $label]) {
-            $db->prepare("INSERT IGNORE INTO permissions (module, action, label) VALUES (?,?,?)")
-               ->execute([$module, $action, $label]);
-        }
-    }
+    private const YKS_MISSING = 'YKS içerik tablosu henüz kurulmadı. Süper Admin → Migrasyon Merkezi\'nden «Oturum Jetonu Özeti & Kurulum Tabloları (v65)» kartını çalıştırın.';
 
-    private function ensureYksTable(\PDO $db): void
+    /**
+     * yks_content tablosu «security_v65» migrasyon kartıyla kurulur (v65: sayfa açılışında DDL /
+     * yetki INSERT'i çalıştırılmaz; website_* yetkileri «full_permissions» kataloğundadır).
+     */
+    private function yksReady(\PDO $db): bool
     {
-        $db->exec("CREATE TABLE IF NOT EXISTS yks_content (
-            id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-            type       ENUM('blog_kart','alinti') NOT NULL DEFAULT 'blog_kart',
-            title      VARCHAR(300) NOT NULL DEFAULT '',
-            body       TEXT NOT NULL DEFAULT '',
-            sort_order SMALLINT UNSIGNED NOT NULL DEFAULT 0,
-            is_active  TINYINT(1) NOT NULL DEFAULT 1,
-            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        return SchemaCache::tableExists($db, 'yks_content');
     }
 
     public function index(array $params = []): void
@@ -42,13 +26,12 @@ class WebsiteController extends PanelController
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('website_read');
         $db  = Database::getInstance()->getConnection();
-        $this->ensurePermissions($db);
         $tab = $this->query('tab', 'anasayfa');
-        $this->ensureYksTable($db);
+        $yksReady = $this->yksReady($db);
 
         switch ($tab) {
             case 'yks':
-                $items = $db->query("SELECT * FROM yks_content ORDER BY sort_order, id")->fetchAll();
+                $items = $yksReady ? $db->query("SELECT * FROM yks_content ORDER BY sort_order, id")->fetchAll() : [];
                 break;
             case 'yorumlar':
                 $items = $db->query("SELECT * FROM testimonials ORDER BY id DESC")->fetchAll();
@@ -66,6 +49,7 @@ class WebsiteController extends PanelController
             'page_title' => 'Web Sitesi',
             'activeTab'  => $tab,
             'items'      => $items,
+            'yksReady'   => $yksReady,
         ]);
     }
 
@@ -79,7 +63,6 @@ class WebsiteController extends PanelController
 
         $db      = Database::getInstance()->getConnection();
         $section = trim($_POST['section'] ?? '');
-        $this->ensureYksTable($db);
 
         try {
             switch ($section) {
@@ -94,6 +77,7 @@ class WebsiteController extends PanelController
                     break;
 
                 case 'yks':
+                    if (!$this->yksReady($db)) throw new \Exception(self::YKS_MISSING);
                     $type  = in_array($_POST['type'] ?? '', ['blog_kart','alinti']) ? $_POST['type'] : 'blog_kart';
                     $title = trim($_POST['title'] ?? '');
                     $body  = trim($_POST['body']  ?? '');
@@ -141,7 +125,6 @@ class WebsiteController extends PanelController
         $db      = Database::getInstance()->getConnection();
         $id      = (int)($params['id'] ?? 0);
         $section = trim($_POST['section'] ?? '');
-        $this->ensureYksTable($db);
 
         try {
             switch ($section) {
@@ -163,6 +146,7 @@ class WebsiteController extends PanelController
                     break;
 
                 case 'yks':
+                    if (!$this->yksReady($db)) throw new \Exception(self::YKS_MISSING);
                     $type     = in_array($_POST['type'] ?? '', ['blog_kart','alinti']) ? $_POST['type'] : 'blog_kart';
                     $title    = trim($_POST['title']      ?? '');
                     $body     = trim($_POST['body']       ?? '');

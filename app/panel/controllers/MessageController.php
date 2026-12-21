@@ -16,24 +16,11 @@ class MessageController extends PanelController
     // GELEN KUTUSU
     // ────────────────────────────────────────────────────────────────
 
-    private function ensurePermissions(\PDO $db): void
-    {
-        foreach ([
-            ['messages', 'read',   'Mesajlar — Görüntüle'],
-            ['messages', 'create', 'Mesajlar — Gönder / Yanıtla'],
-            ['messages', 'delete', 'Mesajlar — Sil'],
-        ] as [$mod, $act, $lbl]) {
-            $db->prepare("INSERT IGNORE INTO permissions (module, action, label) VALUES (?,?,?)")
-               ->execute([$mod, $act, $lbl]);
-        }
-    }
-
     public function index(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'kurucu', 'ogretmen', 'rehberlik',
                            'muhasebe', 'ogrenci', 'veli']);
         $db    = Database::getInstance()->getConnection();
-        $this->ensurePermissions($db);
         Auth::requirePermission('messages_read');
         $pag   = $this->paginate(25);
         $userId = Auth::id();
@@ -126,9 +113,10 @@ class MessageController extends PanelController
 
         $userId       = Auth::id();
         $isRestricted = Auth::hasRole(['ogrenci', 'veli']);
-        $roleFilter   = $isRestricted
-            ? " AND r.name IN ('admin', 'yonetici', 'rehberlik', 'ogretmen', 'muhasebe')"
-            : '';
+        // Öğrenci/veli: yalnız kendi (çocuğunun) şube öğretmenleri, danışmanı, idare ve kendisine yazanlar (v65)
+        [$scopeSql, $scopeBinds] = $isRestricted
+            ? self::recipientScope($db, (int) $userId, Auth::hasRole('veli'))
+            : ['1 = 1', []];
 
         // Mesaj gönderebileceği kullanıcılar (kendisi hariç, aktif)
         $users = $db->prepare("
@@ -137,10 +125,10 @@ class MessageController extends PanelController
                    r.label AS role_name, r.name AS role_slug
             FROM users u
             JOIN roles r ON r.id = u.role_id
-            WHERE u.status='active' AND u.id != ?{$roleFilter}
+            WHERE u.status='active' AND u.id != :me AND {$scopeSql}
             ORDER BY r.id, u.first_name, u.last_name
         ");
-        $users->execute([$userId]);
+        $users->execute([':me' => $userId] + $scopeBinds);
         $users = $users->fetchAll();
 
         // Sınıflar ve öğrenci eşleştirmesi (öğrenci ve velilere açma)
@@ -180,6 +168,41 @@ class MessageController extends PanelController
         ]);
     }
 
+    /** Öğrenci/velinin her zaman yazabileceği idare rolleri (Süper Admin listede yok; yazana yanıt verilebilir). */
+    public const RESTRICTED_STAFF_ROLES = ['yonetici', 'rehberlik', 'muhasebe'];
+
+    /**
+     * Öğrenci/veli için alıcı kapsamı (users u + roles r takma adlarıyla WHERE parçası):
+     *   idare (yönetici, rehberlik, muhasebe; bu tabanlı özel roller dahil)
+     *   + öğrencinin (velide çocuklarının) aktif şubelerinde dersi olan öğretmenler
+     *   + danışman öğretmen (kolon varsa)
+     *   + daha önce kendisine mesaj gönderen kişi (yanıt verebilsin).
+     * @return array{0:string,1:array<string,int>}
+     */
+    public static function recipientScope(\PDO $db, int $userId, bool $isGuardian): array
+    {
+        $kids = $isGuardian
+            ? "(SELECT rs_g.student_id FROM student_guardian_links rs_g WHERE rs_g.guardian_id = :rs_me1)"
+            : "(SELECT :rs_me1)";
+        $roles = "'" . implode("','", self::RESTRICTED_STAFF_ROLES) . "'";
+        $parts = ["r.name IN ({$roles})"];
+        if (SchemaCache::columnExists($db, 'roles', 'base_role')) {
+            $parts[] = "r.base_role IN ({$roles})";
+        }
+        $parts[] = "EXISTS (SELECT 1 FROM class_schedules rs_cs
+                            JOIN class_enrollments rs_ce ON rs_ce.class_id = rs_cs.class_id AND rs_ce.left_at IS NULL
+                            WHERE rs_cs.teacher_id = u.id AND rs_cs.is_active = 1 AND rs_ce.student_id IN {$kids})";
+        $binds = [':rs_me1' => $userId, ':rs_me3' => $userId];
+        if (SchemaCache::columnExists($db, 'student_profiles', 'advisor_teacher_id')) {
+            $parts[] = "u.id IN (SELECT rs_sp.advisor_teacher_id FROM student_profiles rs_sp WHERE rs_sp.user_id IN "
+                . str_replace(':rs_me1', ':rs_me2', $kids) . ")";
+            $binds[':rs_me2'] = $userId;
+        }
+        $parts[] = "EXISTS (SELECT 1 FROM messages rs_m JOIN message_recipients rs_mr ON rs_mr.message_id = rs_m.id
+                            WHERE rs_m.sender_id = u.id AND rs_mr.recipient_id = :rs_me3)";
+        return ['(' . implode(' OR ', $parts) . ')', $binds];
+    }
+
     // ────────────────────────────────────────────────────────────────
     // MESAJ GÖNDER
     // ────────────────────────────────────────────────────────────────
@@ -190,6 +213,7 @@ class MessageController extends PanelController
                            'muhasebe', 'ogrenci', 'veli']);
         Auth::requirePermission('messages_create');
         CSRF::verifyOrFail();
+        SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
 
         $db          = Database::getInstance()->getConnection();
         $senderId    = Auth::id();
@@ -207,18 +231,24 @@ class MessageController extends PanelController
             $this->redirect('/panel/mesaj/yeni');
         }
 
-        // Öğrenci/veli yalnızca personel rollerine mesaj gönderebilir
+        // Öğrenci/veli yalnızca kendi öğretmenlerine, idareye ve kendisine yazanlara gönderebilir (v65)
         if (Auth::hasRole(['ogrenci', 'veli'])) {
-            $placeholders = implode(',', array_fill(0, count($recipientIds), '?'));
+            [$scopeSql, $scopeBinds] = self::recipientScope($db, (int) $senderId, Auth::hasRole('veli'));
+            $ph = [];
+            $idBinds = [];
+            foreach ($recipientIds as $i => $rid) {
+                $ph[] = ':rcp' . $i;
+                $idBinds[':rcp' . $i] = $rid;
+            }
             $allowedStmt  = $db->prepare("
                 SELECT u.id
                 FROM users u
                 JOIN roles r ON r.id = u.role_id
                 WHERE u.status = 'active'
-                  AND u.id IN ($placeholders)
-                  AND r.name IN ('admin', 'yonetici', 'rehberlik', 'ogretmen', 'muhasebe')
+                  AND u.id IN (" . implode(',', $ph) . ")
+                  AND {$scopeSql}
             ");
-            $allowedStmt->execute($recipientIds);
+            $allowedStmt->execute($idBinds + $scopeBinds);
             $allowedIds = array_map('intval', $allowedStmt->fetchAll(\PDO::FETCH_COLUMN));
 
             if (count($allowedIds) !== count($recipientIds)) {
@@ -366,6 +396,7 @@ class MessageController extends PanelController
                            'muhasebe', 'ogrenci', 'veli']);
         Auth::requirePermission('messages_create');
         CSRF::verifyOrFail();
+        SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
 
         $parentId = (int) ($params['id'] ?? 0);
         $userId   = Auth::id();

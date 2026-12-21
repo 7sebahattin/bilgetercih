@@ -252,6 +252,72 @@ async function apiPost(url, data = {}) {
   }
 }
 
+/* ── ÇİFT GÖNDERİM KORUMASI (v65) ──────────────────────────────────
+ * Her POST formu tek kullanımlık `_submit_id` taşır (sunucu CSRF::field() ile basar, yoksa burada
+ * eklenir); kayıt uçları aynı jetonu ikinci kez görürse işlemi yapmaz (core/SubmitGuard.php).
+ * Normal (sayfa değiştiren) gönderimde form kilitlenir: ikinci tıklama/Enter gönderilmez.
+ * Düğme `disabled` YAPILMAZ (basılan düğmenin name/value'su gönderimden düşmesin).
+ * AJAX ile gönderilen (preventDefault edilen) formlara dokunulmaz. İstisna: data-tekrar-gonder. */
+(function () {
+  const FIELD = '_submit_id';
+  const newId = () => {
+    const a = new Uint8Array(16);
+    (window.crypto || window.msCrypto).getRandomValues(a);
+    return Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
+  };
+  const isPost = f => f instanceof HTMLFormElement && (f.getAttribute('method') || '').toLowerCase() === 'post';
+  const ensure = (f, fresh) => {
+    if (!isPost(f) || f.hasAttribute('data-tekrar-gonder')) return;
+    let inp = f.querySelector('input[name="' + FIELD + '"]');
+    if (!inp) {
+      inp = document.createElement('input');
+      inp.type = 'hidden';
+      inp.name = FIELD;
+      f.appendChild(inp);
+      fresh = true;
+    }
+    if (fresh || !inp.value) inp.value = newId();
+  };
+  const unlock = f => {
+    delete f.dataset.btSending;
+    f.classList.remove('is-submitting');
+    f.querySelectorAll('.is-submitting-btn').forEach(b => { b.classList.remove('is-submitting-btn'); b.removeAttribute('aria-disabled'); });
+  };
+  document.querySelectorAll('form').forEach(f => ensure(f, false));
+  new MutationObserver(list => list.forEach(m => m.addedNodes.forEach(n => {
+    if (n.nodeType !== 1) return;
+    if (n.tagName === 'FORM') ensure(n, false);
+    n.querySelectorAll && n.querySelectorAll('form').forEach(f => ensure(f, false));
+  }))).observe(document.documentElement, { childList: true, subtree: true });
+
+  // Yakalama evresi: kilitli forma ikinci gönderim (onay penceresi dahil) hiç çalışmasın
+  document.addEventListener('submit', e => {
+    const f = e.target;
+    if (isPost(f) && f.dataset.btSending === '1' && !f.hasAttribute('data-tekrar-gonder')) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+  // Kabarcık evresi: sayfa betikleri (onay, AJAX) çalıştıktan sonra; gerçekten gönderiliyorsa kilitle
+  document.addEventListener('submit', e => {
+    const f = e.target;
+    if (!isPost(f) || e.defaultPrevented || f.hasAttribute('data-tekrar-gonder')) return;
+    ensure(f, false);
+    f.dataset.btSending = '1';
+    f.classList.add('is-submitting');
+    const btn = e.submitter || f.querySelector('[type="submit"]');
+    if (btn) { btn.classList.add('is-submitting-btn'); btn.setAttribute('aria-disabled', 'true'); }
+    // İndirme (Excel) gibi sayfa değişmeyen yanıtlarda form sonsuza dek kilitli kalmasın
+    // (jeton aynı kalır: sunucuya ulaşmış gönderim tekrar edilirse yine engellenir)
+    setTimeout(() => unlock(f), 10000);
+  });
+  // Geri tuşuyla önbellekten dönülen sayfada formlar açılır ve yeni jeton alır
+  window.addEventListener('pageshow', e => {
+    if (!e.persisted) return;
+    document.querySelectorAll('form').forEach(f => { unlock(f); ensure(f, true); });
+  });
+})();
+
 /* ── FORM SUBMIT KORUMA (çift tıklama engeli) ──────────────────── */
 document.querySelectorAll('form[data-submit-once]').forEach(form => {
   form.addEventListener('submit', function () {

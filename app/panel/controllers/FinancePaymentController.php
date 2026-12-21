@@ -31,6 +31,7 @@ class FinancePaymentController extends PanelController
         Auth::requireRole(self::ROLES);
         Auth::requirePermission('finance_create');
         CSRF::verifyOrFail();
+        SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
         [$db, $studentId, $student, $contract, $back] = $this->context($params);
         $this->requireOpen($contract, $back);
 
@@ -130,6 +131,7 @@ class FinancePaymentController extends PanelController
         Auth::requireRole(self::ROLES);
         Auth::requirePermission('finance_refund');
         CSRF::verifyOrFail();
+        SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
         [$db, $studentId, $student, $contract, $back] = $this->context($params);
         $this->requireOpen($contract, $back);
         $in = $this->refundInput($db, $back, $student, $contract);
@@ -188,6 +190,7 @@ class FinancePaymentController extends PanelController
         Auth::requireRole(self::ROLES);
         Auth::requirePermission('finance_close');
         CSRF::verifyOrFail();
+        SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
         [$db, $studentId, $student, $contract, $back] = $this->context($params);
         if (($contract['plan_status'] ?? '') === 'kapali') {
             $this->fail($back, 'Kayıt zaten kapatılmış.');

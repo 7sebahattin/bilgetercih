@@ -103,7 +103,9 @@ class AssignmentController extends PanelController
         // Öğretmene sınıf listesi
         $classes = [];
         if ($isTeacher) {
-            $classes = $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll();
+            $classes = TeacherScope::applies()
+                ? TeacherScope::classes($db, (int) $userId)
+                : $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll();
         }
 
         // Ders listesi (öğretmen için yeni ödev formu)
@@ -134,19 +136,16 @@ class AssignmentController extends PanelController
         Auth::requireRole(['admin', 'ogretmen']);
         Auth::requirePermission('assignments_create');
         CSRF::verifyOrFail();
+        SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
 
-        $db      = Database::getInstance()->getConnection();
-        $title   = trim($_POST['title']    ?? '');
-        $desc    = trim($_POST['description'] ?? '') ?: null;
-        $classId = (int) ($_POST['class_id']  ?? 0);
-        $courseId = (int) ($_POST['course_id'] ?? 0);
-        $dueDate  = trim($_POST['due_date']   ?? '');
-        $maxScore = (int) ($_POST['max_score'] ?? 100) ?: 100;
-
-        if (!$title || !$classId || !$courseId || !$dueDate) {
-            $this->flash('error', 'Başlık, sınıf, ders ve son tarih zorunludur.');
+        $db  = Database::getInstance()->getConnection();
+        $chk = self::validateInput($db, $_POST, (int) Auth::id(), TeacherScope::applies(), date('Y-m-d'));
+        if ($chk['error'] !== null) {
+            $this->flash('error', $chk['error']);
             $this->redirect('/panel/odevler');
         }
+        ['title' => $title, 'desc' => $desc, 'class_id' => $classId, 'course_id' => $courseId,
+         'due_date' => $dueDate, 'max_score' => $maxScore] = $chk['data'];
 
         $db->prepare("
             INSERT INTO assignments (class_id, course_id, teacher_id, title, description, due_date, max_score)
@@ -167,6 +166,90 @@ class AssignmentController extends PanelController
 
         $this->flash('success', 'Ödev oluşturuldu.');
         $this->redirect('/panel/odevler');
+    }
+
+    /** Ödev puanı üst sınırı. */
+    public const MAX_SCORE = 1000;
+
+    /** Son tarih: geçerli Y-m-d (input type=date). Saf; test edilir. */
+    public static function normDueDate(string $raw): ?string
+    {
+        $raw = trim($raw);
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $raw, $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            return null;
+        }
+        return (int) $m[1] < 2000 ? null : $raw;
+    }
+
+    /** Puan: 1–MAX_SCORE arası tam sayı; boşsa 100. Saf; test edilir. */
+    public static function normMaxScore(mixed $raw): ?int
+    {
+        $raw = is_scalar($raw) ? trim((string) $raw) : '';
+        if ($raw === '') {
+            return 100;
+        }
+        if (!preg_match('/^\d{1,5}$/', $raw)) {
+            return null;
+        }
+        $v = (int) $raw;
+        return ($v >= 1 && $v <= self::MAX_SCORE) ? $v : null;
+    }
+
+    /**
+     * Ödev formu doğrulaması (v65): zorunlu alanlar, gerçek tarih (geçmiş gün yalnız eski değer
+     * aynen kalıyorsa), pozitif puan, var olan aktif şube/ders; öğretmen yalnız dersine girdiği şube.
+     * @return array{error:?string, data:array<string,mixed>}
+     */
+    public static function validateInput(\PDO $db, array $in, int $userId, bool $teacherScoped, string $today,
+                                         ?string $keepDue = null, ?int $keepClassId = null): array
+    {
+        $title    = trim(is_string($in['title'] ?? null) ? $in['title'] : '');
+        $descRaw  = is_string($in['description'] ?? null) ? trim($in['description']) : '';
+        $classId  = (int) ($in['class_id'] ?? 0);
+        $courseId = (int) ($in['course_id'] ?? 0);
+        $dueRaw   = is_string($in['due_date'] ?? null) ? $in['due_date'] : '';
+        $fail     = static fn(string $m): array => ['error' => $m, 'data' => []];
+
+        if ($title === '' || $classId <= 0 || $courseId <= 0 || trim($dueRaw) === '') {
+            return $fail('Başlık, sınıf, ders ve son tarih zorunludur.');
+        }
+        if (mb_strlen($title) > 255) {
+            return $fail('Başlık en çok 255 karakter olabilir.');
+        }
+        $due = self::normDueDate($dueRaw);
+        if ($due === null) {
+            return $fail('Geçersiz son tarih.');
+        }
+        if ($due < $today && $due !== $keepDue) {
+            return $fail('Son tarih geçmiş bir gün olamaz.');
+        }
+        $score = self::normMaxScore($in['max_score'] ?? '');
+        if ($score === null) {
+            return $fail('Puan 1 ile ' . self::MAX_SCORE . ' arasında tam sayı olmalı.');
+        }
+
+        $st = $db->prepare("SELECT 1 FROM classes WHERE id = ? AND is_active = 1 LIMIT 1");
+        $st->execute([$classId]);
+        if (!$st->fetchColumn() && $classId !== $keepClassId) {
+            return $fail('Seçilen şube bulunamadı.');
+        }
+        $st = $db->prepare("SELECT 1 FROM courses WHERE id = ? LIMIT 1");
+        $st->execute([$courseId]);
+        if (!$st->fetchColumn()) {
+            return $fail('Seçilen ders bulunamadı.');
+        }
+        if ($teacherScoped && $classId !== $keepClassId && !TeacherScope::canSeeClass($db, $userId, $classId)) {
+            return $fail('Yalnızca dersine girdiğiniz şubelere ödev verebilirsiniz.');
+        }
+
+        return ['error' => null, 'data' => [
+            'title'     => $title,
+            'desc'      => $descRaw !== '' ? $descRaw : null,
+            'class_id'  => $classId,
+            'course_id' => $courseId,
+            'due_date'  => $due,
+            'max_score' => $score,
+        ]];
     }
 
     public function show(array $params = []): void
@@ -280,7 +363,9 @@ class AssignmentController extends PanelController
             $submissions = array_values($byStudent);
 
             if ($canManage) {
-                $classes = $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll();
+                $classes = TeacherScope::applies()
+                    ? TeacherScope::classes($db, (int) $userId)
+                    : $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll();
                 $courses = $db->query("SELECT id, name FROM courses WHERE is_active=1 ORDER BY name")->fetchAll();
             }
         }
@@ -465,17 +550,17 @@ class AssignmentController extends PanelController
             $this->redirect('/panel/yetkisiz');
         }
 
-        $title    = trim((string) ($_POST['title'] ?? ''));
-        $desc     = trim((string) ($_POST['description'] ?? '')) ?: null;
-        $classId  = (int) ($_POST['class_id'] ?? 0);
-        $courseId = (int) ($_POST['course_id'] ?? 0);
-        $dueDate  = trim((string) ($_POST['due_date'] ?? ''));
-        $maxScore = max(1, (int) ($_POST['max_score'] ?? 100));
-
-        if ($title === '' || $classId <= 0 || $courseId <= 0 || $dueDate === '') {
-            $this->flash('error', 'Başlık, sınıf, ders ve son tarih zorunludur.');
+        // Geçmiş son tarih yalnız değişmeden kalıyorsa kabul edilir; öğretmen şubeyi kendi şubesi dışına taşıyamaz
+        $chk = self::validateInput(
+            $db, $_POST, (int) Auth::id(), TeacherScope::applies(), date('Y-m-d'),
+            substr((string) $assignment['due_date'], 0, 10), (int) $assignment['class_id']
+        );
+        if ($chk['error'] !== null) {
+            $this->flash('error', $chk['error']);
             $this->redirect('/panel/odev/' . $id);
         }
+        ['title' => $title, 'desc' => $desc, 'class_id' => $classId, 'course_id' => $courseId,
+         'due_date' => $dueDate, 'max_score' => $maxScore] = $chk['data'];
 
         $db->prepare("
             UPDATE assignments
@@ -574,6 +659,7 @@ class AssignmentController extends PanelController
         Auth::requireRole(['ogrenci']);
         Auth::requirePermission('assignments_read');
         CSRF::verifyOrFail();
+        SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
 
         $id     = (int) ($params['id'] ?? 0);
         $db     = Database::getInstance()->getConnection();

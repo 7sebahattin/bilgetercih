@@ -135,11 +135,11 @@ class PublicRegistrationController extends PanelController
 
         $db->beginTransaction();
         try {
-            // Öğrenci kullanıcısı (role_id=7), pasif: kurum onaylayana kadar giriş yapamaz
+            // Öğrenci kullanıcısı (öğrenci rolü), pasif: kurum onaylayana kadar giriş yapamaz
             $db->prepare("
                 INSERT INTO users
                     (role_id, tc_no, username, password_hash, first_name, last_name, phone, email, birth_date, status, must_change_password)
-                VALUES (7, ?, ?, ?, ?, ?, ?, ?, ?, 'passive', 1)
+                VALUES (" . Roles::student() . ", ?, ?, ?, ?, ?, ?, ?, ?, 'passive', 1)
             ")->execute([$tcNo, $tcNo, AccountPassword::unknownHash(), TrUpper::text($firstName), TrUpper::text($lastName), $phone, $email, $birthDate]);
             $studentId = (int) $db->lastInsertId();
 

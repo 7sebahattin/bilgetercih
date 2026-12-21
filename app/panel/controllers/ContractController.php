@@ -121,7 +121,7 @@ class ContractController extends PanelController
             LEFT JOIN student_profiles sp ON sp.user_id = u.id
             LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
             LEFT JOIN classes cl ON cl.id = ce.class_id
-            WHERE u.id = ? AND u.role_id = 7 LIMIT 1
+            WHERE u.id = ? AND u.role_id = " . Roles::student() . " LIMIT 1
         ");
         $studentStmt->execute([$studentId]);
         $student = $studentStmt->fetch();
@@ -148,6 +148,7 @@ class ContractController extends PanelController
         Auth::requireRole(['admin', 'yonetici', 'muhasebe']);
         Auth::requirePermission('finance_create');
         CSRF::verifyOrFail();
+        SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
 
         $db = Database::getInstance()->getConnection();
 

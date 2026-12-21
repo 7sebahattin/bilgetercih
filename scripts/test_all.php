@@ -5791,6 +5791,252 @@ $runSection(52, 'Yüksek Öncelikli Güvenlik Düzeltmeleri: XSS, IDOR, Mesaj, Y
 });
 
 // =========================================================================
+// 53. Orta & Düşük Öncelikli Güvenlik / Bütünlük Düzeltmeleri (v65)
+// =========================================================================
+$runSection(53, 'Orta & Düşük Öncelikli Düzeltmeler: Çift Gönderim, Ödev, Öğretmen Kapsamı, Yetkiler, Mesaj, Jeton Özeti (v65)', function (): array {
+    $errors = [];
+    $src = static fn(string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
+    foreach (['CSRF', 'SchemaCache', 'Roles', 'SubmitGuard', 'TeacherScope', 'SecurityV65', 'PermissionCatalog', 'PanelController'] as $c) {
+        if (!class_exists($c, false)) {
+            require_once APP_ROOT . '/core/' . $c . '.php';
+        }
+    }
+    $idx = $src('panel/index.php');
+    foreach (['Roles', 'SubmitGuard', 'TeacherScope', 'SecurityV65'] as $c) {
+        if (!str_contains($idx, "require_once APP_ROOT . '/core/{$c}.php';")) {
+            $errors[] = "panel/index.php core/{$c}.php dosyasını yüklemeli.";
+        }
+    }
+
+    // ORTA-01: çift gönderim
+    $seen = [];
+    $now  = 1_000_000;
+    if (SubmitGuard::claim($seen, 'abcdefabcdefabcd', $now) !== false || SubmitGuard::claim($seen, 'abcdefabcdefabcd', $now + 5) !== true) {
+        $errors[] = 'SubmitGuard::claim ilk jetonu kabul etmeli, aynı jetonu ikinci kez tekrar saymalı.';
+    }
+    if (SubmitGuard::claim($seen, 'abcdefabcdefabcd', $now + 7201) !== false) {
+        $errors[] = 'SubmitGuard::claim süresi dolmuş (2 saat) jetonu yeniden kabul etmeli.';
+    }
+    for ($i = 0; $i < 400; $i++) {
+        SubmitGuard::claim($seen, sprintf('tok%016d', $i), $now + 7300 + $i);
+    }
+    if (count($seen) > 300) {
+        $errors[] = 'SubmitGuard en çok 300 jeton tutmalı.';
+    }
+    foreach (['abcdefabcdefabcd' => true, str_repeat('a', 64) => true, 'kisa' => false, '<x>aaaaaaaaaaaaaaaa' => false, str_repeat('a', 65) => false] as $id => $want) {
+        if (SubmitGuard::validId($id) !== $want) {
+            $errors[] = 'SubmitGuard::validId(' . json_encode($id) . ') ' . ($want ? 'true' : 'false') . ' olmalı.';
+        }
+    }
+    if (SubmitGuard::validId(['x']) !== false) {
+        $errors[] = 'SubmitGuard::validId dizi değeri reddetmeli.';
+    }
+    $_SESSION = $_SESSION ?? [];
+    if (!preg_match('/name="_csrf_token".*name="_submit_id" value="[a-f0-9]{32}"/', CSRF::field())) {
+        $errors[] = 'CSRF::field() panelde tek kullanımlık _submit_id alanı da basmalı.';
+    }
+    $guarded = [
+        'FinancePaymentController' => ['storePayment', 'storeRefund', 'close'],
+        'FinanceCashController'    => ['storeManual', 'storeTransfer', 'close'],
+        'PaymentController'        => ['store'], 'ContractController' => ['store'], 'ExpenseController' => ['store'],
+        'SalaryController'         => ['store', 'markPaid'], 'AssignmentController' => ['store', 'submit'],
+        'StudentController'        => ['store'], 'MessageController' => ['send', 'reply'],
+        'AnnouncementController'   => ['store'], 'EtutController' => ['book'], 'TeacherController' => ['store'],
+    ];
+    foreach ($guarded as $cls => $methods) {
+        $code = $src("app/panel/controllers/{$cls}.php");
+        foreach ($methods as $m) {
+            if (!preg_match('/public function ' . $m . '\s*\(.*?CSRF::verifyOrFail\(\);\s*\n\s*SubmitGuard::once\(\);/s', $code, $mm)
+                || preg_match('/\n    (public|private|protected) (static )?function /', substr($mm[0], 20))) {
+                $errors[] = "{$cls}::{$m} CSRF denetiminden hemen sonra SubmitGuard::once() çağırmalı.";
+            }
+        }
+    }
+    $pjs = $src('assets/panel/js/panel.js');
+    foreach (["const FIELD = '_submit_id'", 'stopImmediatePropagation', 'e.defaultPrevented', "addEventListener('pageshow'", 'data-tekrar-gonder', 'MutationObserver'] as $needle) {
+        if (!str_contains($pjs, $needle)) {
+            $errors[] = "panel.js çift gönderim kilidi «{$needle}» içermeli.";
+        }
+    }
+    if (preg_match('/ÇİFT GÖNDERİM KORUMASI.*?\}\)\(\);/s', $pjs, $jm) && str_contains($jm[0], '.disabled = true')) {
+        $errors[] = 'panel.js genel kilit düğmeyi disabled yapmamalı (basılan düğmenin değeri gönderimden düşer).';
+    }
+
+    // ORTA-02: ödev doğrulaması
+    require_once APP_ROOT . '/app/panel/controllers/AssignmentController.php';
+    foreach (['2026-12-31' => '2026-12-31', '2026-02-30' => null, '2026-2-3' => null, '1999-01-01' => null, "2026-12-31'" => null, '' => null] as $in => $want) {
+        if (AssignmentController::normDueDate((string) $in) !== $want) {
+            $errors[] = 'AssignmentController::normDueDate(' . json_encode($in) . ') ' . json_encode($want) . ' olmalı.';
+        }
+    }
+    foreach (['' => 100, '50' => 50, '1000' => 1000, '0' => null, '-50' => null, '1001' => null, '10.5' => null, 'abc' => null] as $in => $want) {
+        if (AssignmentController::normMaxScore((string) $in) !== $want) {
+            $errors[] = 'AssignmentController::normMaxScore(' . json_encode((string) $in) . ') ' . json_encode($want) . ' olmalı.';
+        }
+    }
+    if (in_array('sqlite', \PDO::getAvailableDrivers(), true)) {
+        $pdo  = new \PDO('sqlite::memory:');
+        $base = ['title' => 'ÖDEV', 'class_id' => 1, 'course_id' => 1, 'due_date' => '2026-12-31', 'max_score' => '100'];
+        $cases = [
+            [['title' => ''] + $base, 'zorunludur', null],
+            [['due_date' => '2026-02-30'] + $base, 'Geçersiz son tarih', null],
+            [['due_date' => '2026-01-01'] + $base, 'geçmiş', null],
+            [['max_score' => '-50'] + $base, 'Puan 1 ile', null],
+            [['due_date' => ['x']] + $base, 'zorunludur', null],
+        ];
+        foreach ($cases as [$in, $needle, $keep]) {
+            $r = AssignmentController::validateInput($pdo, $in, 6, true, '2026-06-01', $keep);
+            if (!is_string($r['error']) || !str_contains($r['error'], $needle)) {
+                $errors[] = 'Ödev doğrulaması «' . $needle . '» hatası vermeli: ' . json_encode($in, JSON_UNESCAPED_UNICODE);
+            }
+        }
+    }
+    $asg = $src('app/panel/controllers/AssignmentController.php');
+    if (substr_count($asg, 'self::validateInput(') < 2 || !str_contains($asg, 'TeacherScope::canSeeClass($db, $userId, $classId)')) {
+        $errors[] = 'Ödev kaydet ve güncelle validateInput() kullanmalı; öğretmen yalnız kendi şubesine ödev verebilmeli.';
+    }
+
+    // ORTA-03: öğretmen kapsamı
+    [$sq, $sb] = TeacherScope::classCondition('c.id', 6);
+    if (!str_contains($sq, 'class_schedules') || !str_contains($sq, 'is_active = 1') || $sb !== [':tc_t' => 6]) {
+        $errors[] = 'TeacherScope::classCondition aktif ders programına bağlı olmalı.';
+    }
+    try {
+        TeacherScope::classCondition('c.id; DROP TABLE x', 6);
+        $errors[] = 'TeacherScope geçersiz sütun adını reddetmeli.';
+    } catch (\InvalidArgumentException $e) {
+    }
+    $stc = $src('app/panel/controllers/StudentController.php');
+    if (substr_count($stc, 'TeacherScope::studentCondition(') < 2 || !str_contains($stc, 'TeacherScope::canSeeStudent(')) {
+        $errors[] = 'Öğrenci listesi, hızlı arama ve öğrenci kartı öğretmen kapsamını uygulamalı.';
+    }
+    if (!str_contains($src('app/panel/controllers/ClassController.php'), 'TeacherScope::canSeeClass(')) {
+        $errors[] = 'Şube sayfası öğretmen kapsamını uygulamalı.';
+    }
+
+    // ORTA-04: temiz kurulum personel yetkileri
+    $catalog = [];
+    foreach (PermissionCatalog::catalog() as [$m, $a]) {
+        $catalog[$m . '_' . $a] = true;
+    }
+    foreach (PermissionCatalog::STAFF_BASELINE as $role => $slugs) {
+        foreach ($slugs as $slug) {
+            if (!isset($catalog[$slug])) {
+                $errors[] = "STAFF_BASELINE[{$role}] katalogda olmayan yetki içeriyor: {$slug}";
+            }
+        }
+    }
+    if (isset(PermissionCatalog::STAFF_BASELINE['admin']) || array_diff(['yonetici', 'ogretmen', 'muhasebe', 'rehberlik', 'kurucu'], array_keys(PermissionCatalog::STAFF_BASELINE))) {
+        $errors[] = 'STAFF_BASELINE beş personel rolünü içermeli, admin içermemeli.';
+    }
+    $plan = PermissionCatalog::staffBaselinePlan([
+        'yonetici' => ['students_read'], 'ogretmen' => ['etut_read'], 'muhasebe' => [], 'admin' => [], 'veli' => [],
+    ]);
+    if (array_keys($plan) !== ['ogretmen', 'muhasebe']) {
+        $errors[] = 'staffBaselinePlan yalnız yapılandırılmamış personel rollerini seçmeli (yapılandırılmış yönetici, tabloda olmayan rol hariç): ' . json_encode(array_keys($plan));
+    }
+
+    // ORTA-05: GET isteklerinde DDL / yetki INSERT'i yok
+    foreach (['WebsiteController', 'MessageController'] as $c) {
+        $code = $src("app/panel/controllers/{$c}.php");
+        if (str_contains($code, 'INSERT IGNORE INTO permissions') || preg_match('/CREATE\s+TABLE/i', $code) || str_contains($code, 'ensurePermissions(')) {
+            $errors[] = "{$c} sayfa açılışında DDL / yetki INSERT'i çalıştırmamalı.";
+        }
+    }
+    if (!str_contains(SecurityV65::yksTableSql(), 'CREATE TABLE IF NOT EXISTS yks_content')) {
+        $errors[] = 'yks_content tablosu security_v65 migrasyon kartında kurulmalı.';
+    }
+    $sa = $src('app/panel/controllers/SuperAdminController.php');
+    foreach (["'security_v65'", "'security_v65'           => SecurityV65::apply(\$db)", '$this->securityV65Card($db)', 'PermissionCatalog::isStaffBaselineApplied($db)'] as $needle) {
+        if (!str_contains($sa, $needle)) {
+            $errors[] = "SuperAdminController migrasyon merkezi «{$needle}» içermeli.";
+        }
+    }
+
+    // ORTA-06: öğrenci/veli alıcı kapsamı
+    $msg = $src('app/panel/controllers/MessageController.php');
+    if (substr_count($msg, 'self::recipientScope($db') < 2) {
+        $errors[] = 'Mesaj oluşturma ekranı ve gönderim aynı recipientScope() kuralını kullanmalı.';
+    }
+    require_once APP_ROOT . '/app/panel/controllers/MessageController.php';
+    if (in_array('admin', MessageController::RESTRICTED_STAFF_ROLES, true) || in_array('ogretmen', MessageController::RESTRICTED_STAFF_ROLES, true)) {
+        $errors[] = 'Öğrenci/velinin her zaman yazabildiği roller yalnız idare olmalı (öğretmen şubeye bağlı).';
+    }
+    if (str_contains($msg, "r.name IN ('admin', 'yonetici', 'rehberlik', 'ogretmen', 'muhasebe')")) {
+        $errors[] = 'Öğrenci/veliye tüm personel listesi açılmamalı.';
+    }
+
+    // ORTA-07: «Beni hatırla» jetonu özeti
+    $tok = str_repeat('ab', 32);
+    if (Auth::rememberDigest($tok) !== 'h$' . hash('sha256', $tok) || Auth::rememberLookup($tok) !== ['h$' . hash('sha256', $tok), $tok]) {
+        $errors[] = 'Auth::rememberDigest/rememberLookup özet + eski düz değer döndürmeli.';
+    }
+    if (!Auth::isRememberToken($tok) || Auth::isRememberToken('x') || Auth::isRememberToken(strtoupper($tok))) {
+        $errors[] = 'Auth::isRememberToken yalnız 64 küçük onaltılık karakteri kabul etmeli.';
+    }
+    $auth = $src('core/Auth.php');
+    if (!str_contains($auth, 'self::rememberDigest($token), // v65') || substr_count($auth, 'session_token IN (?, ?)') < 4
+        || preg_match('/session_token = \?"\)\s*->execute\(\[\$_COOKIE/', $auth)) {
+        $errors[] = 'Beni hatırla kaydı özetle yazılmalı; arama/silme özet + eski değerle yapılmalı.';
+    }
+    if (!str_contains(SecurityV65::legacyTokenWhere(), "NOT LIKE 'h$%'")) {
+        $errors[] = 'security_v65 kartı yalnız öneksiz (eski) kayıtları özete çevirmeli.';
+    }
+
+    // D-01: dizi biçimli CSRF jetonu
+    $_SESSION['_csrf_token'] = str_repeat('c', 64);
+    $_POST['_csrf_token'] = ['x'];
+    try {
+        if (CSRF::verify() !== false) {
+            $errors[] = 'CSRF::verify dizi jetonu reddetmeli.';
+        }
+    } catch (\Throwable $e) {
+        $errors[] = 'CSRF::verify dizi jetonda hata fırlatmamalı: ' . $e->getMessage();
+    }
+    unset($_POST['_csrf_token']);
+
+    // D-02: bildirim bağlantısı
+    require_once APP_ROOT . '/app/panel/controllers/NotificationController.php';
+    foreach (['/panel/mesaj/5' => '/panel/mesaj/5', 'https://evil.example' => '/panel/bildirimler', '//evil.example' => '/panel/bildirimler',
+              '/\\evil' => '/panel/bildirimler', '' => '/panel/bildirimler', "/panel\r\nX: y" => '/panel/bildirimler'] as $in => $want) {
+        if (NotificationController::safeActionUrl($in) !== $want) {
+            $errors[] = 'NotificationController::safeActionUrl(' . json_encode($in) . ') ' . $want . ' olmalı.';
+        }
+    }
+    if (!str_contains($src('app/panel/controllers/NotificationController.php'), 'SELECT action_url FROM notifications WHERE id=? AND user_id=?')) {
+        $errors[] = 'Bildirim yönlendirmesi yalnız kullanıcının kendi bildirimini okumalı.';
+    }
+
+    // D-05: sabit rol kimliği yok
+    Roles::reset(['ogrenci' => 17, 'veli' => 18, 'ogretmen' => 16]);
+    if (Roles::student() !== 17 || Roles::guardian() !== 18 || Roles::teacher() !== 16 || Roles::id('yok') !== 0) {
+        $errors[] = 'Roles kimliği rol adından okumalı; tabloda olmayan rol 0 dönmeli.';
+    }
+    Roles::reset();
+    $files = array_merge(glob(APP_ROOT . '/app/panel/controllers/*.php') ?: [], glob(APP_ROOT . '/core/*.php') ?: [], glob(APP_ROOT . '/middleware/*.php') ?: []);
+    foreach ($files as $f) {
+        foreach (token_get_all((string) file_get_contents($f)) as $t) {
+            if (is_array($t) && in_array($t[0], [T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE], true)
+                && preg_match('/role_id\s*(=|IN|<>|!=)\s*\(?\s*[0-9]|VALUES \([678],/', $t[1])) {
+                $errors[] = basename($f) . ':' . $t[2] . ' sabit rol kimliği içeriyor (Roles::id() kullanın).';
+            }
+        }
+    }
+
+    // D-06 + D-07
+    if (str_contains($src('app/panel/views/messages/index.php'), "<?php if (\$m['is_broadcast']): ?>")) {
+        $errors[] = 'messages/index.php is_broadcast yoksa uyarı vermemeli.';
+    }
+    $home = $src('app/controllers/HomeController.php');
+    if (!str_contains($home, '$model->recentCountByIp(') || !str_contains($home, 'BURS_IP_LIMIT')
+        || !method_exists('BurslulukPublicModel', 'recentCountByIp')) {
+        $errors[] = 'Bursluluk başvuru hız sınırı IP bazlı da olmalı.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Çift gönderim jetonu + kilit, ödev doğrulaması, öğretmen şube kapsamı, temiz kurulum yetkileri, GET DDL kaldırma, mesaj alıcı kapsamı, jeton özeti, CSRF dizi, bildirim bağlantısı, rol kimliği, bursluluk IP sınırı denetlendi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";
