@@ -3685,6 +3685,352 @@ class BurslulukController extends PanelController
         $this->redirect(self::INTERNAL_URL);
     }
 
+    /**
+     * Çalışılan dönemdeki aktif kurum öğrencilerini (users + student_profiles + class_enrollments + classes + veliler)
+     * okuyup mevcut dönem bursluluk kayıtlarıyla karşılaştırarak eşitleme planı üretir.
+     */
+    private function buildInternalSyncPlan(PDO $mainDb): array
+    {
+        $studentRoleId = Roles::student($mainDb);
+        $termId        = $this->workingTermId();
+        $binds         = [':student_role' => $studentRoleId];
+
+        if ($termId !== null) {
+            $enrollJoin = "JOIN (
+                    SELECT student_id,
+                           COALESCE(MAX(CASE WHEN left_at IS NULL THEN id END), MAX(id)) AS pick_id
+                    FROM class_enrollments
+                    WHERE term_id = :term_id
+                    GROUP BY student_id
+                ) tpick ON tpick.student_id = u.id
+                JOIN class_enrollments ce ON ce.id = tpick.pick_id";
+            $binds[':term_id'] = $termId;
+        } else {
+            $enrollJoin = "LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL";
+        }
+
+        $hasDept    = SchemaCache::columnExists($mainDb, 'student_profiles', 'department_field');
+        $hasSchool  = SchemaCache::columnExists($mainDb, 'student_profiles', 'school_name');
+        $hasGrade   = SchemaCache::columnExists($mainDb, 'student_profiles', 'school_grade');
+        $hasAnneAd  = SchemaCache::columnExists($mainDb, 'student_profiles', 'anne_adi');
+        $hasBabaAd  = SchemaCache::columnExists($mainDb, 'student_profiles', 'baba_adi');
+        $hasAnneTlf = SchemaCache::columnExists($mainDb, 'student_profiles', 'anne_tlf');
+        $hasBabaTlf = SchemaCache::columnExists($mainDb, 'student_profiles', 'baba_tlf');
+
+        $selectCols = [
+            'u.id AS user_id',
+            'u.first_name',
+            'u.last_name',
+            'u.tc_no',
+            'u.phone',
+            $hasGrade   ? 'sp.school_grade'     : 'NULL AS school_grade',
+            $hasSchool  ? 'sp.school_name'      : 'NULL AS school_name',
+            $hasDept    ? 'sp.department_field' : 'NULL AS department_field',
+            $hasAnneAd  ? 'sp.anne_adi'         : 'NULL AS anne_adi',
+            $hasBabaAd  ? 'sp.baba_adi'         : 'NULL AS baba_adi',
+            $hasAnneTlf ? 'sp.anne_tlf'         : 'NULL AS anne_tlf',
+            $hasBabaTlf ? 'sp.baba_tlf'         : 'NULL AS baba_tlf',
+            'c.name AS class_name',
+        ];
+
+        $sql = "SELECT " . implode(', ', $selectCols) . "
+                FROM users u
+                LEFT JOIN student_profiles sp ON sp.user_id = u.id
+                {$enrollJoin}
+                LEFT JOIN classes c ON c.id = ce.class_id
+                WHERE u.role_id = :student_role AND u.status = 'active'
+                GROUP BY u.id
+                ORDER BY c.name ASC, u.first_name ASC, u.last_name ASC";
+        $st = $mainDb->prepare($sql);
+        $st->execute($binds);
+        $systemRows = $st->fetchAll(PDO::FETCH_ASSOC);
+
+        // Velileri toplu çek (öncelikli veli ilk sırada)
+        $guardiansByStudent = [];
+        if (!empty($systemRows) && SchemaCache::tableExists($mainDb, 'student_guardian_links')) {
+            $studentIds = array_map(static fn($r) => (int) $r['user_id'], $systemRows);
+            foreach (array_chunk($studentIds, 500) as $chunk) {
+                $ph = implode(',', array_fill(0, count($chunk), '?'));
+                $gSt = $mainDb->prepare("
+                    SELECT sgl.student_id, g.first_name, g.last_name, g.phone, sgl.is_primary
+                    FROM student_guardian_links sgl
+                    JOIN users g ON g.id = sgl.guardian_id
+                    WHERE sgl.student_id IN ({$ph})
+                    ORDER BY sgl.is_primary DESC, sgl.id ASC
+                ");
+                $gSt->execute($chunk);
+                foreach ($gSt->fetchAll(PDO::FETCH_ASSOC) as $gRow) {
+                    $guardiansByStudent[(int) $gRow['student_id']][] = $gRow;
+                }
+            }
+        }
+        foreach ($systemRows as &$sRow) {
+            $sRow['guardians'] = $guardiansByStudent[(int) $sRow['user_id']] ?? [];
+        }
+        unset($sRow);
+
+        // Mevcut dönemdeki aktif (iptal olmayan) bursluluk kayıtları (TC -> son kayıt)
+        [$tw, $twp] = $this->appTermWhere($mainDb);
+        $exSt = $mainDb->prepare("
+            SELECT id, tc_no, ad_soyad, sinif, sube, okul_adi, ogrenci_telefon,
+                   veli_ad_soyad, veli_telefon, seans, is_internal, status
+            FROM bursluluk_applications
+            WHERE status <> 'iptal'{$tw}
+            ORDER BY id ASC
+        ");
+        $exSt->execute($twp);
+        $existingByTc = [];
+        foreach ($exSt->fetchAll(PDO::FETCH_ASSOC) as $er) {
+            $tc = (string) ($er['tc_no'] ?? '');
+            if ($tc !== '') {
+                $existingByTc[$tc] = $er;
+            }
+        }
+
+        return BurslulukInternal::buildSyncPlan($systemRows, $existingByTc);
+    }
+
+    /** Sistemdeki aktif kurum öğrencileriyle eşitleme önizlemesi (JSON, salt okunur). */
+    public function internalSyncPreview(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
+        header('Content-Type: application/json; charset=utf-8');
+
+        $mainDb = Database::getInstance()->getConnection();
+        if (!$this->internalReady($mainDb)) {
+            http_response_code(422);
+            echo json_encode([
+                'success' => false,
+                'error'   => 'Önce Süper Admin > Migrasyon Merkezi\'nden «Bursluluk Kurum İçi Öğrenci Atama» kartını çalıştırın.',
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        try {
+            $plan    = $this->buildInternalSyncPlan($mainDb);
+            $termId  = $this->workingTermId();
+            $term    = $termId ? TermController::termById($termId) : null;
+            $limit   = 300;
+            $fmtCh   = static function (array $changes): array {
+                $out = [];
+                foreach ($changes as $ch) {
+                    $out[] = $ch['label'] . ': ' . $ch['old'] . ' → ' . $ch['new'];
+                }
+                return $out;
+            };
+
+            $addList = [];
+            foreach (array_slice($plan['add'], 0, $limit) as $item) {
+                $r = $item['record'];
+                $addList[] = [
+                    'ad_soyad'        => $r['ad_soyad'],
+                    'tc_no'           => tc_display($r['tc_no']),
+                    'sinif'           => $r['sinif'],
+                    'sube'            => $r['sube'],
+                    'ogrenci_telefon' => Phone::display($r['ogrenci_telefon']),
+                    'veli_ad_soyad'   => $r['veli_ad_soyad'],
+                    'veli_telefon'    => Phone::display($r['veli_telefon']),
+                ];
+            }
+
+            $convertList = [];
+            foreach (array_slice($plan['convert'], 0, $limit) as $item) {
+                $m = $item['merged'];
+                $convertList[] = [
+                    'ad_soyad' => $m['ad_soyad'],
+                    'tc_no'    => tc_display((string) $item['record']['tc_no']),
+                    'sinif'    => $m['sinif'],
+                    'sube'     => $m['sube'],
+                    'seans'    => (string) ($item['seans'] ?? ''),
+                    'changes'  => $fmtCh($item['changes']),
+                ];
+            }
+
+            $updateList = [];
+            foreach (array_slice($plan['update'], 0, $limit) as $item) {
+                $m = $item['merged'];
+                $updateList[] = [
+                    'ad_soyad' => $m['ad_soyad'],
+                    'tc_no'    => tc_display((string) $item['record']['tc_no']),
+                    'sinif'    => $m['sinif'],
+                    'sube'     => $m['sube'],
+                    'changes'  => $fmtCh($item['changes']),
+                ];
+            }
+
+            $skippedList = [];
+            foreach (array_slice($plan['skipped'], 0, $limit) as $sk) {
+                $skippedList[] = [
+                    'ad_soyad' => (string) $sk['ad_soyad'],
+                    'tc_no'    => $sk['tc_no'] !== '' ? tc_display((string) $sk['tc_no']) : '—',
+                    'sube'     => (string) $sk['sube'],
+                    'reason'   => (string) $sk['reason'],
+                ];
+            }
+
+            echo json_encode([
+                'success'   => true,
+                'term_name' => $term ? (string) ($term['name'] ?? '') : '',
+                'limit'     => $limit,
+                'counts'    => [
+                    'total_system' => (int) $plan['total_system'],
+                    'add'          => count($plan['add']),
+                    'convert'      => count($plan['convert']),
+                    'update'       => count($plan['update']),
+                    'unchanged'    => (int) $plan['unchanged'],
+                    'excluded'     => (int) $plan['excluded'],
+                    'skipped'      => count($plan['skipped']),
+                ],
+                'add'     => $addList,
+                'convert' => $convertList,
+                'update'  => $updateList,
+                'skipped' => $skippedList,
+            ], JSON_UNESCAPED_UNICODE);
+        } catch (Throwable $e) {
+            error_log('Bursluluk internal sync preview error: ' . $e->getMessage());
+            http_response_code(500);
+            echo json_encode([
+                'success' => false,
+                'error'   => 'Önizleme hazırlanırken bir hata oluştu.',
+            ], JSON_UNESCAPED_UNICODE);
+        }
+        exit;
+    }
+
+    /** Önizlemesi onaylanan kurum öğrenci eşitlemesini uygular (mevcut seanslar korunur, silme yapılmaz). */
+    public function internalSyncApply(array $params = []): void
+    {
+        $this->requireBursPermission('bursluluk_update', self::ADMIN_ROLES);
+        CSRF::verifyOrFail();
+        SubmitGuard::once();
+
+        $mainDb = Database::getInstance()->getConnection();
+        if (!$this->internalReady($mainDb)) {
+            $this->flash('error', 'Önce Süper Admin > Migrasyon Merkezi\'nden «Bursluluk Kurum İçi Öğrenci Atama» kartını çalıştırın.');
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        @set_time_limit(300);
+
+        try {
+            $plan = $this->buildInternalSyncPlan($mainDb);
+        } catch (Throwable $e) {
+            error_log('Bursluluk internal sync plan error: ' . $e->getMessage());
+            $this->flash('error', 'Kurum öğrencileri okunurken bir hata oluştu.');
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        $skipMessages = [];
+        foreach (array_slice($plan['skipped'], 0, 30) as $sk) {
+            $label = trim((string) ($sk['ad_soyad'] ?? '')) ?: 'İsimsiz öğrenci';
+            if (!empty($sk['sube'])) {
+                $label .= ' (' . $sk['sube'] . ')';
+            }
+            $skipMessages[] = $label . ': ' . (string) ($sk['reason'] ?? 'Atlandı.');
+        }
+
+        $totalChanges = count($plan['add']) + count($plan['convert']) + count($plan['update']);
+        if ($totalChanges === 0) {
+            if (!empty($skipMessages)) {
+                $_SESSION['burs_internal_import_errors'] = $skipMessages;
+            }
+            $info = 'Tüm uygun kurum öğrencileri zaten güncel (' . (int) $plan['unchanged'] . ' kayıt).';
+            if (count($plan['skipped']) > 0) {
+                $info .= ' ' . count($plan['skipped']) . ' öğrenci eksik/hatalı bilgi nedeniyle atlandı (aşağıda).';
+            }
+            $this->flash('info', $info);
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        $added = $updated = $converted = 0;
+        try {
+            $mainDb->beginTransaction();
+
+            $convertStmt = $mainDb->prepare("
+                UPDATE bursluluk_applications
+                SET is_internal = 1, ad_soyad = ?, sinif = ?, sube = ?, okul_adi = ?,
+                    ogrenci_telefon = ?, veli_ad_soyad = ?, veli_telefon = ?
+                WHERE id = ?
+            ");
+            $updateStmt = $mainDb->prepare("
+                UPDATE bursluluk_applications
+                SET ad_soyad = ?, sinif = ?, sube = ?, okul_adi = ?,
+                    ogrenci_telefon = ?, veli_ad_soyad = ?, veli_telefon = ?
+                WHERE id = ? AND is_internal = 1
+            ");
+
+            foreach ($plan['add'] as $item) {
+                $this->insertInternalStudent($mainDb, $item['record']);
+                $added++;
+            }
+
+            foreach ($plan['convert'] as $item) {
+                $m = $item['merged'];
+                $convertStmt->execute([
+                    $m['ad_soyad'], $m['sinif'], $m['sube'] !== '' ? $m['sube'] : null,
+                    $m['okul_adi'], $m['ogrenci_telefon'], $m['veli_ad_soyad'], $m['veli_telefon'],
+                    (int) $item['id'],
+                ]);
+                $converted++;
+            }
+
+            foreach ($plan['update'] as $item) {
+                $m = $item['merged'];
+                $updateStmt->execute([
+                    $m['ad_soyad'], $m['sinif'], $m['sube'] !== '' ? $m['sube'] : null,
+                    $m['okul_adi'], $m['ogrenci_telefon'], $m['veli_ad_soyad'], $m['veli_telefon'],
+                    (int) $item['id'],
+                ]);
+                $updated++;
+            }
+
+            $mainDb->commit();
+        } catch (Throwable $e) {
+            if ($mainDb->inTransaction()) {
+                $mainDb->rollBack();
+            }
+            error_log('Bursluluk internal sync apply error: ' . $e->getMessage());
+            $this->flash('error', 'Eşitleme sırasında hata oluştu; hiçbir değişiklik yapılmadı.');
+            $this->redirect(self::INTERNAL_URL);
+        }
+
+        if (class_exists('AuditService')) {
+            AuditService::log('BURSLULUK_INTERNAL_SYNC', 'bursluluk', 'bursluluk_applications', null, null, [
+                'term_id'   => $this->workingTermId(),
+                'added'     => $added,
+                'updated'   => $updated,
+                'converted' => $converted,
+                'unchanged' => (int) $plan['unchanged'],
+                'excluded'  => (int) $plan['excluded'],
+                'skipped'   => count($plan['skipped']),
+            ]);
+        }
+
+        if (!empty($skipMessages)) {
+            $_SESSION['burs_internal_import_errors'] = $skipMessages;
+        }
+
+        $parts = [];
+        if ($added > 0) {
+            $parts[] = "{$added} yeni eklendi";
+        }
+        if ($updated > 0) {
+            $parts[] = "{$updated} güncellendi";
+        }
+        if ($converted > 0) {
+            $parts[] = "{$converted} online başvuru kurum öğrencisi olarak işaretlendi (seansları korundu)";
+        }
+        $msg = 'Kurum öğrencileri eşitlendi: ' . implode(', ', $parts) . '.';
+        if ((int) $plan['unchanged'] > 0) {
+            $msg .= ' ' . (int) $plan['unchanged'] . ' kayıt zaten günceldi.';
+        }
+        if (count($plan['skipped']) > 0) {
+            $msg .= ' ' . count($plan['skipped']) . ' öğrenci eksik/hatalı bilgi nedeniyle atlandı (aşağıda).';
+        }
+        $this->flash('success', $msg);
+        $this->redirect(self::INTERNAL_URL);
+    }
+
     // ================================================================
     // PRIVATE HELPERS (XLSX Reader)
     // ================================================================

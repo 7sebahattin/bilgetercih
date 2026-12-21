@@ -101,6 +101,16 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-21 — Claude — main (v70 birleştirme)
+- Ne yapıldı: `antigravity/bursluluk-kurum-ogrenci-esitle` dalı (Kurum İçi Öğrenci Eşitleme) incelendi, kullanıcının onayıyla main'e v70 olarak birleştirildi. `test_all.php` 58. bölüm (v70).
+- Açık işler: Migrasyon gerekmez (mevcut `bursluluk_internal` kartı yeterli).
+- Dokunma: Yok.
+
+### 2026-12-21 — Antigravity — antigravity/bursluluk-kurum-ogrenci-esitle
+- Ne yapıldı: Bursluluk › Kurum İçi Öğrenci Ekle/Düzenle sayfasına («Kurum Öğrencileri» kart başlığı) sistemdeki aktif kurum öğrencilerini (seçili dönem, 8–11. sınıflar; 12. sınıf ve mezunlar kapsam dışı) önizleyip onaylı eşitleyen akış eklendi. Şube kurum şubesinden (`classes.name`), 11. sınıf alanı önce `student_profiles.department_field`, boşsa şube adından (SAY/EA/TM) okunur; mevcut seanslar korunur, boş sistem alanı mevcut dolu bilgiyi silmez, listeden kayıt silinmez. Yeni uçlar: `GET /panel/bursluluk/kurum-ogrencileri/esitle-onizle` (JSON, TC maskeli) ve `POST /panel/bursluluk/kurum-ogrencileri/esitle` (CSRF + `SubmitGuard::once()` + denetim `BURSLULUK_INTERNAL_SYNC`). Saf mantık `core/BurslulukInternal.php`, `scripts/test_all.php` 58. bölüm.
+- Açık işler: Yeni migrasyon gerekmez (mevcut `bursluluk_internal` yeterlidir). PR incelemesi ve canlıya alımda sürüm/bölüm numarası kesinleştirilmesi Claude'da.
+- Dokunma: Yok.
+
 ### 2026-12-21 — Claude — claude/stoic-rubin-lol6q7 (v69 Sözleşme: maskesiz TC, Kaynak Bedeli)
 - Ne yapıldı: Sözleşmede TC/telefon maskesiz. Kaynak Bedeli `contracts.kaynak_bedeli` (Sözleşme sekmesinde girilir); kayıtlı değilse Kesin Kayda Aktar ile gelen öğrencide bursluluk `students.yayin_ucreti` YALNIZ OKUNUR (`StudentContract::bursKaynak`, bağ `BURSLULUK_CONVERT` denetim kaydı). Bursluluk dosyalarına dokunulmadı.
 - Açık işler: Canlıda `student_contract` migrasyon kartı yeniden çalıştırılmalı. Antigravity `yayin_ucreti` kolonunu yeniden adlandırır/kaldırırsa `StudentContract::bursKaynak` güncellenmeli.
