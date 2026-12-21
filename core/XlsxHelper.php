@@ -80,6 +80,22 @@ class XlsxHelper
 
         $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
 
+        // Yüklenen dosyanın geçici adının uzantısı yoktur (/tmp/phpXXXX): içerikten anla (v67).
+        // Önceden uzantısız yol hep SpreadsheetML'e düşüyor, gerçek .xlsx / .csv «desteklenmeyen» deniyordu.
+        $head = (string) file_get_contents($filePath, false, null, 0, 512);
+        if ($ext === '' || $ext === 'tmp') {
+            if (str_starts_with($head, "PK\x03\x04")) {
+                $ext = 'xlsx';
+            } elseif (str_starts_with($head, "\xD0\xCF\x11\xE0")) {
+                throw new \RuntimeException(
+                    'Bu dosya eski Excel 97-2003 (.xls) biçiminde. Excel\'de «Farklı Kaydet» ile ' .
+                    '«Excel Çalışma Kitabı (.xlsx)» seçip yeniden yükleyin.'
+                );
+            } elseif (!str_contains($head, 'Workbook') && !str_contains($head, '<?xml')) {
+                $ext = 'csv';
+            }
+        }
+
         if ($ext === 'csv') {
             return self::readCsv($filePath, $maxRows);
         }
@@ -95,13 +111,12 @@ class XlsxHelper
         }
 
         // .xls — SpreadsheetML XML mi yoksa gerçek binary xls mi?
-        $head = file_get_contents($filePath, false, null, 0, 200);
-        if ($head !== false && (str_contains($head, 'Workbook') || str_contains($head, '<?xml'))) {
+        if (str_contains($head, 'Workbook') || str_contains($head, '<?xml')) {
             return self::readSpreadsheetML($filePath, $maxRows);
         }
 
         throw new \RuntimeException(
-            'Desteklenmeyen dosya formatı. Lütfen .csv veya .xls (örnek şablon) kullanın.'
+            'Desteklenmeyen dosya formatı. Lütfen .xlsx, .csv veya .xls (örnek şablon) kullanın.'
         );
     }
 
@@ -142,7 +157,7 @@ class XlsxHelper
         libxml_use_internal_errors(true);
         // XXE koruması: harici entity yüklemeyi engelle
         $prevEntityLoader = libxml_disable_entity_loader(true);
-        $xml = simplexml_load_string($content, 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOENT);
+        $xml = simplexml_load_string($content, 'SimpleXMLElement', LIBXML_NONET);
         if (!$xml) {
             throw new \RuntimeException('XML ayrıştırılamadı: geçersiz SpreadsheetML formatı.');
         }
@@ -158,14 +173,38 @@ class XlsxHelper
         $table = $worksheets[0]->children($ns)->Table;
         if (!$table) return [];
 
+        // Excel bu biçimde kaydederken BOŞ hücreleri yazmaz, sonraki hücreye ss:Index (1'den başlar) koyar;
+        // birleşik hücre ss:MergeAcross kadar sütun kaplar. Önceden bunlar yok sayıldığı için boş bir
+        // hücreden sonraki tüm değerler sola kayıyor, alanlar yanlış sütundan okunuyordu (v67).
         foreach ($table->children($ns)->Row as $rowEl) {
             if ($maxRows > 0 && $count >= $maxRows) break;
-            $cells = [];
-            foreach ($rowEl->children($ns)->Cell as $cell) {
-                $data  = $cell->children($ns)->Data;
-                $cells[] = trim((string)($data ?? ''));
+            $rowAttr = $rowEl->attributes($ns);
+            if (isset($rowAttr['Index'])) {
+                $target = (int) $rowAttr['Index'] - 1;
+                while (count($rows) < $target && ($maxRows <= 0 || $count < $maxRows)) {
+                    $rows[] = [];
+                    $count++;
+                }
             }
-            $rows[] = $cells;
+            $cells = [];
+            $pos   = 0;
+            foreach ($rowEl->children($ns)->Cell as $cell) {
+                $attr = $cell->attributes($ns);
+                if (isset($attr['Index']) && (int) $attr['Index'] > 0) {
+                    $pos = (int) $attr['Index'] - 1;
+                }
+                while (count($cells) < $pos) $cells[] = '';
+                $data = $cell->children($ns)->Data;
+                $text = '';
+                if ($data !== null && $data->count() > 0) {
+                    $node = dom_import_simplexml($data[0]);
+                    $text = $node ? $node->textContent : (string) $data;
+                }
+                $cells[$pos] = trim($text);
+                $pos += 1 + max(0, (int) ($attr['MergeAcross'] ?? 0));
+            }
+            ksort($cells);
+            $rows[] = array_values($cells);
             $count++;
         }
 
@@ -185,22 +224,23 @@ class XlsxHelper
         $strings = [];
         $ssData  = $zip->getFromName('xl/sharedStrings.xml');
         if ($ssData !== false) {
-            $ssXml = @simplexml_load_string($ssData, 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOENT);
+            $ssXml = @simplexml_load_string($ssData, 'SimpleXMLElement', LIBXML_NONET);
             if ($ssXml) {
                 foreach ($ssXml->si as $si) {
                     $text = '';
-                    foreach ($si->xpath('.//t') as $t) $text .= (string)$t;
+                    // Varsayılan ad alanı yüzünden './/t' hiç eşleşmiyordu; zengin metin (<r><t>) dahil (v67)
+                    foreach ($si->xpath('.//*[local-name()="t"]') as $t) $text .= (string)$t;
                     $strings[] = $text;
                 }
             }
         }
 
-        $sheetData = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $sheetData = $zip->getFromName(self::firstSheetPath($zip));
         $zip->close();
 
         if ($sheetData === false) throw new \RuntimeException('sheet1.xml bulunamadı.');
 
-        $sheetXml = @simplexml_load_string($sheetData, 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOENT);
+        $sheetXml = @simplexml_load_string($sheetData, 'SimpleXMLElement', LIBXML_NONET);
         if (!$sheetXml) throw new \RuntimeException('Sayfa XML ayrıştırılamadı.');
 
         $rows = [];
@@ -209,12 +249,21 @@ class XlsxHelper
             if ($maxRows > 0 && $rowCount >= $maxRows) break;
             $cellMap = [];
             $maxCol  = 0;
+            $next    = 0;
             foreach ($row->c as $c) {
                 $ref    = (string)($c['r'] ?? '');
-                $colIdx = self::colIndex($ref);
+                // r yoksa (bazı programlar yazmaz) sıradaki sütun; önceden hepsi A sütununa düşüyordu (v67)
+                $colIdx = $ref !== '' ? self::colIndex($ref) : $next;
+                $next   = $colIdx + 1;
                 $type   = (string)($c['t'] ?? '');
-                $rawVal = (string)($c->v ?? '');
-                $val    = $type === 's' ? ($strings[(int)$rawVal] ?? '') : $rawVal;
+                if ($type === 'inlineStr') {
+                    // Satır içi metin <is><t>…</t></is>: önceden boş okunuyordu (v67)
+                    $val = '';
+                    if (isset($c->is)) foreach ($c->is->xpath('.//*[local-name()="t"]') as $t) $val .= (string)$t;
+                } else {
+                    $rawVal = (string)($c->v ?? '');
+                    $val    = $type === 's' ? ($strings[(int)$rawVal] ?? '') : $rawVal;
+                }
                 $cellMap[$colIdx] = trim($val);
                 if ($colIdx > $maxCol) $maxCol = $colIdx;
             }
@@ -229,6 +278,36 @@ class XlsxHelper
     // ----------------------------------------------------------------
     // PRIVATE HELPERS
     // ----------------------------------------------------------------
+    /**
+     * Çalışma kitabının İLK sayfasının zip içindeki yolu (workbook.xml sırası + ilişkiler).
+     * Sayfalar silinip/yeniden sıralanınca ilk sayfa sheet1.xml olmayabilir (v67).
+     */
+    private static function firstSheetPath(ZipArchive $zip): string
+    {
+        $fallback = 'xl/worksheets/sheet1.xml';
+        $wb   = $zip->getFromName('xl/workbook.xml');
+        $rels = $zip->getFromName('xl/_rels/workbook.xml.rels');
+        if ($wb === false || $rels === false) return $fallback;
+        $wbX   = @simplexml_load_string($wb, 'SimpleXMLElement', LIBXML_NONET);
+        $relsX = @simplexml_load_string($rels, 'SimpleXMLElement', LIBXML_NONET);
+        if (!$wbX || !$relsX) return $fallback;
+        $sheets = $wbX->xpath('//*[local-name()="sheets"]/*[local-name()="sheet"]');
+        if (!$sheets) return $fallback;
+        $rid = '';
+        foreach ($sheets[0]->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships') as $k => $v) {
+            if ($k === 'id') $rid = (string) $v;
+        }
+        if ($rid === '') return $fallback;
+        foreach ($relsX->xpath('//*[local-name()="Relationship"]') as $rel) {
+            if ((string) $rel['Id'] !== $rid) continue;
+            $target = ltrim((string) $rel['Target'], '/');
+            if (!str_starts_with($target, 'xl/')) $target = 'xl/' . $target;
+            $target = str_replace('/./', '/', $target);
+            return $zip->locateName($target) !== false ? $target : $fallback;
+        }
+        return $fallback;
+    }
+
     private static function colIndex(string $ref): int
     {
         preg_match('/^([A-Z]+)/i', $ref, $m);

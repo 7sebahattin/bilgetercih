@@ -501,7 +501,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -538,6 +538,7 @@ class SuperAdminController extends PanelController
                 'ders_programi'          => DersProgrami::apply($db),
                 'student_definitions'    => StudentDefinitions::apply($db),
                 'security_v65'           => SecurityV65::apply($db),
+                'db_backup'              => DbBackup::apply($db),
             };
 
             SchemaCache::forget(); // yeni tablo/kolonlar bir sonraki istekte hemen görülsün
@@ -587,12 +588,25 @@ class SuperAdminController extends PanelController
                 SELECT al.*, u.first_name, u.last_name
                 FROM audit_logs al
                 LEFT JOIN users u ON u.id = al.user_id
-                WHERE al.action = 'DB_BACKUP_DOWNLOAD'
+                WHERE al.action IN ('DB_BACKUP_DOWNLOAD', 'DB_BACKUP_POSTPONE')
                 ORDER BY al.created_at DESC
-                LIMIT 10
+                LIMIT 15
             ")->fetchAll();
         } catch (\Throwable $e) {
             $recentBackups = [];
+        }
+
+        $bk = ['ready' => false];
+        $stored = [];
+        $events = [];
+        try {
+            $bk = DbBackup::status($db);
+            if ($bk['ready']) {
+                $stored = DbBackup::listBackups($db, 80);
+                $events = DbBackup::listEvents($db, 20);
+            }
+        } catch (\Throwable $e) {
+            $bk = ['ready' => false];
         }
 
         $this->view('super_admin/backups', [
@@ -604,12 +618,19 @@ class SuperAdminController extends PanelController
             'bursSummary'       => $bursSummary,
             'gzipSupported'     => function_exists('gzencode'),
             'recentBackups'     => $recentBackups,
+            'bk'                => $bk,
+            'stored'            => $stored,
+            'events'            => $events,
             'pendingMigrations' => $this->countPendingMigrations($db),
             'trashCount'        => $this->countTrashItems($db),
             'maintenance'       => $this->maintenanceStatus(),
         ]);
     }
 
+    /**
+     * «Şimdi yedek al ve indir»: kart çalıştıysa sunucuda kalıcı, şifreli yedek alınır ve indirilir
+     * (son 15 gün kuralına girer); kart çalışmadıysa eski yol (bellekte .sql.gz).
+     */
     public function downloadBackup(array $params = []): void
     {
         Auth::requireRole('admin');
@@ -621,10 +642,26 @@ class SuperAdminController extends PanelController
             $this->redirect('/panel/super-admin/yedek');
         }
 
+        $db = Database::getInstance()->getConnection();
+        if (DbBackup::ready($db)) {
+            $r = DbBackup::create($db, $target, 'elle', (int) Auth::id());
+            if (!$r['ok']) {
+                $this->flash('error', 'Yedek alınamadı: ' . $r['error']);
+                $this->redirect('/panel/super-admin/yedek');
+            }
+            $row = DbBackup::find($db, (int) $r['id']);
+            $path = $row ? DbBackup::filePath((string) $row['file_name']) : null;
+            if ($row === null || $path === null) {
+                $this->flash('error', 'Yedek alındı ama dosyası bulunamadı.');
+                $this->redirect('/panel/super-admin/yedek');
+            }
+            $this->sendStoredBackup($row, $path, 'elle');
+        }
+
         try {
             $pdo = $target === 'bursluluk'
                 ? BurslulukDatabase::getInstance()->getConnection()
-                : Database::getInstance()->getConnection();
+                : $db;
 
             @set_time_limit(300);
             $sql = $this->buildSqlDump($pdo, $target);
@@ -662,6 +699,108 @@ class SuperAdminController extends PanelController
         header('Cache-Control: no-store, no-cache, must-revalidate');
         header('Pragma: no-cache');
         echo $payload;
+        exit;
+    }
+
+    /** POST /panel/super-admin/yedek/al — sunucuda yedek al (indirmeden). */
+    public function takeBackup(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+        SubmitGuard::once();
+
+        $db = Database::getInstance()->getConnection();
+        if (!DbBackup::ready($db)) {
+            $this->flash('error', 'Önce Migrasyon Merkezi\'nden «Otomatik Veritabanı Yedeği» kartını çalıştırın.');
+            $this->redirect('/panel/super-admin/yedek');
+        }
+        $target = (string) ($_POST['target'] ?? 'main');
+        $targets = $target === 'hepsi' ? array_keys(DbBackup::TARGETS) : [$target];
+        $done = [];
+        $errors = [];
+        foreach ($targets as $t) {
+            if (!isset(DbBackup::TARGETS[$t])) {
+                continue;
+            }
+            $r = DbBackup::create($db, $t, 'elle', (int) Auth::id());
+            if ($r['ok']) {
+                $done[] = DbBackup::TARGETS[$t];
+            } else {
+                $errors[] = DbBackup::TARGETS[$t] . ': ' . $r['error'];
+            }
+        }
+        $this->audit('DB_BACKUP_CREATE', 'super_admin', 'yedek', null, null, ['alinan' => $done, 'hata' => $errors]);
+        if ($errors) {
+            $this->flash('error', ($done ? 'Alınan: ' . implode(', ', $done) . '. ' : '') . 'Yedek alınamadı: ' . implode(' · ', $errors));
+        } else {
+            $this->flash('success', 'Yedek alındı: ' . implode(', ', $done) . '.');
+        }
+        $this->redirect('/panel/super-admin/yedek');
+    }
+
+    /** POST /panel/super-admin/yedek/{id}/indir — sunucudaki yedeği indir. */
+    public function downloadStoredBackup(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+
+        $db = Database::getInstance()->getConnection();
+        $row = DbBackup::ready($db) ? DbBackup::find($db, (int) ($params['id'] ?? 0)) : null;
+        $path = $row ? DbBackup::filePath((string) $row['file_name']) : null;
+        if ($row === null || $path === null) {
+            $this->flash('error', 'Yedek dosyası bulunamadı (süresi dolup silinmiş olabilir).');
+            $this->redirect('/panel/super-admin/yedek');
+        }
+        $this->sendStoredBackup($row, $path, 'liste');
+    }
+
+    /** POST /panel/super-admin/yedek/sifre — zip şifresini belirle / değiştir. */
+    public function saveBackupPassword(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+
+        $db = Database::getInstance()->getConnection();
+        if (!DbBackup::ready($db)) {
+            $this->flash('error', 'Önce Migrasyon Merkezi\'nden «Otomatik Veritabanı Yedeği» kartını çalıştırın.');
+            $this->redirect('/panel/super-admin/yedek');
+        }
+        $pass  = (string) ($_POST['backup_pass'] ?? '');
+        $pass2 = (string) ($_POST['backup_pass2'] ?? '');
+        $problem = DbBackup::passwordProblem($pass);
+        if ($problem === null && !hash_equals($pass, $pass2)) {
+            $problem = 'İki şifre aynı değil.';
+        }
+        if ($problem !== null) {
+            $this->flash('error', $problem);
+            $this->redirect('/panel/super-admin/yedek#sifre');
+        }
+        $had = DbBackup::hasPassword($db);
+        try {
+            DbBackup::setPassword($db, $pass);
+        } catch (\Throwable $e) {
+            $this->flash('error', $e->getMessage());
+            $this->redirect('/panel/super-admin/yedek#sifre');
+        }
+        // Şifrenin kendisi hiçbir kayda yazılmaz.
+        $this->audit('DB_BACKUP_PASSWORD', 'super_admin', 'yedek', null, null, ['islem' => $had ? 'degisti' : 'belirlendi']);
+        $this->flash('success', $had
+            ? 'Yedek şifresi değişti. Bundan sonraki yedekler yeni şifreyle açılır; eski yedekler eski şifreyle açılmaya devam eder.'
+            : 'Yedek şifresi belirlendi. Şifreyi güvenli bir yere yazın: unutulursa yedekler açılamaz.');
+        $this->redirect('/panel/super-admin/yedek');
+    }
+
+    /** Sunucudaki yedeği gönderir ve denetim günlüğüne yazar (24 saatlik yedek denetimleri bu kaydı arar). */
+    private function sendStoredBackup(array $row, string $path, string $via): void
+    {
+        $this->audit('DB_BACKUP_DOWNLOAD', 'super_admin', (string) $row['target'], (int) $row['id'], null, [
+            'target'    => (string) $row['target'],
+            'filename'  => (string) $row['file_name'],
+            'bytes'     => (int) $row['bytes'],
+            'encrypted' => (bool) $row['encrypted'],
+            'via'       => $via,
+        ]);
+        DbBackup::stream($path, (string) $row['file_name']);
         exit;
     }
 
@@ -1525,10 +1664,26 @@ class SuperAdminController extends PanelController
             $this->dersProgramiCard($db),
             $this->studentDefinitionsCard($db),
             $this->securityV65Card($db),
+            $this->dbBackupCard($db),
         ];
     }
 
     /** Oturum jetonu özeti + yks_content kartı (v65, core/SecurityV65.php). */
+    /** Veritabanı yedekleme kartı (v67, core/DbBackup.php). */
+    private function dbBackupCard(PDO $db): array
+    {
+        $in = DbBackup::inspect($db);
+        $missing = array_keys(array_filter($in, static fn($v) => !$v));
+        $ready = !$missing;
+        return [
+            'key'         => 'db_backup',
+            'title'       => 'Otomatik Veritabanı Yedeği & İndirme Penceresi (v67)',
+            'description' => 'db_backups, db_backup_events ve db_backup_meta tablolarını kurar, web\'e kapalı storage/backups klasörünü hazırlar. Ardından her gün 17:00\'den sonra ana ve bursluluk veritabanının şifreli yedeği alınır, son 15 gün saklanır, idarecilerin masaüstündeki ilk girişinde «Yedeği indir» penceresi çıkar. Mevcut veriye dokunmaz; tekrar çalıştırılabilir.',
+            'applied'     => $ready,
+            'detail'      => $ready ? 'Hazır — yedek tabloları mevcut. Yedek şifresini ve cron satırını Süper Admin › Yedek ekranından ayarlayın.' : 'Eksik: ' . implode(', ', $missing) . '.',
+        ];
+    }
+
     private function securityV65Card(PDO $db): array
     {
         $in = SecurityV65::inspect($db);
