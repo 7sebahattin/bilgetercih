@@ -132,15 +132,23 @@ $editorData = [
             <button type="button" class="modal-close" data-modal-close aria-label="Kapat">×</button>
         </div>
         <div class="modal-body">
-        <?php if (!$contract): ?>
+        <?php if (!$contract):
+            // Bursluluk «Kesin Kayda Aktar» sonrası önerilen ücret (?ucret=60000): yalnız kutuyu doldurur, kayıt kullanıcı onayıyla.
+            $ucretOneri = (string) ($_GET['ucret'] ?? '');
+            $ucretOneri = (ctype_digit($ucretOneri) && (int) $ucretOneri > 0 && (int) $ucretOneri <= 100000000)
+                ? number_format((int) $ucretOneri, 2, ',', '.') : '';
+        ?>
             <form method="POST" action="<?= $base ?>/panel/ogrenci/<?= $sid ?>/finans/fiyat" class="fin-price-form" data-fin-once>
                 <?= CSRF::field() ?>
                 <label class="form-label" for="finAgreed">Bu dönem için toplam ücret (₺)</label>
                 <div class="fin-price-row">
                     <input type="text" inputmode="decimal" data-money="lira" id="finAgreed" name="agreed_amount" class="form-control fin-price-input"
- required autocomplete="off">
+ required autocomplete="off" value="<?= $h($ucretOneri) ?>">
                     <button type="submit" class="btn btn-primary">Kaydet</button>
                 </div>
+                <?php if ($ucretOneri !== ''): ?>
+                <p class="form-hint">Bursluluk bilgilerinden önerilen ücret yazıldı; kontrol edip kaydedin.</p>
+                <?php endif; ?>
                 <p class="form-hint">Kaydedildikten sonra ücret kilitlenir; değiştirmek özel yetki ve gerekçe ister. Tutarlar tam lira olarak tutulur.</p>
             </form>
         <?php else: ?>

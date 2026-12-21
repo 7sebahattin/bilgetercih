@@ -333,6 +333,28 @@ class StudentController extends PanelController
         CSRF::verifyOrFail();
         SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
 
+        $this->createStudentFromPost();
+    }
+
+    /**
+     * Bursluluk «Kesin Kayda Aktar» (v66): aynı Yeni Öğrenci formu, aynı doğrulama ve kayıt.
+     * Yetki (bursluluk_convert), CSRF ve çift gönderim denetimi çağıran BurslulukController'dadır.
+     *
+     * @param array{error_redirect?:string, after_commit?:callable, success_url?:callable, source?:string} $opt
+     */
+    public function storeFromBursluluk(array $opt): void
+    {
+        $this->createStudentFromPost($opt + ['source' => 'bursluluk']);
+    }
+
+    /**
+     * Yeni öğrenci kaydının ortak gövdesi (form POST'u).
+     * $opt: error_redirect (hata dönüşü, AJAX dışı), after_commit fn(int $userId, string $studentNo, \PDO $db),
+     * success_url fn(int $userId): string (tam adres, APP_BASE dahil), source (geçmiş kaydı kaynağı).
+     */
+    private function createStudentFromPost(array $opt = []): void
+    {
+        $errorRedirect = (string) ($opt['error_redirect'] ?? '/panel/ogrenciler?yeni=1');
         $db     = Database::getInstance()->getConnection();
         $errors = [];
 
@@ -394,7 +416,7 @@ class StudentController extends PanelController
             }
             $_SESSION['form_errors'] = $errors;
             $_SESSION['form_old']    = $_POST;
-            $this->redirect('/panel/ogrenciler?yeni=1');
+            $this->redirect($errorRedirect);
         }
 
         $db->beginTransaction();
@@ -486,19 +508,35 @@ class StudentController extends PanelController
             $this->handleGuardians($db, $userId, false);
 
             $db->commit();
-            StudentHistory::logCreate($userId, StudentHistory::snapshot($db, $userId), 'form');
+            StudentHistory::logCreate($userId, StudentHistory::snapshot($db, $userId), (string) ($opt['source'] ?? 'form'));
             $successMsg = "Öğrenci $firstName $lastName başarıyla eklendi. (No: $studentNo)";
+            if (isset($opt['after_commit']) && is_callable($opt['after_commit'])) {
+                // Öğrenci kaydı tamamlandı; sonraki adımın hatası kaydı geri almaz, yalnız uyarı olur
+                try {
+                    $note = ($opt['after_commit'])($userId, $studentNo, $db);
+                    if (is_string($note) && $note !== '') {
+                        $successMsg .= ' ' . $note;
+                    }
+                } catch (\Throwable $e) {
+                    error_log('[StudentController after_commit] ' . get_class($e) . ': ' . $e->getMessage());
+                    $successMsg .= ' Ancak bursluluk kaydı işaretlenemedi; bursluluk ekranından kontrol edin.';
+                }
+            }
             $this->flash('success', $successMsg);
+            $baseUrl = defined('APP_BASE') ? APP_BASE : '';
+            $target  = isset($opt['success_url']) && is_callable($opt['success_url'])
+                ? (string) ($opt['success_url'])($userId)
+                : $baseUrl . '/panel/ogrenci/' . $userId;
             if ($isAjax) {
-                $baseUrl = defined('APP_BASE') ? APP_BASE : '';
                 $this->json([
                     'success'  => true,
                     'id'       => $userId,
                     'message'  => $successMsg,
-                    'redirect' => $baseUrl . '/panel/ogrenci/' . $userId,
+                    'redirect' => $target,
                 ]);
             }
-            $this->redirect('/panel/ogrenci/' . $userId);
+            header('Location: ' . $target, true, 302);
+            exit;
 
         } catch (\Exception $e) {
             $db->rollBack();
@@ -507,7 +545,7 @@ class StudentController extends PanelController
             }
             $_SESSION['form_errors'] = ['general' => 'Kayıt sırasında hata oluştu: ' . $e->getMessage()];
             $_SESSION['form_old']    = $_POST;
-            $this->redirect('/panel/ogrenciler?yeni=1');
+            $this->redirect($errorRedirect);
         }
     }
 
