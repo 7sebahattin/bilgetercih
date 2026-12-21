@@ -119,7 +119,7 @@ $printUrl = $base . '/panel/ogrenci/' . $sid . '/sozlesme/yazdir';
             <?php endif; ?>
         </div>
         <p class="form-hint" style="margin:.75rem 0 0">
-            Taksit Sayısı peşinat hariç taksit satırlarıdır. Tarih, bu dönemin sözleşmesinin ilk oluşturulduğu gündür.
+            Taksit Sayısı peşinat hariç taksit satırlarıdır. Tarih, öğrencinin sisteme ilk kaydedildiği gündür.
             TC ve telefonlar imzalı evrak olduğu için maskesiz basılır; sayfa finans PIN'i ile korunur.
         </p>
         <?php endif; ?>
