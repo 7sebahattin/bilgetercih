@@ -8,6 +8,8 @@
  *
  * Korunan dosyalar (mevcutsa ezilmez):
  *   deploy.php, deploy.log, config/database.php, config/bursluluk.local.php, .htaccess
+ *   (.htaccess'in yalnız «BT-GUVENLIK» bloğu depodan eşitlenir; .md/.yml/.lock/.json gibi
+ *   geliştirme dosyaları web köküne yazılmaz, eski kopyaları silinir — v64)
  */
 
 declare(strict_types=1);
@@ -79,6 +81,48 @@ if ($zip->open($tmp) !== true) {
     exit(1);
 }
 
+// BT-DEPLOY-KURAL-BASLA (v64 — scripts/deploy.php ile scripts/deploy_webhook.php'de BİREBİR aynı; test_all.php 52. bölüm denetler)
+/**
+ * Web köküne yazılmayan geliştirme dosyaları: belgeler (.md), CI/ayar (.yml/.yaml), kilit (.lock/.dist)
+ * dosyaları, .github/.claude/docs klasörleri ve manifest.json + assets/ dışındaki .json dosyaları.
+ * Klasörlerin kendi .htaccess dosyası (web'e kapalı) her zaman yazılabilir.
+ */
+function bt_deploy_skip(string $rel): bool
+{
+    if (basename($rel) === '.htaccess') {
+        return false;
+    }
+    if (preg_match('#^(\.github|\.claude|docs)/#', $rel)) {
+        return true;
+    }
+    if (preg_match('#\.(md|markdown|ya?ml|lock|dist)$#i', $rel)) {
+        return true;
+    }
+    if (preg_match('#\.json$#i', $rel) && $rel !== 'manifest.json' && strpos($rel, 'assets/') !== 0) {
+        return true;
+    }
+    return false;
+}
+
+/**
+ * Sunucudaki kök .htaccess korunur (elle eklenmiş kurallar kaybolmasın); yalnız depodaki
+ * «BT-GUVENLIK» bloğu sunucudakinin yerine yazılır, sunucuda blok yoksa dosyanın başına eklenir.
+ * Depoda blok yoksa ya da değişiklik yoksa null döner (yazma yapılmaz).
+ */
+function bt_htaccess_sync(string $server, string $repo): ?string
+{
+    $re = '/# >>> BT-GUVENLIK-BASLA.*?# <<< BT-GUVENLIK-BITIR <<<\R?/s';
+    if (!preg_match($re, $repo, $m)) {
+        return null;
+    }
+    $block = rtrim($m[0]) . "\n";
+    $next  = preg_match($re, $server)
+        ? (string) preg_replace_callback($re, static fn() => $block, $server, 1)
+        : $block . "\n" . $server;
+    return $next === $server ? null : $next;
+}
+// BT-DEPLOY-KURAL-BITIR
+
 $prefix    = basename($repo) . '-' . $branch . '/';
 $protected = [
     'deploy.php',
@@ -116,6 +160,27 @@ for ($i = 0; $i < $zip->numFiles; $i++) {
     }
 
     $dest = $work_dir . '/' . $rel;
+
+    // v64: geliştirme dosyaları (belge, CI, kilit, ayar .json) web köküne yazılmaz; eski kopyası silinir
+    if (bt_deploy_skip($rel)) {
+        if (is_file($dest) && @unlink($dest)) {
+            log_msg("  TEMİZLENDİ: $rel");
+        }
+        $skipped++;
+        continue;
+    }
+
+    // v64: kök .htaccess korunur, yalnız güvenlik bloğu depodan eşitlenir
+    if ($rel === '.htaccess' && is_file($dest)) {
+        $synced = bt_htaccess_sync((string) file_get_contents($dest), (string) $zip->getFromIndex($i));
+        if ($synced !== null && @file_put_contents($dest, $synced) !== false) {
+            log_msg("  .htaccess güvenlik bloğu güncellendi");
+            $updated++;
+        } else {
+            $skipped++;
+        }
+        continue;
+    }
     if (in_array($rel, $protected, true)) {
         if (file_exists($dest) || $rel === 'deploy.php' || $rel === 'deploy.log' || $rel === 'storage/deploy.log') {
             log_msg("  KORUMA: $rel atlandı");

@@ -41,6 +41,13 @@ class SalaryController extends PanelController
     }
 
     /** Maaş ödemesini kasa defterine yansıtır (ödenmediyse hareketi iptal eder). DomainException fırlatabilir. */
+    /** «2026-12» biçiminde geçerli ay mı? Geçerliyse ayı, değilse null döner. */
+    public static function validMonth(string $month): ?string
+    {
+        $month = trim($month);
+        return preg_match('/^(19|20)\d{2}-(0[1-9]|1[0-2])$/', $month) ? $month : null;
+    }
+
     private function syncCash(\PDO $db, int $salaryId, int $userId, string $month, bool $paid, ?string $paidDate, float $net, ?int $accountId): void
     {
         $st = $db->prepare("SELECT CONCAT(first_name, ' ', last_name) FROM users WHERE id = ?");
@@ -65,7 +72,8 @@ class SalaryController extends PanelController
             if ($defaultMonth > $endM)   $defaultMonth = $endM;
             if ($defaultMonth < $startM) $defaultMonth = $startM;
         }
-        $month  = $this->query('ay', $defaultMonth);
+        // v64: «ay» yalnız YYYY-AA (yansıyan XSS: ?ay=<script>… sayfaya basılıyordu)
+        $month  = self::validMonth((string) $this->query('ay', $defaultMonth)) ?? $defaultMonth;
         $search = trim($this->query('ara', ''));
 
         $where = ["ss.month = :month"];
@@ -151,7 +159,7 @@ class SalaryController extends PanelController
         $notes      = FinancePayments::upper(trim((string) ($_POST['notes'] ?? ''))) ?: null;
         $cash       = $this->cashReady($db);
 
-        if (!$userId || !preg_match('/^\d{4}-\d{2}$/', $month) || $base <= 0) {
+        if (!$userId || self::validMonth($month) === null || $base <= 0) {
             $this->flash('error', 'Personel, dönem ve baz maaş zorunludur.');
             $this->redirect('/panel/maaslar?ay=' . urlencode($month));
         }
@@ -356,7 +364,7 @@ class SalaryController extends PanelController
         $notes     = FinancePayments::upper(trim((string) ($_POST['notes'] ?? ''))) ?: null;
         $cash      = $this->cashReady($db);
 
-        if (!preg_match('/^\d{4}-\d{2}$/', $month)) {
+        if (self::validMonth($month) === null) {
             $this->flash('error', 'Geçerli bir dönem (YYYY-AA) giriniz.');
             $this->redirect('/panel/maaslar?ay=' . urlencode($oldMonth));
         }

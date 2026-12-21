@@ -96,7 +96,8 @@ class Auth
             JOIN roles r ON r.id = u.role_id
             WHERE (u.tc_no = :id OR u.username = :id2 OR u.email = :id3 OR u.username = :id4 OR u.username = :id5)
               AND u.status = 'active'
-            LIMIT 1
+            ORDER BY (u.username = :o1 OR u.username = :o2 OR u.username = :o3) DESC, (u.tc_no = :o4) DESC, u.id ASC
+            LIMIT 5
         ");
         // Kullanıcı adı telefon olabilir (öğretmen/veli): «0532 111 22 33», «532…», «+90 …» yazımları
         // hem yeni (5XXXXXXXXX, v33) hem eski (05XXXXXXXXX) saklama biçimiyle eşleşir
@@ -104,10 +105,15 @@ class Auth
         $stmt->execute([
             ':id'  => $identifier, ':id2' => $identifier, ':id3' => $identifier,
             ':id4' => $phoneIds[0] ?? $identifier, ':id5' => $phoneIds[1] ?? $identifier,
+            ':o1'  => $identifier, ':o2' => $phoneIds[0] ?? $identifier, ':o3' => $phoneIds[1] ?? $identifier,
+            ':o4'  => $identifier,
         ]);
-        $user = $stmt->fetch();
+        // v64: aynı kimlik (kullanıcı adı / TC / e-posta) birden çok hesaba denk gelirse öncelik
+        // kullanıcı adı > TC > e-posta; şifre hangisine uyuyorsa o hesap açılır (çakışan bir hesap
+        // asıl sahibini kilitleyemez).
+        $user = self::pickLoginCandidate($stmt->fetchAll(), $password);
 
-        if (!$user || !password_verify($password, $user['password_hash'])) {
+        if (!$user || empty($user['_password_ok'])) {
             AuditService::log('LOGIN_FAILED', 'auth', mb_substr($identifier, 0, 100));
             LoginGuard::recordFail($ip, $identifier);
             if ($user) {
@@ -156,6 +162,26 @@ class Auth
         PinLock::onPasswordLogin($user);
 
         return true;
+    }
+
+    /**
+     * Giriş adayları içinden şifresi uyan ilk hesap (öncelik sırasıyla gelir). Hiçbiri uymazsa ilk
+     * aday döner (geçici şifre sayacı için) ve `_password_ok` false olur. Aday yoksa null.
+     */
+    public static function pickLoginCandidate(array $candidates, string $password): ?array
+    {
+        foreach ($candidates as $row) {
+            if (isset($row['password_hash']) && password_verify($password, (string) $row['password_hash'])) {
+                $row['_password_ok'] = true;
+                return $row;
+            }
+        }
+        if (!$candidates) {
+            return null;
+        }
+        $first = reset($candidates);
+        $first['_password_ok'] = false;
+        return $first;
     }
 
     /**

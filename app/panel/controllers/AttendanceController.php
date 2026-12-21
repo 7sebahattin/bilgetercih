@@ -161,6 +161,11 @@ class AttendanceController extends PanelController
             $this->flash('error', 'Geçersiz ders programı.');
             $this->redirect('/panel/yoklama');
         }
+        // v64: tarih geçerli bir gün olmalı ve ileri tarihli yoklama alınmaz
+        if (self::dateProblem($date, date('Y-m-d')) !== null) {
+            $this->flash('error', (string) self::dateProblem($date, date('Y-m-d')));
+            $this->redirect('/panel/yoklama?program_id=' . $scheduleId);
+        }
 
         // Program var mı ve yetki kontrolü
         $schedStmt = $db->prepare("
@@ -220,18 +225,24 @@ class AttendanceController extends PanelController
             }
 
             // Öğrenci yoklama kayıtları
-            $statuses = $_POST['status'] ?? [];     // ['student_id' => 'present'|'absent'|...]
-            $lateMin  = $_POST['late_minutes'] ?? [];
-            $noteArr  = $_POST['student_note'] ?? [];
+            $statuses = (array) ($_POST['status'] ?? []);     // ['student_id' => 'present'|'absent'|...]
+            $lateMin  = (array) ($_POST['late_minutes'] ?? []);
+            $noteArr  = (array) ($_POST['student_note'] ?? []);
+
+            // v64: yalnız bu dersin şubesine o tarihte kayıtlı öğrenciler yazılır (başka şubenin
+            // öğrencisine devamsızlık ve veli bildirimi düşülemez)
+            $rosterIds = self::rosterIds($db, (int) $schedule['class_id'], $date);
+            $skipped   = 0;
 
             foreach ($statuses as $studentId => $status) {
                 $studentId = (int) $studentId;
-                $validStatuses = ['present', 'absent', 'late', 'excused'];
-                if (!in_array($status, $validStatuses)) {
-                    $status = 'present';
+                if (!isset($rosterIds[$studentId])) {
+                    $skipped++;
+                    continue;
                 }
-                $lm  = (int) ($lateMin[$studentId] ?? 0);
-                $snote = trim($noteArr[$studentId] ?? '') ?: null;
+                $status = self::normStatus($status);
+                $lm     = self::normLateMinutes($status, $lateMin[$studentId] ?? 0);
+                $snote  = is_string($noteArr[$studentId] ?? null) ? (mb_substr(trim($noteArr[$studentId]), 0, 500) ?: null) : null;
 
                 $db->prepare("
                     INSERT INTO attendance_records
@@ -384,6 +395,9 @@ class AttendanceController extends PanelController
                     $reasonSuffix = $smsFailReason !== '' ? " ({$smsFailReason})" : ' (servis kapalı veya veli telefonu eksik)';
                     $msg .= ' Veli SMS gönderimi yapılamadı' . $reasonSuffix . '.';
                 }
+            }
+            if ($skipped > 0) {
+                $msg .= " {$skipped} öğrenci bu şubeye kayıtlı olmadığı için yazılmadı.";
             }
             $this->flash('success', $msg);
             $this->redirect("/panel/yoklama?program_id=$scheduleId&tarih=$date");
@@ -553,13 +567,38 @@ class AttendanceController extends PanelController
             $this->redirect($redirectUrl);
         }
 
-        $stuStmt = $db->prepare("SELECT id, first_name, last_name FROM users WHERE id = ? LIMIT 1");
+        $stuStmt = $db->prepare("SELECT u.id, u.first_name, u.last_name FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? AND r.name = 'ogrenci' LIMIT 1");
         $stuStmt->execute([$studentId]);
         $student = $stuStmt->fetch();
         if (!$student) {
             $this->flash('error', 'Öğrenci bulunamadı.');
             $this->redirect($redirectUrl);
         }
+
+        // v64: bildirim gerçek bir devamsızlık / geç kaydına dayanır; durum, ders ve dakika formdan değil kayıttan alınır
+        if (self::dateProblem($sessionDate, date('Y-m-d')) !== null) {
+            $this->flash('error', 'Geçersiz tarih.');
+            $this->redirect($redirectUrl);
+        }
+        $recStmt = $db->prepare("
+            SELECT r.status, r.late_minutes, co.name AS course_name
+            FROM attendance_records r
+            JOIN attendance_sessions s ON s.id = r.session_id
+            LEFT JOIN class_schedules cs ON cs.id = s.schedule_id
+            LEFT JOIN courses co ON co.id = cs.course_id
+            WHERE r.student_id = ? AND s.session_date = ? AND r.status IN ('absent', 'late')
+            ORDER BY (r.status = ?) DESC, (co.name = ?) DESC, r.id DESC
+            LIMIT 1
+        ");
+        $recStmt->execute([$studentId, $sessionDate, $status, $courseName]);
+        $record = $recStmt->fetch();
+        if (!$record) {
+            $this->flash('error', 'Bu tarihte öğrencinin devamsızlık veya geç kalma kaydı yok.');
+            $this->redirect($redirectUrl);
+        }
+        $status      = (string) $record['status'];
+        $courseName  = trim((string) ($record['course_name'] ?? '')) ?: 'Ders';
+        $lateMinutes = self::normLateMinutes($status, $record['late_minutes'] ?? 0);
 
         $guardStmt = $db->prepare("
             SELECT u.id, u.first_name, u.last_name, u.phone, sgl.is_primary
@@ -667,6 +706,57 @@ class AttendanceController extends PanelController
     // ────────────────────────────────────────────────────────────────
     // PRIVATE: Bekleyen yoklama listesi
     // ────────────────────────────────────────────────────────────────
+
+    // ────────────────────────────────────────────────────────────────
+    // DOĞRULAMA YARDIMCILARI (v64)
+    // ────────────────────────────────────────────────────────────────
+
+    /** Geç kalma dakikası üst sınırı (bir ders + teneffüs payı). */
+    public const MAX_LATE_MINUTES = 240;
+
+    /** Yoklama tarihi sorunu: biçim / gerçek gün / ileri tarih. Sorun yoksa null. */
+    public static function dateProblem(string $date, string $today): ?string
+    {
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            return 'Geçersiz yoklama tarihi.';
+        }
+        if ($date > $today) {
+            return 'İleri tarihli yoklama alınamaz.';
+        }
+        return null;
+    }
+
+    public static function normStatus(mixed $status): string
+    {
+        return in_array($status, ['present', 'absent', 'late', 'excused'], true) ? (string) $status : 'present';
+    }
+
+    /** Geç kalma dakikası yalnız «geç» durumunda, 0–MAX_LATE_MINUTES tam sayı. */
+    public static function normLateMinutes(string $status, mixed $raw): int
+    {
+        if ($status !== 'late' || !is_scalar($raw)) {
+            return 0;
+        }
+        return max(0, min(self::MAX_LATE_MINUTES, (int) $raw));
+    }
+
+    /**
+     * Şubenin o tarihteki öğrenci listesi: aktif kayıt ya da o tarihten sonra ayrılmış kayıt.
+     * @return array<int,true>
+     */
+    private static function rosterIds(\PDO $db, int $classId, string $date): array
+    {
+        $st = $db->prepare("
+            SELECT DISTINCT ce.student_id FROM class_enrollments ce
+            WHERE ce.class_id = ? AND (ce.left_at IS NULL OR ce.left_at >= ?)
+        ");
+        $st->execute([$classId, $date]);
+        $out = [];
+        foreach ($st->fetchAll(\PDO::FETCH_COLUMN) as $sid) {
+            $out[(int) $sid] = true;
+        }
+        return $out;
+    }
 
     private function showPendingList(\PDO $db, string $date): void
     {

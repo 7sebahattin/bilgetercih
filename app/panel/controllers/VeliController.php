@@ -344,15 +344,18 @@ class VeliController extends PanelController
         $notifications = $notifStmt->fetchAll();
 
         // Son duyurular (veli hedefli veya herkese)
+        // v64: duyuru detayıyla aynı görünürlük kuralı (hedef sınıf dahil)
+        require_once APP_ROOT . '/app/panel/controllers/AnnouncementController.php';
+        $roleStmt = $db->prepare("SELECT role_id FROM users WHERE id = ?");
+        $roleStmt->execute([$guardianId]);
+        [$visSql, $visBinds] = AnnouncementController::visibilityCondition((int) $guardianId, (int) $roleStmt->fetchColumn());
         $annStmt = $db->prepare("
             SELECT a.id, a.title, a.published_at
             FROM announcements a
-            WHERE a.published_at IS NOT NULL AND a.published_at <= NOW()
-              AND (a.expires_at IS NULL OR a.expires_at > NOW())
-              AND (a.target_role_id IS NULL OR a.target_role_id = (SELECT role_id FROM users WHERE id = ?))
+            WHERE a.published_at IS NOT NULL AND {$visSql}
             ORDER BY a.published_at DESC LIMIT 3
         ");
-        $annStmt->execute([$guardianId]);
+        $annStmt->execute($visBinds);
         $announcements = $annStmt->fetchAll();
 
         $this->view('veli/dashboard', [

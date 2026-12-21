@@ -25,7 +25,7 @@ $payModal = $cashReady && $activeAcc;
 <div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
     <div>
         <h1 style="font-size:1.375rem;font-weight:700;margin:0">Maaşlar</h1>
-        <div class="text-sm text-muted"><?= $month ?> dönemi</div>
+        <div class="text-sm text-muted"><?= htmlspecialchars((string) $month, ENT_QUOTES, 'UTF-8') ?> dönemi</div>
     </div>
     <?php if ($canCreate): ?>
     <button class="btn btn-primary" data-modal-open="addSalaryModal">
@@ -201,7 +201,7 @@ $payModal = $cashReady && $activeAcc;
                 <div class="form-row cols-2">
                     <div class="form-group">
                         <label class="form-label">Dönem <span class="req">*</span></label>
-                        <input type="month" name="month" class="form-control" value="<?= $month ?>" required>
+                        <input type="month" name="month" class="form-control" value="<?= htmlspecialchars((string) $month, ENT_QUOTES, 'UTF-8') ?>" required>
                     </div>
                     <div class="form-group">
                         <label class="form-label">Baz Maaş (₺) <span class="req">*</span></label>
