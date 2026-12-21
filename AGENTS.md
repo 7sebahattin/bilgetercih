@@ -101,6 +101,16 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-21 — Claude — main (v71 birleştirme)
+- Ne yapıldı: `antigravity/bursluluk-sube-kodu` dalı (PR #51, 3 rakamlı şube kodundan sınıf düzeyi çözümü) incelendi, kullanıcının onayıyla main'e v71 olarak birleştirildi. `test_all.php` 58. bölüm başlığı (v70–v71).
+- Açık işler: Migrasyon gerekmez. Kullanıcı Eşitle önizlemesini yeniden açıp sonucu kontrol edecek.
+- Dokunma: Yok.
+
+### 2026-12-21 — Antigravity — antigravity/bursluluk-sube-kodu (PR #51)
+- Ne yapıldı: `core/BurslulukInternal.php` içinde `resolveGradeFromBranchCode()` ve `resolve11FieldFromBranchCode()` eklendi, `resolveSinifFromSystem()` güncellendi. Sınıf düzeyi önce okul sınıfından (`school_grade`) okunur; boşsa 3 rakamlı kurum şube koduna bakılır (`9xx` → 9. sınıf, `10x` → 10. sınıf, `3xx` → 11. sınıf; bunların dışındaki 3 rakamlı kodlarda tahmin yapılmaz, «Sınıf bilgisi eksik» olarak `excluded=false` atlanır). 11. sınıf alan önceliği: Alan/Bölüm (`department_field`) → okul sınıfı metni → şube adındaki `SAY/EA/TM` yazısı → `3xx` kodunun ortadaki rakamı (`1=11SAY`, `2=11TM`, `3=11TM`). 9. ve 10. sınıflarda alan kullanılmaz. `scripts/test_all.php` 58. bölüme `903`, `101`, `311`, `312`, `322`, `331` ve `541` testleri eklendi.
+- Açık işler: Migrasyon gerekmez. PR #51 incelemesi ve canlıya alımda sürüm numarası verilmesi Claude'da.
+- Dokunma: Yok.
+
 ### 2026-12-21 — Claude — main (v70 birleştirme)
 - Ne yapıldı: `antigravity/bursluluk-kurum-ogrenci-esitle` dalı (Kurum İçi Öğrenci Eşitleme) incelendi, kullanıcının onayıyla main'e v70 olarak birleştirildi. `test_all.php` 58. bölüm (v70).
 - Açık işler: Migrasyon gerekmez (mevcut `bursluluk_internal` kartı yeterli).
