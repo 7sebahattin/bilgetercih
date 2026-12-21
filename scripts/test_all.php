@@ -54,6 +54,7 @@ require_once APP_ROOT . '/core/FinanceCash.php';
 require_once APP_ROOT . '/core/FinanceReminders.php';
 require_once APP_ROOT . '/core/RateLimit.php';
 require_once APP_ROOT . '/core/LoginGuard.php';
+require_once APP_ROOT . '/core/AccountPassword.php';
 require_once APP_ROOT . '/core/Auth.php';
 require_once APP_ROOT . '/core/PinLock.php';
 require_once APP_ROOT . '/core/Router.php';
@@ -5509,6 +5510,117 @@ $runSection(50, 'Yoklama Dönem Uyumu, Yayın Aktivasyonu ve Program Damgalamas�
     }
 
     return ['errors' => $errors, 'note' => 'ScheduleController akademik yıl→dönem çözümü, Attendance/Ogretmen seçili dönem uyumu, activateDue ve boş ekran ipuçları doğrulandı'];
+});
+
+// =========================================================================
+// 51. Öğrenci/Veli Varsayılan Şifresi & Herkese Açık Kayıt Başvurusu (v63)
+// =========================================================================
+$runSection(51, 'Öğrenci/Veli Varsayılan Şifresi & Herkese Açık Kayıt Başvurusu (v63)', function (): array {
+    $errors = [];
+
+    // 1) Saf yardımcılar
+    $defs = AccountPassword::legacyDefaults('5321234567');
+    if ($defs !== ['1234', '4567']) {
+        $errors[] = 'legacyDefaults("5321234567") ["1234","4567"] olmalı: ' . json_encode($defs);
+    }
+    if (AccountPassword::legacyDefaults('0532 123 45 67') !== ['1234', '4567'] || AccountPassword::legacyDefaults(null) !== ['1234']) {
+        $errors[] = 'legacyDefaults() telefonun yazılışından bağımsız son 4 rakamı (ve telefonsuzda yalnız 1234) vermeli.';
+    }
+    if (!AccountPassword::isLegacyDefault('4567', '5321234567') || !AccountPassword::isLegacyDefault('1234', '') || AccountPassword::isLegacyDefault('Abc123', '5321234567')) {
+        $errors[] = 'isLegacyDefault() son 4 hane / 1234 için true, güçlü şifre için false olmalı.';
+    }
+    $now = strtotime('2026-12-21 12:00:00');
+    $legacy = ['phone' => '5321234567', 'must_change_password' => 0, 'temp_password_expires_at' => null];
+    if (!AccountPassword::blocksLogin($legacy, '4567', true, $now)) {
+        $errors[] = 'blocksLogin(): eski varsayılan şifreyle giriş reddedilmeli.';
+    }
+    if (AccountPassword::blocksLogin($legacy, 'Guclu2026', true, $now)) {
+        $errors[] = 'blocksLogin(): kullanıcının kendi şifresi reddedilmemeli.';
+    }
+    $shared = ['phone' => '5321234567', 'must_change_password' => 1, 'temp_password_expires_at' => '2026-12-22 08:00:00'];
+    if (AccountPassword::blocksLogin($shared, '4567', true, $now)) {
+        $errors[] = 'blocksLogin(): süresi işleyen paylaşılmış geçici şifre reddedilmemeli.';
+    }
+    $expired = ['phone' => '5321234567', 'must_change_password' => 1, 'temp_password_expires_at' => '2026-12-20 08:00:00'];
+    if (!AccountPassword::blocksLogin($expired, '4567', true, $now)) {
+        $errors[] = 'blocksLogin(): süresi geçmiş geçici şifre işaretli hesapta eski varsayılan reddedilmeli.';
+    }
+    $seq = ['4567', '4567', '8193'];
+    $gen = static function () use (&$seq) { return array_shift($seq); };
+    if (AccountPassword::tempPasswordFor('5321234567', $gen) !== '8193') {
+        $errors[] = 'tempPasswordFor() telefonun son 4 hanesine denk gelen geçici şifreyi yeniden üretmeli.';
+    }
+    $h = AccountPassword::unknownHash();
+    if (!str_starts_with($h, '$') || password_verify('1234', $h) || password_verify('', $h)) {
+        $errors[] = 'unknownHash() tahmin edilemeyen bir şifre özeti vermeli.';
+    }
+
+    // 2) Kaynak denetimi: tahmin edilebilir varsayılan şifre kalmamalı
+    $files = [
+        'app/panel/controllers/StudentController.php',
+        'app/panel/controllers/PublicRegistrationController.php',
+    ];
+    foreach ($files as $f) {
+        $src = (string) file_get_contents(APP_ROOT . '/' . $f);
+        if (preg_match('/password_hash\(\s*substr\(/', $src) || preg_match('/substr\(\$\w*phone\w*\s*(\?:\s*\'1234\')?\s*,\s*-4\)/i', $src)) {
+            $errors[] = "{$f}: telefonun son 4 hanesinden şifre üretilmemeli (AccountPassword::unknownHash()).";
+        }
+    }
+    $stu = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/StudentController.php');
+    if (substr_count($stu, 'AccountPassword::unknownHash()') < 5) {
+        $errors[] = 'StudentController: öğrenci (form, Excel, eşitleme) ve veli (form, Excel) hesapları AccountPassword::unknownHash() ile açılmalı.';
+    }
+    $auth = (string) file_get_contents(APP_ROOT . '/core/Auth.php');
+    if (!str_contains($auth, 'AccountPassword::blocksLogin(') || !str_contains($auth, "'weak_default'")) {
+        $errors[] = 'Auth::attempt() eski varsayılan şifreyi AccountPassword::blocksLogin() ile reddedip weak_default dönmeli.';
+    }
+    $ac = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/AuthController.php');
+    if (!str_contains($ac, "'weak_default'")) {
+        $errors[] = 'AuthController weak_default sonucuna mesaj göstermeli.';
+    }
+    $idx = (string) file_get_contents(APP_ROOT . '/panel/index.php');
+    if (!str_contains($idx, "/core/AccountPassword.php'")) {
+        $errors[] = 'panel/index.php core/AccountPassword.php dosyasını yüklemeli.';
+    }
+    $tc = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/TeacherController.php');
+    if (!str_contains($tc, 'AccountPassword::tempPasswordFor(')) {
+        $errors[] = 'TeacherController::sharePassword() geçici şifreyi AccountPassword::tempPasswordFor() ile üretmeli.';
+    }
+    $show = (string) file_get_contents(APP_ROOT . '/app/panel/views/students/show.php');
+    if (substr_count($show, 'data-share-user=') < 2 || !str_contains($show, '_password_share.php')) {
+        $errors[] = 'Öğrenci kartı öğrenci ve veliler için «Şifre paylaş» düğmesi ve penceresi içermeli.';
+    }
+
+    // 3) Herkese açık kayıt: hesap açmaz, veli bağlamaz, otomatik giriş yok
+    $pr = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/PublicRegistrationController.php');
+    if (str_contains($pr, 'Auth::attempt(')) {
+        $errors[] = 'PublicRegistrationController otomatik giriş yapmamalı.';
+    }
+    if (str_contains($pr, 'student_guardian_links') || preg_match('/role_id\s*=\s*8/', $pr) || preg_match('/VALUES\s*\(\s*8\b/', $pr)) {
+        $errors[] = 'PublicRegistrationController veli hesabı açmamalı / mevcut veliye bağlamamalı.';
+    }
+    if (!str_contains($pr, "'passive', 1)") || !str_contains($pr, 'AccountPassword::unknownHash()')) {
+        $errors[] = 'Herkese açık kayıt öğrenciyi pasif ve rastgele şifreyle kaydetmeli.';
+    }
+    if (!str_contains($pr, 'tooManyRequests(') || !str_contains($pr, 'WebPush::queue(')) {
+        $errors[] = 'Herkese açık kayıt IP sınırı uygulamalı ve personele bildirim (WebPush dahil) göndermeli.';
+    }
+    require_once APP_ROOT . '/app/panel/controllers/PublicRegistrationController.php';
+    $note = PublicRegistrationController::applicationNote('ayşe yılmaz', '5321234567', '21.12.2026 17:28');
+    if ($note !== 'WEB SİTESİNDEN KAYIT BAŞVURUSU (21.12.2026 17:28) · VELİ: AYŞE YILMAZ · VELİ TEL: 532 123 45 67') {
+        $errors[] = 'applicationNote() veli adını BÜYÜK HARF ve telefonu 532 123 45 67 biçiminde yazmalı: ' . $note;
+    }
+    $reg = (string) file_get_contents(APP_ROOT . '/app/panel/views/auth/register.php');
+    if (str_contains($reg, 'son 4 hanesi') || str_contains($reg, 'mevcut veli hesabına bağlanır')) {
+        $errors[] = 'Kayıt formu eski şifre / veli bağlama ipuçlarını göstermemeli.';
+    }
+    foreach (['app/panel/views/students/index.php', 'app/panel/views/students/form.php'] as $f) {
+        if (str_contains((string) file_get_contents(APP_ROOT . '/' . $f), 'son 4 hanesi')) {
+            $errors[] = "{$f}: «Şifre: telefonun son 4 hanesi» ipucu kalmamalı.";
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'Varsayılan şifre yok, eski varsayılanla giriş reddi, öğrenci kartında Şifre paylaş, kayıt formu pasif başvuru (veli bağlamaz, otomatik giriş yok) doğrulandı'];
 });
 
 // =========================================================================

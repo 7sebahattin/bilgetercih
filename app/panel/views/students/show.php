@@ -380,7 +380,13 @@ if (photoInput) {
 
     <!-- Kişisel Bilgiler -->
     <div class="card card-head-color head-navy">
-        <div class="card-header"><h2 class="card-title">Kişisel Bilgiler</h2></div>
+        <div class="card-header">
+            <h2 class="card-title">Kişisel Bilgiler</h2>
+            <?php if (!empty($canSharePass) && ($student['status'] ?? '') === 'active'): ?>
+            <button type="button" class="btn btn-secondary btn-sm" data-share-user="<?= (int) $student['id'] ?>"
+                    data-share-name="<?= htmlspecialchars(trim($student['first_name'] . ' ' . $student['last_name']), ENT_QUOTES, 'UTF-8') ?> (öğrenci)">Şifre paylaş</button>
+            <?php endif; ?>
+        </div>
         <div class="sp-rows">
         <?php
         $fields = [
@@ -506,6 +512,10 @@ if (photoInput) {
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.790 19.790 0 0 1-8.63-3.07A19.500 19.500 0 0 1 4.690 12a19.790 19.790 0 0 1-3.07-8.67A2 2 0 0 1 3.600 1.200h3a2 2 0 0 1 2 1.720c.127.960.361 1.903.700 2.810a2 2 0 0 1-.450 2.110L7.910 8.690a16 16 0 0 0 6.290 6.290l1.060-1.060a2 2 0 0 1 2.110-.450c.907.339 1.850.573 2.810.700A2 2 0 0 1 22 16.920z"/></svg>
                             Ara
                         </a>
+                        <?php if (!empty($canSharePass) && !empty($g['guardian_id']) && ($g['guardian_status'] ?? '') === 'active'): ?>
+                        <button type="button" class="btn btn-secondary btn-sm" data-share-user="<?= (int) $g['guardian_id'] ?>"
+                                data-share-name="<?= htmlspecialchars(trim($g['first_name'] . ' ' . $g['last_name']), ENT_QUOTES, 'UTF-8') ?> (veli)">Şifre paylaş</button>
+                        <?php endif; ?>
                     </span>
                 </div>
                 </div>
@@ -760,6 +770,8 @@ if (photoInput) {
 
 <?php endif; ?>
 </div><!-- /#spBody -->
+
+<?php if (!empty($canSharePass)) include APP_ROOT . '/app/panel/views/admin/_password_share.php'; ?>
 
 <?php if (!empty($editForm)):
     // v49: Düzenle penceresi; form.php kendi kapsamında çizilir (sayfa değişkenleriyle karışmasın)

@@ -158,7 +158,7 @@
             <div style="font-size:2.5rem;margin-bottom:.5rem">🎓</div>
         <?php endif; ?>
         <h1>Bilge Tercih Eğitim Kurumu</h1>
-        <p>Yeni Öğrenci Kaydı</p>
+        <p>Yeni Öğrenci Kayıt Başvurusu</p>
     </div>
 
     <?php if (!empty($error)): ?>
@@ -171,6 +171,7 @@
     <div class="alert alert-success"><?= htmlspecialchars($success) ?></div>
     <?php endif; ?>
 
+    <?php if (empty($success)): ?>
     <form method="POST" action="<?= $base ?>/panel/kayit" id="regForm" novalidate>
         <?= $csrf_field ?>
 
@@ -210,7 +211,7 @@
                 <input type="tel" name="phone" placeholder="5xx xxx xx xx"
                        maxlength="13" pattern="5[0-9]{2} [0-9]{3} [0-9]{2} [0-9]{2}"
                        value="<?= htmlspecialchars($old['phone'] ?? '') ?>" required>
-                <div class="hint">Şifreniz: telefonun son 4 hanesi</div>
+                <div class="hint">Kaydınız onaylanınca giriş bilgileriniz bu telefona iletilir</div>
             </div>
             <div class="form-group">
                 <label>E-posta <span class="req">*</span></label>
@@ -266,12 +267,13 @@
                 <input type="tel" name="guardian_phone" placeholder="5xx xxx xx xx"
                        maxlength="13" pattern="5[0-9]{2} [0-9]{3} [0-9]{2} [0-9]{2}"
                        value="<?= htmlspecialchars($old['guardian_phone'] ?? '') ?>" required>
-                <div class="hint">Aynı telefon varsa mevcut veli hesabına bağlanır</div>
+                <div class="hint">Veli hesabı kaydınız onaylanırken kurum tarafından açılır</div>
             </div>
         </div>
 
-        <button type="submit" class="btn-submit" id="submitBtn">Kayıt Ol</button>
+        <button type="submit" class="btn-submit" id="submitBtn">Başvuruyu Gönder</button>
     </form>
+    <?php endif; ?>
 
     <div class="footer-links">
         Zaten üye misiniz? <a href="<?= $base ?>/panel/giris">Giriş yapın</a>
@@ -286,10 +288,10 @@
 <script src="<?= $base ?>/assets/panel/js/school-picker.js?v=<?= (int) @filemtime(APP_ROOT . '/assets/panel/js/school-picker.js') ?>"></script>
 <?php endif; ?>
 <script>
-document.getElementById('regForm').addEventListener('submit', function() {
+document.getElementById('regForm')?.addEventListener('submit', function() {
     const btn = document.getElementById('submitBtn');
     btn.disabled = true;
-    btn.textContent = 'Kaydediliyor...';
+    btn.textContent = 'Gönderiliyor...';
 });
 </script>
 
