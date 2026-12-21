@@ -23,6 +23,7 @@ class PaymentController extends PanelController
         Auth::requireRole(['admin', 'yonetici', 'muhasebe']);
         Auth::requirePermission('finance_create');
         CSRF::verifyOrFail();
+        SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
 
         $installmentId = (int)   ($_POST['installment_id'] ?? 0);
         $amountPaid    = money_in($_POST['amount_paid'] ?? 0);

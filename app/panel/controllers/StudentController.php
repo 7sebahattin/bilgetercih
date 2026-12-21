@@ -53,6 +53,11 @@ class StudentController extends PanelController
 
         [$whereSql, $binds] = self::quickSearchWhere($q);
         $db = Database::getInstance()->getConnection();
+        if (TeacherScope::applies()) {
+            [$tsSql, $tsBinds] = TeacherScope::studentCondition($db, 'u.id', (int) Auth::id());
+            $whereSql = '(' . $whereSql . ') AND ' . $tsSql;
+            $binds   += $tsBinds;
+        }
         $sql = "SELECT u.id, u.first_name, u.last_name, u.status,
                        sp.student_number, sp.school_grade, sp.photo_path,
                        MAX(c.name) AS class_name
@@ -60,7 +65,7 @@ class StudentController extends PanelController
                 LEFT JOIN student_profiles sp ON sp.user_id = u.id
                 LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
                 LEFT JOIN classes c ON c.id = ce.class_id
-                WHERE u.role_id = 7 AND {$whereSql}
+                WHERE u.role_id = " . Roles::student() . " AND {$whereSql}
                 GROUP BY u.id, u.first_name, u.last_name, u.status, sp.student_number, sp.school_grade, sp.photo_path
                 ORDER BY (u.status = 'active') DESC, u.first_name, u.last_name
                 LIMIT 8";
@@ -161,7 +166,7 @@ class StudentController extends PanelController
 
         $terms = TermController::allTerms();
 
-        $where  = ["u.role_id = 7"];
+        $where  = ["u.role_id = " . Roles::student() . ""];
         $binds  = [];
         // Dönem filtresi: öğrencinin O dönemdeki kaydı (varsa aktif olan, yoksa en yeni) ile eşleştirilir
         // ve zorunlu kılınır; böylece o dönemde kaydı olmayan öğrenci listelenmez.
@@ -206,6 +211,13 @@ class StudentController extends PanelController
         if ($classId > 0) {
             $where[] = "ce.class_id = :cid";
             $binds[':cid'] = $classId;
+        }
+        // Öğretmen yalnız dersine girdiği şubelerin / danışmanı olduğu öğrencileri görür (v65)
+        $teacherScoped = TeacherScope::applies();
+        if ($teacherScoped) {
+            [$tsSql, $tsBinds] = TeacherScope::studentCondition($db, 'u.id', (int) Auth::id());
+            $where[] = $tsSql;
+            $binds  += $tsBinds;
         }
 
         $whereStr = 'WHERE ' . implode(' AND ', $where);
@@ -259,7 +271,9 @@ class StudentController extends PanelController
             }
         }
 
-        $classes    = $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll();
+        $classes    = $teacherScoped
+            ? TeacherScope::classes($db, (int) Auth::id())
+            : $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll();
         $totalPages = (int) ceil($total / $pag['limit']);
 
         $modalErrors  = $_SESSION['form_errors'] ?? [];
@@ -317,6 +331,7 @@ class StudentController extends PanelController
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('students_create');
         CSRF::verifyOrFail();
+        SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
 
         $db     = Database::getInstance()->getConnection();
         $errors = [];
@@ -405,7 +420,7 @@ class StudentController extends PanelController
             $stmt = $db->prepare("
                 INSERT INTO users (role_id, tc_no, username, first_name, last_name, email, phone,
                                    password_hash, status, must_change_password, created_at)
-                VALUES (7, :tc, :uname, :fn, :ln, :email, :phone, :pass, 'active', 1, NOW())
+                VALUES (" . Roles::student() . ", :tc, :uname, :fn, :ln, :email, :phone, :pass, 'active', 1, NOW())
             ");
             $stmt->execute([
                 ':tc'    => $tcNo,
@@ -522,6 +537,10 @@ class StudentController extends PanelController
         }
 
         $db = Database::getInstance()->getConnection();
+        // Öğretmen başka şubedeki öğrencinin kartını açamaz (v65)
+        if (TeacherScope::applies() && !TeacherScope::canSeeStudent($db, (int) Auth::id(), $id)) {
+            $this->redirect('/panel/yetkisiz');
+        }
         $student = $this->fetchStudentFull($db, $id);
         if (!$student) {
             $this->redirect('/panel/ogrenciler');
@@ -642,7 +661,7 @@ class StudentController extends PanelController
     /** Düzenleme uçlarında hedef gerçekten öğrenci mi (başka kullanıcı hesabı bu formla değiştirilemez). */
     private function requireStudent(\PDO $db, int $id): void
     {
-        $st = $db->prepare("SELECT 1 FROM users WHERE id = ? AND role_id = 7 LIMIT 1");
+        $st = $db->prepare("SELECT 1 FROM users WHERE id = ? AND role_id = " . Roles::student() . " LIMIT 1");
         $st->execute([$id]);
         if (!$st->fetchColumn()) {
             $this->flash('error', 'Öğrenci bulunamadı.');
@@ -1131,7 +1150,7 @@ class StudentController extends PanelController
 
         $db   = Database::getInstance()->getConnection();
         $stmt = $db->prepare(
-            "SELECT id, first_name, last_name, phone FROM users WHERE phone IN (?, ?) AND role_id = 8 LIMIT 1"
+            "SELECT id, first_name, last_name, phone FROM users WHERE phone IN (?, ?) AND role_id = " . Roles::guardian() . " LIMIT 1"
         );
         $stmt->execute(Phone::eqParams($phone));
         $user = $stmt->fetch();
@@ -1173,7 +1192,7 @@ class StudentController extends PanelController
             SELECT u.id, u.first_name, u.last_name, u.status, sp.school_grade
             FROM users u
             LEFT JOIN student_profiles sp ON sp.user_id = u.id
-            WHERE u.tc_no = ? AND u.role_id = 7 LIMIT 1
+            WHERE u.tc_no = ? AND u.role_id = " . Roles::student() . " LIMIT 1
         ");
         $stmt->execute([$tc]);
         $u = $stmt->fetch();
@@ -1226,7 +1245,7 @@ class StudentController extends PanelController
         $stmt = $db->prepare("
             SELECT u.id, u.first_name, u.last_name, u.status, sp.school_grade
             FROM users u LEFT JOIN student_profiles sp ON sp.user_id = u.id
-            WHERE u.id = ? AND u.role_id = 7 LIMIT 1
+            WHERE u.id = ? AND u.role_id = " . Roles::student() . " LIMIT 1
         ");
         $stmt->execute([$id]);
         $student = $stmt->fetch();
@@ -1252,7 +1271,7 @@ class StudentController extends PanelController
                 $db->prepare("UPDATE student_profiles SET school_grade = ? WHERE user_id = ?")->execute([$newGrade, $id]);
             }
             if ($student['status'] !== 'active') {
-                $db->prepare("UPDATE users SET status = 'active' WHERE id = ? AND role_id = 7")->execute([$id]);
+                $db->prepare("UPDATE users SET status = 'active' WHERE id = ? AND role_id = " . Roles::student() . "")->execute([$id]);
             }
             $db->commit();
         } catch (\Throwable $e) {
@@ -1451,7 +1470,7 @@ class StudentController extends PanelController
             LEFT JOIN student_profiles sp ON sp.user_id = u.id
             LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
             LEFT JOIN classes cl ON cl.id = ce.class_id
-            WHERE u.role_id = 7 AND u.status = 'active'
+            WHERE u.role_id = " . Roles::student() . " AND u.status = 'active'
             ORDER BY u.last_name, u.first_name
         ")->fetchAll();
 
@@ -1534,7 +1553,7 @@ class StudentController extends PanelController
                 $db->beginTransaction();
 
                 // Kullanıcı var mı?
-                $chk = $db->prepare("SELECT id FROM users WHERE id=? AND role_id=7 LIMIT 1");
+                $chk = $db->prepare("SELECT id FROM users WHERE id=? AND role_id = " . Roles::student() . " LIMIT 1");
                 $chk->execute([$userId]);
                 if (!$chk->fetch()) {
                     $db->rollBack();
@@ -1649,7 +1668,7 @@ class StudentController extends PanelController
             LEFT JOIN student_profiles sp ON sp.user_id = u.id
             LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
             LEFT JOIN classes cl ON cl.id = ce.class_id
-            WHERE u.role_id = 7 AND u.status = 'active'
+            WHERE u.role_id = " . Roles::student() . " AND u.status = 'active'
             ORDER BY u.last_name, u.first_name
         ")->fetchAll();
 
@@ -1789,7 +1808,7 @@ class StudentController extends PanelController
                 LEFT JOIN student_profiles sp ON sp.user_id = u.id
                 LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
                 LEFT JOIN classes cl ON cl.id = ce.class_id
-                WHERE u.tc_no = ? AND u.role_id = 7
+                WHERE u.tc_no = ? AND u.role_id = " . Roles::student() . "
                 LIMIT 1
             ");
             $stmt->execute([$tc]);
@@ -1929,7 +1948,7 @@ class StudentController extends PanelController
                     $emailVal = trim($data['email'] ?? '');
                     $db->prepare("
                         INSERT INTO users (role_id, tc_no, username, first_name, last_name, email, phone, password_hash, status, must_change_password, created_at)
-                        VALUES (7, ?, ?, ?, ?, ?, ?, ?, 'active', 1, NOW())
+                        VALUES (" . Roles::student() . ", ?, ?, ?, ?, ?, ?, ?, 'active', 1, NOW())
                     ")->execute([
                         $tc, $tc,
                         TrUpper::text($data['first_name'] ?? ''),
@@ -2181,7 +2200,7 @@ class StudentController extends PanelController
             LEFT JOIN student_profiles sp ON sp.user_id = u.id
             LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
             LEFT JOIN classes c ON c.id = ce.class_id
-            WHERE u.id = ? AND u.role_id = 7
+            WHERE u.id = ? AND u.role_id = " . Roles::student() . "
             LIMIT 1
         ");
         $stmt->execute([$id]);
@@ -2280,8 +2299,8 @@ class StudentController extends PanelController
             $noRem     = !empty($noRemArr[$i]) ? 1 : 0;
             if ($isPrimary) $hasPrimary = true;
 
-            // Mevcut veli bul (role_id=8)
-            $stmt = $db->prepare("SELECT id FROM users WHERE phone IN (?, ?) AND role_id = 8 LIMIT 1");
+            // Mevcut veli bul (veli rolü)
+            $stmt = $db->prepare("SELECT id FROM users WHERE phone IN (?, ?) AND role_id = " . Roles::guardian() . " LIMIT 1");
             $stmt->execute(Phone::eqParams($phone));
             $existingId = $stmt->fetchColumn();
 
@@ -2301,7 +2320,7 @@ class StudentController extends PanelController
                 $passHash = AccountPassword::unknownHash();
                 $db->prepare("
                     INSERT INTO users (role_id, username, first_name, last_name, phone, password_hash, status, must_change_password)
-                    VALUES (8, ?, ?, ?, ?, ?, 'active', 1)
+                    VALUES (" . Roles::guardian() . ", ?, ?, ?, ?, ?, 'active', 1)
                 ")->execute([$phone, $firstName ?: 'Veli', $lastName, $phone, $passHash]);
                 $guardianId = (int)$db->lastInsertId();
             }
@@ -2336,7 +2355,7 @@ class StudentController extends PanelController
 
     private function upsertGuardianLink(\PDO $db, int $studentId, string $phone, string $firstName, string $lastName, string $rel, bool $isPrimary): void
     {
-        $stmt = $db->prepare("SELECT id FROM users WHERE phone IN (?, ?) AND role_id = 8 LIMIT 1");
+        $stmt = $db->prepare("SELECT id FROM users WHERE phone IN (?, ?) AND role_id = " . Roles::guardian() . " LIMIT 1");
         $stmt->execute(Phone::eqParams($phone));
         $guardianId = $stmt->fetchColumn();
 
@@ -2344,7 +2363,7 @@ class StudentController extends PanelController
             $passHash = AccountPassword::unknownHash(); // v63
             $db->prepare("
                 INSERT INTO users (role_id, username, first_name, last_name, phone, password_hash, status, must_change_password)
-                VALUES (8, ?, ?, ?, ?, ?, 'active', 1)
+                VALUES (" . Roles::guardian() . ", ?, ?, ?, ?, ?, 'active', 1)
             ")->execute([$phone, $firstName ?: 'Veli', $lastName, $phone, $passHash]);
             $guardianId = (int)$db->lastInsertId();
         }
@@ -2374,7 +2393,7 @@ class StudentController extends PanelController
 
         $db->prepare("
             INSERT INTO users (role_id, tc_no, username, first_name, last_name, email, phone, password_hash, status, must_change_password, created_at)
-            VALUES (7, ?, ?, ?, ?, ?, ?, ?, 'active', 1, NOW())
+            VALUES (" . Roles::student() . ", ?, ?, ?, ?, ?, ?, ?, 'active', 1, NOW())
         ")->execute([
             $tc, $tc,
             $data['first_name'] ?? 'İsimsiz',

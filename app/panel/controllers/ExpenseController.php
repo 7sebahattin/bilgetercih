@@ -295,6 +295,7 @@ class ExpenseController extends PanelController
         Auth::requireRole(['admin', 'yonetici', 'muhasebe']);
         Auth::requirePermission('expenses_create');
         CSRF::verifyOrFail();
+        SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
 
         $db   = Database::getInstance()->getConnection();
         $cash = $this->cashReady($db);

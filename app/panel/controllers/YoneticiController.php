@@ -14,19 +14,19 @@ class YoneticiController extends PanelController
             $stmt = $db->prepare("
                 SELECT COUNT(DISTINCT u.id) FROM users u
                 JOIN class_enrollments ce ON ce.student_id = u.id AND ce.term_id = ?
-                WHERE u.role_id = 7 AND u.status = 'active'
+                WHERE u.role_id = " . Roles::student() . " AND u.status = 'active'
             ");
             $stmt->execute([$termId]);
             $totalStudents = (int) $stmt->fetchColumn();
         } else {
-            $totalStudents = (int) $db->query("SELECT COUNT(*) FROM users WHERE role_id=7 AND status='active'")->fetchColumn();
+            $totalStudents = (int) $db->query("SELECT COUNT(*) FROM users WHERE role_id = " . Roles::student() . " AND status='active'")->fetchColumn();
         }
 
         [$clsFrag, $clsBinds] = TermIsolation::classScope($db, 'classes', 'c', $termId, $ay);
         $stmt = $db->prepare("SELECT COUNT(*) FROM classes c WHERE c.is_active = 1" . $clsFrag);
         $stmt->execute($clsBinds);
         $totalClasses = (int) $stmt->fetchColumn();
-        $totalTeachers = (int) $db->query("SELECT COUNT(*) FROM users WHERE role_id=6 AND status='active'")->fetchColumn();
+        $totalTeachers = (int) $db->query("SELECT COUNT(*) FROM users WHERE role_id = " . Roles::teacher() . " AND status='active'")->fetchColumn();
         $upcomingExams = (int) $db->query("SELECT COUNT(*) FROM exams WHERE date_start >= CURDATE() AND is_published=1")->fetchColumn();
 
         // Son kayıtlı öğrenciler (5 kişi) — seçili dönemde kaydı olanlar
@@ -34,7 +34,7 @@ class YoneticiController extends PanelController
             SELECT u.*, sp.school_name, sp.school_grade
             FROM users u
             LEFT JOIN student_profiles sp ON sp.user_id = u.id
-            WHERE u.role_id = 7
+            WHERE u.role_id = " . Roles::student() . "
               AND (:t1 IS NULL OR EXISTS (
                     SELECT 1 FROM class_enrollments ce WHERE ce.student_id = u.id AND ce.term_id = :t2))
             ORDER BY u.created_at DESC LIMIT 5

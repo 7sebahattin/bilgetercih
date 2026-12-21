@@ -302,6 +302,25 @@ class BurslulukPublicModel extends Model
         }
     }
 
+    /** Aynı IP adresinden son N dakikada gelen online başvuru sayısı (v65: hız sınırı çerez silinerek aşılamasın). */
+    public function recentCountByIp(string $ip, int $minutes = 10): int
+    {
+        $ip = substr(trim($ip), 0, 45);
+        if ($ip === '') {
+            return 0;
+        }
+        try {
+            $st = $this->db->prepare("
+                SELECT COUNT(*) FROM bursluluk_applications
+                WHERE ip_address = ? AND created_at > (NOW() - INTERVAL " . max(1, $minutes) . " MINUTE)
+            ");
+            $st->execute([$ip]);
+            return (int) $st->fetchColumn();
+        } catch (\Throwable $e) {
+            return 0;
+        }
+    }
+
     public function updateSession(int $id, string $newSession): ?array
     {
         if ($this->isRoomsReady()) {

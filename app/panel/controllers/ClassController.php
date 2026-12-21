@@ -83,6 +83,12 @@ class ClassController extends PanelController
         $id = (int) ($params['id'] ?? 0);
         $db = Database::getInstance()->getConnection();
 
+        // Öğretmen yalnız dersine girdiği şubenin sayfasını açar (v65)
+        $teacherScoped = TeacherScope::applies();
+        if ($teacherScoped && !TeacherScope::canSeeClass($db, (int) Auth::id(), $id)) {
+            $this->redirect('/panel/yetkisiz');
+        }
+
         $stmt = $db->prepare("
             SELECT c.*
             FROM classes c
@@ -121,21 +127,24 @@ class ClassController extends PanelController
         $schedule->execute([$id]);
         $schedule = $schedule->fetchAll();
 
-        // Sınıfa eklenmemiş aktif öğrenciler (enroll modali için)
+        // Sınıfa eklenmemiş aktif öğrenciler (enroll modali için; öğretmen kayıt yapamaz → liste çekilmez)
         $termId = TermController::activeTermId();
-        $unassigned = $db->prepare("
-            SELECT u.id, u.first_name, u.last_name, sp.student_number
-            FROM users u
-            LEFT JOIN student_profiles sp ON sp.user_id = u.id
-            WHERE u.role_id = 7 AND u.status = 'active'
-              AND u.id NOT IN (
-                  SELECT student_id FROM class_enrollments
-                  WHERE class_id = ? AND left_at IS NULL
-              )
-            ORDER BY u.first_name, u.last_name
-        ");
-        $unassigned->execute([$id]);
-        $unassigned = $unassigned->fetchAll();
+        $unassigned = [];
+        if (!$teacherScoped) {
+            $unassigned = $db->prepare("
+                SELECT u.id, u.first_name, u.last_name, sp.student_number
+                FROM users u
+                LEFT JOIN student_profiles sp ON sp.user_id = u.id
+                WHERE u.role_id = " . Roles::student() . " AND u.status = 'active'
+                  AND u.id NOT IN (
+                      SELECT student_id FROM class_enrollments
+                      WHERE class_id = ? AND left_at IS NULL
+                  )
+                ORDER BY u.first_name, u.last_name
+            ");
+            $unassigned->execute([$id]);
+            $unassigned = $unassigned->fetchAll();
+        }
 
         // Dersler (schedule modali için)
         $courses = $db->query("SELECT id, name, color_hex FROM courses WHERE is_active=1 ORDER BY name")->fetchAll();
@@ -143,7 +152,7 @@ class ClassController extends PanelController
         // Öğretmenler
         $teachers = $db->query("
             SELECT u.id, u.first_name, u.last_name
-            FROM users u WHERE u.role_id = 6 AND u.status = 'active'
+            FROM users u WHERE u.role_id = " . Roles::teacher() . " AND u.status = 'active'
             ORDER BY u.first_name
         ")->fetchAll();
 

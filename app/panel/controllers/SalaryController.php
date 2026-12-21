@@ -146,6 +146,7 @@ class SalaryController extends PanelController
         Auth::requireRole(['admin', 'yonetici', 'muhasebe']);
         Auth::requirePermission('salaries_create');
         CSRF::verifyOrFail();
+        SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
 
         $db         = Database::getInstance()->getConnection();
         $userId     = (int) ($_POST['user_id'] ?? 0);
@@ -250,6 +251,7 @@ class SalaryController extends PanelController
         Auth::requireRole(['admin', 'yonetici', 'muhasebe']);
         Auth::requirePermission('salaries_update');
         CSRF::verifyOrFail();
+        SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
 
         $id = (int) ($params['id'] ?? 0);
         $db = Database::getInstance()->getConnection();

@@ -95,11 +95,22 @@ class NotificationController extends PanelController
             exit;
         }
 
-        // Varsa action_url'ye yönlendir
-        $stmt = $db->prepare("SELECT action_url FROM notifications WHERE id=? LIMIT 1");
-        $stmt->execute([$id]);
+        // Varsa action_url'ye yönlendir — yalnız kendi bildirimi (v65: başka kullanıcının bağlantısı okunmaz)
+        $stmt = $db->prepare("SELECT action_url FROM notifications WHERE id=? AND user_id=? LIMIT 1");
+        $stmt->execute([$id, Auth::id()]);
         $n = $stmt->fetch();
-        $this->redirect($n && $n['action_url'] ? $n['action_url'] : '/panel/bildirimler');
+        $this->redirect(self::safeActionUrl($n['action_url'] ?? null));
+    }
+
+    /** Bildirim bağlantısı yalnız site içi yol olabilir ('/panel/...'); dış adres / '//' kabul edilmez. */
+    public static function safeActionUrl(?string $url): string
+    {
+        $url = trim((string) $url);
+        if ($url === '' || $url[0] !== '/' || str_starts_with($url, '//') || str_contains($url, '\\')
+            || preg_match('/[\x00-\x1F]/', $url)) {
+            return '/panel/bildirimler';
+        }
+        return $url;
     }
 
     public function markAll(array $params = []): void

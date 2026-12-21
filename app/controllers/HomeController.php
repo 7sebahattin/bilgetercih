@@ -3,6 +3,10 @@
 require_once __DIR__ . '/../../core/Phone.php';
 
 class HomeController extends Controller {
+    /** Halka açık bursluluk başvurusu: 10 dakikada oturum başına / IP başına en çok başvuru (v65). */
+    public const BURS_SESSION_LIMIT = 6;
+    public const BURS_IP_LIMIT      = 10;
+
     
     private static function siteOrigin(): string {
         $host = (string) ($_SERVER['HTTP_HOST'] ?? 'bilgetercih.com');
@@ -270,7 +274,9 @@ class HomeController extends Controller {
                         $_SESSION['bursluluk_rate'] ?? [],
                         static fn($ts) => ($now - (int) $ts) < 600
                     );
-                    if (count($recent) >= 6) {
+                    // Oturum sayacı + IP sayacı (v65: çerez silinerek aşılamaz; okul/aile ağı için IP sınırı daha geniş)
+                    if (count($recent) >= self::BURS_SESSION_LIMIT
+                        || $model->recentCountByIp((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 10) >= self::BURS_IP_LIMIT) {
                         $errors[] = 'Kısa süre içinde çok fazla başvuru gönderildi. Lütfen birkaç dakika sonra tekrar deneyin.';
                     }
 

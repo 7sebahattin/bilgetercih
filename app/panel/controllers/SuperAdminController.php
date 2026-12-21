@@ -501,7 +501,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -537,6 +537,7 @@ class SuperAdminController extends PanelController
                 'school_list'            => SchoolList::apply($db),
                 'ders_programi'          => DersProgrami::apply($db),
                 'student_definitions'    => StudentDefinitions::apply($db),
+                'security_v65'           => SecurityV65::apply($db),
             };
 
             SchemaCache::forget(); // yeni tablo/kolonlar bir sonraki istekte hemen görülsün
@@ -872,8 +873,11 @@ class SuperAdminController extends PanelController
 
             foreach ($rows as $row) {
                 $token = (string) ($row['session_token'] ?? '');
-                $row['is_current_device'] = ($currentToken !== '' && $token !== '' && hash_equals($token, $currentToken));
-                $row['token_prefix']      = $token !== '' ? substr($token, 0, 8) . '…' : '—';
+                // v65: kayıtta jetonun özeti ('h$' + sha256) durur; eski kayıtlar düz metin olabilir
+                $row['is_current_device'] = ($currentToken !== '' && $token !== ''
+                    && (hash_equals($token, Auth::rememberDigest($currentToken)) || hash_equals($token, $currentToken)));
+                $shown                    = str_starts_with($token, Auth::REMEMBER_PREFIX) ? substr($token, strlen(Auth::REMEMBER_PREFIX)) : $token;
+                $row['token_prefix']      = $token !== '' ? substr($shown, 0, 8) . '…' : '—';
                 $row['token_hash']        = $token !== '' ? hash('sha256', $token) : '';
                 unset($row['session_token']);
                 $sessions[] = $row;
@@ -1166,14 +1170,16 @@ class SuperAdminController extends PanelController
         $v59DefaultsOk = class_exists('PermissionCatalog', false) ? PermissionCatalog::isV59DefaultsApplied($db) : true;
         $totalCatalog  = count($catalog);
         $presentCount  = $totalCatalog - count($missingPerms);
-        $permsApplied  = count($missingPerms) === 0 && $v59DefaultsOk;
+        $staffBaseOk   = class_exists('PermissionCatalog', false) ? PermissionCatalog::isStaffBaselineApplied($db) : true;
+        $permsApplied  = count($missingPerms) === 0 && $v59DefaultsOk && $staffBaseOk;
         $permsDetail   = $permsApplied
             ? "{$presentCount} / {$totalCatalog} izin tanımı ve v59 varsayılan rol eşlemeleri güncel."
             : "{$presentCount} / {$totalCatalog} izin mevcut."
               . (!empty($missingPerms)
                   ? ' Eksik (' . count($missingPerms) . '): ' . implode(', ', array_slice($missingPerms, 0, 6)) . (count($missingPerms) > 6 ? '…' : '') . '.'
                   : '')
-              . (!$v59DefaultsOk ? ' v59 rol varsayılanları (Etüt, Öğretmenler, SMS, Öğrenci/Veli portal, Öğretmen Bursluluk kapalı) henüz senkronize edilmedi.' : '');
+              . (!$v59DefaultsOk ? ' v59 rol varsayılanları (Etüt, Öğretmenler, SMS, Öğrenci/Veli portal, Öğretmen Bursluluk kapalı) henüz senkronize edilmedi.' : '')
+              . (!$staffBaseOk ? ' v65 personel temel yetkileri denetlenmedi (yalnız hiç yetkisi olmayan rollere verilir; yapılandırılmış roller değişmez).' : '');
 
         // 3. audit_extended
         $auditCols     = $this->getTableColumns($db, 'audit_logs');
@@ -1401,7 +1407,7 @@ class SuperAdminController extends PanelController
             [
                 'key'         => 'full_permissions',
                 'title'       => 'Tam Modül × CRUD İzin Kataloğu',
-                'description' => 'permissions tablosuna ' . count(self::PERM_MODULES) . ' modül için read/create/update/delete ve ' . count(self::EXTRA_PERMS) . ' özel sistem iznini (toplam ' . $totalCatalog . ' kayıt) INSERT IGNORE ile ekler.',
+                'description' => 'permissions tablosuna ' . count(self::PERM_MODULES) . ' modül için read/create/update/delete ve ' . count(self::EXTRA_PERMS) . ' özel sistem iznini (toplam ' . $totalCatalog . ' kayıt) INSERT IGNORE ile ekler. Temiz kurulumda hiç yetkisi olmayan personel rollerine (yönetici, öğretmen, muhasebe, rehberlik, kurucu) bir kez temel yetkileri verir; yapılandırılmış rollere dokunmaz, yetki silmez.',
                 'applied'     => $permsApplied,
                 'detail'      => $permsDetail,
             ],
@@ -1518,6 +1524,27 @@ class SuperAdminController extends PanelController
             $this->schoolListCard($db),
             $this->dersProgramiCard($db),
             $this->studentDefinitionsCard($db),
+            $this->securityV65Card($db),
+        ];
+    }
+
+    /** Oturum jetonu özeti + yks_content kartı (v65, core/SecurityV65.php). */
+    private function securityV65Card(PDO $db): array
+    {
+        $in = SecurityV65::inspect($db);
+        $missing = [];
+        if ($in['legacy_tokens'] > 0) {
+            $missing[] = $in['legacy_tokens'] . ' «Beni hatırla» kaydı düz metin';
+        }
+        if (!$in['yks_table']) {
+            $missing[] = 'yks_content tablosu yok';
+        }
+        return [
+            'key'         => 'security_v65',
+            'title'       => 'Oturum Jetonu Özeti & Kurulum Tabloları (v65)',
+            'description' => '«Beni hatırla» kayıtlarını (user_sessions.session_token) düz metinden SHA-256 özetine çevirir (kullanıcılar oturumda kalır, süresi dolmuş kayıtlar silinir) ve Web Sitesi › YKS Hazırlık içerik tablosunu (yks_content) kurar. Eskiden bu tablo ve web sitesi/mesaj yetkileri sayfa açılışında yazılıyordu. Tekrar çalıştırılabilir.',
+            'applied'     => $in['ready'],
+            'detail'      => $in['ready'] ? 'Hazır — tüm «Beni hatırla» kayıtları özet olarak saklanıyor; yks_content mevcut.' : 'Eksik: ' . implode(', ', $missing) . '.',
         ];
     }
 

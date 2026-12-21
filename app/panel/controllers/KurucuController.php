@@ -442,7 +442,7 @@ class KurucuController extends PanelController
             }
         } catch (\Throwable $e) {
             try {
-                $activeStudents = (int) $db->query("SELECT COUNT(*) FROM users WHERE role_id = 7 AND status = 'active'")->fetchColumn();
+                $activeStudents = (int) $db->query("SELECT COUNT(*) FROM users WHERE role_id = " . Roles::student() . " AND status = 'active'")->fetchColumn();
             } catch (\Throwable $ignored) {
             }
         }

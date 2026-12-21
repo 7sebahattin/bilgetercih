@@ -167,7 +167,7 @@ class TermRolloverController extends PanelController
                 WHERE student_id = ? AND term_id = ? AND left_at IS NULL
             ");
             $setGrade  = $db->prepare("UPDATE student_profiles SET school_grade = ? WHERE user_id = ?");
-            $setStatus = $db->prepare("UPDATE users SET status = 'passive' WHERE id = ? AND role_id = 7");
+            $setStatus = $db->prepare("UPDATE users SET status = 'passive' WHERE id = ? AND role_id = " . Roles::student() . "");
 
             foreach ($plan as $s) {
                 $d = $s['decision'];
@@ -344,7 +344,7 @@ class TermRolloverController extends PanelController
             )
             LEFT JOIN classes c ON c.id = ce.class_id
             LEFT JOIN student_profiles sp ON sp.user_id = u.id
-            WHERE u.role_id = 7 AND u.status = 'active'
+            WHERE u.role_id = " . Roles::student() . " AND u.status = 'active'
               AND NOT EXISTS (
                   SELECT 1 FROM class_enrollments ce3
                   WHERE ce3.student_id = u.id AND ce3.term_id = :tgt

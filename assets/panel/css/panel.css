@@ -2865,3 +2865,7 @@ html.sp-giris.sp-geri  .sp-body { animation: sp-in-geri  .3s cubic-bezier(.2, .7
 @media print {
   .bt-scroll-x { overflow: visible !important; }
 }
+
+/* ── v65: çift gönderim kilidi (panel.js) — gönderilen formun düğmesi ─────── */
+.is-submitting-btn { opacity: .65; cursor: progress; pointer-events: none; }
+form.is-submitting { cursor: progress; }

@@ -28,11 +28,12 @@ class CSRF
         return $_SESSION[self::SESSION_KEY];
     }
 
-    /** Form için gizli input alanı */
+    /** Form için gizli input alanı (+ v65: tek kullanımlık çift gönderim jetonu, panelde) */
     public static function field(): string
     {
         return '<input type="hidden" name="_csrf_token" value="'
-            . htmlspecialchars(self::token(), ENT_QUOTES, 'UTF-8') . '">';
+            . htmlspecialchars(self::token(), ENT_QUOTES, 'UTF-8') . '">'
+            . (class_exists('SubmitGuard', false) ? SubmitGuard::field() : '');
     }
 
     /** Token doğrula (bool) */
@@ -43,6 +44,11 @@ class CSRF
             ?? '';
 
         $stored = $_SESSION[self::SESSION_KEY] ?? '';
+
+        // Dizi biçimli jeton (_csrf_token[]=x) hash_equals'ta TypeError → 500 veriyordu (v65)
+        if (!is_string($submitted) || !is_string($stored)) {
+            return false;
+        }
 
         return $stored !== '' && hash_equals($stored, $submitted);
     }

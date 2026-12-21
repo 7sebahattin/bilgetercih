@@ -76,7 +76,7 @@
                     <span style="color:inherit">
                         <?= htmlspecialchars($m['subject'] ?? '(Konusuz)') ?>
                     </span>
-                    <?php if ($m['is_broadcast']): ?>
+                    <?php if (!empty($m['is_broadcast'])): ?>
                     <span class="badge badge-purple no-dot" style="font-size:.65rem">Toplu</span>
                     <?php endif; ?>
                 </td>

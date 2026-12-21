@@ -216,6 +216,10 @@ document.addEventListener('keydown', function(e){ if(e.key==='Escape') closeEdit
        ═══════════════════════════════════════════════════════ */
 elseif ($activeTab === 'yks'): ?>
 
+<?php if (isset($yksReady) && !$yksReady): ?>
+<div class="alert alert-warning mb-4">YKS içerik tablosu henüz kurulmadı. Süper Admin → Migrasyon Merkezi'nden «Oturum Jetonu Özeti &amp; Kurulum Tabloları (v65)» kartını çalıştırın.</div>
+<?php endif; ?>
+
 <?php if ($canWebCreate): ?>
 <div class="card mb-4">
     <div class="card-header"><h3 class="card-title">İçerik Bloğu Ekle</h3></div>

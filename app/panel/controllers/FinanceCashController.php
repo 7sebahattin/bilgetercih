@@ -78,6 +78,7 @@ class FinanceCashController extends PanelController
         Auth::requireRole(self::ROLES);
         Auth::requirePermission('finance_create');
         CSRF::verifyOrFail();
+        SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
         $db   = $this->guardReady();
         $date = $this->postDate();
         $back = self::BACK . '?tarih=' . $date;
@@ -132,6 +133,7 @@ class FinanceCashController extends PanelController
         Auth::requireRole(self::ROLES);
         Auth::requirePermission('finance_create');
         CSRF::verifyOrFail();
+        SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
         $db     = $this->guardReady();
         $date   = $this->postDate();
         $back   = self::BACK . '?tarih=' . $date;
@@ -183,6 +185,7 @@ class FinanceCashController extends PanelController
         Auth::requireRole(self::ROLES);
         Auth::requirePermission('finance_cash_close');
         CSRF::verifyOrFail();
+        SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
         $db   = $this->guardReady();
         $date = $this->postDate();
         $back = self::BACK . '?tarih=' . $date;

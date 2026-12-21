@@ -287,6 +287,7 @@ class EtutController extends PanelController
         Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen', 'ogrenci']);
         Auth::requirePermission('etut_create');
         CSRF::verifyOrFail();
+        SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
 
         $db = Database::getInstance()->getConnection();
         if (!$this->tablesReady($db)) {
