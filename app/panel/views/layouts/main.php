@@ -154,6 +154,7 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
                 'sozlesmeler'=> ['sozlesme'],
                 'giderler'   => ['gider'],
                 'ara'        => ['ogrenci'],
+                'rapor'      => ['farklar'],   // v72: /panel/kasa/farklar → Kasa Raporu
             ];
             function navItemIsActive(string $currentPath, string $itemUrl, string $base, bool $isExact, array $aliases): bool {
                 $iUrl = $base . $itemUrl;

@@ -83,8 +83,9 @@ function get_navigation(string $role, ?string $portalType = null): array
             [
                 'section' => 'Finans',
                 'items'   => [
-                    ['label' => 'Kasa',              'url' => '/panel/kasa',                     'icon' => 'finance',     'fin' => 'v2'],
+                    ['label' => 'Kasa',              'url' => '/panel/kasa',                     'icon' => 'finance',     'fin' => 'v2', 'exact' => true],
                     ['label' => 'Tahsilatlar',       'url' => '/panel/finans/tahsilatlar',       'icon' => 'report',      'fin' => 'v2'],
+                    ['label' => 'Kasa Raporu',       'url' => '/panel/kasa/rapor',       'icon' => 'chart',       'fin' => 'v2'],
                     ['label' => 'Borçlular',         'url' => '/panel/finans/borclular',         'icon' => 'installment', 'fin' => 'v2'],
                     ['label' => 'Sözleşmeler',       'url' => '/panel/sozlesmeler',              'icon' => 'contract',    'fin' => 'legacy'],
                     ['label' => 'Taksitler',         'url' => '/panel/taksitler',                'icon' => 'installment', 'fin' => 'legacy'],
@@ -176,8 +177,9 @@ function get_navigation(string $role, ?string $portalType = null): array
             [
                 'section' => 'Finans',
                 'items'   => [
-                    ['label' => 'Kasa',        'url' => '/panel/kasa',              'icon' => 'finance',     'perm' => 'finance_read', 'fin' => 'v2'],
+                    ['label' => 'Kasa',        'url' => '/panel/kasa',              'icon' => 'finance',     'perm' => 'finance_read', 'fin' => 'v2', 'exact' => true],
                     ['label' => 'Tahsilatlar', 'url' => '/panel/finans/tahsilatlar', 'icon' => 'report',      'perm' => 'finance_read', 'fin' => 'v2'],
+                    ['label' => 'Kasa Raporu', 'url' => '/panel/kasa/rapor', 'icon' => 'chart',       'perm' => 'finance_read', 'fin' => 'v2'],
                     ['label' => 'Borçlular',   'url' => '/panel/finans/borclular',  'icon' => 'installment', 'perm' => 'finance_read', 'fin' => 'v2'],
                     ['label' => 'Sözleşmeler', 'url' => '/panel/sozlesmeler', 'icon' => 'contract',    'perm' => 'finance_read', 'fin' => 'legacy'],
                     ['label' => 'Taksitler',   'url' => '/panel/taksitler',   'icon' => 'installment', 'perm' => 'finance_read', 'fin' => 'legacy'],
@@ -225,8 +227,9 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'Finans',
                 'items'   => [
                     ['label' => 'Dashboard',       'url' => '/panel/muhasebe',       'icon' => 'dashboard'],
-                    ['label' => 'Kasa',            'url' => '/panel/kasa',              'icon' => 'finance',     'perm' => 'finance_read', 'fin' => 'v2'],
+                    ['label' => 'Kasa',            'url' => '/panel/kasa',              'icon' => 'finance',     'perm' => 'finance_read', 'fin' => 'v2', 'exact' => true],
                     ['label' => 'Tahsilatlar',     'url' => '/panel/finans/tahsilatlar', 'icon' => 'report',      'perm' => 'finance_read', 'fin' => 'v2'],
+                    ['label' => 'Kasa Raporu',     'url' => '/panel/kasa/rapor', 'icon' => 'chart',       'perm' => 'finance_read', 'fin' => 'v2'],
                     ['label' => 'Borçlular',       'url' => '/panel/finans/borclular',  'icon' => 'installment', 'perm' => 'finance_read', 'fin' => 'v2'],
                     ['label' => 'Sözleşmeler',     'url' => '/panel/sozlesmeler',    'icon' => 'contract',    'perm' => 'finance_read', 'fin' => 'legacy'],
                     ['label' => 'Taksitler',       'url' => '/panel/taksitler',      'icon' => 'installment', 'perm' => 'finance_read', 'fin' => 'legacy'],
@@ -252,8 +255,9 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'items'   => [
                     ['label' => 'Dashboard',    'url' => '/panel/kurucu',              'icon' => 'dashboard'],
                     ['label' => 'Gelir / Gider','url' => '/panel/kurucu/gelir-gider',  'icon' => 'finance', 'perm' => 'finance_read'],
-                    ['label' => 'Kasa',         'url' => '/panel/kasa',                'icon' => 'finance',     'perm' => 'finance_read', 'fin' => 'v2'],
+                    ['label' => 'Kasa',         'url' => '/panel/kasa',                'icon' => 'finance',     'perm' => 'finance_read', 'fin' => 'v2', 'exact' => true],
                     ['label' => 'Tahsilatlar',  'url' => '/panel/finans/tahsilatlar',  'icon' => 'report',      'perm' => 'finance_read', 'fin' => 'v2'],
+                    ['label' => 'Kasa Raporu',  'url' => '/panel/kasa/rapor',  'icon' => 'chart',       'perm' => 'finance_read', 'fin' => 'v2'],
                     ['label' => 'Borçlular',    'url' => '/panel/finans/borclular',    'icon' => 'installment', 'perm' => 'finance_read', 'fin' => 'v2'],
                     ['label' => 'İstatistikler','url' => '/panel/kurucu/istatistikler','icon' => 'chart',   'perm' => 'reports_read'],
                     ['label' => 'Raporlar',     'url' => '/panel/raporlar',           'icon' => 'report',  'perm' => 'reports_read'],
@@ -442,8 +446,9 @@ function get_navigation(string $role, ?string $portalType = null): array
                     'section' => 'Finans',
                     'items'   => [
                         ['label' => 'Gelir / Gider',   'url' => '/panel/kurucu/gelir-gider',   'icon' => 'finance',     'perm' => 'finance_read'],
-                        ['label' => 'Kasa',            'url' => '/panel/kasa',                'icon' => 'finance',     'perm' => 'finance_read', 'fin' => 'v2'],
+                        ['label' => 'Kasa',            'url' => '/panel/kasa',                'icon' => 'finance',     'perm' => 'finance_read', 'fin' => 'v2', 'exact' => true],
                         ['label' => 'Tahsilatlar',     'url' => '/panel/finans/tahsilatlar',  'icon' => 'report',      'perm' => 'finance_read', 'fin' => 'v2'],
+                        ['label' => 'Kasa Raporu',     'url' => '/panel/kasa/rapor',  'icon' => 'chart',       'perm' => 'finance_read', 'fin' => 'v2'],
                         ['label' => 'Borçlular',       'url' => '/panel/finans/borclular',    'icon' => 'installment', 'perm' => 'finance_read', 'fin' => 'v2'],
                         ['label' => 'Sözleşmeler',     'url' => '/panel/sozlesmeler',         'icon' => 'contract',    'perm' => 'finance_read', 'fin' => 'legacy'],
                         ['label' => 'Taksitler',       'url' => '/panel/taksitler',           'icon' => 'installment', 'perm' => 'finance_read', 'fin' => 'legacy'],
@@ -520,7 +525,7 @@ function get_bottom_nav(string $role, ?string $portalType = null): array
         ],
         'muhasebe'  => [
             ['label' => 'Ana',      'url' => '/panel/muhasebe',    'icon' => 'dashboard',   'exact' => true],
-            ['label' => 'Kasa',     'url' => '/panel/kasa',              'icon' => 'finance',     'perm' => 'finance_read', 'fin' => 'v2'],
+            ['label' => 'Kasa',     'url' => '/panel/kasa',              'icon' => 'finance',     'perm' => 'finance_read', 'fin' => 'v2', 'exact' => true],
             ['label' => 'Borçlu',   'url' => '/panel/finans/borclular',  'icon' => 'installment', 'perm' => 'finance_read', 'fin' => 'v2'],
             ['label' => 'Sözleşme', 'url' => '/panel/sozlesmeler', 'icon' => 'contract',    'perm' => 'finance_read', 'fin' => 'legacy'],
             ['label' => 'Taksit',   'url' => '/panel/taksitler',   'icon' => 'installment', 'perm' => 'finance_read', 'fin' => 'legacy'],

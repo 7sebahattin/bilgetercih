@@ -28,6 +28,16 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
     </div>
 </div>
 
+<?php if (!empty($isSubstitute) || !empty($takenBy)): ?>
+<div class="card mb-4"><div class="card-body text-sm">
+    <?php if (!empty($isSubstitute)): ?>
+    <strong>Geçici ders.</strong> Dersin öğretmeni: <?= htmlspecialchars($schedule['teacher_first'] . ' ' . $schedule['teacher_last']) ?>
+    <?php else: ?>
+    Bu dersin yoklamasını <strong><?= htmlspecialchars($takenBy) ?></strong> aldı.
+    <?php endif; ?>
+</div></div>
+<?php endif; ?>
+
 <!-- Hızlı Sayım Özeti -->
 <?php if ($alreadySaved): ?>
 <div class="stats-grid stats-grid-4" style="margin-bottom:1rem">

@@ -32,6 +32,8 @@ $url  = static fn(string $d, int $acc = 0): string => $base . '/panel/kasa?tarih
         <?php if ($canClose && !$locked && $accounts): ?>
         <button type="button" class="btn btn-primary btn-sm" data-modal-open="kasaCloseModal">Günü kapat</button>
         <?php endif; ?>
+        <a class="btn btn-secondary btn-sm" href="<?= $base ?>/panel/kasa/rapor?bas=<?= $h($date) ?>&amp;bit=<?= $h($date) ?>">Kasa raporu</a>
+        <a class="btn btn-secondary btn-sm" href="<?= $base ?>/panel/kasa/farklar">Açık / fazla geçmişi</a>
     </div>
     <?php endif; ?>
 </div>
@@ -109,6 +111,35 @@ foreach ($accounts as $a) { foreach ($tot as $k => $_) { $tot[$k] += $a[$k]; } }
     </div>
     <?php endif; ?>
 </div>
+
+<?php $bd = $breakdown ?? null; if ($bd && $bd['totals']['count'] > 0): ?>
+<!-- GÜN ÖZETİ (v72): yönteme ve kaynağa göre -->
+<div class="card mb-4 kasa-dayreport">
+    <div class="card-header">
+        <h2 class="card-title">Gün özeti<?= $accountId && isset($accounts[$accountId]) ? ' · ' . $h($accounts[$accountId]['name']) : '' ?></h2>
+        <span class="text-sm text-muted">Giriş <b class="kasa-in"><?= $h($money($bd['totals']['in'])) ?></b> · Çıkış <b class="kasa-out"><?= $h($money($bd['totals']['out'])) ?></b> · Net <b><?= $h($money($bd['totals']['net'])) ?></b></span>
+    </div>
+    <div class="card-body kasa-groups">
+        <?php if ($bd['methods']): ?>
+        <div>
+            <div class="fw-600 mb-2">Ödeme yöntemine göre</div>
+            <?php foreach ($bd['methods'] as $name => $r): ?>
+            <div class="kasa-group-row"><span><?= $h($name) ?> <span class="text-muted">(<?= (int) $r['count'] ?>)</span></span><span><span class="kasa-in"><?= $h($money($r['in'])) ?></span><?= $r['out'] > 0 ? ' · <span class="kasa-out">−' . $h($money($r['out'])) . '</span>' : '' ?></span></div>
+            <?php endforeach; ?>
+        </div>
+        <?php endif; ?>
+        <div>
+            <div class="fw-600 mb-2">İşlem türüne göre</div>
+            <?php foreach ($bd['sources'] as $r): ?>
+            <div class="kasa-group-row"><span><?= $h($r['label']) ?> <span class="text-muted">(<?= (int) $r['count'] ?>)</span></span><span><?php if ($r['in'] > 0): ?><span class="kasa-in"><?= $h($money($r['in'])) ?></span><?php endif; ?><?= ($r['in'] > 0 && $r['out'] > 0) ? ' · ' : '' ?><?php if ($r['out'] > 0): ?><span class="kasa-out">−<?= $h($money($r['out'])) ?></span><?php endif; ?></span></div>
+            <?php endforeach; ?>
+            <?php if ($bd['totals']['void_count'] > 0): ?>
+            <div class="kasa-group-row text-muted"><span>İptal edilen kayıt (toplama girmez)</span><span><?= (int) $bd['totals']['void_count'] ?> · <?= $h($money($bd['totals']['void_amount'])) ?></span></div>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
 
 <!-- HAREKETLER -->
 <div class="card mb-4">

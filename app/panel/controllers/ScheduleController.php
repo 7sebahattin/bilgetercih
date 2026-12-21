@@ -41,7 +41,8 @@ class ScheduleController extends PanelController
         $classId      = (int) $this->query('sinif', 0);
         $teacherId    = (int) $this->query('ogretmen', 0);
         $defaultYear  = $this->resolveDefaultAcademicYear();
-        $academicYear = trim((string) $this->query('yil', '')) ?: $defaultYear;
+        $yearInput    = $this->query('yil', '');
+        $academicYear = (is_string($yearInput) ? trim($yearInput) : '') ?: $defaultYear;
 
         // Sınıf listesi
         $classes = $db->query("
@@ -64,9 +65,18 @@ class ScheduleController extends PanelController
             WHERE is_active=1 ORDER BY name
         ")->fetchAll();
 
-        // Öğretmen ise kendi programını göster
-        if (Auth::hasRole(['ogretmen']) && !Auth::hasRole(['admin', 'yonetici'])) {
-            $teacherId = Auth::id();
+        // Öğretmen yalnız çalışılan dönemin programında dersine girdiği şubeleri ve kendi derslerini görür;
+        // adresteki ogretmen/yil değerleri yok sayılır, dersi olmayan şube seçilirse tüm dersleri açılır.
+        $ownView = TeacherScope::applies();
+        $ownRows = [];
+        if ($ownView) {
+            $teacherId    = (int) Auth::id();
+            $academicYear = $defaultYear;
+            $ownRows      = self::teacherRows($db, $teacherId, TermController::activeTermId(), $academicYear);
+            $classes      = self::classesOf($ownRows);
+            if (!in_array($classId, array_column($classes, 'id'), true)) {
+                $classId = 0;
+            }
         }
 
         // Öğrenci ise kayıtlı olduğu sınıfı otomatik seç
@@ -83,7 +93,13 @@ class ScheduleController extends PanelController
         // Program verisi
         $schedule = [];
 
-        if ($classId || $teacherId) {
+        if ($ownView) {
+            foreach ($ownRows as $row) {
+                if (!$classId || (int) $row['class_id'] === $classId) {
+                    $schedule[(int) $row['day_of_week']][] = $row;
+                }
+            }
+        } elseif ($classId || $teacherId) {
             $where = ['cs.academic_year = :yr', 'cs.is_active = 1'];
             $binds = [':yr' => $academicYear];
 
@@ -145,7 +161,8 @@ class ScheduleController extends PanelController
         $canManage = $canCreate || $canDelete;
 
         $this->view('schedule/index', [
-            'page_title'   => 'Ders Programı',
+            'page_title'   => $ownView ? 'Ders Programım' : 'Ders Programı',
+            'ownView'      => $ownView,
             'classes'      => $classes,
             'teachers'     => $teachers,
             'courses'      => $courses,
@@ -161,6 +178,43 @@ class ScheduleController extends PanelController
             'dpLocked'     => $dpLocked,
             'dpCanOpen'    => Auth::hasRole(['admin', 'yonetici']) && Auth::can('dp_read'),
         ]);
+    }
+
+    /**
+     * Öğretmenin çalışılan dönemdeki aktif dersleri (Yoklama ve Öğretmen Paneli ile aynı dönem süzgeci).
+     * @return array<int,array<string,mixed>>
+     */
+    public static function teacherRows(\PDO $db, int $teacherId, ?int $termId, string $academicYear): array
+    {
+        [$frag, $binds] = TermIsolation::classScope($db, 'class_schedules', 'cs', $termId, $academicYear);
+        $stmt = $db->prepare("
+            SELECT cs.*,
+                   co.name AS course_name, co.color_hex,
+                   CONCAT(u.first_name,' ',u.last_name) AS teacher_name,
+                   cl.name AS class_name
+            FROM class_schedules cs
+            JOIN courses co ON co.id = cs.course_id
+            JOIN users u ON u.id = cs.teacher_id
+            JOIN classes cl ON cl.id = cs.class_id
+            WHERE cs.teacher_id = :tid AND cs.is_active = 1 AND cl.is_active = 1 {$frag}
+            ORDER BY cs.day_of_week, cs.time_start, cl.name
+        ");
+        $stmt->execute([':tid' => $teacherId] + $binds);
+        return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Program satırlarındaki şubeler (tekil, ada göre sıralı).
+     * @return array<int,array{id:int,name:string}>
+     */
+    public static function classesOf(array $rows): array
+    {
+        $out = [];
+        foreach ($rows as $r) {
+            $out[(int) $r['class_id']] = ['id' => (int) $r['class_id'], 'name' => (string) $r['class_name']];
+        }
+        usort($out, static fn (array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));
+        return $out;
     }
 
     // ────────────────────────────────────────────────────────────────

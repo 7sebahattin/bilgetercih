@@ -285,6 +285,8 @@ Router::post('/panel/kasa/transfer/{id}/iptal',    'FinanceCashController@voidTr
 Router::post('/panel/kasa/kapat',                  'FinanceCashController@close',          ['auth', 'role:admin,yonetici,muhasebe']);
 Router::post('/panel/kasa/kapanis/{id}/ac',        'FinanceCashController@reopen',         ['auth', 'role:admin,yonetici,muhasebe']);
 Router::get( '/panel/kasa/kapanis/{id}',           'FinanceCashController@closingPrint',   ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::get( '/panel/kasa/rapor',                  'FinanceCashController@report',         ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
+Router::get( '/panel/kasa/farklar',                'FinanceCashController@diffs',          ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 Router::get( '/panel/finans/borclular',            'FinanceCashController@debtors',        ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 Router::get( '/panel/finans/tahsilatlar',          'FinanceCashController@collections',    ['auth', 'role:admin,yonetici,muhasebe,kurucu']);
 Router::get( '/panel/maaslar',                  'SalaryController@index',           ['auth', 'role:admin,yonetici,muhasebe']);
@@ -338,6 +340,8 @@ Router::post('/panel/bursluluk/kurum-ogrencileri/ekle',               'Bursluluk
 Router::post('/panel/bursluluk/kurum-ogrencileri/excel-yukle',        'BurslulukController@internalImport',   $bursAdmin);
 Router::get( '/panel/bursluluk/kurum-ogrencileri/sablon',             'BurslulukController@internalTemplate', $bursAdmin);
 Router::post('/panel/bursluluk/kurum-ogrencileri/seans-ata',          'BurslulukController@internalAssign',   $bursAdmin);
+Router::get( '/panel/bursluluk/kurum-ogrencileri/esitle-onizle',      'BurslulukController@internalSyncPreview', $bursAdmin);
+Router::post('/panel/bursluluk/kurum-ogrencileri/esitle',             'BurslulukController@internalSyncApply',   $bursAdmin);
 Router::post('/panel/bursluluk/kurum-ogrencileri/{id}/guncelle',      'BurslulukController@internalUpdate',   $bursAdmin);
 Router::post('/panel/bursluluk/kurum-ogrencileri/{id}/sil',           'BurslulukController@internalDelete',   $bursAdmin);
 Router::get( '/panel/bursluluk/salonlar',               'BurslulukController@rooms',            $bursStaff);
@@ -370,6 +374,7 @@ Router::post('/panel/bursluluk/ogrenci/{id}',           'BurslulukController@han
 // ================================================================
 Router::get( '/panel/ogretmen',                 'OgretmenController@index',         ['auth', 'role:admin,yonetici,ogretmen']);
 Router::get( '/panel/yoklama',                  'AttendanceController@index',       ['auth', 'role:admin,ogretmen']);
+Router::get( '/panel/yoklama/gecici',           'AttendanceController@substitute',  ['auth', 'role:admin,ogretmen']);
 Router::post('/panel/yoklama/kaydet',           'AttendanceController@store',       ['auth', 'role:admin,ogretmen']);
 Router::get( '/panel/odevler',                  'AssignmentController@index',       ['auth', 'role:admin,yonetici,ogretmen,ogrenci']);
 Router::post('/panel/odev/kaydet',              'AssignmentController@store',       ['auth', 'role:admin,ogretmen']);

@@ -6406,7 +6406,7 @@ $runSection(56, 'Veritabanı yedekleme & günlük indirme penceresi (v67)', func
 // =========================================================================
 // 57. ÖĞRENCİ KAYIT SÖZLEŞMESİ ÇIKTISI (v68)
 // =========================================================================
-$runSection(57, 'Öğrenci Kayıt Sözleşmesi çıktısı & Kaynak Bedeli (v68–v70)', function (): array {
+$runSection(57, 'Öğrenci Kayıt Sözleşmesi çıktısı & Kaynak Bedeli (v68–v69, v75)', function (): array {
     $errors = [];
     $src = static fn(string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
     require_once APP_ROOT . '/core/helpers.php';
@@ -6502,7 +6502,7 @@ $runSection(57, 'Öğrenci Kayıt Sözleşmesi çıktısı & Kaynak Bedeli (v68�
         $errors[] = 'Sözleşmede taksit sayısı satırlardan gelmeli.';
     }
     if ($d['date'] !== '01.06.2026') {
-        $errors[] = 'Tarih, öğrencinin sisteme ilk kaydedildiği gün olmalı (v70).';
+        $errors[] = 'Tarih, öğrencinin sisteme ilk kaydedildiği gün olmalı (v75).';
     }
     $dd = StudentContract::data([], [], ['agreed_amount' => 1000, 'created_at' => '2026-09-03 14:22:00'], [], null, []);
     if ($dd['date'] !== '03.09.2026') {
@@ -6597,6 +6597,476 @@ $runSection(57, 'Öğrenci Kayıt Sözleşmesi çıktısı & Kaynak Bedeli (v68�
     }
 
     return ['errors' => $errors, 'note' => 'Dönem (Kurs Tipi), veli TC, Anne/Baba adı, taksit sayısı, ücret alanları, tarih, rota/PIN/denetim, sekme ve A4 çıktı denetlendi'];
+});
+
+// =========================================================================
+// 58. Bursluluk Kurum İçi Öğrenci Eşitleme (Önizleme + Onay) (v70–v71)
+// =========================================================================
+$runSection(58, 'Bursluluk Kurum İçi Öğrenci Eşitleme (v70–v71)', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/core/BurslulukInternal.php';
+    $src = static fn(string $rel): string => (string) file_get_contents(APP_ROOT . '/' . ltrim($rel, '/'));
+
+    // 1) Sınıf ve 11. sınıf alan çözümleme (önce department_field, boşsa şube adı)
+    $gradeCases = [
+        ['8. Sınıf',  null,           '8-A',     '8.SINIF',  false],
+        ['9. Sınıf',  '',             '9A',      '9.SINIF',  false],
+        ['10',        null,           '10-B',    '10.SINIF', false],
+        ['',          null,           '9-C',     '9.SINIF',  false],
+        ['11. Sınıf', 'Sayısal',      '11-A',    '11SAY',    false],
+        ['11. Sınıf', 'Eşit Ağırlık', '11SAY1',  '11TM',     false], // department_field şubeden öncelikli
+        ['11. Sınıf', '',             '11SAY1',  '11SAY',    false],
+        ['11. Sınıf', null,           '11-EA-2', '11TM',     false],
+        ['11. Sınıf', null,           '11TM1',   '11TM',     false],
+        ['11. Sınıf', 'Sözel',        '11-B',    '11TM',     false],
+        ['11. Sınıf', '',             '11-A',    null,       false], // alan belirsiz → atlanır
+        ['11. Sınıf', '',             '311',     '11SAY',    false], // 3xx şube kodu: orta 1 = sayısal
+        ['11. Sınıf', null,           '322',     '11TM',     false], // 3xx şube kodu: orta 2 = eşit ağırlık
+        ['11. Sınıf', '',             '331',     '11TM',     false], // 3xx şube kodu: orta 3 = sözel (11TM)
+        ['11. Sınıf', 'Eşit Ağırlık', '311',     '11TM',     false], // department_field 3xx şube kodundan öncelikli
+        ['11. Sınıf', '',             '311 EA',  '11TM',     false], // şube adındaki EA yazısı 3xx kodundan öncelikli
+        ['11. Sınıf', '',             '341',     null,       false], // orta rakam 1/2/3 dışında → belirsiz (atlanır)
+        ['9. Sınıf',  '',             '311',     '9.SINIF',  false], // okul sınıfı öncelikli, 9. sınıfta alan kullanılmaz
+        ['10. Sınıf', '',             '322',     '10.SINIF', false], // okul sınıfı öncelikli, 10. sınıfta alan kullanılmaz
+        ['',          null,           '903',     '9.SINIF',  false], // okul sınıfı boş + 9xx → 9.SINIF
+        ['',          null,           '101',     '10.SINIF', false], // okul sınıfı boş + 10x → 10.SINIF
+        ['',          null,           '311',     '11SAY',    false], // okul sınıfı boş + 311 → 11SAY
+        ['',          null,           '312',     '11SAY',    false], // okul sınıfı boş + 312 → 11SAY
+        ['',          '',             '322',     '11TM',     false], // okul sınıfı boş + 322 → 11TM
+        ['',          null,           '331',     '11TM',     false], // okul sınıfı boş + 331 → 11TM
+        ['',          null,           '541',     null,       false], // bilinmeyen 3 rakamlı kod → sınıf eksik (kapsam dışı değil)
+        ['12. Sınıf', 'Sayısal',      '12SAY1',  null,       true],  // kapsam dışı
+        ['Mezun',     null,           'MEZUN-1', null,       true],  // kapsam dışı
+        ['7. Sınıf',  null,           '7-A',     null,       true],  // kapsam dışı
+        ['',          null,           '',        null,       false], // sınıf eksik → atlanır
+    ];
+    foreach ($gradeCases as [$g, $d, $c, $wantSinif, $wantExcl]) {
+        $res = BurslulukInternal::resolveSinifFromSystem($g, $d, $c);
+        if ($res['sinif'] !== $wantSinif || $res['excluded'] !== $wantExcl) {
+            $errors[] = "resolveSinifFromSystem({$g}, {$d}, {$c}) beklenen=(" . var_export($wantSinif, true) . "," . var_export($wantExcl, true) . ") gelen=(" . var_export($res['sinif'], true) . "," . var_export($res['excluded'], true) . ")";
+        }
+    }
+    $empty541 = BurslulukInternal::resolveSinifFromSystem('', null, '541');
+    if ($empty541['excluded'] !== false || $empty541['reason'] !== 'Sınıf bilgisi eksik.') {
+        $errors[] = 'Okul sınıfı boş + 541 şube: "Sınıf bilgisi eksik." olarak atlanmalı, kapsam dışı sayılmamalı.';
+    }
+
+    // 2) Veli seçimi (öncelikli veli → diğer telefonlu veli → anne/baba fallback)
+    $g1 = BurslulukInternal::pickGuardianFromSystem([
+        ['first_name' => 'Ayşe', 'last_name' => 'Kaya', 'phone' => ''],
+        ['first_name' => 'Ali',  'last_name' => 'Kaya', 'phone' => '0532 111 22 33'],
+    ]);
+    if ($g1['veli_ad_soyad'] !== 'Ali Kaya' || $g1['veli_telefon'] !== '5321112233') {
+        $errors[] = 'pickGuardianFromSystem: ilk geçerli telefonlu veli seçilmeli.';
+    }
+    $g2 = BurslulukInternal::pickGuardianFromSystem([], ['anne_adi' => 'Fatma', 'anne_tlf' => '533 444 55 66']);
+    if ($g2['veli_ad_soyad'] !== 'Fatma' || $g2['veli_telefon'] !== '5334445566') {
+        $errors[] = 'pickGuardianFromSystem: veli yoksa anne_tlf fallback çalışmalı.';
+    }
+
+    // 3) buildSyncPlan (ekle, online→kurum, güncelle, güncel, kapsam dışı, atlanan; boş veri mevcut doluyu silmez; seans korunur)
+    $systemRows = [
+        // Yeni eklenecek (11SAY şube adından)
+        [
+            'user_id' => 1, 'first_name' => 'Zeynep', 'last_name' => 'Yılmaz', 'tc_no' => '10000000146',
+            'phone' => '5321002030', 'school_grade' => '11. Sınıf', 'department_field' => '', 'class_name' => '11SAY1',
+            'school_name' => 'Manavgat Anadolu Lisesi',
+            'guardians' => [['first_name' => 'Mehmet', 'last_name' => 'Yılmaz', 'phone' => '5332003040']],
+        ],
+        // Online başvuru → kurum öğrencisine çevrilecek (seans korunur)
+        [
+            'user_id' => 2, 'first_name' => 'Ali', 'last_name' => 'Demir', 'tc_no' => '11111111110',
+            'phone' => '', 'school_grade' => '9. Sınıf', 'department_field' => null, 'class_name' => '9-A',
+            'school_name' => '',
+            'guardians' => [['first_name' => 'Hasan', 'last_name' => 'Demir', 'phone' => '0535 777 88 99']],
+        ],
+        // Mevcut kurum öğrencisi güncellenecek (şube değişti, boş okul mevcut gerçek okulu silmemeli)
+        [
+            'user_id' => 3, 'first_name' => 'Deniz', 'last_name' => 'Çelik', 'tc_no' => '22222222220',
+            'phone' => '5361112233', 'school_grade' => '10. Sınıf', 'department_field' => null, 'class_name' => '10-B',
+            'school_name' => '',
+            'guardians' => [],
+        ],
+        // Zaten güncel (0537... biçimindeki aynı telefon gereksiz güncelleme üretmemeli)
+        [
+            'user_id' => 4, 'first_name' => 'Ece', 'last_name' => 'Aydın', 'tc_no' => '33333333330',
+            'phone' => '5371234567', 'school_grade' => '8. Sınıf', 'department_field' => null, 'class_name' => '8-A',
+            'school_name' => 'Örnek Ortaokulu',
+            'guardians' => [['first_name' => 'Selin', 'last_name' => 'Aydın', 'phone' => '5381234567']],
+        ],
+        // 12. sınıf → kapsam dışı
+        [
+            'user_id' => 5, 'first_name' => 'Kerem', 'last_name' => 'Şahin', 'tc_no' => '44444444440',
+            'phone' => '5391112233', 'school_grade' => '12. Sınıf', 'department_field' => 'Sayısal', 'class_name' => '12SAY1',
+            'school_name' => 'Lise', 'guardians' => [],
+        ],
+        // 11. sınıf alanı belirsiz → atlanan
+        [
+            'user_id' => 6, 'first_name' => 'Can', 'last_name' => 'Koç', 'tc_no' => '55555555550',
+            'phone' => '5301112233', 'school_grade' => '11. Sınıf', 'department_field' => '', 'class_name' => '11-A',
+            'school_name' => '', 'guardians' => [],
+        ],
+        // Tekrar eden TC → atlanan
+        [
+            'user_id' => 7, 'first_name' => 'Zeynep', 'last_name' => 'Tekrar', 'tc_no' => '10000000146',
+            'phone' => '5321002030', 'school_grade' => '10. Sınıf', 'department_field' => '', 'class_name' => '10-A',
+            'school_name' => '', 'guardians' => [],
+        ],
+    ];
+    $existingByTc = [
+        '11111111110' => [
+            'id' => 102, 'tc_no' => '11111111110', 'ad_soyad' => 'ALİ DEMİR', 'sinif' => '9.SINIF', 'sube' => null,
+            'okul_adi' => 'CUMHURİYET LİSESİ', 'ogrenci_telefon' => '', 'veli_ad_soyad' => 'HASAN DEMİR',
+            'veli_telefon' => '5357778899', 'seans' => '1. Gün — Cumartesi 10:00 (1. Seans)', 'is_internal' => 0,
+        ],
+        '22222222220' => [
+            'id' => 103, 'tc_no' => '22222222220', 'ad_soyad' => 'DENİZ ÇELİK', 'sinif' => '10.SINIF', 'sube' => '10-A',
+            'okul_adi' => 'ATATÜRK LİSESİ', 'ogrenci_telefon' => '5361112233', 'veli_ad_soyad' => 'VELİ ÇELİK',
+            'veli_telefon' => '5349998877', 'seans' => '1. Gün — Cumartesi 14:00 (2. Seans)', 'is_internal' => 1,
+        ],
+        '33333333330' => [
+            'id' => 104, 'tc_no' => '33333333330', 'ad_soyad' => 'ECE AYDIN', 'sinif' => '8.SINIF', 'sube' => '8-A',
+            'okul_adi' => 'ÖRNEK ORTAOKULU', 'ogrenci_telefon' => '0537 123 45 67', 'veli_ad_soyad' => 'SELİN AYDIN',
+            'veli_telefon' => '0538 123 45 67', 'seans' => '', 'is_internal' => 1,
+        ],
+    ];
+
+    $plan = BurslulukInternal::buildSyncPlan($systemRows, $existingByTc);
+    if (count($plan['add']) !== 1 || $plan['add'][0]['record']['sinif'] !== '11SAY' || $plan['add'][0]['record']['sube'] !== '11SAY1') {
+        $errors[] = 'buildSyncPlan: 1 yeni kayıt (11SAY / 11SAY1) eklenmeli.';
+    }
+    if (count($plan['convert']) !== 1 || $plan['convert'][0]['seans'] !== '1. Gün — Cumartesi 10:00 (1. Seans)' || $plan['convert'][0]['merged']['okul_adi'] !== 'CUMHURİYET LİSESİ') {
+        $errors[] = 'buildSyncPlan: online başvuru kurum öğrencisine çevrilirken seans ve mevcut okul korunmalı.';
+    }
+    if (count($plan['update']) !== 1
+        || $plan['update'][0]['merged']['sube'] !== '10-B'
+        || $plan['update'][0]['merged']['okul_adi'] !== 'ATATÜRK LİSESİ'
+        || $plan['update'][0]['merged']['veli_telefon'] !== '5349998877'
+        || !isset($plan['update'][0]['changes']['sube'])
+        || count($plan['update'][0]['changes']) !== 1
+    ) {
+        $errors[] = 'buildSyncPlan: güncellemede yalnız şube değişmeli; boş sistem alanları mevcut okul/veli bilgilerini silmemeli.';
+    }
+    if ($plan['unchanged'] !== 1) {
+        $errors[] = 'buildSyncPlan: eski telefon formatlı aynı kayıt unchanged=1 olmalı (gelen: ' . $plan['unchanged'] . ').';
+    }
+    if ($plan['excluded'] !== 1) {
+        $errors[] = 'buildSyncPlan: 12. sınıf excluded=1 olmalı (gelen: ' . $plan['excluded'] . ').';
+    }
+    if (count($plan['skipped']) !== 2) {
+        $errors[] = 'buildSyncPlan: belirsiz 11. sınıf + tekrar eden TC → 2 atlanan olmalı (gelen: ' . count($plan['skipped']) . ').';
+    }
+
+    // 4) Rota, denetleyici güvenliği ve görünüm (statik denetim)
+    $routes = $src('config/routes.php');
+    foreach (['/panel/bursluluk/kurum-ogrencileri/esitle-onizle', '/panel/bursluluk/kurum-ogrencileri/esitle'] as $rNeedle) {
+        if (!str_contains($routes, $rNeedle)) {
+            $errors[] = "config/routes.php: {$rNeedle} rotası eksik.";
+        }
+    }
+    $ctl = $src('app/panel/controllers/BurslulukController.php');
+    if (!preg_match('/function internalSyncPreview\(.*?\n    \}\n/s', $ctl, $mPrev)
+        || !str_contains($mPrev[0], "requireBursPermission('bursluluk_update'")
+        || !str_contains($mPrev[0], 'tc_display(')
+    ) {
+        $errors[] = 'BurslulukController::internalSyncPreview: bursluluk_update yetkisi ve tc_display maskelemesi zorunlu.';
+    }
+    if (!preg_match('/function internalSyncApply\(.*?\n    \}\n/s', $ctl, $mApp)
+        || !str_contains($mApp[0], "requireBursPermission('bursluluk_update'")
+        || !str_contains($mApp[0], 'CSRF::verifyOrFail()')
+        || !str_contains($mApp[0], 'SubmitGuard::once()')
+        || !str_contains($mApp[0], "'BURSLULUK_INTERNAL_SYNC'")
+        || str_contains($mApp[0], 'DELETE FROM')
+        || str_contains($mApp[0], 'seans =')
+    ) {
+        $errors[] = 'BurslulukController::internalSyncApply: yetki, CSRF, SubmitGuard, denetim olmalı; seans değiştirmemeli ve kayıt silmemeli.';
+    }
+    if (!preg_match('/function buildInternalSyncPlan\(.*?\n    \}\n/s', $ctl, $mPlan)
+        || !str_contains($mPlan[0], 'Roles::student(')
+        || !str_contains($mPlan[0], 'SchemaCache::columnExists(')
+    ) {
+        $errors[] = 'BurslulukController::buildInternalSyncPlan: Roles::student ve SchemaCache kullanmalı.';
+    }
+    $view = $src('app/panel/views/bursluluk/kurum_ogrencileri.php');
+    foreach (['btbInternalSyncOpen', 'internalSyncModal', '/panel/bursluluk/kurum-ogrencileri/esitle-onizle', '/panel/bursluluk/kurum-ogrencileri/esitle'] as $vNeedle) {
+        if (!str_contains($view, $vNeedle)) {
+            $errors[] = "kurum_ogrencileri.php: {$vNeedle} eksik.";
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'Sınıf/11. sınıf alan çözümleme, veli seçimi, eşitleme planı (seans koruma + boş alan koruması), rotalar, CSRF/SubmitGuard/denetim ve önizleme penceresi denetlendi'];
+});
+
+// =========================================================================
+// 59. Kasa Raporları: gün özeti, açık/fazla geçmişi & Excel (v72)
+// =========================================================================
+$runSection(59, 'Kasa raporları: yönteme göre gün özeti, açık/fazla geçmişi, rapor + Excel (v72)', function (): array {
+    $errors = [];
+    $src = static fn(string $rel): string => (string) file_get_contents(APP_ROOT . '/' . ltrim($rel, '/'));
+    require_once APP_ROOT . '/core/helpers.php';
+    require_once APP_ROOT . '/core/FinanceCashReport.php';
+    if (!class_exists('FinanceCashReport')) {
+        return ['errors' => ['core/FinanceCashReport.php yüklenemedi.'], 'note' => ''];
+    }
+    $mv = static fn(string $src, string $dir, float $amt, array $x = []): array => array_merge(
+        ['source_type' => $src, 'direction' => $dir, 'amount' => $amt, 'is_void' => 0, 'movement_date' => '2026-12-20', 'created_at' => '2026-12-20 10:15:00'],
+        $x
+    );
+    $moves = [
+        $mv('odeme', 'giris', 1000, ['method_id' => 1, 'method_name' => 'NAKİT']),
+        $mv('odeme', 'giris', 500, ['method_id' => 2, 'method_name' => 'KART']),
+        $mv('odeme', 'giris', 250, ['method_id' => 1, 'method_name' => 'NAKİT']),
+        $mv('iade', 'cikis', 100, ['method_id' => 1, 'method_name' => 'NAKİT']),
+        $mv('odeme', 'giris', 50, []), // yöntemi bilinmeyen
+        $mv('gider', 'cikis', 300, ['category_id' => 4, 'category_name' => 'KIRTASİYE']),
+        $mv('gider', 'cikis', 80, []),
+        $mv('manuel', 'giris', 40),
+        $mv('kapanis_farki', 'cikis', 10),
+        $mv('odeme', 'giris', 999, ['method_id' => 2, 'method_name' => 'KART', 'is_void' => 1]),
+    ];
+    $b = FinanceCashReport::breakdown($moves);
+    $t = $b['totals'];
+    if (abs($t['in'] - 1840) > 0.001 || abs($t['out'] - 490) > 0.001 || abs($t['net'] - 1350) > 0.001) {
+        $errors[] = 'breakdown: toplam giriş/çıkış/net yanlış (' . $t['in'] . '/' . $t['out'] . '/' . $t['net'] . ').';
+    }
+    if ($t['count'] !== 9 || $t['void_count'] !== 1 || abs($t['void_amount'] - 999) > 0.001) {
+        $errors[] = 'breakdown: iptal edilen hareket toplama girmemeli, ayrı sayılmalı.';
+    }
+    $m = $b['methods'];
+    if (!isset($m['NAKİT'], $m['KART'], $m['Belirsiz']) || abs($m['NAKİT']['net'] - 1150) > 0.001 || $m['NAKİT']['count'] !== 3
+        || abs($m['KART']['in'] - 500) > 0.001 || abs($m['Belirsiz']['in'] - 50) > 0.001) {
+        $errors[] = 'breakdown: ödeme yöntemine göre kırılım yanlış (iptal kart ödemesi sayılmamalı).';
+    }
+    if (array_key_first($m) !== 'NAKİT') {
+        $errors[] = 'breakdown: yöntemler en büyük net tutardan sıralanmalı.';
+    }
+    if (isset($m['KIRTASİYE']) || count($m) !== 3) {
+        $errors[] = 'breakdown: gider/elle/kapanış farkı yöntem kırılımına girmemeli.';
+    }
+    $srcKeys = array_keys($b['sources']);
+    if ($srcKeys !== ['odeme', 'iade', 'gider', 'manuel', 'kapanis_farki']) {
+        $errors[] = 'breakdown: işlem türleri SOURCE_ORDER sırasında olmalı (' . implode(',', $srcKeys) . ').';
+    }
+    if (($b['sources']['odeme']['label'] ?? '') !== (FinanceCash::SOURCE_LABELS['odeme'] ?? '?')) {
+        $errors[] = 'breakdown: işlem türü etiketi FinanceCash::SOURCE_LABELS\'tan gelmeli.';
+    }
+    if (!isset($b['categories']['KIRTASİYE'], $b['categories']['Kategorisiz']) || array_key_first($b['categories']) !== 'KIRTASİYE') {
+        $errors[] = 'breakdown: gider kategorisi kırılımı (Kategorisiz dahil, en büyük üstte) yanlış.';
+    }
+    $empty = FinanceCashReport::breakdown([]);
+    if ($empty['totals']['count'] !== 0 || $empty['methods'] !== []) {
+        $errors[] = 'breakdown: boş liste boş özet vermeli.';
+    }
+
+    $nf = FinanceCashReport::normFilters(['source' => 'yok', 'iptal' => 'hepsi', 'account_id' => '3', 'method_id' => 'x']);
+    if ($nf['source'] !== '' || $nf['iptal'] !== '' || $nf['account_id'] !== 3 || $nf['method_id'] !== 0) {
+        $errors[] = 'normFilters: geçersiz tür/iptal boşa düşmeli, kimlikler tam sayı olmalı.';
+    }
+    $nf2 = FinanceCashReport::normFilters(['source' => 'gider', 'iptal' => 'yalniz']);
+    if ($nf2['source'] !== 'gider' || $nf2['iptal'] !== 'yalniz') {
+        $errors[] = 'normFilters: geçerli tür/iptal korunmalı.';
+    }
+    $fr = FinanceCashReport::filterRows($moves, ['method_id' => 1]);
+    if (count($fr) !== 3) {
+        $errors[] = 'filterRows: yöntem süzgeci yalnız o yöntemin hareketlerini bırakmalı (' . count($fr) . ').';
+    }
+    $fc = FinanceCashReport::filterRows($moves, ['category_id' => 4]);
+    if (count($fc) !== 1) {
+        $errors[] = 'filterRows: kategori süzgeci yanlış.';
+    }
+
+    $xl = FinanceCashReport::excelRows([
+        $mv('odeme', 'giris', 1500.5, ['account_name' => 'ANA KASA', 'method_name' => 'NAKİT', 'user_name' => 'A B']),
+        $mv('gider', 'cikis', 200, ['is_void' => 1, 'void_reason' => 'YANLIŞ KAYIT']),
+    ]);
+    if (count($xl) !== 3 || ($xl[0][7] ?? '') !== 'Giriş' || ($xl[0][9] ?? '') !== 'Durum') {
+        $errors[] = 'excelRows: başlık satırı yanlış.';
+    }
+    if (($xl[1][7] ?? null) !== 1500.5 || ($xl[1][8] ?? null) !== '' || ($xl[1][3] ?? '') !== 'NAKİT') {
+        $errors[] = 'excelRows: giriş tutarı ve yöntem sütunu yanlış.';
+    }
+    if (($xl[2][8] ?? null) != 200 || ($xl[2][9] ?? '') !== 'İPTAL' || ($xl[2][10] ?? '') !== 'YANLIŞ KAYIT') {
+        $errors[] = 'excelRows: iptal edilen satır «İPTAL» + gerekçe ile yazılmalı.';
+    }
+    if (!str_contains((string) ($xl[1][0] ?? ''), '20.12.2026')) {
+        $errors[] = 'excelRows: tarih op_stamp ile «gg.aa.yyyy» yazılmalı.';
+    }
+
+    $diffs = [
+        ['close_date' => '2026-12-19', 'account_name' => 'ANA KASA', 'expected' => 1000, 'counted' => 950, 'difference' => -50, 'closed_at' => '2026-12-19 18:00:00', 'reopened_at' => null],
+        ['close_date' => '2026-12-19', 'account_name' => 'BANKA', 'expected' => 500, 'counted' => 520, 'difference' => 20, 'closed_at' => '2026-12-19 18:00:00', 'reopened_at' => null],
+        ['close_date' => '2026-12-20', 'account_name' => 'ANA KASA', 'expected' => 300, 'counted' => 330, 'difference' => 30, 'closed_at' => '2026-12-20 18:00:00', 'reopened_at' => null],
+        ['close_date' => '2026-12-18', 'account_name' => 'ANA KASA', 'expected' => 100, 'counted' => 0, 'difference' => -100, 'closed_at' => '2026-12-18 18:00:00', 'reopened_at' => '2026-12-19 09:00:00'],
+    ];
+    $dt = FinanceCashReport::diffTotals($diffs);
+    if (abs($dt['short'] - 50) > 0.001 || abs($dt['over'] - 50) > 0.001 || abs($dt['net']) > 0.001
+        || $dt['short_count'] !== 1 || $dt['over_count'] !== 2 || $dt['reopened_count'] !== 1 || $dt['days'] !== 2) {
+        $errors[] = 'diffTotals: açık/fazla toplamı yanlış (yeniden açılan kapanış toplama girmemeli).';
+    }
+    if (abs(($dt['by_account']['ANA KASA']['net'] ?? 99) + 20) > 0.001 || ($dt['by_account']['BANKA']['count'] ?? 0) !== 1) {
+        $errors[] = 'diffTotals: hesaba göre kırılım yanlış.';
+    }
+    $dx = FinanceCashReport::diffExcelRows($diffs);
+    if (count($dx) !== 5 || ($dx[0][4] ?? '') !== 'Fark' || ($dx[1][5] ?? '') !== 'Açık' || ($dx[2][5] ?? '') !== 'Fazla'
+        || ($dx[4][9] ?? '') !== 'YENİDEN AÇILDI' || ($dx[1][0] ?? '') !== '19.12.2026') {
+        $errors[] = 'diffExcelRows: satırlar yanlış.';
+    }
+
+    // Statik: rotalar, yükleme, yetki, denetim, görünümler, menü
+    $routes = $src('config/routes.php');
+    foreach (["'/panel/kasa/rapor'", "'/panel/kasa/farklar'"] as $r) {
+        if (!str_contains($routes, $r)) {
+            $errors[] = "config/routes.php: {$r} rotası yok.";
+        }
+    }
+    if (!str_contains($src('panel/index.php'), "core/FinanceCashReport.php")) {
+        $errors[] = 'panel/index.php: FinanceCashReport require_once edilmeli.';
+    }
+    $ctl = $src('app/panel/controllers/FinanceCashController.php');
+    foreach (['function report(', 'function diffs(', "'finance_export'", 'FINANCE_CASH_REPORT_EXPORT', 'FINANCE_CASH_DIFF_EXPORT', 'FinanceCashReport::breakdown('] as $needle) {
+        if (!str_contains($ctl, $needle)) {
+            $errors[] = "FinanceCashController: {$needle} eksik.";
+        }
+    }
+    if (!preg_match("/'\\/panel\\/kasa'\\s*=>\\s*'finance_read'/", $src('middleware/RoleMiddleware.php'))) {
+        $errors[] = 'RoleMiddleware: /panel/kasa → finance_read eşlemesi rapor yollarını da kapsamalı.';
+    }
+    $finPat = preg_match("/FINANCE_PATTERN = '([^']+)'/", $src('core/PinLock.php'), $pm) ? $pm[1] : '#^$#';
+    if (!preg_match($finPat, '/panel/kasa/rapor') || !preg_match($finPat, '/panel/kasa/farklar')) {
+        $errors[] = 'PinLock::FINANCE_PATTERN kasa rapor yollarını kapsamalı.';
+    }
+    foreach (['app/panel/views/finance/cash_report.php', 'app/panel/views/finance/cash_diffs.php'] as $v) {
+        if (!is_file(APP_ROOT . '/' . $v)) {
+            $errors[] = "{$v} yok.";
+        }
+    }
+    if (!str_contains($src('app/panel/views/finance/cash.php'), 'kasa-dayreport')) {
+        $errors[] = 'Kasa ekranında gün özeti (kasa-dayreport) yok.';
+    }
+    if (!str_contains($src('app/panel/views/finance/cash_closing_print.php'), 'Ödeme yöntemine göre')) {
+        $errors[] = 'Kapanış fişinde ödeme yöntemine göre özet yok.';
+    }
+    if (substr_count($src('config/navigation.php'), "'/panel/kasa/rapor'") < 1) {
+        $errors[] = 'config/navigation.php: «Kasa Raporu» menü girişi yok.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Yöntem/tür/kategori kırılımı (iptaller ayrı), süzgeçler, Excel satırları, açık/fazla toplamları (yeniden açılan hariç), rotalar, yetki/PIN, denetim ve görünümler denetlendi'];
+});
+
+// =========================================================================
+// 60. Öğretmen «Ders Programım»: yalnız kendi şubeleri (v73)
+// =========================================================================
+$runSection(60, 'Öğretmen «Ders Programım»: yalnız programda dersine girdiği şubeler (v73)', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/app/panel/controllers/ScheduleController.php';
+
+    $db = new \PDO('sqlite::memory:');
+    $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+    if (method_exists($db, 'sqliteCreateFunction')) {
+        $db->sqliteCreateFunction('CONCAT', static fn (...$a): string => implode('', $a));
+    }
+    $db->exec("CREATE TABLE classes (id INT, name TEXT, is_active INT);
+        CREATE TABLE courses (id INT, name TEXT, color_hex TEXT);
+        CREATE TABLE users (id INT, first_name TEXT, last_name TEXT);
+        CREATE TABLE class_schedules (id INTEGER PRIMARY KEY, class_id INT, course_id INT, teacher_id INT, day_of_week INT, time_start TEXT, time_end TEXT, academic_year TEXT, is_active INT);
+        INSERT INTO classes VALUES (1,'101',1),(2,'901',1),(3,'1201',1),(4,'ESKI',1),(5,'PASIF',0);
+        INSERT INTO courses VALUES (1,'MATEMATİK','#2563eb');
+        INSERT INTO users VALUES (2,'FATİH','HOCA'),(3,'DİĞER','HOCA');
+        INSERT INTO class_schedules (class_id,course_id,teacher_id,day_of_week,time_start,time_end,academic_year,is_active) VALUES
+            (3,1,2,3,'11:00','11:40','2026-2027',1),(2,1,2,1,'09:00','09:40','2026-2027',1),(2,1,2,1,'09:50','10:30','2026-2027',1),
+            (1,1,3,1,'09:00','09:40','2026-2027',1),(4,1,2,1,'13:00','13:40','2025-2026',1),(1,1,2,5,'15:00','15:40','2026-2027',0),(5,1,2,5,'16:00','16:40','2026-2027',1)");
+    $rows = ScheduleController::teacherRows($db, 2, null, '2026-2027');
+    if (array_column($rows, 'time_start') !== ['09:00', '09:50', '11:00']) {
+        $errors[] = 'teacherRows yalnız öğretmenin bu dönemdeki aktif derslerini gün/saat sırasıyla vermeli.';
+    }
+    if (ScheduleController::classesOf($rows) !== [['id' => 2, 'name' => '901'], ['id' => 3, 'name' => '1201']]) {
+        $errors[] = 'classesOf yalnız dersine girilen şubeleri tekil ve sıralı vermeli.';
+    }
+    if (ScheduleController::teacherRows($db, 9, null, '2026-2027') !== []) {
+        $errors[] = 'Programda dersi olmayan öğretmen boş liste görmeli.';
+    }
+
+    $c = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/ScheduleController.php');
+    if (!str_contains($c, '$ownView = TeacherScope::applies();') || !str_contains($c, "in_array(\$classId, array_column(\$classes, 'id'), true)")) {
+        $errors[] = 'ScheduleController::index öğretmende şube seçimini kendi şubeleriyle sınırlamalı.';
+    }
+    $v = (string) file_get_contents(APP_ROOT . '/app/panel/views/schedule/index.php');
+    if (!str_contains($v, 'Tüm sınıflarım') || !str_contains($v, 'Programda dersiniz yok')) {
+        $errors[] = 'schedule/index.php öğretmen görünümü (Tüm sınıflarım + boş durum) eksik.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Başka öğretmenin, eski dönemin, pasif satır ve pasif şubenin dersi görünmez; şube listesi yalnız kendi şubeleri'];
+});
+
+// =========================================================================
+// 61. Geçici ders yoklaması (v74)
+// =========================================================================
+$runSection(61, 'Geçici ders yoklaması: boş saatte başka öğretmenin dersi (v74)', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/core/SubstituteAttendance.php';
+    $S = 'SubstituteAttendance';
+    $db = new \PDO('sqlite::memory:');
+    $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+    $db->exec("CREATE TABLE classes (id INT, name TEXT, is_active INT);
+        CREATE TABLE courses (id INT, name TEXT, color_hex TEXT);
+        CREATE TABLE users (id INT, first_name TEXT, last_name TEXT);
+        CREATE TABLE attendance_sessions (id INTEGER PRIMARY KEY, schedule_id INT, teacher_id INT, session_date TEXT);
+        CREATE TABLE class_schedules (id INT, class_id INT, course_id INT, teacher_id INT, day_of_week INT, time_start TEXT, time_end TEXT, academic_year TEXT, is_active INT);
+        INSERT INTO classes VALUES (1,'101',1),(2,'901',1),(3,'PASIF',0);
+        INSERT INTO courses VALUES (1,'MATEMATİK',NULL);
+        INSERT INTO users VALUES (2,'A','HOCA'),(3,'B','HOCA'),(4,'C','HOCA');
+        INSERT INTO class_schedules VALUES
+            (10,1,1,2,1,'09:00:00','09:40:00','2026-2027',1),
+            (11,2,1,3,1,'09:00:00','09:40:00','2026-2027',1),
+            (12,2,1,3,1,'09:50:00','10:30:00','2026-2027',1),
+            (13,1,1,4,1,'09:50:00','10:30:00','2026-2027',1),
+            (14,1,1,3,1,'09:50:00','10:30:00','2025-2026',1),
+            (15,3,1,3,1,'09:50:00','10:30:00','2026-2027',1),
+            (16,1,1,3,2,'09:50:00','10:30:00','2026-2027',1),
+            (17,2,1,3,1,'09:50:00','10:30:00','2026-2027',0);
+        INSERT INTO attendance_sessions (schedule_id,teacher_id,session_date) VALUES (13,4,'2026-12-21'),(12,4,'2026-12-14')");
+    $load = static fn (): array => $S::lessons($db, '2026-12-21', null, '2026-2027'); // Pazartesi
+    $ids  = static fn (array $r): array => array_map('intval', array_column($r, 'schedule_id'));
+    $at   = static fn (string $t): int => $S::minutes($t);
+    $L    = $load();
+
+    if ($ids($L) !== [10, 11, 13, 12]) {
+        $errors[] = 'lessons: yalnız o günün, dönemin, aktif satır ve şubenin dersleri gelmeli: ' . json_encode($ids($L));
+    }
+    $own = $S::own($L, 2);
+    if (!$S::busyNow($own, $at('09:00')) || $S::busyNow($own, $at('09:40')) || $S::busyNow($own, $at('08:59'))) {
+        $errors[] = 'busyNow: ders başlangıcı dahil, bitişi hariç olmalı.';
+    }
+    if ($ids($S::candidates($L, 2, $at('10:00'))) !== [13, 12]) {
+        $errors[] = 'Boş saatte o anda dersi olan sınıflar listelenmeli.';
+    }
+    if ($ids($S::candidates($L, 2, $at('09:45'))) !== [13, 12]) {
+        $errors[] = 'Kendi dersiyle çakışan (az önce biten) ders listelenmemeli.';
+    }
+    if ($S::candidates($L, 2, $at('10:41')) !== [] || count($S::candidates($L, 2, $at('10:40'))) !== 2 || $S::candidates($L, 2, $at('08:00')) !== []) {
+        $errors[] = 'Ders ±10 dakika payı dışında listelenmemeli.';
+    }
+    if ($S::problem($L, 2, 12, $at('10:00')) !== null || $S::problem($L, 2, 13, $at('10:00')) === null
+        || $S::problem($L, 2, 11, $at('09:10')) === null || $S::problem($L, 2, 14, $at('10:00')) === null) {
+        $errors[] = 'problem: uygun ders açılmalı; alınmış, çakışan ve başka dönemin dersi reddedilmeli.';
+    }
+    if ($S::problem($L, 2, 12, $at('11:00')) === null || $S::problem($L, 2, 12, $at('11:00'), true) !== null || $S::problem($L, 2, 12, $at('11:11'), true) === null) {
+        $errors[] = 'Kayıtta yalnız 30 dakika ek pay olmalı.';
+    }
+    $db->exec("INSERT INTO attendance_sessions (schedule_id,teacher_id,session_date) VALUES (12,2,'2026-12-21')");
+    if ($S::problem($load(), 2, 12, $at('17:00'), true) !== null || $S::problem($load(), 3, 13, $at('17:00')) === null) {
+        $errors[] = 'Geçici öğretmen yalnız kendi aldığı yoklamayı gün içinde düzeltebilmeli.';
+    }
+
+    $ctl = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/AttendanceController.php');
+    if (substr_count($ctl, '$this->requireSubstitute($db') !== 2) {
+        $errors[] = 'Form ve kayıt requireSubstitute ile denetlenmeli.';
+    }
+    if (!str_contains((string) file_get_contents(APP_ROOT . '/config/routes.php'), "'/panel/yoklama/gecici'")
+        || !str_contains((string) file_get_contents(APP_ROOT . '/panel/index.php'), 'core/SubstituteAttendance.php')) {
+        $errors[] = 'Rota ya da panel/index.php require eksik.';
+    }
+    return ['errors' => $errors, 'note' => 'Boş saat, çakışma, süre payı, alınmış yoklama, dönem/şube süzgeci ve kayıt denetimi'];
 });
 
 // =========================================================================

@@ -1,7 +1,8 @@
 <?php
 /**
  * Gün sonu kapanış fişi (Finans v2, Aşama 5c)
- * Beklenen: $closing (FinanceCash::closingById, lines dahil), $inst, $moves (o günün iptal olmayan hareketleri)
+ * Beklenen: $closing (FinanceCash::closingById, lines dahil), $inst, $moves (o günün iptal olmayan hareketleri),
+ *           $breakdown (FinanceCashReport::breakdown; v72 Z raporu: yönteme ve türe göre)
  */
 $h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $base = defined('APP_BASE') ? APP_BASE : '';
@@ -33,6 +34,8 @@ $reopened = $closing['reopened_at'] !== null;
     th { background: #f1f5f9; font-weight: 700; color: #334155; }
     .r { text-align: right; white-space: nowrap; }
     .warn { margin: 10px 0; padding: 8px 10px; border: 1px solid #f59e0b; background: #fffbeb; color: #92400e; font-size: 12px; border-radius: 6px; }
+    .zgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .zgrid h2 { margin-top: 12px; }
     .sign { margin-top: 36px; display: flex; justify-content: space-between; gap: 24px; font-size: 12px; }
     .sign div { flex: 1; border-top: 1px solid #94a3b8; padding-top: 6px; text-align: center; color: #475569; }
     .bar { text-align: center; margin: 14px auto 0; display: flex; gap: 8px; justify-content: center; }
@@ -98,6 +101,37 @@ $reopened = $closing['reopened_at'] !== null;
     <p style="font-size:12px"><b>Açıklama:</b> <?= $h($closing['note']) ?></p>
     <?php endif; ?>
 
+    <?php $bd = $breakdown ?? null; if ($bd && $bd['totals']['count'] > 0): ?>
+    <div class="zgrid">
+        <div>
+            <h2>Ödeme yöntemine göre</h2>
+            <table>
+                <thead><tr><th>Yöntem</th><th class="r">Adet</th><th class="r">Giriş</th><th class="r">Çıkış</th></tr></thead>
+                <tbody>
+                <?php if (!$bd['methods']): ?>
+                <tr><td colspan="4">Tahsilat / geri ödeme yok</td></tr>
+                <?php endif; ?>
+                <?php foreach ($bd['methods'] as $name => $r): ?>
+                <tr><td><?= $h($name) ?></td><td class="r"><?= (int) $r['count'] ?></td><td class="r"><?= $h($money($r['in'])) ?></td><td class="r"><?= $r['out'] > 0 ? $h($money($r['out'])) : '—' ?></td></tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <div>
+            <h2>İşlem türüne göre</h2>
+            <table>
+                <thead><tr><th>Tür</th><th class="r">Adet</th><th class="r">Giriş</th><th class="r">Çıkış</th></tr></thead>
+                <tbody>
+                <?php foreach ($bd['sources'] as $r): ?>
+                <tr><td><?= $h($r['label']) ?></td><td class="r"><?= (int) $r['count'] ?></td><td class="r"><?= $r['in'] > 0 ? $h($money($r['in'])) : '—' ?></td><td class="r"><?= $r['out'] > 0 ? $h($money($r['out'])) : '—' ?></td></tr>
+                <?php endforeach; ?>
+                </tbody>
+                <tfoot><tr><td><b>Toplam</b></td><td class="r"><?= (int) $bd['totals']['count'] ?></td><td class="r"><b><?= $h($money($bd['totals']['in'])) ?></b></td><td class="r"><b><?= $h($money($bd['totals']['out'])) ?></b></td></tr></tfoot>
+            </table>
+        </div>
+    </div>
+    <?php endif; ?>
+
     <?php if ($moves): ?>
     <h2>Günün hareketleri</h2>
     <table>
@@ -107,7 +141,7 @@ $reopened = $closing['reopened_at'] !== null;
         <tr>
             <td><?= $h(date('H:i', strtotime((string) $m['created_at']))) ?></td>
             <td><?= $h($m['account_name']) ?></td>
-            <td><?= $h(FinanceCash::sourceLabel((string) $m['source_type'])) ?></td>
+            <td><?= $h(FinanceCash::sourceLabel((string) $m['source_type'])) ?><?= !empty($m['method_id']) ? ' · ' . $h($m['method_name']) : '' ?></td>
             <td><?= $h($m['description']) ?></td>
             <td class="r"><?= $in ? $h($money($m['amount'])) : '' ?></td>
             <td class="r"><?= !$in ? $h($money($m['amount'])) : '' ?></td>

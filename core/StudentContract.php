@@ -294,7 +294,7 @@ final class StudentContract
         $fee   = ($contract && (float) ($contract['agreed_amount'] ?? 0) > 0) ? (float) $contract['agreed_amount'] : null;
         $split = self::kaynakSplit($fee, $contract['kaynak_bedeli'] ?? null, $bursKaynak);
 
-        // v70 (kullanıcı kararı): Tarih = öğrencinin sisteme ilk kaydedildiği gün
+        // v75 (kullanıcı kararı): Tarih = öğrencinin sisteme ilk kaydedildiği gün
         $date = self::dateText($student['created_at'] ?? null);
         if ($date === '') {
             $date = self::dateText($contract['created_at'] ?? null);

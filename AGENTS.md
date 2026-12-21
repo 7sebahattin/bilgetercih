@@ -101,9 +101,49 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
-### 2026-12-21 — Claude — claude/stoic-rubin-lol6q7 (v70 Sözleşme Tarihi)
+### 2026-12-21 — Claude — claude/stoic-rubin-lol6q7 (v75 Sözleşme Tarihi)
 - Ne yapıldı: Sözleşmedeki Tarih artık öğrencinin sisteme ilk kaydedildiği gün (`users.created_at`); okunamazsa sözleşme günü (kullanıcı kararı). Yalnız `core/StudentContract.php`, sekme notu, test 57. bölüm, sürüm.
 - Açık işler: Yok.
+- Dokunma: Yok.
+
+### 2026-12-21 — Claude — claude/happy-knuth-hyv610 (v74 Geçici ders yoklaması)
+- Ne yapıldı: Öğretmen Yoklama ekranına «Geçici Derse Gir» düğmesi (`/panel/yoklama/gecici`, `core/SubstituteAttendance.php`). Migrasyon yok. Sürüm v74, `test_all.php` 61. bölüm.
+- Açık işler: Yok.
+- Dokunma: Yok.
+
+### 2026-12-22 — Claude — claude/project-thread-vzjjeh (Kasa raporları, v72)
+- Ne yapıldı: Antigravity'nin Kasa araştırmasındaki ilk üç madde (kullanıcı kararı «İlk üçünü yap»): Kasa ekranında ve kapanış fişinde ödeme yöntemine / işlem türüne göre gün özeti, `/panel/kasa/farklar` açık / fazla geçmişi, `/panel/kasa/rapor` süzgeçli kasa raporu + Excel. Yeni `core/FinanceCashReport.php` (yalnız okur), `test_all.php` 59. bölüm. Migrasyon yok.
+- Açık işler: Kullanıcının onayıyla v72 olarak canlıya alındı (PR #53). `antigravity/arastirma-kasa` belgesindeki öteki maddeler henüz yapılmadı.
+- Dokunma: `core/FinanceCashReport.php`, `FinanceCashController`, `app/panel/views/finance/cash*.php` (birleşti, serbest).
+
+### 2026-12-21 — Claude — claude/focused-cannon-1zn9fb (v73 Öğretmen Ders Programım)
+- Ne yapıldı: `/panel/program` öğretmende yalnız programda dersine girdiği şubeleri ve kendi derslerini gösterir (`ScheduleController`, `schedule/index.php`, `panel.css` gün sekmeleri). Sürüm v73, `test_all.php` 60. bölüm.
+- Açık işler: Migrasyon gerekmez.
+- Dokunma: Yok.
+
+### 2026-12-21 — Antigravity — antigravity/arastirma-kasa
+- Ne yapıldı: Yalnız araştırma belgesi `docs/arastirma/kasa-gelistirme.md` yazıldı (mevcut kasa özeti, sektör karşılaştırması, öncelikli öneriler, kullanıcıya açık sorular). Kod ve sürüm değişmedi.
+- Açık işler: Kullanıcı soruları yanıtlayıp önerileri onaylarsa uygulama Claude'da (Finans/Kasa).
+- Dokunma: Yok.
+
+### 2026-12-21 — Claude — main (v71 birleştirme)
+- Ne yapıldı: `antigravity/bursluluk-sube-kodu` dalı (PR #51, 3 rakamlı şube kodundan sınıf düzeyi çözümü) incelendi, kullanıcının onayıyla main'e v71 olarak birleştirildi. `test_all.php` 58. bölüm başlığı (v70–v71).
+- Açık işler: Migrasyon gerekmez. Kullanıcı Eşitle önizlemesini yeniden açıp sonucu kontrol edecek.
+- Dokunma: Yok.
+
+### 2026-12-21 — Antigravity — antigravity/bursluluk-sube-kodu (PR #51)
+- Ne yapıldı: `core/BurslulukInternal.php` içinde `resolveGradeFromBranchCode()` ve `resolve11FieldFromBranchCode()` eklendi, `resolveSinifFromSystem()` güncellendi. Sınıf düzeyi önce okul sınıfından (`school_grade`) okunur; boşsa 3 rakamlı kurum şube koduna bakılır (`9xx` → 9. sınıf, `10x` → 10. sınıf, `3xx` → 11. sınıf; bunların dışındaki 3 rakamlı kodlarda tahmin yapılmaz, «Sınıf bilgisi eksik» olarak `excluded=false` atlanır). 11. sınıf alan önceliği: Alan/Bölüm (`department_field`) → okul sınıfı metni → şube adındaki `SAY/EA/TM` yazısı → `3xx` kodunun ortadaki rakamı (`1=11SAY`, `2=11TM`, `3=11TM`). 9. ve 10. sınıflarda alan kullanılmaz. `scripts/test_all.php` 58. bölüme `903`, `101`, `311`, `312`, `322`, `331` ve `541` testleri eklendi.
+- Açık işler: Migrasyon gerekmez. PR #51 incelemesi ve canlıya alımda sürüm numarası verilmesi Claude'da.
+- Dokunma: Yok.
+
+### 2026-12-21 — Claude — main (v70 birleştirme)
+- Ne yapıldı: `antigravity/bursluluk-kurum-ogrenci-esitle` dalı (Kurum İçi Öğrenci Eşitleme) incelendi, kullanıcının onayıyla main'e v70 olarak birleştirildi. `test_all.php` 58. bölüm (v70).
+- Açık işler: Migrasyon gerekmez (mevcut `bursluluk_internal` kartı yeterli).
+- Dokunma: Yok.
+
+### 2026-12-21 — Antigravity — antigravity/bursluluk-kurum-ogrenci-esitle
+- Ne yapıldı: Bursluluk › Kurum İçi Öğrenci Ekle/Düzenle sayfasına («Kurum Öğrencileri» kart başlığı) sistemdeki aktif kurum öğrencilerini (seçili dönem, 8–11. sınıflar; 12. sınıf ve mezunlar kapsam dışı) önizleyip onaylı eşitleyen akış eklendi. Şube kurum şubesinden (`classes.name`), 11. sınıf alanı önce `student_profiles.department_field`, boşsa şube adından (SAY/EA/TM) okunur; mevcut seanslar korunur, boş sistem alanı mevcut dolu bilgiyi silmez, listeden kayıt silinmez. Yeni uçlar: `GET /panel/bursluluk/kurum-ogrencileri/esitle-onizle` (JSON, TC maskeli) ve `POST /panel/bursluluk/kurum-ogrencileri/esitle` (CSRF + `SubmitGuard::once()` + denetim `BURSLULUK_INTERNAL_SYNC`). Saf mantık `core/BurslulukInternal.php`, `scripts/test_all.php` 58. bölüm.
+- Açık işler: Yeni migrasyon gerekmez (mevcut `bursluluk_internal` yeterlidir). PR incelemesi ve canlıya alımda sürüm/bölüm numarası kesinleştirilmesi Claude'da.
 - Dokunma: Yok.
 
 ### 2026-12-21 — Claude — claude/stoic-rubin-lol6q7 (v69 Sözleşme: maskesiz TC, Kaynak Bedeli)

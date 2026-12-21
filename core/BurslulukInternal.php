@@ -256,6 +256,445 @@ final class BurslulukInternal
     }
 
     // ------------------------------------------------------------------
+    // Sistemdeki Kurum Öğrencileriyle Eşitleme (saf mantık)
+    // ------------------------------------------------------------------
+
+    /** Eşitleme önizlemesinde gösterilen alan etiketleri. */
+    public const SYNC_FIELD_LABELS = [
+        'ad_soyad'        => 'Ad Soyad',
+        'sinif'           => 'Sınıf',
+        'sube'            => 'Şube',
+        'okul_adi'        => 'Okul',
+        'ogrenci_telefon' => 'Öğrenci Tel',
+        'veli_ad_soyad'   => 'Veli',
+        'veli_telefon'    => 'Veli Tel',
+    ];
+
+    /**
+     * Alan/Bölüm veya şube metninden 11. sınıf alanını ('11SAY' | '11TM') çözer; anlaşılamazsa null.
+     */
+    public static function resolve11Field(?string $raw): ?string
+    {
+        $k = self::key((string) $raw);
+        if ($k === '') {
+            return null;
+        }
+        if (str_contains($k, 'SAY') || preg_match('/(^|[0-9])MF($|[0-9])/', $k)) {
+            return '11SAY';
+        }
+        if (str_contains($k, 'TM')
+            || str_contains($k, 'ESIT')
+            || str_contains($k, 'SOZ')
+            || preg_match('/(^|[0-9])(EA|TS)($|[0-9])/', $k)
+        ) {
+            return '11TM';
+        }
+        return null;
+    }
+
+    /**
+     * 3 rakamlı kurum şube kodundan sınıf düzeyini çözer; tanınmayan 3 rakamlı kodlarda tahmin yapmaz (null).
+     * - 9xx (örn. 903) → 9. sınıf (son rakam şube)
+     * - 10x (örn. 101) → 10. sınıf (son rakam şube)
+     * - 3xx (örn. 312) → 11. sınıf (ortadaki rakam alan, son rakam şube)
+     */
+    public static function resolveGradeFromBranchCode(?string $className): ?int
+    {
+        $k = self::key((string) $className);
+        if ($k === '' || !preg_match('/(?:^|[^0-9])(\d{3})(?:$|[^0-9])/', $k, $m)) {
+            return null;
+        }
+        $code = $m[1];
+        if ($code[0] === '9') {
+            return 9;
+        }
+        if (str_starts_with($code, '10')) {
+            return 10;
+        }
+        if ($code[0] === '3') {
+            return 11;
+        }
+        return null;
+    }
+
+    /**
+     * 3 ile başlayan 3 rakamlı kurum şube kodundan (3xx; örn. 311, 312, 322, 331) 11. sınıf alanını çözer.
+     * Ortadaki rakam: 1 = sayısal (11SAY), 2 = eşit ağırlık (11TM), 3 = sözel (11TM).
+     */
+    public static function resolve11FieldFromBranchCode(?string $className): ?string
+    {
+        $k = self::key((string) $className);
+        if ($k === '' || !preg_match('/(?:^|[^0-9])(3)(\d)(\d)(?:$|[^0-9])/', $k, $m)) {
+            return null;
+        }
+        return match ($m[2]) {
+            '1'      => '11SAY',
+            '2', '3' => '11TM',
+            default  => null,
+        };
+    }
+
+    /**
+     * Sistemdeki öğrencinin okul sınıfı + alan/bölüm + kurum şubesinden bursluluk sınıf kodunu çözer.
+     * - Sınıf düzeyi önce okul sınıfından (student_profiles.school_grade) okunur; boşsa kurum şube koduna bakılır
+     *   (9xx → 9, 10x → 10, 3xx → 11; bunların dışındaki 3 rakamlı kodlarda tahmin yapılmaz, "Sınıf bilgisi eksik" olarak atlanır).
+     * - 11. sınıf alan önceliği: Alan/Bölüm → okul sınıfı metni → şube adındaki SAY/EA/TM yazısı → 3xx kodunun ortadaki rakamı.
+     * - 8., 9. ve 10. sınıflarda alan kullanılmaz.
+     *
+     * @return array{sinif:?string, excluded:bool, reason:?string}
+     */
+    public static function resolveSinifFromSystem(?string $schoolGrade, ?string $departmentField = null, ?string $className = null): array
+    {
+        $gKey = self::key((string) $schoolGrade);
+        $cKey = self::key((string) $className);
+
+        if (str_contains($gKey, 'MEZUN') || ($gKey === '' && str_contains($cKey, 'MEZUN'))) {
+            return ['sinif' => null, 'excluded' => true, 'reason' => 'Mezun öğrenci bursluluk sınavına girmez.'];
+        }
+
+        $n = null;
+        if (preg_match('/^(\d{1,2})(?!\d)/', $gKey, $m)) {
+            $n = (int) $m[1];
+        } elseif ($gKey === '') {
+            $n = self::resolveGradeFromBranchCode($className);
+            if ($n === null && preg_match('/^(\d{1,2})(?!\d)/', $cKey, $m)) {
+                $cand = (int) $m[1];
+                if ($cand >= 8 && $cand <= 12) {
+                    $n = $cand;
+                }
+            }
+        }
+
+        if ($n === null) {
+            return ['sinif' => null, 'excluded' => false, 'reason' => 'Sınıf bilgisi eksik.'];
+        }
+        if ($n === 12) {
+            return ['sinif' => null, 'excluded' => true, 'reason' => '12. sınıf öğrencileri bursluluk sınavına girmez.'];
+        }
+        if (in_array($n, [8, 9, 10], true)) {
+            return ['sinif' => $n . '.SINIF', 'excluded' => false, 'reason' => null];
+        }
+        if ($n === 11) {
+            $field = self::resolve11Field($departmentField)
+                ?? self::resolve11Field($schoolGrade)
+                ?? self::resolve11Field($className)
+                ?? self::resolve11FieldFromBranchCode($className);
+            if ($field !== null) {
+                return ['sinif' => $field, 'excluded' => false, 'reason' => null];
+            }
+            return [
+                'sinif'    => null,
+                'excluded' => false,
+                'reason'   => '11. sınıf alanı (SAY/TM) belirlenemedi (Alan/Bölüm veya kurum şube adına SAY/EA/TM yazın).',
+            ];
+        }
+
+        return ['sinif' => null, 'excluded' => true, 'reason' => 'Sınıf düzeyi bursluluk kapsamı dışında (' . $n . '. sınıf).'];
+    }
+
+    /**
+     * Bağlı veli listesinden ve gerekirse profildeki anne/baba telefonlarından öncelikli veliyi seçer.
+     *
+     * @param  array<int,array<string,mixed>> $guardians
+     * @param  array<string,mixed>            $profileFallback
+     * @return array{veli_ad_soyad:string, veli_telefon:string}
+     */
+    public static function pickGuardianFromSystem(array $guardians, array $profileFallback = []): array
+    {
+        $fallbackName = '';
+        foreach ($guardians as $g) {
+            $name = trim((string) preg_replace('/\s+/u', ' ', trim((string) ($g['first_name'] ?? '')) . ' ' . trim((string) ($g['last_name'] ?? ''))));
+            $tel  = \Phone::normalize((string) ($g['phone'] ?? ''));
+            if ($fallbackName === '' && $name !== '') {
+                $fallbackName = $name;
+            }
+            if ($tel !== null) {
+                return ['veli_ad_soyad' => $name, 'veli_telefon' => $tel];
+            }
+        }
+
+        foreach ([['anne_tlf', 'anne_adi'], ['baba_tlf', 'baba_adi']] as [$tCol, $nCol]) {
+            $tel = \Phone::normalize((string) ($profileFallback[$tCol] ?? ''));
+            if ($tel !== null) {
+                $name = trim((string) ($profileFallback[$nCol] ?? ''));
+                return ['veli_ad_soyad' => $name !== '' ? $name : $fallbackName, 'veli_telefon' => $tel];
+            }
+        }
+
+        return ['veli_ad_soyad' => $fallbackName, 'veli_telefon' => ''];
+    }
+
+    /**
+     * Sistemdeki tek öğrenci satırını bursluluk kurum öğrencisi kaydına çevirir ve doğrular.
+     *
+     * @param  array<string,mixed> $row
+     * @return array{status:string, record:?array<string,string>, has_school:bool, reason:?string, ad_soyad:string, tc_no:string, sube:string, user_id:int}
+     */
+    public static function mapSystemStudent(array $row): array
+    {
+        $userId = (int) ($row['user_id'] ?? $row['id'] ?? 0);
+        $rawAd  = trim((string) preg_replace('/\s+/u', ' ', trim((string) ($row['first_name'] ?? '')) . ' ' . trim((string) ($row['last_name'] ?? ''))));
+        $adDisp = \TrUpper::text($rawAd);
+        $tcRaw  = (string) preg_replace('/\D+/', '', (string) ($row['tc_no'] ?? ''));
+        $sube   = self::normalizeSube((string) ($row['class_name'] ?? ''));
+
+        $sinifRes = self::resolveSinifFromSystem(
+            isset($row['school_grade']) ? (string) $row['school_grade'] : null,
+            isset($row['department_field']) ? (string) $row['department_field'] : null,
+            isset($row['class_name']) ? (string) $row['class_name'] : null
+        );
+        if ($sinifRes['excluded']) {
+            return [
+                'status'     => 'excluded',
+                'record'     => null,
+                'has_school' => false,
+                'reason'     => $sinifRes['reason'],
+                'ad_soyad'   => $adDisp,
+                'tc_no'      => $tcRaw,
+                'sube'       => $sube,
+                'user_id'    => $userId,
+            ];
+        }
+        if ($sinifRes['sinif'] === null) {
+            return [
+                'status'     => 'skipped',
+                'record'     => null,
+                'has_school' => false,
+                'reason'     => $sinifRes['reason'],
+                'ad_soyad'   => $adDisp,
+                'tc_no'      => $tcRaw,
+                'sube'       => $sube,
+                'user_id'    => $userId,
+            ];
+        }
+
+        $veliAd  = trim((string) ($row['veli_ad_soyad'] ?? ''));
+        $veliTel = trim((string) ($row['veli_telefon'] ?? ''));
+        if ($veliTel === '' && (isset($row['guardians']) || isset($row['anne_tlf']) || isset($row['baba_tlf']))) {
+            $picked  = self::pickGuardianFromSystem(is_array($row['guardians'] ?? null) ? $row['guardians'] : [], $row);
+            $veliAd  = $veliAd !== '' ? $veliAd : $picked['veli_ad_soyad'];
+            $veliTel = $picked['veli_telefon'];
+        }
+
+        $okulRaw   = trim((string) ($row['school_name'] ?? ''));
+        $hasSchool = $okulRaw !== '';
+
+        [$rec, $err] = self::validateRecord([
+            'ad_soyad'        => $rawAd,
+            'tc_no'           => $tcRaw,
+            'sinif'           => $sinifRes['sinif'],
+            'sube'            => $sube,
+            'okul_adi'        => $okulRaw,
+            'ogrenci_telefon' => (string) ($row['phone'] ?? ''),
+            'veli_ad_soyad'   => $veliAd,
+            'veli_telefon'    => $veliTel,
+        ]);
+
+        if ($err !== null || $rec === null) {
+            return [
+                'status'     => 'skipped',
+                'record'     => null,
+                'has_school' => $hasSchool,
+                'reason'     => (string) $err,
+                'ad_soyad'   => $adDisp,
+                'tc_no'      => $tcRaw,
+                'sube'       => $sube,
+                'user_id'    => $userId,
+            ];
+        }
+
+        return [
+            'status'     => 'ok',
+            'record'     => $rec,
+            'has_school' => $hasSchool,
+            'reason'     => null,
+            'ad_soyad'   => $rec['ad_soyad'],
+            'tc_no'      => $rec['tc_no'],
+            'sube'       => $rec['sube'],
+            'user_id'    => $userId,
+        ];
+    }
+
+    /**
+     * Sistem kaydını mevcut bursluluk satırıyla birleştirir (boş gelen alan mevcut doluyu silmez)
+     * ve yalnızca gerçek değişiklikleri döner.
+     *
+     * @param  array<string,string> $rec
+     * @param  array<string,mixed>  $existing
+     * @return array{merged:array<string,string>, changes:array<string,array{label:string,old:string,new:string}>}
+     */
+    public static function mergeWithExisting(array $rec, array $existing, bool $hasSchool): array
+    {
+        $oldSube = self::normalizeSube((string) ($existing['sube'] ?? ''));
+        $oldOkul = trim((string) ($existing['okul_adi'] ?? ''));
+        $oldOtel = trim((string) ($existing['ogrenci_telefon'] ?? ''));
+        $oldVad  = trim((string) ($existing['veli_ad_soyad'] ?? ''));
+        $oldVtel = trim((string) ($existing['veli_telefon'] ?? ''));
+
+        $merged = [
+            'ad_soyad'        => $rec['ad_soyad'],
+            'sinif'           => $rec['sinif'],
+            'sube'            => $rec['sube'] !== '' ? $rec['sube'] : $oldSube,
+            'okul_adi'        => $hasSchool ? $rec['okul_adi'] : ($oldOkul !== '' ? $oldOkul : $rec['okul_adi']),
+            'ogrenci_telefon' => $rec['ogrenci_telefon'] !== '' ? $rec['ogrenci_telefon'] : $oldOtel,
+            'veli_ad_soyad'   => $rec['veli_ad_soyad'] !== '' ? $rec['veli_ad_soyad'] : $oldVad,
+            'veli_telefon'    => $rec['veli_telefon'] !== '' ? $rec['veli_telefon'] : $oldVtel,
+        ];
+
+        $changes = [];
+        foreach (self::SYNC_FIELD_LABELS as $field => $label) {
+            $oldVal = trim((string) ($existing[$field] ?? ''));
+            $newVal = trim((string) ($merged[$field] ?? ''));
+
+            if ($field === 'ogrenci_telefon' || $field === 'veli_telefon') {
+                $oldNorm = \Phone::normalize($oldVal) ?? $oldVal;
+                $newNorm = \Phone::normalize($newVal) ?? $newVal;
+                if ($oldNorm === $newNorm) {
+                    // Numara aynıysa gereksiz güncelleme üretme, mevcut değeri koru
+                    $merged[$field] = $oldVal !== '' ? $oldVal : $newVal;
+                    continue;
+                }
+                $changes[$field] = [
+                    'label' => $label,
+                    'old'   => $oldVal !== '' ? \Phone::display($oldVal) : '—',
+                    'new'   => $newVal !== '' ? \Phone::display($newVal) : '—',
+                ];
+                continue;
+            }
+
+            if ($field === 'sube') {
+                $oldCmp = self::normalizeSube($oldVal);
+                $newCmp = self::normalizeSube($newVal);
+                if ($oldCmp === $newCmp) {
+                    continue;
+                }
+                $changes[$field] = [
+                    'label' => $label,
+                    'old'   => $oldCmp !== '' ? $oldCmp : '—',
+                    'new'   => $newCmp !== '' ? $newCmp : '—',
+                ];
+                continue;
+            }
+
+            if ($oldVal !== $newVal) {
+                $changes[$field] = [
+                    'label' => $label,
+                    'old'   => $oldVal !== '' ? $oldVal : '—',
+                    'new'   => $newVal !== '' ? $newVal : '—',
+                ];
+            }
+        }
+
+        return ['merged' => $merged, 'changes' => $changes];
+    }
+
+    /**
+     * Sistemdeki aktif kurum öğrencileri ile mevcut dönem bursluluk kayıtlarını karşılaştırıp
+     * eşitleme planı (eklenecek / online→kurum / güncellenecek / güncel / kapsam dışı / atlanan) üretir.
+     * Mevcut seanslara dokunulmaz, listeden hiçbir kayıt silinmez.
+     *
+     * @param  array<int,array<string,mixed>>    $systemRows
+     * @param  array<string,array<string,mixed>> $existingByTc  tc_no => bursluluk_applications satırı
+     * @return array{
+     *   add:array<int,array<string,mixed>>,
+     *   convert:array<int,array<string,mixed>>,
+     *   update:array<int,array<string,mixed>>,
+     *   unchanged:int,
+     *   excluded:int,
+     *   skipped:array<int,array<string,mixed>>,
+     *   total_system:int
+     * }
+     */
+    public static function buildSyncPlan(array $systemRows, array $existingByTc): array
+    {
+        $add       = [];
+        $convert   = [];
+        $update    = [];
+        $unchanged = 0;
+        $excluded  = 0;
+        $skipped   = [];
+        $seenTc    = [];
+
+        foreach ($systemRows as $row) {
+            $mapped = self::mapSystemStudent($row);
+            if ($mapped['status'] === 'excluded') {
+                $excluded++;
+                continue;
+            }
+            if ($mapped['status'] !== 'ok' || $mapped['record'] === null) {
+                $skipped[] = [
+                    'user_id'  => $mapped['user_id'],
+                    'ad_soyad' => $mapped['ad_soyad'],
+                    'tc_no'    => $mapped['tc_no'],
+                    'sube'     => $mapped['sube'],
+                    'reason'   => (string) ($mapped['reason'] ?? 'Doğrulanamadı.'),
+                ];
+                continue;
+            }
+
+            $rec = $mapped['record'];
+            $tc  = $rec['tc_no'];
+            if (isset($seenTc[$tc])) {
+                $skipped[] = [
+                    'user_id'  => $mapped['user_id'],
+                    'ad_soyad' => $rec['ad_soyad'],
+                    'tc_no'    => $tc,
+                    'sube'     => $rec['sube'],
+                    'reason'   => 'Aynı TC numarası sistemde birden fazla aktif öğrencide kayıtlı (ilk kayıt kullanıldı).',
+                ];
+                continue;
+            }
+            $seenTc[$tc] = true;
+
+            $existing = $existingByTc[$tc] ?? null;
+            if ($existing === null) {
+                $add[] = [
+                    'user_id' => $mapped['user_id'],
+                    'record'  => $rec,
+                ];
+                continue;
+            }
+
+            $diff = self::mergeWithExisting($rec, $existing, $mapped['has_school']);
+            if (empty($existing['is_internal'])) {
+                $convert[] = [
+                    'id'      => (int) ($existing['id'] ?? 0),
+                    'user_id' => $mapped['user_id'],
+                    'record'  => $rec,
+                    'merged'  => $diff['merged'],
+                    'seans'   => (string) ($existing['seans'] ?? ''),
+                    'changes' => $diff['changes'],
+                ];
+                continue;
+            }
+
+            if (empty($diff['changes'])) {
+                $unchanged++;
+                continue;
+            }
+
+            $update[] = [
+                'id'      => (int) ($existing['id'] ?? 0),
+                'user_id' => $mapped['user_id'],
+                'record'  => $rec,
+                'merged'  => $diff['merged'],
+                'seans'   => (string) ($existing['seans'] ?? ''),
+                'changes' => $diff['changes'],
+            ];
+        }
+
+        return [
+            'add'          => $add,
+            'convert'      => $convert,
+            'update'       => $update,
+            'unchanged'    => $unchanged,
+            'excluded'     => $excluded,
+            'skipped'      => $skipped,
+            'total_system' => count($systemRows),
+        ];
+    }
+
+    // ------------------------------------------------------------------
     // Seans dağıtımı
     // ------------------------------------------------------------------
 

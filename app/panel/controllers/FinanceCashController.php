@@ -12,6 +12,8 @@
  * GET  /panel/kasa/kapanis/{id}            → closingPrint()   Kapanış fişi (yazdırılabilir)
  * GET  /panel/finans/borclular             → debtors()        Borçlular listesi (?gecikmis=1, ?sube=, ?ara=, ?excel=1)
  * GET  /panel/finans/tahsilatlar           → collections()    Tahsilatlar (?bas=, ?bit=, ?hesap=, ?excel=1)
+ * GET  /panel/kasa/rapor                   → report()         Kasa raporu (?bas=, ?bit=, ?hesap=, ?kaynak=, ?yontem=, ?kategori=, ?iptal=, ?excel=1)
+ * GET  /panel/kasa/farklar                 → diffs()          Açık / fazla geçmişi (?bas=, ?bit=, ?hesap=, ?excel=1)
  *
  * Kapanmış güne hareket yazılamaz (FinanceCash::assertOpen). Tutarlar tam lira; serbest metin Türkçe BÜYÜK HARF.
  * Masaüstünde finans PIN'i ister (PinLock::FINANCE_PATTERN: kasa, finans).
@@ -52,8 +54,10 @@ class FinanceCashController extends PanelController
             $until    = FinanceCash::lockedUntil($db);
             $closing  = FinanceCash::closingFor($db, $date);
             $last     = $until !== null ? FinanceCash::closingFor($db, $until) : null;
+            $shown    = FinanceCashReport::annotate($db, $accountId > 0 ? array_values(array_filter($moves, static fn(array $m): bool => (int) $m['account_id'] === $accountId)) : $moves);
             $data += [
-                'moves'       => $accountId > 0 ? array_values(array_filter($moves, static fn(array $m): bool => (int) $m['account_id'] === $accountId)) : $moves,
+                'moves'       => $shown,
+                'breakdown'   => FinanceCashReport::breakdown($shown),
                 'accounts'    => $accounts,
                 'allAccounts' => FinanceV2::cashAccounts($db, true),
                 'lockedUntil' => $until,
@@ -244,10 +248,12 @@ class FinanceCashController extends PanelController
             $this->fail(self::BACK, 'Kapanış bulunamadı.');
         }
         AuditService::log('FINANCE_CASH_CLOSE_PRINT', 'finance', 'cash_closing', (int) $c['id'], null, ['date' => $c['close_date']]);
+        $moves = FinanceCashReport::annotate($db, array_values(array_filter(FinanceCash::movements($db, (string) $c['close_date']), static fn(array $m): bool => (int) $m['is_void'] === 0)));
         $this->view('finance/cash_closing_print', [
-            'closing' => $c,
-            'inst'    => FinancePayments::institution($db),
-            'moves'   => array_values(array_filter(FinanceCash::movements($db, (string) $c['close_date']), static fn(array $m): bool => (int) $m['is_void'] === 0)),
+            'closing'   => $c,
+            'inst'      => FinancePayments::institution($db),
+            'moves'     => $moves,
+            'breakdown' => FinanceCashReport::breakdown($moves),
         ], false);
     }
 
@@ -343,6 +349,102 @@ class FinanceCashController extends PanelController
             'accountId'  => $accountId,
             'accounts'   => $ready ? FinanceV2::cashAccounts($db) : [],
         ] + $res);
+    }
+
+    // ----------------------------------------------------------------
+    // KASA RAPORLARI (v72)
+    // ----------------------------------------------------------------
+
+    /** Kasa raporu: tarih aralığındaki tüm kasa/banka hareketleri, süzgeçli; iptaller ayrı işaretli. */
+    public function report(array $params = []): void
+    {
+        Auth::requireRole(self::READ_ROLES);
+        Auth::requirePermission('finance_read');
+        $db    = Database::getInstance()->getConnection();
+        $ready = FinanceCash::ready($db);
+        [$from, $to] = $this->range();
+        $f = FinanceCashReport::normFilters([
+            'account_id'  => $this->query('hesap', 0),
+            'source'      => $this->query('kaynak', ''),
+            'method_id'   => $this->query('yontem', 0),
+            'category_id' => $this->query('kategori', 0),
+            'iptal'       => $this->query('iptal', ''),
+        ]);
+        $res = $ready ? FinanceCashReport::report($db, $from, $to, $f) : ['rows' => [], 'breakdown' => FinanceCashReport::breakdown([])];
+
+        if ($ready && $this->query('excel', '') === '1') {
+            Auth::requirePermission('finance_export');
+            AuditService::log('FINANCE_CASH_REPORT_EXPORT', 'finance', 'report', null, null, ['from' => $from, 'to' => $to, 'count' => count($res['rows'])] + $f);
+            require_once APP_ROOT . '/core/XlsxHelper.php';
+            XlsxHelper::download(FinanceCashReport::excelRows($res['rows']), 'kasa_raporu_' . $from . '_' . $to);
+        }
+
+        $page  = max(1, (int) $this->query('sayfa', 1));
+        $total = count($res['rows']);
+        $pages = max(1, (int) ceil($total / FinanceCashReport::PAGE_SIZE));
+        $page  = min($page, $pages);
+        $this->view('finance/cash_report', [
+            'page_title' => 'Kasa Raporu',
+            'ready'      => $ready,
+            'from'       => $from,
+            'to'         => $to,
+            'filters'    => $f,
+            'rows'       => array_slice($res['rows'], ($page - 1) * FinanceCashReport::PAGE_SIZE, FinanceCashReport::PAGE_SIZE),
+            'total'      => $total,
+            'page'       => $page,
+            'pages'      => $pages,
+            'breakdown'  => $res['breakdown'],
+            'accounts'   => $ready ? FinanceV2::cashAccounts($db) : [],
+            'methods'    => $ready ? FinanceV2::paymentMethods($db) : [],
+            'categories' => $this->expenseCategories($db),
+            'canExport'  => Auth::can('finance_export'),
+        ]);
+    }
+
+    /** Açık / fazla geçmişi: gün sonu sayım farkları ve toplamları. */
+    public function diffs(array $params = []): void
+    {
+        Auth::requireRole(self::READ_ROLES);
+        Auth::requirePermission('finance_read');
+        $db    = Database::getInstance()->getConnection();
+        $ready = FinanceCash::ready($db);
+        [$from, $to] = $this->range(date('Y-m-d', strtotime('-89 days')));
+        $accountId = max(0, (int) $this->query('hesap', 0));
+        $rows = $ready ? FinanceCashReport::closingDiffs($db, $from, $to, $accountId) : [];
+
+        if ($ready && $this->query('excel', '') === '1') {
+            Auth::requirePermission('finance_export');
+            AuditService::log('FINANCE_CASH_DIFF_EXPORT', 'finance', 'report', null, null, ['from' => $from, 'to' => $to, 'account_id' => $accountId, 'count' => count($rows)]);
+            require_once APP_ROOT . '/core/XlsxHelper.php';
+            XlsxHelper::download(FinanceCashReport::diffExcelRows($rows), 'kasa_farklari_' . $from . '_' . $to);
+        }
+
+        $this->view('finance/cash_diffs', [
+            'page_title' => 'Açık / Fazla Geçmişi',
+            'ready'      => $ready,
+            'from'       => $from,
+            'to'         => $to,
+            'accountId'  => $accountId,
+            'rows'       => $rows,
+            'totals'     => FinanceCashReport::diffTotals($rows),
+            'accounts'   => $ready ? FinanceV2::cashAccounts($db) : [],
+            'canExport'  => Auth::can('finance_export'),
+        ]);
+    }
+
+    /** ?bas= / ?bit= tarih aralığı (ileri tarih bugüne çekilir, ters aralık düzeltilir). @return array{0:string,1:string} */
+    private function range(?string $defaultFrom = null): array
+    {
+        $today = date('Y-m-d');
+        $from  = FinanceV2::validDate((string) $this->query('bas', '')) ?? ($defaultFrom ?? date('Y-m-01'));
+        $to    = FinanceV2::validDate((string) $this->query('bit', '')) ?? $today;
+        if ($to > $today) {
+            $to = $today;
+        }
+        if ($from > $to) {
+            [$from, $to] = [$to, $from];
+        }
+        return [$from, $to];
     }
 
     // ----------------------------------------------------------------
