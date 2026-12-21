@@ -6155,9 +6155,137 @@ $runSection(54, 'Bursluluk Menüsü, Tek Şablon & Kesin Kayda Aktar = Yeni Öğ
 });
 
 // =========================================================================
-// 55. VERİTABANI YEDEKLEME & GÜNLÜK İNDİRME PENCERESİ (v67)
+// 55. EXCEL EŞLEŞTİR: SÜTUN KAYMASI, VELİLER, OKUL SINIFI & DOĞUM TARİHİ (v67)
 // =========================================================================
-$runSection(55, 'Veritabanı yedekleme & günlük indirme penceresi (v67)', function (): array {
+$runSection(55, 'Excel Eşleştir: Sütun Kayması, Veliler, Okul Sınıfı & Doğum Tarihi (v67)', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/core/TrUpper.php';
+    require_once APP_ROOT . '/core/Phone.php';
+    require_once APP_ROOT . '/core/StudentExcel.php';
+    require_once APP_ROOT . '/core/XlsxHelper.php';
+
+    // Okul sınıfı: «12», «12.SINIF», «10. sınıf» → formdaki seçenek
+    foreach (['12' => '12. Sınıf', '12.SINIF' => '12. Sınıf', '10. sınıf' => '10. Sınıf', '5' => '5. Sınıf', 'MEZUN' => 'Mezun', '' => ''] as $in => $want) {
+        if (StudentExcel::schoolGrade((string) $in) !== $want) {
+            $errors[] = "schoolGrade('{$in}') «{$want}» olmalı, «" . StudentExcel::schoolGrade((string) $in) . '» döndü.';
+        }
+    }
+    // Doğum tarihi: Excel seri no, 30.11.2001, 2001-11-30; okunamayan null
+    foreach (['37225' => '2001-11-30', '30.11.2001' => '2001-11-30', '30/11/2001' => '2001-11-30', '2001-11-30' => '2001-11-30', '' => ''] as $in => $want) {
+        if (StudentExcel::birthDate((string) $in) !== $want) {
+            $errors[] = "birthDate('{$in}') {$want} olmalı.";
+        }
+    }
+    foreach (['2001', '31.02.2001', 'abc'] as $bad) {
+        if (StudentExcel::birthDate($bad) !== null) {
+            $errors[] = "birthDate('{$bad}') okunamaz sayılmalı (null).";
+        }
+    }
+    foreach (['Anne' => 'anne', 'BABA' => 'baba', '1. Derece' => '1derece', 'Kardeş' => 'kardes', 'DAYI' => 'diger', '' => ''] as $in => $want) {
+        if (StudentExcel::relationship((string) $in) !== $want) {
+            $errors[] = "relationship('{$in}') {$want} olmalı.";
+        }
+    }
+    $col = ['veli1_phone' => 0, 'veli1_first' => 1, 'veli1_last' => 2, 'veli1_rel' => 3,
+            'veli2_phone' => 4, 'veli2_first' => 5, 'veli2_last' => 6, 'veli2_rel' => 7,
+            'veli3_phone' => 9999, 'veli3_first' => 9999, 'veli3_last' => 9999, 'veli3_rel' => 9999];
+    $g = StudentExcel::guardiansFromRow(['0532 111 22 33', 'ayşe', 'yılmaz', 'Anne', '123', '', '', ''], $col);
+    if (count($g) !== 2 || $g[0]['phone'] !== '5321112233' || $g[0]['first'] !== 'AYŞE' || !$g[0]['phone_ok'] || $g[1]['phone_ok']) {
+        $errors[] = 'guardiansFromRow veli telefonunu 10 rakama, adı BÜYÜK HARFE çevirmeli; geçersiz telefonu işaretlemeli.';
+    }
+
+    // XlsxHelper: SpreadsheetML (Excel 2003 XML) boş hücreyi atlayıp ss:Index ile sonrakine geçer
+    $tmp = sys_get_temp_dir() . '/bt_xlsx_test_' . getmypid();
+    @mkdir($tmp);
+    $xml = '<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="S"><Table>'
+         . '<Row><Cell><Data ss:Type="String">TC</Data></Cell><Cell><Data ss:Type="String">Ad</Data></Cell><Cell><Data ss:Type="String">Doğum</Data></Cell><Cell><Data ss:Type="String">Tel</Data></Cell></Row>'
+         . '<Row><Cell><Data ss:Type="String">12345678901</Data></Cell><Cell ss:Index="4"><Data ss:Type="String">5321234567</Data></Cell></Row>'
+         . '<Row ss:Index="4"><Cell ss:MergeAcross="1"><Data ss:Type="String">X</Data></Cell><Cell><Data ss:Type="String">Y</Data></Cell></Row>'
+         . '</Table></Worksheet></Workbook>';
+    file_put_contents($tmp . '/phpSML', $xml); // yüklenen dosya gibi uzantısız
+    try {
+        $r = XlsxHelper::read($tmp . '/phpSML', 100);
+        if (($r[1][3] ?? null) !== '5321234567' || ($r[1][1] ?? 'x') !== '') {
+            $errors[] = 'SpreadsheetML: ss:Index ile atlanan hücreler boş kalmalı, değer kendi sütununa yazılmalı (sütun kayması).';
+        }
+        if (($r[3][2] ?? null) !== 'Y') {
+            $errors[] = 'SpreadsheetML: Row ss:Index ve MergeAcross sütunları kaydırmamalı.';
+        }
+    } catch (\Throwable $e) {
+        $errors[] = 'SpreadsheetML okunamadı: ' . $e->getMessage();
+    }
+
+    // .xlsx: paylaşılan metin (zengin metin), satır içi metin, r'siz hücre, uzantısız geçici dosya
+    if (class_exists('ZipArchive')) {
+        $z = new ZipArchive();
+        $zf = $tmp . '/t.zip';
+        @unlink($zf);
+        if ($z->open($zf, ZipArchive::CREATE) === true) {
+            $z->addFromString('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>');
+            $z->addFromString('xl/workbook.xml', '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="A" sheetId="1" r:id="rId1"/></sheets></workbook>');
+            $z->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
+            $z->addFromString('xl/sharedStrings.xml', '<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><r><t>TC </t></r><r><t>Kimlik</t></r></si><si><t>Ad</t></si></sst>');
+            $z->addFromString('xl/worksheets/sheet1.xml', '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+                . '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>'
+                . '<row r="2"><c r="A2" t="inlineStr"><is><t>12345678901</t></is></c><c r="C2"><v>37225</v></c></row>'
+                . '</sheetData></worksheet>');
+            $z->close();
+            copy($zf, $tmp . '/phpXLSX');
+            try {
+                $r = XlsxHelper::read($tmp . '/phpXLSX', 100);
+                if (($r[0][0] ?? '') !== 'TC Kimlik' || ($r[0][1] ?? '') !== 'Ad') {
+                    $errors[] = '.xlsx paylaşılan metinler (sharedStrings, zengin metin) okunmalı: ' . json_encode($r[0] ?? null, JSON_UNESCAPED_UNICODE);
+                }
+                if (($r[1][0] ?? '') !== '12345678901' || ($r[1][2] ?? '') !== '37225' || ($r[1][1] ?? 'x') !== '') {
+                    $errors[] = '.xlsx satır içi metin ve hücre konumu (r) doğru okunmalı.';
+                }
+            } catch (\Throwable $e) {
+                $errors[] = '.xlsx (uzantısız geçici dosya) okunamadı: ' . $e->getMessage();
+            }
+        }
+    }
+    file_put_contents($tmp . '/phpCSV', "TC;Ad\n12345678901;ALİ\n");
+    try {
+        $r = XlsxHelper::read($tmp . '/phpCSV', 100);
+        if (($r[1][1] ?? '') !== 'ALİ') $errors[] = 'Uzantısız CSV içerikten tanınıp okunmalı.';
+    } catch (\Throwable $e) {
+        $errors[] = 'Uzantısız CSV okunamadı: ' . $e->getMessage();
+    }
+    foreach (glob($tmp . '/*') ?: [] as $f) @unlink($f);
+    @rmdir($tmp);
+    if (str_contains((string) file_get_contents(APP_ROOT . '/core/XlsxHelper.php'), 'LIBXML_NOENT')) {
+        $errors[] = 'XlsxHelper LIBXML_NOENT kullanmamalı (dış varlık genişletme).';
+    }
+
+    // Denetleyici: önizleme/uygulama yeni yardımcıları ve velileri kullanmalı
+    $ctl = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/StudentController.php');
+    $apply = preg_match('/public function excelSyncApply\(.*?(?=\n    private const SYNC_FIELDS)/s', $ctl, $m) ? $m[0] : '';
+    foreach (['StudentExcel::birthDate(', 'StudentExcel::schoolGrade(', 'syncGuardianFromExcel(', "last_name=COALESCE(NULLIF(?,''),last_name)"] as $need) {
+        if (!str_contains($apply, $need)) $errors[] = "excelSyncApply «{$need}» kullanmalı.";
+    }
+    // Kullanıcı kararı: sistemde olmayan şube açılmaz, şube ataması atlanır
+    if (str_contains($apply, 'resolveClassId(') || !str_contains($apply, 'findClassId(')) {
+        $errors[] = 'excelSyncApply yeni şube AÇMAMALI: resolveClassId yerine findClassId kullanmalı (olmayan şube atlanır).';
+    }
+    $prev = preg_match('/public function excelSyncPreview\(.*?(?=\n    public function excelSyncApply)/s', $ctl, $m) ? $m[0] : '';
+    foreach (["'skipped'", "'warnings'", "'missing_cols'", 'StudentExcel::guardiansFromRow(', 'findClassId('] as $need) {
+        if (!str_contains($prev, $need)) $errors[] = "excelSyncPreview «{$need}» içermeli (atlanan satırlar / uyarılar / veliler).";
+    }
+    $view = (string) file_get_contents(APP_ROOT . '/app/panel/views/students/excel_sync.php');
+    if (str_contains($view, 'Kurum No') || str_contains($view, 'text-transform:uppercase') || !str_contains($view, 'renderNotices')) {
+        $errors[] = 'excel_sync.php: «Kurum No» yazmamalı, CSS büyük harf kullanmamalı, atlanan satırları göstermeli.';
+    }
+    if (!str_contains((string) file_get_contents(APP_ROOT . '/panel/index.php'), "/core/StudentExcel.php'")) {
+        $errors[] = 'panel/index.php StudentExcel.php dosyasını yüklemeli.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Okul sınıfı, doğum tarihi, yakınlık, veli satırları, SpreadsheetML ss:Index, .xlsx paylaşılan metin, uzantısız dosya ve Excel Eşleştir önizleme/uygulama denetlendi'];
+});
+
+// =========================================================================
+// 56. VERİTABANI YEDEKLEME & GÜNLÜK İNDİRME PENCERESİ (v67)
+// =========================================================================
+$runSection(56, 'Veritabanı yedekleme & günlük indirme penceresi (v67)', function (): array {
     $errors = [];
     $src = static fn(string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
 

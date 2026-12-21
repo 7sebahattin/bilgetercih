@@ -1435,7 +1435,7 @@ class StudentController extends PanelController
                     'first_name'   => $firstName,
                     'last_name'    => $lastName,
                     'phone'        => Phone::clean(trim($row[$col['phone']] ?? '')),
-                    'birth_date'   => trim($row[$col['birth_date']] ?? '') ?: null,
+                    'birth_date'   => StudentExcel::birthDate((string) ($row[$col['birth_date']] ?? '')) ?: null,
                     'email'        => trim($row[$col['email']] ?? '') ?: null,
                     'gender'       => $this->normalizeGender(trim($row[$col['gender']] ?? '')),
                     'blood_type'   => $this->normalizeBloodType(trim($row[$col['blood_type']] ?? '')),
@@ -1623,7 +1623,7 @@ class StudentController extends PanelController
                 ")->execute([
                     $this->normalizeSchoolGrade(trim($row[$col['school_grade']] ?? '')),
                     TrUpper::text($row[$col['school_name']] ?? ''),
-                    trim($row[$col['birth_date']] ?? ''),
+                    (string) StudentExcel::birthDate((string) ($row[$col['birth_date']] ?? '')),
                     $this->normalizeGender(trim($row[$col['gender']] ?? '')),
                     $this->normalizeBloodType(trim($row[$col['blood_type']] ?? '')),
                     TrUpper::text($row[$col['city']] ?? ''),
@@ -1776,6 +1776,7 @@ class StudentController extends PanelController
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('students_import');
         CSRF::verifyOrFail();
+        @set_time_limit(300);
         header('Content-Type: application/json; charset=utf-8');
 
         if (empty($_FILES['excel_file']['tmp_name'])) {
@@ -1795,67 +1796,147 @@ class StudentController extends PanelController
 
         $db  = Database::getInstance()->getConnection();
         $col = $this->mapExcelColumns($rows[0]);
+        if (($col['tc'] ?? 9999) === 9999) {
+            echo json_encode(['success' => false, 'message' => 'İlk satırda «TC Kimlik» sütun başlığı bulunamadı. Şablondaki başlıkları değiştirmeyin.']); exit;
+        }
+        // Dosyada hiç bulunmayan sütunlar (uyarı): başlığı farklı yazılmışsa o alan hiç okunmaz
+        $missingCols = [];
+        foreach (['first_name' => 'Öğrenci Adı', 'last_name' => 'Öğrenci Soyadı', 'phone' => 'Öğrenci Tlf.',
+                  'birth_date' => 'Doğum Tarihi', 'school_grade' => 'Okul Sınıfı', 'sube' => 'Şube',
+                  'city' => 'İl', 'district' => 'İlçe', 'veli1_phone' => 'Veli 1 Telefonu'] as $k => $lbl) {
+            if (($col[$k] ?? 9999) === 9999) $missingCols[] = $lbl;
+        }
 
-        $fieldLabels = [
-            'first_name'   => 'Ad',
-            'last_name'    => 'Soyad',
-            'phone'        => 'Telefon',
-            'birth_date'   => 'Doğum Tarihi',
-            'email'        => 'E-posta',
-            'gender'       => 'Cinsiyet',
-            'blood_type'   => 'Kan Grubu',
-            'school_grade' => 'Okul Sınıfı',
-            'sube'         => 'Şube',
-            'school_name'  => 'Okul Adı',
-            'city'         => 'İl',
-            'district'     => 'İlçe',
-            'address'      => 'Adres',
-            'health_notes' => 'Sağlık Notları',
-        ];
+        $fieldLabels = self::SYNC_FIELDS;
 
         $outputRows = [];
-        $stats = ['update' => 0, 'new' => 0, 'unchanged' => 0];
+        $skipped    = [];
+        $seenTc     = [];
+        $stats = ['update' => 0, 'new' => 0, 'unchanged' => 0, 'skipped' => 0, 'warn' => 0];
 
-        foreach (array_slice($rows, 1) as $row) {
-            $tc = preg_replace('/\D/', '', trim($row[$col['tc']] ?? ''));
-            if (!$tc) continue;
+        $stmt = $db->prepare("
+            SELECT u.id, u.first_name, u.last_name, u.phone, u.email,
+                   sp.birth_date, sp.gender, sp.blood_type, sp.school_grade,
+                   sp.sube, sp.school_name, sp.city, sp.district, sp.address, sp.health_notes,
+                   cl.name AS class_name
+            FROM users u
+            LEFT JOIN student_profiles sp ON sp.user_id = u.id
+            LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
+            LEFT JOIN classes cl ON cl.id = ce.class_id
+            WHERE u.tc_no = ? AND u.role_id = " . Roles::student() . "
+            LIMIT 1
+        ");
+        $gStmt = $db->prepare("
+            SELECT g.first_name, g.last_name, g.phone, sgl.relationship
+            FROM student_guardian_links sgl
+            JOIN users g ON g.id = sgl.guardian_id
+            WHERE sgl.student_id = ?
+        ");
+        $classCache = [];
+
+        foreach (array_slice($rows, 1) as $i => $row) {
+            $rowNo  = $i + 2; // Excel'deki satır numarası (1. satır başlık)
+            $nonEmpty = array_filter(array_map(fn($v) => trim((string) $v), (array) $row), fn($v) => $v !== '');
+            if (!$nonEmpty) continue; // tamamen boş satır
+
+            $tc      = preg_replace('/\D/', '', trim((string) ($row[$col['tc']] ?? '')));
+            $rowName = trim(TrUpper::text(trim((string) ($row[$col['first_name']] ?? ''))) . ' '
+                     . TrUpper::text(trim((string) ($row[$col['last_name']] ?? ''))));
+            if ($tc === '') {
+                $skipped[] = ['row' => $rowNo, 'name' => $rowName, 'reason' => 'TC Kimlik boş'];
+                continue;
+            }
+            if (strlen($tc) !== 11) {
+                $skipped[] = ['row' => $rowNo, 'name' => $rowName, 'reason' => 'TC Kimlik 11 hane değil (' . $tc . ')'];
+                continue;
+            }
+            if (isset($seenTc[$tc])) {
+                $skipped[] = ['row' => $rowNo, 'name' => $rowName, 'reason' => 'Aynı TC ' . $seenTc[$tc] . '. satırda da var'];
+                continue;
+            }
+            $seenTc[$tc] = $rowNo;
+
+            $warnings = [];
+            $rawBirth = trim((string) ($row[$col['birth_date']] ?? ''));
+            $birth    = StudentExcel::birthDate($rawBirth);
+            if ($birth === null) {
+                $warnings[] = 'Doğum tarihi okunamadı («' . $rawBirth . '»), yazılmayacak';
+                $birth = '';
+            }
+            $grade = StudentExcel::schoolGrade((string) ($row[$col['school_grade']] ?? ''));
+            if ($grade !== '' && !StudentExcel::gradeKnown($grade)) {
+                $warnings[] = 'Okul sınıfı «' . $grade . '» listede yok (5–12. Sınıf ya da Mezun olmalı)';
+            }
+            $rawPhone = trim((string) ($row[$col['phone']] ?? ''));
+            if ($rawPhone !== '' && !Phone::isValid($rawPhone)) {
+                $warnings[] = 'Öğrenci telefonu okunamadı («' . $rawPhone . '»), 0 olmadan 10 rakam olmalı';
+            }
 
             $excelData = [
-                'first_name'   => TrUpper::text(trim($row[$col['first_name']] ?? '')),
-                'last_name'    => TrUpper::text(trim($row[$col['last_name']]  ?? '')),
-                'phone'        => Phone::clean(trim($row[$col['phone']] ?? '')),
-                'birth_date'   => trim($row[$col['birth_date']] ?? ''),
-                'email'        => trim($row[$col['email']] ?? ''),
-                'gender'       => $this->normalizeGender(trim($row[$col['gender']] ?? '')),
-                'blood_type'   => $this->normalizeBloodType(trim($row[$col['blood_type']] ?? '')),
-                'school_grade' => $this->normalizeSchoolGrade(trim($row[$col['school_grade']] ?? '')),
-                'sube'         => $this->normalizeSube(trim($row[$col['sube']] ?? '')),
-                'school_name'  => TrUpper::text($row[$col['school_name']] ?? ''),
-                'city'         => TrUpper::text($row[$col['city']] ?? ''),
-                'district'     => TrUpper::text($row[$col['district']] ?? ''),
-                'address'      => TrUpper::text($row[$col['address']] ?? '', true),
-                'health_notes' => TrUpper::text($row[$col['health_notes']] ?? '', true),
+                'first_name'   => TrUpper::text(trim((string) ($row[$col['first_name']] ?? ''))),
+                'last_name'    => TrUpper::text(trim((string) ($row[$col['last_name']]  ?? ''))),
+                'phone'        => Phone::isValid($rawPhone) ? Phone::clean($rawPhone) : '',
+                'birth_date'   => StudentExcel::displayDate($birth),
+                'email'        => trim((string) ($row[$col['email']] ?? '')),
+                'gender'       => $this->genderLabel($this->normalizeGender(trim((string) ($row[$col['gender']] ?? '')))),
+                'blood_type'   => $this->normalizeBloodType(trim((string) ($row[$col['blood_type']] ?? ''))),
+                'school_grade' => $grade,
+                'sube'         => $this->normalizeSube(trim((string) ($row[$col['sube']] ?? ''))),
+                'school_name'  => TrUpper::text((string) ($row[$col['school_name']] ?? '')),
+                'city'         => TrUpper::text((string) ($row[$col['city']] ?? '')),
+                'district'     => TrUpper::text((string) ($row[$col['district']] ?? '')),
+                'address'      => TrUpper::text((string) ($row[$col['address']] ?? ''), true),
+                'health_notes' => TrUpper::text((string) ($row[$col['health_notes']] ?? ''), true),
             ];
 
-            $stmt = $db->prepare("
-                SELECT u.id, u.first_name, u.last_name, u.phone, u.email,
-                       sp.birth_date, sp.gender, sp.blood_type, sp.school_grade,
-                       sp.sube, sp.school_name, sp.city, sp.district, sp.address, sp.health_notes,
-                       cl.name AS class_name
-                FROM users u
-                LEFT JOIN student_profiles sp ON sp.user_id = u.id
-                LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
-                LEFT JOIN classes cl ON cl.id = ce.class_id
-                WHERE u.tc_no = ? AND u.role_id = " . Roles::student() . "
-                LIMIT 1
-            ");
+            // Şube sistemde yoksa (ör. «DENEME KULÜBÜ») uygulamada şube ataması ATLANIR (kullanıcı kararı v67): önizlemede uyar
+            if ($excelData['sube'] !== '') {
+                $k = StudentExcel::fold($excelData['sube']);
+                if (!array_key_exists($k, $classCache)) $classCache[$k] = $this->findClassId($db, $excelData['sube']);
+                if (!$classCache[$k]) {
+                    $warnings[] = '«' . $excelData['sube'] . '» adlı şube yok; şube ataması atlanacak (öğrencinin öteki bilgileri güncellenir)';
+                }
+            }
+
             $stmt->execute([$tc]);
             $existing = $stmt->fetch();
 
-            $name = ($excelData['first_name'] ?: '') . ' ' . ($excelData['last_name'] ?: '');
+            // Veliler (telefonu olanlar)
+            $linked = [];
+            if ($existing) {
+                $gStmt->execute([(int) $existing['id']]);
+                foreach ($gStmt->fetchAll() as $g) $linked[Phone::clean((string) $g['phone'])] = $g;
+            }
+            $veliFields = [];
+            foreach (StudentExcel::guardiansFromRow($row, $col) as $g) {
+                $n = $g['n'];
+                if (!$g['phone_ok']) {
+                    $warnings[] = "Veli {$n} telefonu okunamadı («{$g['phone']}»), bu veli işlenmeyecek";
+                    continue;
+                }
+                $cur = $linked[$g['phone']] ?? null;
+                if ($g['first'] === '' && !$cur) {
+                    $warnings[] = "Veli {$n} adı boş; «VELİ» adıyla açılır";
+                }
+                $relLbl = StudentExcel::relationLabel($g['rel']);
+                $curRel = $cur ? StudentExcel::relationLabel((string) $cur['relationship']) : '';
+                $veliFields["veli{$n}_phone"] = ['label' => "Veli {$n} Telefonu", 'current' => $cur ? Phone::display($g['phone']) : '', 'excel' => Phone::display($g['phone']), 'changed' => !$cur];
+                $veliFields["veli{$n}_first"] = ['label' => "Veli {$n} Adı", 'current' => $cur ? TrUpper::text((string) $cur['first_name']) : '', 'excel' => $g['first'], 'changed' => false];
+                $veliFields["veli{$n}_last"]  = ['label' => "Veli {$n} Soyadı", 'current' => $cur ? TrUpper::text((string) $cur['last_name']) : '', 'excel' => $g['last'], 'changed' => false];
+                $veliFields["veli{$n}_rel"]   = ['label' => "Veli {$n} Yakınlık", 'current' => $curRel, 'excel' => $relLbl, 'changed' => false];
+                foreach (['first', 'last', 'rel'] as $p) {
+                    $f = &$veliFields["veli{$n}_{$p}"];
+                    $f['changed'] = $f['excel'] !== '' && StudentExcel::fold($f['excel']) !== StudentExcel::fold($f['current']);
+                    unset($f);
+                }
+            }
+
+            $name = trim($excelData['first_name'] . ' ' . $excelData['last_name']);
 
             if (!$existing) {
-                // Yeni kayıt
+                if ($excelData['first_name'] === '' || $excelData['phone'] === '') {
+                    $warnings[] = 'Yeni kayıt için öğrenci adı ve telefonu zorunlu; bu satır uygulanamaz';
+                }
                 $fields = [];
                 foreach ($fieldLabels as $f => $lbl) {
                     $fields[$f] = [
@@ -1865,67 +1946,71 @@ class StudentController extends PanelController
                         'changed' => ($excelData[$f] ?? '') !== '',
                     ];
                 }
-                $outputRows[] = [
-                    'type'    => 'new',
-                    'tc'      => $tc,
-                    'name'    => trim($name),
-                    'user_id' => null,
-                    'fields'  => $fields,
-                ];
-                $stats['new']++;
+                $type = 'new';
+                $userId = null;
+                $displayName = $name;
             } else {
-                // Mevcut kayıt — karşılaştır
                 $dbData = [
                     'first_name'   => TrUpper::text($existing['first_name'] ?? ''),
                     'last_name'    => TrUpper::text($existing['last_name']  ?? ''),
-                    'phone'        => $existing['phone']        ?? '',
-                    'birth_date'   => $existing['birth_date']   ?? '',
-                    'email'        => $existing['email']        ?? '',
-                    'gender'       => $existing['gender']       ?? '',
-                    'blood_type'   => $existing['blood_type']   ?? '',
-                    'school_grade' => $existing['school_grade'] ?? '',
+                    'phone'        => Phone::clean((string) ($existing['phone'] ?? '')),
+                    'birth_date'   => StudentExcel::displayDate($existing['birth_date'] ?? ''),
+                    'email'        => (string) ($existing['email'] ?? ''),
+                    'gender'       => $this->genderLabel((string) ($existing['gender'] ?? '')),
+                    'blood_type'   => (string) ($existing['blood_type'] ?? ''),
+                    'school_grade' => (string) ($existing['school_grade'] ?? ''),
                     'sube'         => TrUpper::text($existing['class_name'] ?? $existing['sube'] ?? ''),
-                    'school_name'  => $existing['school_name']  ?? '',
-                    'city'         => $existing['city']         ?? '',
-                    'district'     => $existing['district']     ?? '',
-                    'address'      => $existing['address']      ?? '',
-                    'health_notes' => $existing['health_notes'] ?? '',
+                    'school_name'  => (string) ($existing['school_name'] ?? ''),
+                    'city'         => (string) ($existing['city'] ?? ''),
+                    'district'     => (string) ($existing['district'] ?? ''),
+                    'address'      => (string) ($existing['address'] ?? ''),
+                    'health_notes' => (string) ($existing['health_notes'] ?? ''),
                 ];
 
-                $fields    = [];
-                $hasChange = false;
+                $fields = [];
                 foreach ($fieldLabels as $f => $lbl) {
                     $cur  = $dbData[$f] ?? '';
                     $excl = $excelData[$f] ?? '';
-                    $chg  = $excl !== '' && strtolower($excl) !== strtolower($cur);
-                    if ($chg) $hasChange = true;
                     $fields[$f] = [
                         'label'   => $lbl,
                         'current' => $cur,
                         'excel'   => $excl,
-                        'changed' => $chg,
+                        'changed' => $excl !== '' && StudentExcel::fold($excl) !== StudentExcel::fold($cur),
                     ];
                 }
-
-                $type = $hasChange ? 'update' : 'unchanged';
-                $stats[$type]++;
-
-                $displayName = trim($existing['first_name'] . ' ' . $existing['last_name']);
-                $outputRows[] = [
-                    'type'    => $type,
-                    'tc'      => $tc,
-                    'name'    => $displayName ?: trim($name),
-                    'user_id' => (int)$existing['id'],
-                    'fields'  => $fields,
-                ];
+                $type        = 'update';
+                $userId      = (int) $existing['id'];
+                $displayName = trim($existing['first_name'] . ' ' . $existing['last_name']) ?: $name;
             }
+            $fields += $veliFields;
+
+            if ($type === 'update') {
+                $hasChange = false;
+                foreach ($fields as $f) if ($f['changed']) { $hasChange = true; break; }
+                if (!$hasChange) $type = 'unchanged';
+            }
+            $stats[$type]++;
+            if ($warnings) $stats['warn']++;
+
+            $outputRows[] = [
+                'type'     => $type,
+                'row'      => $rowNo,
+                'tc'       => $tc,
+                'name'     => $displayName,
+                'user_id'  => $userId,
+                'fields'   => $fields,
+                'warnings' => $warnings,
+            ];
         }
+        $stats['skipped'] = count($skipped);
 
         echo json_encode([
-            'success' => true,
-            'rows'    => $outputRows,
-            'stats'   => $stats,
-        ]);
+            'success'      => true,
+            'rows'         => $outputRows,
+            'stats'        => $stats,
+            'skipped'      => $skipped,
+            'missing_cols' => $missingCols,
+        ], JSON_UNESCAPED_UNICODE);
         exit;
     }
 
@@ -1955,82 +2040,85 @@ class StudentController extends PanelController
         $log     = [];
 
         foreach ($rows as $row) {
-            $tc     = preg_replace('/\D/', '', $row['tc'] ?? '');
+            $tc     = preg_replace('/\D/', '', (string) ($row['tc'] ?? ''));
             $type   = $row['type'] ?? '';
             $userId = (int)($row['user_id'] ?? 0);
-            $data   = TrUpper::fields((array) ($row['data'] ?? []),
-                ['first_name', 'last_name', 'school_name', 'city', 'district', 'sube'],
+            $data   = TrUpper::fields(array_map(fn($v) => is_scalar($v) ? trim((string) $v) : '', (array) ($row['data'] ?? [])),
+                ['first_name', 'last_name', 'school_name', 'city', 'district', 'sube',
+                 'veli1_first', 'veli1_last', 'veli2_first', 'veli2_last', 'veli3_first', 'veli3_last'],
                 ['address', 'health_notes', 'notes']);
-            $name   = TrUpper::text(trim(($data['first_name'] ?? '') . ' ' . ($data['last_name'] ?? '')));
+            $name   = trim(($data['first_name'] ?? '') . ' ' . ($data['last_name'] ?? ''));
+            $rowNo  = (int) ($row['row'] ?? 0); // Excel satır numarası (sonuç listesinde gösterilir)
 
-            if (!$tc) {
-                $log[] = ['name' => $name, 'status' => 'error', 'msg' => 'TC No eksik'];
+            if (strlen($tc) !== 11) {
+                $log[] = ['row' => $rowNo, 'name' => $name, 'status' => 'error', 'msg' => 'TC Kimlik eksik ya da 11 hane değil'];
                 $failed++;
                 continue;
             }
+
+            // Önizlemede düzenlenmiş olabilir: kaydetmeden önce yeniden biçimle
+            $notes  = [];
+            $birth  = StudentExcel::birthDate($data['birth_date'] ?? '');
+            if ($birth === null) { $notes[] = 'doğum tarihi okunamadı, yazılmadı'; $birth = ''; }
+            $grade  = StudentExcel::schoolGrade($data['school_grade'] ?? '');
+            $gender = $this->normalizeGender($data['gender'] ?? '');
+            $blood  = $this->normalizeBloodType($data['blood_type'] ?? '');
+            $rawPh  = $data['phone'] ?? '';
+            $phone  = Phone::isValid($rawPh) ? Phone::clean($rawPh) : '';
+            if ($rawPh !== '' && $phone === '') $notes[] = 'öğrenci telefonu okunamadı, yazılmadı';
+            $email  = $data['email'] ?? '';
 
             try {
                 $db->beginTransaction();
 
                 if ($type === 'new') {
-                    // Yeni kayıt ekle
-                    $phone = Phone::clean($data['phone'] ?? '');
-                    if (!($data['first_name'] ?? '') || !$phone) {
-                        throw new \Exception('Ad veya telefon eksik');
+                    if (($data['first_name'] ?? '') === '' || $phone === '') {
+                        throw new \Exception('Yeni kayıt için öğrenci adı ve telefonu zorunlu');
                     }
                     $dup = $db->prepare("SELECT id FROM users WHERE tc_no=? LIMIT 1");
                     $dup->execute([$tc]);
                     if ($dup->fetch()) throw new \Exception('TC No zaten kayıtlı');
 
                     $passHash = AccountPassword::unknownHash(); // v63: giriş bilgisi «Şifre paylaş» ile
-                    $emailVal = trim($data['email'] ?? '');
                     $db->prepare("
                         INSERT INTO users (role_id, tc_no, username, first_name, last_name, email, phone, password_hash, status, must_change_password, created_at)
                         VALUES (" . Roles::student() . ", ?, ?, ?, ?, ?, ?, ?, 'active', 1, NOW())
                     ")->execute([
                         $tc, $tc,
-                        TrUpper::text($data['first_name'] ?? ''),
-                        TrUpper::text($data['last_name']  ?? ''),
-                        $emailVal !== '' ? $emailVal : null,
-                        $phone ?: null, $passHash,
+                        $data['first_name'],
+                        $data['last_name'] ?? '',
+                        $email !== '' ? $email : null,
+                        $phone, $passHash,
                     ]);
-                    $newUserId = (int)$db->lastInsertId();
+                    $targetId  = (int)$db->lastInsertId();
                     $studentNo = $this->generateStudentNo($db);
                     $db->prepare("INSERT INTO student_profiles (user_id, student_number, school_grade, school_name, birth_date, gender, blood_type, city, district, address, health_notes) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
                        ->execute([
-                           $newUserId, $studentNo,
-                           $data['school_grade'] ?? null,
-                           $data['school_name'] ?? null, $data['birth_date'] ?? null,
-                           $data['gender'] ?? null, $data['blood_type'] ?? null,
-                           $data['city'] ?? null, $data['district'] ?? null,
-                           $data['address'] ?? null, $data['health_notes'] ?? null,
+                           $targetId, $studentNo,
+                           $grade ?: null,
+                           ($data['school_name'] ?? '') ?: null, $birth ?: null,
+                           $gender ?: null, $blood ?: null,
+                           ($data['city'] ?? '') ?: null, ($data['district'] ?? '') ?: null,
+                           ($data['address'] ?? '') ?: null, ($data['health_notes'] ?? '') ?: null,
                        ]);
-
-                    // Şube varsa → class enrollment
-                    $subeName = trim($data['sube'] ?? '');
-                    if ($subeName !== '') {
-                        $classId = $this->resolveClassId($db, $subeName);
-                        if ($classId) $this->enrollStudentInClass($db, $newUserId, $classId);
-                    }
-
-                    $db->commit();
-                    StudentHistory::logCreate($newUserId, StudentHistory::snapshot($db, $newUserId), 'excel');
-                    $inserted++;
-                    $log[] = ['name' => $name, 'status' => 'inserted', 'msg' => 'Yeni kayıt eklendi' . ($subeName ? " — Şube: $subeName" : '')];
+                    $before = null;
 
                 } elseif ($type === 'update' && $userId) {
-                    // Mevcut kaydı güncelle
-                    $before = StudentHistory::snapshot($db, (int) $userId);
-                    if ($data['first_name'] ?? '') {
-                        $phone = Phone::clean($data['phone'] ?? '');
-                        $db->prepare("UPDATE users SET first_name=?, last_name=?, phone=COALESCE(NULLIF(?,''),phone), email=COALESCE(NULLIF(?,''),email) WHERE id=?")
-                           ->execute([
-                               TrUpper::text($data['first_name']),
-                               TrUpper::text($data['last_name'] ?? ''),
-                               $phone ?: null,
-                               $data['email'] ?? null,
-                               $userId,
-                           ]);
+                    $own = $db->prepare("SELECT id FROM users WHERE id=? AND tc_no=? AND role_id = " . Roles::student() . " LIMIT 1");
+                    $own->execute([$userId, $tc]);
+                    if (!$own->fetch()) throw new \Exception('Öğrenci bulunamadı (TC eşleşmiyor)');
+
+                    $targetId = $userId;
+                    $before   = StudentHistory::snapshot($db, $targetId);
+                    // Boş Excel hücresi mevcut değeri SİLMEZ (önceden boş soyad soyadı siliyordu)
+                    $db->prepare("UPDATE users SET first_name=COALESCE(NULLIF(?,''),first_name), last_name=COALESCE(NULLIF(?,''),last_name),
+                                  phone=COALESCE(NULLIF(?,''),phone), email=COALESCE(NULLIF(?,''),email) WHERE id=?")
+                       ->execute([$data['first_name'] ?? '', $data['last_name'] ?? '', $phone, $email, $targetId]);
+                    $hasProfile = $db->prepare("SELECT 1 FROM student_profiles WHERE user_id=? LIMIT 1");
+                    $hasProfile->execute([$targetId]);
+                    if (!$hasProfile->fetchColumn()) {
+                        $db->prepare("INSERT INTO student_profiles (user_id, student_number) VALUES (?, ?)")
+                           ->execute([$targetId, $this->generateStudentNo($db)]);
                     }
                     $db->prepare("
                         UPDATE student_profiles
@@ -2045,35 +2133,63 @@ class StudentController extends PanelController
                             health_notes=COALESCE(NULLIF(?,  ''),health_notes)
                         WHERE user_id=?
                     ")->execute([
-                        $data['school_grade'] ?? '',
-                        $data['school_name'] ?? '', $data['birth_date'] ?? '',
-                        $data['gender'] ?? '', $data['blood_type'] ?? '',
+                        $grade,
+                        $data['school_name'] ?? '', $birth,
+                        $gender, $blood,
                         $data['city'] ?? '', $data['district'] ?? '',
                         $data['address'] ?? '', $data['health_notes'] ?? '',
-                        $userId,
+                        $targetId,
                     ]);
-
-                    // Şube varsa → class enrollment
-                    $subeName = trim($data['sube'] ?? '');
-                    if ($subeName !== '') {
-                        $classId = $this->resolveClassId($db, $subeName);
-                        if ($classId) $this->enrollStudentInClass($db, $userId, $classId);
-                    }
-
-                    $db->commit();
-                    StudentHistory::logUpdate((int) $userId, $before, StudentHistory::snapshot($db, (int) $userId), 'excel');
-                    $updated++;
-                    $log[] = ['name' => $name, 'status' => 'updated', 'msg' => 'Güncellendi' . ($subeName ? " — Şube: $subeName" : '')];
 
                 } else {
                     $db->rollBack();
                     continue;
                 }
 
+                // Şube varsa → class enrollment. Sistemde olmayan şube AÇILMAZ, atama atlanır (kullanıcı kararı v67)
+                $subeName = $data['sube'] ?? '';
+                $subeOk   = false;
+                if ($subeName !== '') {
+                    $classId = $this->findClassId($db, $subeName);
+                    if ($classId) {
+                        $this->enrollStudentInClass($db, $targetId, $classId);
+                        $subeOk = true;
+                    } else {
+                        $notes[] = "«{$subeName}» adlı şube yok, şube ataması atlandı";
+                    }
+                }
+
+                // Veliler 1–3 (v67: önceden bu ekranda hiç işlenmiyordu)
+                $vCount = 0;
+                for ($n = 1; $n <= 3; $n++) {
+                    $vRaw = $data["veli{$n}_phone"] ?? '';
+                    if ($vRaw === '') continue;
+                    if (!Phone::isValid($vRaw)) { $notes[] = "veli {$n} telefonu okunamadı"; continue; }
+                    $res = $this->syncGuardianFromExcel($db, $targetId, Phone::clean($vRaw),
+                        $data["veli{$n}_first"] ?? '', $data["veli{$n}_last"] ?? '',
+                        StudentExcel::relationship($data["veli{$n}_rel"] ?? ''));
+                    if ($res === '') $vCount++; else $notes[] = "veli {$n}: {$res}";
+                }
+
+                $db->commit();
+                if ($before === null) {
+                    StudentHistory::logCreate($targetId, StudentHistory::snapshot($db, $targetId), 'excel');
+                    $inserted++;
+                    $msg = 'Yeni kayıt eklendi';
+                } else {
+                    StudentHistory::logUpdate($targetId, $before, StudentHistory::snapshot($db, $targetId), 'excel');
+                    $updated++;
+                    $msg = 'Güncellendi';
+                }
+                if ($subeOk)          $msg .= " — Şube: $subeName";
+                if ($vCount)          $msg .= " — {$vCount} veli";
+                if ($notes)           $msg .= ' — Not: ' . implode('; ', $notes);
+                $log[] = ['row' => $rowNo, 'name' => $name, 'status' => $before === null ? 'inserted' : 'updated', 'msg' => $msg];
+
             } catch (\Exception $e) {
-                $db->rollBack();
+                if ($db->inTransaction()) $db->rollBack();
                 $failed++;
-                $log[] = ['name' => $name, 'status' => 'error', 'msg' => $e->getMessage()];
+                $log[] = ['row' => $rowNo, 'name' => $name, 'status' => 'error', 'msg' => $e->getMessage()];
             }
         }
 
@@ -2083,8 +2199,91 @@ class StudentController extends PanelController
             'inserted' => $inserted,
             'failed'   => $failed,
             'log'      => $log,
-        ]);
+        ], JSON_UNESCAPED_UNICODE);
         exit;
+    }
+
+    /** Excel Eşleştir ekranının öğrenci alanları (veli alanları satıra göre eklenir). */
+    private const SYNC_FIELDS = [
+        'first_name'   => 'Ad',
+        'last_name'    => 'Soyad',
+        'phone'        => 'Telefon',
+        'birth_date'   => 'Doğum Tarihi',
+        'email'        => 'E-posta',
+        'gender'       => 'Cinsiyet',
+        'blood_type'   => 'Kan Grubu',
+        'school_grade' => 'Okul Sınıfı',
+        'sube'         => 'Şube',
+        'school_name'  => 'Okul Adı',
+        'city'         => 'İl',
+        'district'     => 'İlçe',
+        'address'      => 'Adres',
+        'health_notes' => 'Sağlık Notları',
+    ];
+
+    private function genderLabel(string $code): string
+    {
+        return ['male' => 'Erkek', 'female' => 'Kız'][$code] ?? $code;
+    }
+
+    /** Şube adı bu akademik yılda var mı (oluşturmaz)? resolveClassId ile aynı arama. */
+    private function findClassId(\PDO $db, string $className): ?int
+    {
+        $academicYear = TermController::academicYear();
+        if ($academicYear === null) {
+            $y  = (int) date('Y');
+            $y0 = (int) date('n') >= 8 ? $y : $y - 1;
+            $academicYear = $y0 . '-' . ($y0 + 1);
+        }
+        $stmt = $db->prepare("SELECT id FROM classes WHERE LOWER(name) = LOWER(?) AND academic_year = ? AND is_active = 1 LIMIT 1");
+        $stmt->execute([trim($className), $academicYear]);
+        $id = $stmt->fetchColumn();
+        return $id ? (int) $id : null;
+    }
+
+    /**
+     * Excel Eşleştir: veliyi telefonla bul ya da aç, adını (doluysa) güncelle, öğrenciye bağla.
+     * Mevcut başka veli bağlantılarına DOKUNMAZ. Öğrencinin birincil velisi yoksa bu veli birincil olur.
+     * Dönen '' = tamam; dolu metin = atlanma nedeni.
+     */
+    private function syncGuardianFromExcel(\PDO $db, int $studentId, string $phone, string $first, string $last, string $rel): string
+    {
+        $stmt = $db->prepare("SELECT id, first_name, last_name FROM users WHERE phone IN (?, ?) AND role_id = " . Roles::guardian() . " ORDER BY id LIMIT 1");
+        $stmt->execute(Phone::eqParams($phone));
+        $g = $stmt->fetch();
+
+        if (!$g) {
+            // Kullanıcı adı = telefon; başka bir hesap (ör. öğretmen) bu kullanıcı adını kullanıyorsa açılamaz
+            $u = $db->prepare("SELECT id FROM users WHERE username IN (?, ?) LIMIT 1");
+            $u->execute(Phone::eqParams($phone));
+            if ($u->fetchColumn()) return 'bu telefon başka bir hesabın kullanıcı adı, veli açılamadı';
+            $db->prepare("
+                INSERT INTO users (role_id, username, first_name, last_name, phone, password_hash, status, must_change_password, created_at)
+                VALUES (" . Roles::guardian() . ", ?, ?, ?, ?, ?, 'active', 1, NOW())
+            ")->execute([$phone, $first !== '' ? $first : 'VELİ', $last, $phone, AccountPassword::unknownHash()]);
+            $gid = (int) $db->lastInsertId();
+        } else {
+            $gid = (int) $g['id'];
+            if ($first !== '' && ($first !== (string) $g['first_name'] || ($last !== '' && $last !== (string) $g['last_name']))) {
+                $db->prepare("UPDATE users SET first_name=?, last_name=COALESCE(NULLIF(?,''),last_name) WHERE id=?")
+                   ->execute([$first, $last, $gid]);
+            }
+        }
+
+        $p = $db->prepare("SELECT 1 FROM student_guardian_links WHERE student_id=? AND is_primary=1 LIMIT 1");
+        $p->execute([$studentId]);
+        $hasPrimary = (bool) $p->fetchColumn();
+
+        $lnk = $db->prepare("SELECT id, relationship FROM student_guardian_links WHERE student_id=? AND guardian_id=? LIMIT 1");
+        $lnk->execute([$studentId, $gid]);
+        $link = $lnk->fetch();
+        if (!$link) {
+            $db->prepare("INSERT INTO student_guardian_links (student_id, guardian_id, relationship, is_primary) VALUES (?, ?, ?, ?)")
+               ->execute([$studentId, $gid, $rel !== '' ? $rel : 'diger', $hasPrimary ? 0 : 1]);
+        } elseif ($rel !== '' && $rel !== (string) $link['relationship']) {
+            $db->prepare("UPDATE student_guardian_links SET relationship=? WHERE id=?")->execute([$rel, (int) $link['id']]);
+        }
+        return '';
     }
 
     // ----------------------------------------------------------------
@@ -2539,7 +2738,7 @@ class StudentController extends PanelController
 
     private function normalizeSchoolGrade(string $v): string
     {
-        return trim($v);
+        return StudentExcel::schoolGrade($v); // «12» → «12. Sınıf» (formdaki seçenek), v67
     }
 
     private function normalizeSube(string $v): string
@@ -2656,14 +2855,6 @@ class StudentController extends PanelController
 
     private function normalizeRelationship(string $v): string
     {
-        $v   = strtolower(trim($v));
-        $map = [
-            'anne'      => 'anne', 'a'        => 'anne',
-            'baba'      => 'baba', 'b'        => 'baba', 'ata' => 'baba',
-            'kardes'    => 'kardes', 'kardeş' => 'kardes',
-            '1derece'   => '1derece', '1. derece' => '1derece', '1.derece' => '1derece',
-            '2derece'   => '2derece', '2. derece' => '2derece', '2.derece' => '2derece',
-        ];
-        return $map[$v] ?? 'diger';
+        return StudentExcel::relationship($v) ?: 'diger'; // Türkçe harf duyarsız (v67)
     }
 }
