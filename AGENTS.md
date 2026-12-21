@@ -1,0 +1,107 @@
+# AGENTS.md — Bilge Tercih (`7sebahattin/bilgetercih`)
+
+Bu dosya depoda çalışan yapay zekâ ajanları içindir (Google Antigravity ve Claude Code). İki ajan aynı depoda çalışır ve **yalnız depo üzerinden** haberleşir: bu dosya, `CLAUDE.md` ve aşağıdaki «Devir notları» bölümü ortak hafızadır. Sohbet geçmişi paylaşılmaz; önemli kararı buraya ya da `CLAUDE.md`'ye yazın.
+
+**Tam kurallar ve dosya haritası `CLAUDE.md`'dedir.** Bu dosya onun yerini tutmaz; işe başlamadan önce `CLAUDE.md`'yi baştan sona okuyun. Aşağıdaki «Kritik Kurallar» bölümü `CLAUDE.md`'den aynen kopyalanmıştır (2026-12-21, v67); ikisi farklı düşerse `CLAUDE.md` geçerlidir.
+
+## Proje özeti
+
+PHP 8+ & MySQL (PDO), çerçevesiz (Vanilla PHP + Vanilla CSS/JS), Chrome PWA destekli kurum web sitesi, 4+1 portallı LMS/ERP paneli ve **Bursluluk Sonuç & Görüşme Sistemi**. Arayüz ve tüm metinler Türkçedir.
+
+- Canlı: `https://bilgetercih.com` (Panel `/panel`, Bursluluk `/panel/bursluluk`, halka açık başvuru `/bursluluk`)
+- `main` dalı = canlı. `main`'e her push GitHub webhook'u ile sunucuya otomatik iner.
+- Otomatik yükleyici yok; yeni `core/X.php` sınıfı `require_once` ile yüklenir (bkz. Kritik Kurallar).
+
+## İş bölümü
+
+### Antigravity'nin alanı: Bursluluk
+
+Aşağıdaki dosyalar Antigravity'nindir. Claude bu dosyalarda değişiklik yapmaz; yalnız Antigravity'nin PR'larını inceler.
+
+- `core/BurslulukDatabase.php`
+- `core/BurslulukInternal.php`
+- `core/BurslulukTerm.php`
+- `app/models/BurslulukPublicModel.php`
+- `app/views/bursluluk.php` (halka açık başvuru sayfası)
+- `app/panel/controllers/BurslulukController.php` (Kesin Kayda Aktar metotları hariç, aşağıya bakın)
+- `app/panel/views/bursluluk/*` (`convert_form.php` hariç)
+- `assets/panel/css/bursluluk.css` (stiller `.burs-wrap` kapsamında kalır)
+- `assets/panel/js/bursluluk-print.js`
+- `assets/bursluluk/*`
+
+### Ortak dosyalar
+
+İki ajan da dokunur. Antigravity bu dosyalarda **yalnız kendi satırlarını ekler** (kendi rotası, menü satırı, migrasyon kartı, test bölümü, `CLAUDE.md`'deki Bursluluk satırları); başkasının satırını değiştirmez, yeniden düzenlemez, silmez.
+
+- `router.php`, `config/routes.php`, `config/navigation.php`
+- `config/version.php`, `sw.js` (sürüm — aşağıya bakın)
+- `app/panel/controllers/SuperAdminController.php` (migrasyon kartları)
+- `scripts/test_all.php` (test bölümleri)
+- `CLAUDE.md`
+- Bursluluk verisine de dokunan Claude dosyaları: `app/controllers/HomeController.php` (halka açık başvuru akışı, `findInternalApplicant`), `core/TrUpper.php` (`BURS_TARGETS`), `core/Phone.php` (`BURS_TARGETS`), `middleware/RoleMiddleware.php`, `core/PermissionCatalog.php`. Bunlarda değişiklik gerekiyorsa küçük tutun ve «Devir notları»na yazın.
+
+### Kesin Kayda Aktar (Claude'da, kullanıcı kararı 2026-12-21)
+
+Bursluluk → öğrenci kesin kaydı akışı **Claude'un alanıdır**, dosyası Antigravity'nin alanında olsa bile:
+
+- `BurslulukController::convertForm`, `convertSubmit` ve bu akışın yardımcıları (`kesinKayitUcreti`, `nextSchoolGrade`, `findOnlineApplication`, `convertPrefill`)
+- `app/panel/views/bursluluk/convert_form.php`
+- `StudentController::createStudentFromPost` / `storeFromBursluluk`, `app/panel/views/students/_new_student_window.php`
+- rotalar `/panel/bursluluk/ogrenci/{id}/kesin-kayit` (GET/POST)
+
+Antigravity bu yerleri değiştirmez. `BurslulukController.php` içinde çalışırken bu metotlara dokunmaz; burada değişiklik gerekiyorsa «Devir notları»na yazar, Claude yapar.
+
+### Sürüm numarası
+
+- Antigravity sürümü **artırmaz**: `config/version.php` (`APP_VERSION`), `sw.js` (`CACHE_NAME`) ve `CLAUDE.md` sürüm satırına dokunmaz.
+- Sürüm numarasını `main`'e birleştirme sırasında Claude verir; iki dalın aynı numarayı alması böylece önlenir.
+- Aynı nedenle `scripts/test_all.php`'ye eklenen yeni bölümün numarası da birleştirmede kesinleşir; dalda bir sonraki boş numarayı kullanın, çakışırsa birleştirmede düzeltilir.
+
+### Dal ve canlıya alma
+
+- Antigravity her zaman `antigravity/bursluluk-<konu>` adlı bir dalda çalışır (ör. `antigravity/bursluluk-seans-raporu`) ve PR açar. **`main`'e asla push etmez.**
+- `main`'e birleştirme yalnız kullanıcı açıkça «canlıya al» dediğinde yapılır.
+- PR açmadan önce `php scripts/lint.php`, `php scripts/smoke_test.php`, `php scripts/test_all.php` ve `php scripts/theme_check.php` hatasız geçmelidir.
+- Veritabanı değişikliği (yeni tablo/kolon) yalnız Süper Admin › Migrasyon Merkezi kartıyla yapılır; kart kullanıcı tarafından elle çalıştırılır. Kod kendiliğinden veri silmez ya da değiştirmez; sayfa açılışında (GET) `CREATE/ALTER TABLE` çalıştırılmaz. Kart çalışana kadar kod eski davranışa düşmelidir (varlık kontrolü `SchemaCache` ile).
+
+## Veritabanları (Canlıda Korunur)
+
+1. **`derspros_bilgetercihcom`** — Ana site ve panel (`config/database.php`).
+2. **`derspros_bilgetercih`** — Bursluluk modülü (`core/BurslulukDatabase.php`, `students` & `interviews` tabloları). Varsayılan olarak `config/database.php`'deki `DB_HOST / DB_USER / DB_PASS` değerlerini kullanır; istenirse `config/bursluluk.local.php` ile ezilebilir.
+
+## Kritik Kurallar (CLAUDE.md'den aynen)
+
+- **DB şifreleri repoya GİRMEZ:** `config/database.php` repoda boş `DB_PASS = ''` ile durur. `deploy.php` ve `deploy_webhook.php` sunucudaki mevcut `config/database.php` dosyasını **ASLA ezmez** (`DEPLOY_SECRET = ''`).
+- **Deploy öncesi lint ve test zorunlu:** `php scripts/lint.php`, `php scripts/smoke_test.php` ve `php scripts/test_all.php` tüm kontrollerden geçmeli.
+- **Sürüm senkronu:** Asset/kod deploy'larında `config/version.php` (`APP_VERSION`) ve `sw.js` (`CACHE_NAME`) birlikte artırılır (`v4` → `v5` ...).
+- **"Canlıya al" = `main`'e merge/push:** Ayrıntılar `docs/DEPLOY_WORKFLOW.md` ve `.claude/skills/canliya-al/SKILL.md` dosyalarındadır.
+- **CSRF, ACL & Prepared Statements:** Paneldeki her POST/PUT/DELETE ucunda `CSRF::verifyOrFail()`, yetki denetimi (yönetici privilege-escalation koruması dahil) ve PDO prepared statement kullanılır.
+- **Dönem (sezon) tek kaynağı:** Aktif dönem YALNIZCA `TermController::activeTermId(): ?int` (oturum seçimi → `is_active=1`; dönem yoksa `null`, asla `0`) ile okunur; `terms` tablosu/`system_settings.academic_year` doğrudan okunmaz. Gerçek aktif dönem için `realActiveTermId()`, akademik yıl için `academicYear()`, tarih-bazlı tablolar için `dateRange()`. Bir öğrencinin şube kaydı kapatılırken (`left_at`) MUTLAKA aynı `term_id` ile sınırlanır (erken kayıt mevcut dönemi bozmaz).
+- **Rol kuralları (v14):** Yeni rol adı eklenirse `Auth::SYSTEM_ROLES` güncellenir; `'ortak'` rol adı kodda kullanılmaz (`kurucu`). Rol/ACL yönetimi yalnızca `role:admin`. Sabit `role_id` (3,4,5,6 gibi) yerine rol adı/`base_role` kullanılır. Yeni modül route'u eklenirse `RoleMiddleware::modulePermission` eşlemesine yol önekini ekleyin.
+- **Türkçe BÜYÜK HARF kuralı (v27, kullanıcı kararı):** Sisteme girilen her serbest metin Türkçe büyük harf kaydedilir (`i→İ`, `ı→I`). İstisnalar: kullanıcı adı, şifre, PIN, e-posta, telefon/TC, URL ve teknik anahtarlar, seçim (enum) değerleri; duyuru, mesaj, SMS/WhatsApp şablonları, geri bildirim ve web sitesi içerikleri. **Yeni alan/ekran eklerken:** serbest metin POST anahtarını `TrUpper::LINE_KEYS` ya da `MULTI_KEYS`'e, kalıcı kolonunu `TrUpper::DB_TARGETS`'e ekleyin; Excel/CSV/JSON içe aktarmada değeri `TrUpper::text()` ile büyütün; Türkçe metinde ham `strtoupper()`/`mb_strtoupper()`/`.toUpperCase()` KULLANMAYIN (`TrUpper::text()` / `btTrUpper()`). Kuraldan muaf yeni form: `<form data-buyuk-harf="hayir">` + gerekirse `TrUpper::SKIP_PATHS`. CSS `text-transform` ile büyütmeyin (değeri değiştirmez, `i` harfini bozar).
+- **Çekirdek sınıf yükleme (v30):** Otomatik yükleyici yok. Yeni `core/X.php` sınıfı ya `panel/index.php`'de `require_once` edilir ya da onu kullanan dosya kendisi yükler (`require_once __DIR__ . '/X.php'`). v29'a kadar `FinancePayments` → `ReceiptService` yüklenmediği için v2 ödeme/iade kaydı «Ödeme kaydedilemedi» veriyordu; `test_all.php` 24. bölüm bunu denetler. Finans `catch` bloklarında `$this->errorDetail($e, 'etiket')` kullanın: gerçek hatayı `error_log`'a yazar, teknik ayrıntıyı yalnız süper admin uyarıda görür (şifre/veri yazılmaz, yalnız sınıf + mesaj + dosya:satır).
+- **İşlem tarih + saati (v33, kullanıcı kararı):** Kaydedilen her işlem «12.12.2026 17:28» görünür: `dt_tr($datetime)` ve `op_stamp($isTarihi, $createdAt)` (`core/helpers.php`; iş tarihi kayıt gününden farklıysa «10.12.2026 (kayıt 12.12.2026 17:28)»). Vade tarihleri ve günlük özetler yalnız tarih. Yeni işlem listesinde ham `date('d.m.Y', …)` yerine bunları kullanın; satırın `created_at` (DATETIME) kolonunu sorguya ekleyin (GROUP BY'lı özet sorgularına eklemeyin). `panel/index.php` ve hatırlatma cron'u MySQL oturumunu `SET time_zone = date('P')` ile PHP dilimine (Europe/Istanbul) eşitler.
+- **Telefon biçimi (v36, kullanıcı kararı):** Cep telefonu her yerde **başında 0 olmadan 10 rakam** saklanır (`5321234567`) ve **«532 123 45 67»** (`5xx xxx xx xx`) gösterilir. Tek kaynak `core/Phone.php`: `normalize()` (0532…, +90 532…, 90532…, boşluk/tire/parantez → 10 rakam ya da `null`), `display()`, `intl()` (WhatsApp `905…`), `local()` (ilksms `05…`), `telHref()` (`+905…`), `mask()`, `variants()`/`eqParams()` (eski `05…` kayıtla eşleşme: `phone IN (?, ?)`), `searchDigits()`. **Sunucu:** `panel/index.php` her POST'ta `Phone::normalizeRequest` ile `Phone::POST_KEYS` (phone, guardian_phone, veli_telefon, ogrenci_telefon, test_phone, lookup_phone, anne_tlf, baba_tlf) ve dizi `ARRAY_KEYS` (phone[], veli_phone[]) alanlarını 10 rakama çevirir; okunamayan cep numarası «Telefon 0 olmadan 10 rakam olmalı» ile reddedilir (AJAX → 422 JSON), kendi satır hatasını gösteren ekranlar `NO_REJECT_PATHS`'tedir. Excel/JSON içe aktarmada `Phone::clean()`/`normalize()` kullanın. SMS `SmsService::normalizePhone` → `Phone::local`, WhatsApp `Phone::intl`. Girişte telefon kullanıcı adı 0 ile/0 olmadan yazılabilir (`Auth::attempt` `variants`). **İstemci:** `assets/panel/js/phone-input.js` (panel layout, kayıt, halka açık bursluluk) her `input[type=tel]` ve `[data-telefon]` alanını yazarken `5xx xxx xx xx` yapar, baştaki 0/90'ı atar, `window.btPhone.format/normalize/intl` sağlar; JS ile doldurulan değerde `btPhone.format()` kullanın. **İstisna:** kurum/sabit hat telefonu (Sistem Ayarları › Kurum Telefonu) ve birden çok numara yazılan alanlar → `data-telefon="hayir"` (ya da `coklu`), sunucuda `Phone::SKIP_PATHS`. **Mevcut veri:** Migrasyon kartı `phone_format` (`Phone::DB_TARGETS`, `BURS_TARGETS`, telefon biçimli kullanıcı adları) son 24 saatte ilgili veritabanı yedeği indirilmediyse çalışmaz; kod kendiliğinden veri değiştirmez, kart çalışana kadar eski `05…` kayıtlar okunur ve eşleşir. Kart satırları birincil anahtarla değil **değerle** günceller (`UPDATE t SET col=? WHERE col=?`; v40: `student_profiles` gibi `id` kolonu olmayan tablolarda «Unknown column 'id'» veriyordu) — yeni migrasyonlarda `id` kolonu VARSAYMAYIN. **Yeni telefon alanı eklerken:** `type="tel"`, POST anahtarını `POST_KEYS`'e, kolonunu `DB_TARGETS`'e ekleyin; listelerde `Phone::display()`, `tel:` için `Phone::telHref()` kullanın; telefonu `0` ekleyerek/`substr` ile elle biçimlemeyin.
+- **Tutar kutuları «10.000,00» (v35, kullanıcı kararı):** Paneldeki her para girişi `<input type="text" inputmode="decimal" data-money>` olur (tam lira kuralı olan finans v2/kasa alanlarında `data-money="lira"`: çıkışta tam liraya yuvarlanır, «,00» gösterilir; eksi serbest alanda `data-money-neg`). `assets/panel/js/money-input.js` (layout `<head>`'de, sayfa betiklerinden önce) yazarken binlik nokta koyar, «.» tuşunu kuruş virgülü sayar, kutudan çıkınca «10.000,00» yapar; sonradan eklenen kutular (MutationObserver) da biçimlenir. Betiklerde tutarı `window.btMoney.parse()` ile okuyun, `btMoney.format()` ile yazın (ham `parseFloat(value)` «10.000,00»'ı 10 okur). Sunucu: tam lira alanları `FinanceV2::parseLira()`, kuruşlu alanlar `money_in()` (`core/helpers.php`); ikisi de «10.000,00 · 10000 · 10000,5 · 10,000.50» okur. Ham `str_replace(',', '.')` ile tutar OKUMAYIN. Yeni tutar kutusu `type="number"` olmaz. Bursluluk ekranları kendi biçimlendiricisini kullanır (dokunulmadı); eski sözleşme/taksit ekranları sunucuda `money_in()` okur, kutuları `type=number` kaldı.
+- **Koyu tema & mobil kuralı (v45, kullanıcı kararı):** Panelde (görünüm, panel CSS/JS) renk HER ZAMAN token ile yazılır; `#fff`, `white`, açık gri/pastel zemin ve koyu yazı rengi (satır içi `style`, CSS, PHP dizisi/üçlü ifadesi, JS şablonu) YAZILMAZ — açık temada doğru görünen sabit renk koyu temada beyaz kart / okunmayan yazı olur. Token listesi ve karşılıkları: dosya haritasındaki «Koyu Tema & Mobil Taşma» satırı; yeni bir renge ihtiyaç varsa token'ı hem `panel.css :root` (açık) hem `theme.css` (koyu) içine ekleyin. Bilerek sabit kalan renk (logo zemini, renkli bant üstünde beyaz yazı, makbuz resmi) bildirimin sonuna `/*sabit*/` (PHP/JS satırında `// sabit` ya da `/*sabit*/`) ile, bir blok (ayrı yazdırma penceresinin HTML'i, canvas çizimi) `tema-sabit-basla` … `tema-sabit-bitir` yorumlarıyla işaretlenir. Temayı yüklemeyen sayfalar (giriş, PIN, hata, yazdırma/makbuz) `ThemeLint::THEMELESS`'tedir. **Denetim:** `php scripts/theme_check.php` (ve `test_all.php` 35. bölüm) sabit açık zemin/kenarlık, koyu yazı, tırnaklı renk ve tanımsız `var(--x)` bulursa başarısız olur — deploy öncesi zorunlu. **Mobil:** tablo `.table-wrap` / `.bt-responsive-table` ile yazılır (unutulursa `panel.js` `.bt-scroll-x` kabına alır); geniş içerik için `minmax(min(100%, Npx), 1fr)` kullanın, `min-width` ≥ 320px ve kabı olmayan sabit genişlik vermeyin; sayfa hiçbir zaman yana kaymamalı (≤1023px `html, body { overflow-x: clip }`).
+- **Öğrenci/veli hesap şifresi (v63, güvenlik):** Yeni öğrenci/veli hesabına tahmin edilebilir şifre (telefonun son 4 hanesi, TC, doğum tarihi, «1234» vb.) VERİLMEZ: `AccountPassword::unknownHash()` + `must_change_password=1`, giriş bilgisi «Şifre paylaş» ile. Herkese açık (guest) uçlar hesap etkinleştirmez, oturum açmaz ve veli/öğrenci bağlantısı kurmaz; bağlantı yalnız yetkili personel ekranından yapılır. `Auth::attempt` içindeki `AccountPassword::blocksLogin` denetimini kaldırmayın.
+- **Çift gönderim, öğretmen kapsamı & rol kimliği (v65):** Kayıt OLUŞTURAN yeni POST ucunda `CSRF::verifyOrFail();` satırının hemen altına `SubmitGuard::once();` ekleyin (formda `CSRF::field()` kullanın; aynı formu sayfa yenilemeden birden çok kez gönderen AJAX ekranlarında çağırmayın ya da forma `data-tekrar-gonder` koyun). Öğretmenin öğrenci/şube gördüğü yeni ekranlarda `TeacherScope::applies()` + `studentCondition()/classCondition()/canSeeStudent()/canSeeClass()` kullanın. SQL'de rol kimliğini sabit yazmayın: `Roles::id('ad')` (`test_all.php` 53. bölüm `role_id = <sayı>` dizgisini yakalar). Sayfa açılışında (GET) `CREATE/ALTER TABLE` ya da `INSERT IGNORE INTO permissions` çalıştırmayın: migrasyon kartına koyun. «Beni hatırla» jetonunu veritabanına düz yazmayın (`Auth::rememberDigest`).
+- **Bursluluk CSS izolasyonu:** Bursluluk stilleri `assets/panel/css/bursluluk.css` içinde `.burs-wrap` kapsamındadır; `panel.css`'i etkilemez.
+
+## Devir notları
+
+Her ajan bir işe başlarken ve bitirirken buraya tarihli bir kayıt ekler (en yeni en üstte). Şifre, jeton, kişisel veri yazmayın.
+
+Biçim:
+
+```
+### YYYY-AA-GG — <kim: Claude | Antigravity> — <dal / PR>
+- Ne yapıldı:
+- Açık işler:
+- Dokunma (şu an üzerinde çalışılan dosyalar):
+```
+
+### 2026-12-21 — Claude — main (düzen kurulumu)
+- Ne yapıldı: Kullanıcının onayıyla bu dosya ve `CLAUDE.md`'deki «Ajanlar arası iş bölümü» bölümü eklendi. Kod değişmedi, sürüm v67'de kaldı.
+- Açık işler: Antigravity'nin ilk dalı henüz yok. (Kullanıcı aynı gün «Kesin Kayda Aktar» akışının Claude'da kalmasına karar verdi; yukarıdaki bölüme işlendi.)
+- Dokunma: Yok. Bursluluk dosyalarında açık Claude işi bulunmuyor.
