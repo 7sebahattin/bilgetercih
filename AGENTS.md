@@ -103,8 +103,13 @@ Biçim:
 
 ### 2026-12-22 — Claude — claude/project-thread-vzjjeh (Kasa raporları, v72)
 - Ne yapıldı: Antigravity'nin Kasa araştırmasındaki ilk üç madde (kullanıcı kararı «İlk üçünü yap»): Kasa ekranında ve kapanış fişinde ödeme yöntemine / işlem türüne göre gün özeti, `/panel/kasa/farklar` açık / fazla geçmişi, `/panel/kasa/rapor` süzgeçli kasa raporu + Excel. Yeni `core/FinanceCashReport.php` (yalnız okur), `test_all.php` 59. bölüm. Migrasyon yok.
-- Açık işler: Canlıya alım kullanıcının onayını bekliyor. `antigravity/arastirma-kasa` belgesindeki öteki maddeler henüz yapılmadı.
-- Dokunma: `core/FinanceCashReport.php`, `FinanceCashController`, `app/panel/views/finance/cash*.php` (birleşene kadar).
+- Açık işler: Kullanıcının onayıyla v72 olarak canlıya alındı (PR #53). `antigravity/arastirma-kasa` belgesindeki öteki maddeler henüz yapılmadı.
+- Dokunma: `core/FinanceCashReport.php`, `FinanceCashController`, `app/panel/views/finance/cash*.php` (birleşti, serbest).
+
+### 2026-12-21 — Antigravity — antigravity/arastirma-kasa
+- Ne yapıldı: Yalnız araştırma belgesi `docs/arastirma/kasa-gelistirme.md` yazıldı (mevcut kasa özeti, sektör karşılaştırması, öncelikli öneriler, kullanıcıya açık sorular). Kod ve sürüm değişmedi.
+- Açık işler: Kullanıcı soruları yanıtlayıp önerileri onaylarsa uygulama Claude'da (Finans/Kasa).
+- Dokunma: Yok.
 
 ### 2026-12-21 — Claude — main (v71 birleştirme)
 - Ne yapıldı: `antigravity/bursluluk-sube-kodu` dalı (PR #51, 3 rakamlı şube kodundan sınıf düzeyi çözümü) incelendi, kullanıcının onayıyla main'e v71 olarak birleştirildi. `test_all.php` 58. bölüm başlığı (v70–v71).
