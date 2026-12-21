@@ -1804,15 +1804,18 @@ textarea.form-control { resize: vertical; min-height: 100px; }
   .sch-day-tabs::-webkit-scrollbar {
     display: none;
   }
+  /* 7 gün 320px genişlikte de yana kaymadan sığar: ders sayısı gün adının altında */
   .sch-day-tab {
-    flex: 0 0 auto;
+    flex: 1 1 0;
+    min-width: 0;
     display: inline-flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: .25rem;
-    min-height: 38px;
-    padding: .45rem .875rem;
-    border-radius: var(--r-full);
+    gap: .125rem;
+    min-height: 48px;
+    padding: .3rem .125rem;
+    border-radius: var(--r-md);
     border: 1px solid var(--border);
     background: var(--card-bg);
     color: var(--text-secondary);

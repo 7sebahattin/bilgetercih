@@ -106,6 +106,11 @@ Biçim:
 - Açık işler: Kullanıcının onayıyla v72 olarak canlıya alındı (PR #53). `antigravity/arastirma-kasa` belgesindeki öteki maddeler henüz yapılmadı.
 - Dokunma: `core/FinanceCashReport.php`, `FinanceCashController`, `app/panel/views/finance/cash*.php` (birleşti, serbest).
 
+### 2026-12-21 — Claude — claude/focused-cannon-1zn9fb (v73 Öğretmen Ders Programım)
+- Ne yapıldı: `/panel/program` öğretmende yalnız programda dersine girdiği şubeleri ve kendi derslerini gösterir (`ScheduleController`, `schedule/index.php`, `panel.css` gün sekmeleri). Sürüm v73, `test_all.php` 60. bölüm.
+- Açık işler: Migrasyon gerekmez.
+- Dokunma: Yok.
+
 ### 2026-12-21 — Antigravity — antigravity/arastirma-kasa
 - Ne yapıldı: Yalnız araştırma belgesi `docs/arastirma/kasa-gelistirme.md` yazıldı (mevcut kasa özeti, sektör karşılaştırması, öncelikli öneriler, kullanıcıya açık sorular). Kod ve sürüm değişmedi.
 - Açık işler: Kullanıcı soruları yanıtlayıp önerileri onaylarsa uygulama Claude'da (Finans/Kasa).

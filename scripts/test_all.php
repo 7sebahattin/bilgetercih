@@ -6950,6 +6950,51 @@ $runSection(59, 'Kasa raporları: yönteme göre gün özeti, açık/fazla geçm
 });
 
 // =========================================================================
+// 60. Öğretmen «Ders Programım»: yalnız kendi şubeleri (v73)
+// =========================================================================
+$runSection(60, 'Öğretmen «Ders Programım»: yalnız programda dersine girdiği şubeler (v73)', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/app/panel/controllers/ScheduleController.php';
+
+    $db = new \PDO('sqlite::memory:');
+    $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+    if (method_exists($db, 'sqliteCreateFunction')) {
+        $db->sqliteCreateFunction('CONCAT', static fn (...$a): string => implode('', $a));
+    }
+    $db->exec("CREATE TABLE classes (id INT, name TEXT, is_active INT);
+        CREATE TABLE courses (id INT, name TEXT, color_hex TEXT);
+        CREATE TABLE users (id INT, first_name TEXT, last_name TEXT);
+        CREATE TABLE class_schedules (id INTEGER PRIMARY KEY, class_id INT, course_id INT, teacher_id INT, day_of_week INT, time_start TEXT, time_end TEXT, academic_year TEXT, is_active INT);
+        INSERT INTO classes VALUES (1,'101',1),(2,'901',1),(3,'1201',1),(4,'ESKI',1),(5,'PASIF',0);
+        INSERT INTO courses VALUES (1,'MATEMATİK','#2563eb');
+        INSERT INTO users VALUES (2,'FATİH','HOCA'),(3,'DİĞER','HOCA');
+        INSERT INTO class_schedules (class_id,course_id,teacher_id,day_of_week,time_start,time_end,academic_year,is_active) VALUES
+            (3,1,2,3,'11:00','11:40','2026-2027',1),(2,1,2,1,'09:00','09:40','2026-2027',1),(2,1,2,1,'09:50','10:30','2026-2027',1),
+            (1,1,3,1,'09:00','09:40','2026-2027',1),(4,1,2,1,'13:00','13:40','2025-2026',1),(1,1,2,5,'15:00','15:40','2026-2027',0),(5,1,2,5,'16:00','16:40','2026-2027',1)");
+    $rows = ScheduleController::teacherRows($db, 2, null, '2026-2027');
+    if (array_column($rows, 'time_start') !== ['09:00', '09:50', '11:00']) {
+        $errors[] = 'teacherRows yalnız öğretmenin bu dönemdeki aktif derslerini gün/saat sırasıyla vermeli.';
+    }
+    if (ScheduleController::classesOf($rows) !== [['id' => 2, 'name' => '901'], ['id' => 3, 'name' => '1201']]) {
+        $errors[] = 'classesOf yalnız dersine girilen şubeleri tekil ve sıralı vermeli.';
+    }
+    if (ScheduleController::teacherRows($db, 9, null, '2026-2027') !== []) {
+        $errors[] = 'Programda dersi olmayan öğretmen boş liste görmeli.';
+    }
+
+    $c = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/ScheduleController.php');
+    if (!str_contains($c, '$ownView = TeacherScope::applies();') || !str_contains($c, "in_array(\$classId, array_column(\$classes, 'id'), true)")) {
+        $errors[] = 'ScheduleController::index öğretmende şube seçimini kendi şubeleriyle sınırlamalı.';
+    }
+    $v = (string) file_get_contents(APP_ROOT . '/app/panel/views/schedule/index.php');
+    if (!str_contains($v, 'Tüm sınıflarım') || !str_contains($v, 'Programda dersiniz yok')) {
+        $errors[] = 'schedule/index.php öğretmen görünümü (Tüm sınıflarım + boş durum) eksik.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Başka öğretmenin, eski dönemin, pasif satır ve pasif şubenin dersi görünmez; şube listesi yalnız kendi şubeleri'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";
