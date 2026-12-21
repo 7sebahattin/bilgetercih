@@ -2,8 +2,10 @@
 
 <div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
     <div>
-        <h1 style="font-size:1.375rem;font-weight:700;margin:0">Ders Programı</h1>
-        <?php if ($classId): ?>
+        <h1 style="font-size:1.375rem;font-weight:700;margin:0"><?= $ownView ? 'Ders Programım' : 'Ders Programı' ?></h1>
+        <?php if ($ownView): ?>
+        <div class="text-sm text-muted"><?= htmlspecialchars($academicYear) ?> · Haftada <?= array_sum(array_map('count', $schedule)) ?> ders</div>
+        <?php elseif ($classId): ?>
         <?php foreach ($classes as $cl): if ((int)$cl['id'] === $classId): ?>
         <div class="text-sm text-muted"><?= htmlspecialchars($cl['name']) ?> · <?= htmlspecialchars($academicYear) ?></div>
         <?php endif; endforeach; ?>
@@ -14,7 +16,7 @@
     <?php endif; ?>
 </div>
 
-<?php if (!empty($dpLocked)): ?>
+<?php if (!empty($dpLocked) && !$ownView): ?>
 <div class="alert alert-info mb-4" role="note">
     <span>Ders programı artık <strong>Ders Programı</strong> modülünden hazırlanıp yayınlanıyor; bu ekranda yalnız yayındaki program görünür.<?php if (!empty($dpCanOpen)): ?> Değişiklik için <a href="<?= htmlspecialchars((defined('APP_BASE') ? APP_BASE : '') . '/panel/ders-programi') ?>">Ders Programı</a> ekranını açın.<?php endif; ?></span>
 </div>
@@ -27,6 +29,20 @@
 <?php endif; ?>
 
 <!-- Filtreler -->
+<?php if ($ownView): ?>
+<?php if (count($classes) > 1): ?>
+<form method="GET" action="<?= $base ?>/panel/program" class="mb-4" style="max-width:360px">
+    <label class="form-label" for="schOwnClass">Sınıf</label>
+    <select name="sinif" id="schOwnClass" class="form-control" onchange="this.form.submit()">
+        <option value="">Tüm sınıflarım</option>
+        <?php foreach ($classes as $cl): ?>
+        <option value="<?= $cl['id'] ?>" <?= $classId === $cl['id'] ? 'selected' : '' ?>><?= htmlspecialchars($cl['name']) ?></option>
+        <?php endforeach; ?>
+    </select>
+    <noscript><button type="submit" class="btn btn-primary btn-sm mt-2">Göster</button></noscript>
+</form>
+<?php endif; ?>
+<?php else: ?>
 <div class="card mb-4">
     <div class="card-body">
         <form method="GET" action="<?= $base ?>/panel/program" class="d-flex" style="gap:.625rem;flex-wrap:wrap;align-items:flex-end">
@@ -41,7 +57,6 @@
                     <?php endforeach; ?>
                 </select>
             </div>
-            <?php if (!Auth::hasRole(['ogretmen']) || Auth::hasRole(['admin','yonetici'])): ?>
             <div class="form-group" style="min-width:180px;margin:0">
                 <label class="form-label" style="font-size:.75rem">Öğretmen</label>
                 <select name="ogretmen" class="form-control">
@@ -53,7 +68,6 @@
                     <?php endforeach; ?>
                 </select>
             </div>
-            <?php endif; ?>
             <div class="form-group" style="min-width:120px;margin:0">
                 <label class="form-label" style="font-size:.75rem">Akademik Yıl</label>
                 <input type="text" name="yil" class="form-control" value="<?= htmlspecialchars($academicYear) ?>" placeholder="2025-2026" style="width:110px">
@@ -64,8 +78,17 @@
         </form>
     </div>
 </div>
+<?php endif; ?>
 
-<?php if (!$classId && !$teacherId): ?>
+<?php if ($ownView && !$classes): ?>
+<div class="card">
+    <div class="empty-state">
+        <h3>Programda dersiniz yok</h3>
+        <p>Bu dönemin yayındaki ders programında adınıza tanımlı ders bulunmuyor.</p>
+    </div>
+</div>
+
+<?php elseif (!$classId && !$teacherId): ?>
 <div class="card">
     <div class="empty-state">
         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -431,6 +454,12 @@ if (!in_array($todayDay, $activeDays, true)) {
     var tabsWrap = document.getElementById('schDayTabs');
     var listWrap = document.getElementById('schMobileList');
     if (!tabsWrap || !listWrap) return;
+
+    // Bugünün sekmesi dar ekranda kenarda kesik kalmasın
+    var current = tabsWrap.querySelector('.sch-day-tab.active');
+    if (current) {
+        tabsWrap.scrollLeft = current.offsetLeft - tabsWrap.offsetLeft - (tabsWrap.clientWidth - current.offsetWidth) / 2;
+    }
 
     tabsWrap.addEventListener('click', function(e) {
         var btn = e.target.closest('.sch-day-tab');
