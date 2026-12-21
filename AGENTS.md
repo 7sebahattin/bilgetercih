@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-21 — Claude — claude/happy-knuth-hyv610 (v74 Geçici ders yoklaması)
+- Ne yapıldı: Öğretmen Yoklama ekranına «Geçici Derse Gir» düğmesi (`/panel/yoklama/gecici`, `core/SubstituteAttendance.php`). Migrasyon yok. Sürüm v74, `test_all.php` 61. bölüm.
+- Açık işler: Yok.
+- Dokunma: Yok.
+
 ### 2026-12-22 — Claude — claude/project-thread-vzjjeh (Kasa raporları, v72)
 - Ne yapıldı: Antigravity'nin Kasa araştırmasındaki ilk üç madde (kullanıcı kararı «İlk üçünü yap»): Kasa ekranında ve kapanış fişinde ödeme yöntemine / işlem türüne göre gün özeti, `/panel/kasa/farklar` açık / fazla geçmişi, `/panel/kasa/rapor` süzgeçli kasa raporu + Excel. Yeni `core/FinanceCashReport.php` (yalnız okur), `test_all.php` 59. bölüm. Migrasyon yok.
 - Açık işler: Kullanıcının onayıyla v72 olarak canlıya alındı (PR #53). `antigravity/arastirma-kasa` belgesindeki öteki maddeler henüz yapılmadı.
