@@ -501,7 +501,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -539,6 +539,7 @@ class SuperAdminController extends PanelController
                 'student_definitions'    => StudentDefinitions::apply($db),
                 'security_v65'           => SecurityV65::apply($db),
                 'db_backup'              => DbBackup::apply($db),
+                'student_contract'       => StudentContract::apply($db),
             };
 
             SchemaCache::forget(); // yeni tablo/kolonlar bir sonraki istekte hemen görülsün
@@ -1665,6 +1666,7 @@ class SuperAdminController extends PanelController
             $this->studentDefinitionsCard($db),
             $this->securityV65Card($db),
             $this->dbBackupCard($db),
+            $this->studentContractCard($db),
         ];
     }
 
@@ -1782,6 +1784,19 @@ class SuperAdminController extends PanelController
             'description' => 'schools tablosunu oluşturur ve MEB okul listesindeki Antalya / Manavgat okullarını (' . count(SchoolList::SEED) . ' okul/kurum) ekler. Öğrenci ekle/düzenle ve bursluluk kurum öğrencisi ekranlarındaki «Okul Adı» kutusu yazdıkça bu listeden öneri gösterir; listede olmayan okul «Ekle» ile eklenir, okul adı yine serbest yazılabilir. Halka açık bursluluk başvurusu ve kayıt formunda yalnız öneri gösterilir (ekleme yok). Öğrenci kayıtlarındaki mevcut okul adlarına dokunmaz, eşleştirme yapmaz. Tekrar çalıştırılabilir (var olan okullar yeniden eklenmez).',
             'applied'     => $applied,
             'detail'      => $detail,
+        ];
+    }
+
+    /** Öğrenci Kayıt Sözleşmesi kartı (v68, core/StudentContract.php): Anne Adı / Baba Adı kolonları. */
+    private function studentContractCard(PDO $db): array
+    {
+        $in = StudentContract::inspect($db);
+        return [
+            'key'         => 'student_contract',
+            'title'       => 'Öğrenci Kayıt Sözleşmesi — Anne Adı / Baba Adı (v68)',
+            'description' => 'student_profiles tablosuna anne_adi ve baba_adi kolonlarını ekler. Öğrenci «Yeni ekle» ve «Düzenle» formlarında Anne Adı / Baba Adı alanları görünür; öğrenci kartı › Sözleşme çıktısında yazılır (boşsa yakınlığı Anne/Baba olan velinin adı kullanılır). Kart çalışana kadar alanlar formda görünmez, sözleşme yalnız veliden doldurur. Veriye dokunmaz; tekrar çalıştırılabilir.',
+            'applied'     => $in['ready'],
+            'detail'      => $in['ready'] ? 'Anne Adı / Baba Adı kolonları hazır.' : 'Eksik: student_profiles.' . implode(', student_profiles.', $in['missing']) . '.',
         ];
     }
 

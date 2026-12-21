@@ -1791,6 +1791,7 @@ class BurslulukController extends PanelController
             'classes'       => $mainDb->query("SELECT id, name FROM classes WHERE is_active = 1 ORDER BY name")->fetchAll(),
             'terms'         => TermController::allTerms(),
             'studentDefs'   => StudentDefinitions::grouped($mainDb, true),
+            'parentNamesReady' => StudentContract::ready($mainDb),
             'teachers'      => StudentDefinitions::teachers($mainDb),
             'activeTermId'  => TermController::activeTermId(),
             'modalErrors'   => $modalErrors,

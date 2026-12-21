@@ -40,6 +40,8 @@ class StudentHistory
         'advisor_teacher_id' => 'Danışman Öğretmen',
         'department_field'   => 'Alan Bölüm Dal',
         'birth_date'         => 'Doğum Tarihi',
+        'anne_adi'           => 'Anne Adı',
+        'baba_adi'           => 'Baba Adı',
         'gender'             => 'Cinsiyet',
         'address'            => 'Açık Adres',
         'city'               => 'İl',
@@ -59,7 +61,7 @@ class StudentHistory
     /** student_profiles tablosundan alınan alanlar. */
     private const PROFILE_COLS = [
         'student_number', 'school_name', 'school_grade', 'sube', 'reference_source', 'course_type',
-        'advisor_teacher_id', 'department_field', 'birth_date', 'gender',
+        'advisor_teacher_id', 'department_field', 'birth_date', 'anne_adi', 'baba_adi', 'gender',
         'address', 'city', 'district', 'blood_type', 'health_notes', 'notes', 'anne_tlf', 'baba_tlf', 'photo_path',
     ];
 
@@ -339,7 +341,7 @@ class StudentHistory
             $guards = [];
             try {
                 $st = $db->prepare("
-                    SELECT u.first_name, u.last_name, u.phone, sgl.relationship, sgl.is_primary
+                    SELECT u.first_name, u.last_name, u.phone, u.tc_no, sgl.relationship, sgl.is_primary
                     FROM student_guardian_links sgl
                     JOIN users u ON u.id = sgl.guardian_id
                     WHERE sgl.student_id = ?
@@ -350,7 +352,9 @@ class StudentHistory
                     $name = trim(($g['first_name'] ?? '') . ' ' . ($g['last_name'] ?? ''));
                     $rel  = self::relationLabel((string) ($g['relationship'] ?? ''));
                     $tel  = class_exists('Phone') ? Phone::display((string) ($g['phone'] ?? '')) : (string) ($g['phone'] ?? '');
-                    $guards[] = trim($name . ($rel !== '' ? ' (' . $rel . ')' : '') . ' ' . $tel) . (!empty($g['is_primary']) ? ' ★' : '');
+                    $gtc  = trim((string) ($g['tc_no'] ?? ''));
+                    $guards[] = trim($name . ($rel !== '' ? ' (' . $rel . ')' : '') . ' ' . $tel . ($gtc !== '' ? ' TC ' . self::maskTc($gtc) : ''))
+                              . (!empty($g['is_primary']) ? ' ★' : '');
                 }
             } catch (\Throwable $e) {
                 $guards = [];

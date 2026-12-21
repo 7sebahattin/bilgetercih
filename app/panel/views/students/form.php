@@ -27,6 +27,7 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
             'relationship'        => $old['veli_relationship'][$gi]        ?? 'diger',
             'is_primary'          => (int)($old['veli_is_primary'][$gi]    ?? ($gi === 0 ? 1 : 0)),
             'no_payment_reminder' => !empty($old['veli_no_payment_reminder'][$gi]) ? 1 : 0,
+            'tc_no'               => $old['veli_tc_no'][$gi]               ?? '',
         ];
     }
 }
@@ -148,6 +149,17 @@ $sdRenderOpts = static function (array $list, string $selected): string {
                                value="<?= $val('birth_date') ?>" required>
                         <?= $err('birth_date') ?>
                     </div>
+                    <?php if (!empty($parentNamesReady)): ?>
+                    <!-- v68: kayıt sözleşmesi için (boşsa sözleşmede yakınlığı Anne/Baba olan velinin adı yazılır) -->
+                    <div class="form-group">
+                        <label class="form-label">Anne Adı</label>
+                        <input type="text" name="anne_adi" class="form-control cap-name" value="<?= $val('anne_adi') ?>" maxlength="100">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Baba Adı</label>
+                        <input type="text" name="baba_adi" class="form-control cap-name" value="<?= $val('baba_adi') ?>" maxlength="100">
+                    </div>
+                    <?php endif; ?>
                     <div class="form-group">
                         <label class="form-label">E-posta</label>
                         <input type="email" name="email" class="form-control"
@@ -322,6 +334,7 @@ $sdRenderOpts = static function (array $list, string $selected): string {
             </div>
             <div class="ns-card-body">
                 <div id="guardianContainer"><!-- Veli kartları JS ile oluşturulur --></div>
+                <?= $err('guardians') ?>
                 <p class="text-muted" style="font-size:.72rem;margin:.35rem 0 0">
                     En fazla 3 veli. ★ Öncelikli veli SMS ve bildirimler için kullanılır. Telefon girilince kayıtlı veli bilgisi doldurulur.
                 </p>
@@ -426,6 +439,10 @@ $sdRenderOpts = static function (array $list, string $selected): string {
                 <label class="form-label">Soyad</label>
                 <input type="text" name="veli_last_name[]" class="form-control form-control-sm cap-name" placeholder="Soyad">
             </div>
+            <div class="form-group" style="grid-column:1/-1">
+                <label class="form-label">TC Kimlik No <small class="text-muted">(isteğe bağlı, sözleşme için)</small></label>
+                <input type="text" name="veli_tc_no[]" class="form-control form-control-sm" maxlength="11" pattern="[0-9]{11}" inputmode="numeric" autocomplete="off" title="11 rakam">
+            </div>
             <div class="form-group" style="grid-column:1/-1;margin-top:.15rem">
                 <input type="hidden" name="veli_no_payment_reminder[]" class="no-payment-reminder-input" value="0">
                 <label style="display:inline-flex;align-items:center;gap:.45rem;font-size:.8rem;cursor:pointer;margin:0;color:var(--text-secondary)">
@@ -526,6 +543,8 @@ function addGuardianCard(data = null) {
         if (fnIn) fnIn.value = trUp(data.first_name);
         const lnIn = card.querySelector('[name="veli_last_name[]"]');
         if (lnIn) lnIn.value = trUp(data.last_name);
+        const tcIn = card.querySelector('[name="veli_tc_no[]"]');
+        if (tcIn) tcIn.value = data.tc_no || '';
         const noRem = data.no_payment_reminder == 1;
         const noRemCb = card.querySelector('.no-payment-reminder-cb');
         const noRemIn = card.querySelector('.no-payment-reminder-input');
@@ -598,6 +617,8 @@ async function lookupGuardian(phoneInput) {
         if (data.found) {
             if (fnInput && !fnInput.value) fnInput.value = trUp(data.first_name);
             if (lnInput && !lnInput.value) lnInput.value = trUp(data.last_name);
+            const tcInput = card.querySelector('[name="veli_tc_no[]"]');
+            if (tcInput && !tcInput.value && data.tc_no) tcInput.value = data.tc_no;
             // Küçük bilgi göster
             phoneInput.style.borderColor = 'var(--success, #16a34a)';
             phoneInput.title = 'Kayıtlı veli: ' + data.first_name + ' ' + data.last_name;

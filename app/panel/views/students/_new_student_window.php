@@ -34,6 +34,7 @@ $nsOpt = ($nsOpt ?? []) + [
                 'relationship'        => $mOld['veli_relationship'][$gi]        ?? 'diger',
                 'is_primary'          => (int) ($mOld['veli_is_primary'][$gi]   ?? ($gi === 0 ? 1 : 0)),
                 'no_payment_reminder' => !empty($mOld['veli_no_payment_reminder'][$gi]) ? 1 : 0,
+                'tc_no'               => $mOld['veli_tc_no'][$gi]               ?? '',
             ];
         }
     }
@@ -158,6 +159,17 @@ $nsOpt = ($nsOpt ?? []) + [
                                                value="<?= $mVal('birth_date') ?>" required>
                                         <div class="form-error" data-err-for="birth_date"><?= htmlspecialchars((string) ($mErr['birth_date'] ?? '')) ?></div>
                                     </div>
+                                    <?php if (!empty($parentNamesReady)): ?>
+                                    <!-- v68: kayıt sözleşmesi için (boşsa sözleşmede yakınlığı Anne/Baba olan velinin adı yazılır) -->
+                                    <div class="form-group">
+                                        <label class="form-label">Anne Adı</label>
+                                        <input type="text" name="anne_adi" class="form-control cap-name" value="<?= $mVal('anne_adi') ?>" maxlength="100">
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label">Baba Adı</label>
+                                        <input type="text" name="baba_adi" class="form-control cap-name" value="<?= $mVal('baba_adi') ?>" maxlength="100">
+                                    </div>
+                                    <?php endif; ?>
                                     <div class="form-group">
                                         <label class="form-label">Cinsiyet</label>
                                         <select name="gender" class="form-control">
@@ -316,6 +328,7 @@ $nsOpt = ($nsOpt ?? []) + [
                             </div>
                             <div class="ns-card-body">
                                 <div id="nsGuardianContainer"></div>
+                                <div class="form-error" data-err-for="guardians"><?= htmlspecialchars((string) ($mErr['guardians'] ?? '')) ?></div>
                                 <p class="text-muted" style="font-size:.72rem;margin:.35rem 0 0">
                                     En fazla 3 veli. ★ Öncelikli veli SMS ve bildirimler için kullanılır.
                                 </p>
@@ -415,6 +428,10 @@ $nsOpt = ($nsOpt ?? []) + [
             <div class="form-group" style="margin:0">
                 <label class="form-label" style="font-size:.75rem">Soyad</label>
                 <input type="text" name="veli_last_name[]" class="form-control cap-name" placeholder="SOYAD" style="text-transform:uppercase">
+            </div>
+            <div class="form-group" style="grid-column:1/-1;margin:0">
+                <label class="form-label" style="font-size:.75rem">TC Kimlik No <small class="text-muted">(isteğe bağlı, sözleşme için)</small></label>
+                <input type="text" name="veli_tc_no[]" class="form-control" maxlength="11" pattern="[0-9]{11}" inputmode="numeric" autocomplete="off" title="11 rakam">
             </div>
             <div class="form-group" style="grid-column:1/-1;margin:.15rem 0 0">
                 <input type="hidden" name="veli_no_payment_reminder[]" class="no-payment-reminder-input" value="0">
@@ -621,6 +638,8 @@ $nsOpt = ($nsOpt ?? []) + [
             if (data.found) {
                 if (fnIn && !fnIn.value) fnIn.value = data.first_name.toLocaleUpperCase('tr-TR');
                 if (lnIn && !lnIn.value) lnIn.value = data.last_name.toLocaleUpperCase('tr-TR');
+                const tcIn = card.querySelector('[name="veli_tc_no[]"]');
+                if (tcIn && !tcIn.value && data.tc_no) tcIn.value = data.tc_no;
                 phoneInput.style.borderColor = 'var(--success, #16a34a)';
                 phoneInput.title = 'Kayıtlı veli: ' + data.first_name + ' ' + data.last_name;
             } else {
@@ -666,6 +685,8 @@ $nsOpt = ($nsOpt ?? []) + [
             if (fnIn && data.first_name) fnIn.value = data.first_name.toLocaleUpperCase('tr-TR');
             const lnIn = card.querySelector('[name="veli_last_name[]"]');
             if (lnIn && data.last_name) lnIn.value = data.last_name.toLocaleUpperCase('tr-TR');
+            const tcIn = card.querySelector('[name="veli_tc_no[]"]');
+            if (tcIn && data.tc_no) tcIn.value = data.tc_no;
             const noRem = data.no_payment_reminder == 1;
             if (noRemCb) noRemCb.checked = noRem;
             if (noRemIn) noRemIn.value = noRem ? '1' : '0';

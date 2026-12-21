@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-21 — Claude — claude/stoic-rubin-lol6q7 (v68 Öğrenci Kayıt Sözleşmesi)
+- Ne yapıldı: Öğrenci kartı › Sözleşme sekmesi kâğıt kayıt sözleşmesini sistem verisiyle doldurur, A4 çıktı `/panel/ogrenci/{id}/sozlesme/yazdir`. Yeni alanlar: Anne/Baba Adı (migrasyon kartı `student_contract`), veli TC. Bursluluk tarafında yalnız Kesin Kayda Aktar (`BurslulukController::convertForm`) forma `parentNamesReady` bayrağını geçirir. Sürüm v68, `test_all.php` 57. bölüm.
+- Açık işler: Canlıda Süper Admin › Migrasyon Merkezi'nde `student_contract` kartı çalıştırılmalı.
+- Dokunma: Yok.
+
 ### 2026-12-21 — Claude — main (düzen kurulumu)
 - Ne yapıldı: Kullanıcının onayıyla bu dosya ve `CLAUDE.md`'deki «Ajanlar arası iş bölümü» bölümü eklendi. Kod değişmedi, sürüm v67'de kaldı.
 - Açık işler: Antigravity'nin ilk dalı henüz yok. (Kullanıcı aynı gün «Kesin Kayda Aktar» akışının Claude'da kalmasına karar verdi; yukarıdaki bölüme işlendi.)
