@@ -640,6 +640,57 @@ class StudentController extends PanelController
     }
 
     /**
+     * POST /panel/ogrenci/{id}/sozlesme/kaynak — Kaynak Bedeli (v69, kullanıcı kararı: Ücret = Kaynak + Kurs).
+     * Bu dönemin v2 sözleşmesine yazılır; Ücret ve taksit planı değişmez. Boş bırakılırsa kayıt silinir
+     * (varsa bursluluk YAYIN Ücreti önerisi yeniden geçerli olur).
+     */
+    public function saveKaynak(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'muhasebe']);
+        if (!Auth::can('finance_create') && !Auth::can('finance_update')) {
+            Auth::requirePermission('finance_update');
+        }
+        CSRF::verifyOrFail();
+        $id   = (int) ($params['id'] ?? 0);
+        $back = '/panel/ogrenci/' . $id . '/sozlesme';
+        $db   = Database::getInstance()->getConnection();
+        $this->requireStudent($db, $id);
+
+        if (!FinanceV2::ready($db) || !StudentContract::kaynakReady($db)) {
+            $this->flash('error', 'Kaynak Bedeli için Süper Admin › Migrasyon Merkezi\'nde «Öğrenci Kayıt Sözleşmesi» kartı çalıştırılmalı.');
+            $this->redirect($back);
+        }
+        $termId   = TermController::activeTermId();
+        $contract = $termId ? FinanceV2::contractFor($db, $id, $termId) : null;
+        if (!$contract || (float) ($contract['agreed_amount'] ?? 0) <= 0) {
+            $this->flash('error', 'Önce Finans sekmesinde bu dönemin Ücret\'ini girin.');
+            $this->redirect($back);
+        }
+        if (($contract['plan_status'] ?? '') === 'kapali') {
+            $this->flash('error', 'Kaydı kapatılmış sözleşmede Kaynak Bedeli değiştirilemez.');
+            $this->redirect($back);
+        }
+
+        $raw = trim((string) ($_POST['kaynak_bedeli'] ?? ''));
+        $new = $raw === '' ? null : FinanceV2::parseLira($raw);
+        $fee = (float) $contract['agreed_amount'];
+        if ($new !== null && ($new < 0 || $new > $fee)) {
+            $this->flash('error', 'Kaynak Bedeli 0 ile Ücret (' . FinanceV2::money($fee) . ') arasında olmalı.');
+            $this->redirect($back);
+        }
+        $old = $contract['kaynak_bedeli'] ?? null;
+        $db->prepare("UPDATE contracts SET kaynak_bedeli = ? WHERE id = ?")->execute([$new, (int) $contract['id']]);
+        AuditService::log(StudentContract::AUDIT_KAYNAK, 'finance', 'student', $id,
+            ['kaynak_bedeli' => $old !== null ? (float) $old : null],
+            ['kaynak_bedeli' => $new, 'contract_id' => (int) $contract['id']]
+        );
+        $this->flash('success', $new === null
+            ? 'Kaynak Bedeli kaydı silindi.'
+            : 'Kaynak Bedeli kaydedildi: ' . FinanceV2::money($new) . ' (Kurs Ücreti ' . FinanceV2::money($fee - $new) . ').');
+        $this->redirect($back);
+    }
+
+    /**
      * GET /panel/ogrenci/{id}/sozlesme/yazdir — Öğrenci Kayıt Sözleşmesi çıktısı (v68).
      * Kurumun kâğıt sözleşmesi, sistemdeki verilerle dolu, A4 tek sayfa (yerleşim düzensiz sayfa).
      * `?otomatik=1` sayfa açılınca yazdırma penceresini açar.
@@ -819,6 +870,7 @@ class StudentController extends PanelController
                 'summary'     => FinanceV2::summary($contract, $rows),
                 'history'     => $contract ? FinanceV2::priceHistory($db, (int) $contract['id']) : [],
                 'legacyCount' => FinanceV2::legacyContractCount($db, $id),
+                'kaynakReady' => $tab === 'sozlesme' && StudentContract::kaynakReady($db),
                 // v68: Sözleşme sekmesi = doldurulmuş kayıt sözleşmesi (imzalı belge yükleme kartı kaldırıldı)
                 'contractDoc' => $tab === 'sozlesme'
                     ? StudentContract::load($db, $id, $this->fetchStudentFull($db, $id) ?: [], $termId, $termName, $contract, $rows)

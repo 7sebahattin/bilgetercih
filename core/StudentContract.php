@@ -13,13 +13,15 @@
  *   - Veli Telefon 2       : 2. velinin telefonu.
  *   - Dönem YAZ ○ / KIŞ ○  : Kurs Tipi (student_profiles.course_type) içinde «YAZ» / «KIŞ» geçiyorsa işaretli.
  *   - Tarih                : sözleşmenin (contracts) ilk oluşturulduğu gün; sözleşme yoksa öğrencinin kayıt günü.
- *   - Kaynak Bedeli        : BOŞ (sistemde ayrı tutulmaz).
- *   - Kurs Ücreti = Toplam Tutar = Finans › Ücret (contracts.agreed_amount).
+ *   - Kaynak Bedeli        : contracts.kaynak_bedeli (Sözleşme sekmesinde girilir, v69); kayıtlı değilse
+ *                            «Kesin Kayda Aktar» ile gelen öğrencide bursluluk YAYIN Ücreti (kullanıcı kararı).
+ *   - Ücret = Kaynak + Kurs: Toplam Tutar = Finans › Ücret (agreed_amount), Kurs Ücreti = Ücret − Kaynak.
+ *   - TC ve telefonlar MASKESİZ basılır (imzalı evrak; sayfa finans PIN'i ile korunur, kullanıcı kararı v69).
  *   - Taksit Sayısı        : iptal edilmemiş «taksit» satırları (peşinat sayılmaz).
  *
- * Migrasyon kartı `student_contract`: student_profiles.anne_adi + baba_adi (veri silmez,
- * tekrar çalıştırılabilir). Kart çalışana kadar Anne/Baba Adı alanları formda görünmez,
- * sözleşme veliden doldurur.
+ * Migrasyon kartı `student_contract`: student_profiles.anne_adi + baba_adi, contracts.kaynak_bedeli
+ * (veri silmez, tekrar çalıştırılabilir). Kart çalışana kadar Anne/Baba Adı alanları formda görünmez
+ * (sözleşme veliden doldurur), Kaynak Bedeli kaydedilemez (bursluluk önerisi yine basılır).
  */
 require_once __DIR__ . '/TrUpper.php';
 
@@ -30,6 +32,14 @@ final class StudentContract
         'anne_adi' => 'VARCHAR(100) NULL DEFAULT NULL',
         'baba_adi' => 'VARCHAR(100) NULL DEFAULT NULL',
     ];
+
+    /** contracts'a eklenen kolon (v69): Kaynak Bedeli (bursluluk YAYIN Ücreti karşılığı). */
+    public const CONTRACT_COLUMNS = [
+        'kaynak_bedeli' => 'DECIMAL(12,2) NULL DEFAULT NULL',
+    ];
+
+    /** Denetim olayı: Kaynak Bedeli değişti. */
+    public const AUDIT_KAYNAK = 'FINANCE_KAYNAK';
 
     /** Yakınlık kodu → sözleşmede görünen ad (öğrenci formundaki seçeneklerle aynı). */
     public const RELATIONS = [
@@ -60,26 +70,42 @@ final class StudentContract
     // ŞEMA (migrasyon kartı `student_contract`)
     // ----------------------------------------------------------------
 
-    /** Eksik kolonlar. */
+    /** Eksik kolonlar («tablo.kolon»): profile = Anne/Baba Adı, kaynak = contracts.kaynak_bedeli. */
     public static function inspect(\PDO $db): array
     {
         $missing = [];
-        if (!SchemaCache::tableExists($db, 'student_profiles')) {
-            return ['missing' => array_keys(self::PROFILE_COLUMNS), 'ready' => false];
-        }
+        $profile = true;
         foreach (array_keys(self::PROFILE_COLUMNS) as $col) {
             if (!SchemaCache::columnExists($db, 'student_profiles', $col)) {
-                $missing[] = $col;
+                $missing[] = 'student_profiles.' . $col;
+                $profile   = false;
             }
         }
-        return ['missing' => $missing, 'ready' => $missing === []];
+        $kaynak = true;
+        foreach (array_keys(self::CONTRACT_COLUMNS) as $col) {
+            if (!SchemaCache::columnExists($db, 'contracts', $col)) {
+                $missing[] = 'contracts.' . $col;
+                $kaynak    = false;
+            }
+        }
+        return ['missing' => $missing, 'profile' => $profile, 'kaynak' => $kaynak, 'ready' => $missing === []];
     }
 
     /** Anne/Baba Adı kolonları hazır mı? */
     public static function ready(\PDO $db): bool
     {
         try {
-            return self::inspect($db)['ready'];
+            return self::inspect($db)['profile'];
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /** contracts.kaynak_bedeli hazır mı? */
+    public static function kaynakReady(\PDO $db): bool
+    {
+        try {
+            return self::inspect($db)['kaynak'];
         } catch (\Throwable $e) {
             return false;
         }
@@ -88,19 +114,21 @@ final class StudentContract
     /** Migrasyon kartı: kolonları idempotent ekler, veriye dokunmaz. */
     public static function apply(\PDO $db): string
     {
-        if (!SchemaCache::tableExists($db, 'student_profiles')) {
-            return 'student_profiles tablosu yok; hiçbir şey yapılmadı.';
-        }
         $added = [];
-        foreach (self::PROFILE_COLUMNS as $col => $ddl) {
-            if (!SchemaCache::columnExists($db, 'student_profiles', $col)) {
-                $db->exec("ALTER TABLE `student_profiles` ADD COLUMN `{$col}` {$ddl}");
-                $added[] = $col;
+        foreach (['student_profiles' => self::PROFILE_COLUMNS, 'contracts' => self::CONTRACT_COLUMNS] as $table => $cols) {
+            if (!SchemaCache::tableExists($db, $table)) {
+                continue;
+            }
+            foreach ($cols as $col => $ddl) {
+                if (!SchemaCache::columnExists($db, $table, $col)) {
+                    $db->exec("ALTER TABLE `{$table}` ADD COLUMN `{$col}` {$ddl}");
+                    $added[] = $table . '.' . $col;
+                }
             }
         }
         SchemaCache::forget();
         return $added
-            ? 'student_profiles kolonları eklendi: ' . implode(', ', $added) . '.'
+            ? 'Kolonlar eklendi: ' . implode(', ', $added) . '.'
             : 'Kolonlar zaten var; değişiklik yok.';
     }
 
@@ -194,6 +222,38 @@ final class StudentContract
         return $n;
     }
 
+    /**
+     * Kaynak Bedeli kararı (Ücret = Kaynak + Kurs):
+     * kayıtlı değer (contracts.kaynak_bedeli, 0 dahil) > bursluluk YAYIN Ücreti > yok.
+     * Kaynak Ücret'i aşarsa uygulanmaz (problem notu). Dönüş: value (float|null), source
+     * ('kayit'|'bursluluk'|''), kurs (float|null), total (float|null), problem (string).
+     */
+    public static function kaynakSplit(?float $fee, $saved, ?float $burs): array
+    {
+        $value = null;
+        $source = '';
+        if ($saved !== null && $saved !== '') {
+            $value  = max(0.0, (float) $saved);
+            $source = 'kayit';
+        } elseif ($burs !== null && $burs > 0) {
+            $value  = (float) $burs;
+            $source = 'bursluluk';
+        }
+        $problem = '';
+        if ($value !== null && $fee !== null && $value > $fee) {
+            $problem = 'Kaynak Bedeli Ücret\'ten büyük olamaz; sözleşmeye yazılmadı.';
+            $value   = null;
+            $source  = '';
+        }
+        return [
+            'value'   => $value,
+            'source'  => $source,
+            'kurs'    => $fee !== null ? $fee - (float) ($value ?? 0) : null,
+            'total'   => $fee,
+            'problem' => $problem,
+        ];
+    }
+
     /** Adres tek satır: «AÇIK ADRES MANAVGAT / ANTALYA». */
     public static function addressText(array $student): string
     {
@@ -224,14 +284,15 @@ final class StudentContract
      * @param array      $rows      FinanceV2::rowsFor satırları
      * @param array      $inst      SystemSettings::institution()
      */
-    public static function data(array $student, array $guardians, ?array $contract, array $rows, ?string $termName, array $inst): array
+    public static function data(array $student, array $guardians, ?array $contract, array $rows, ?string $termName, array $inst, ?float $bursKaynak = null): array
     {
         $g1 = $guardians[0] ?? [];
         $g2 = $guardians[1] ?? [];
         $parents = self::parentNames($student, $guardians);
         $season  = self::seasonMarks($student['course_type'] ?? null);
 
-        $fee = ($contract && (float) ($contract['agreed_amount'] ?? 0) > 0) ? (float) $contract['agreed_amount'] : null;
+        $fee   = ($contract && (float) ($contract['agreed_amount'] ?? 0) > 0) ? (float) $contract['agreed_amount'] : null;
+        $split = self::kaynakSplit($fee, $contract['kaynak_bedeli'] ?? null, $bursKaynak);
 
         $date = self::dateText($contract['created_at'] ?? null);
         if ($date === '') {
@@ -278,10 +339,15 @@ final class StudentContract
             'date'        => $date,
             'term'        => (string) ($termName ?? ''),
             'fee' => [
-                'kaynak'       => '',
-                'kurs'         => $fee !== null ? FinanceV2::money($fee) : '',
-                'installments' => ($n = self::installmentCount($rows)) !== null && $n > 0 ? (string) $n : '',
-                'total'        => $fee !== null ? FinanceV2::money($fee) : '',
+                'kaynak'         => $split['value'] !== null ? FinanceV2::money($split['value']) : '',
+                'kurs'           => $split['kurs'] !== null ? FinanceV2::money($split['kurs']) : '',
+                'installments'   => ($n = self::installmentCount($rows)) !== null && $n > 0 ? (string) $n : '',
+                'total'          => $fee !== null ? FinanceV2::money($fee) : '',
+                'kaynak_value'   => $split['value'],
+                'kaynak_source'  => $split['source'],
+                'kaynak_problem' => $split['problem'],
+                'burs_kaynak'    => $bursKaynak,
+                'fee_value'      => $fee,
             ],
         ];
     }
@@ -360,7 +426,37 @@ final class StudentContract
         // fetchStudentFull'da u.created_at, sp.* ile ezilmiş olabilir: users'tan ayrıca okunur
         $student['created_at'] = self::studentCreatedAt($db, $studentId) ?? ($student['created_at'] ?? null);
         $inst = FinancePayments::institution($db);
-        return self::data($student, self::guardians($db, $studentId), $contract, $rows, $termName, $inst);
+        return self::data($student, self::guardians($db, $studentId), $contract, $rows, $termName, $inst, self::bursKaynak($db, $studentId));
+    }
+
+    /**
+     * «Kesin Kayda Aktar» ile gelen öğrencinin bursluluk YAYIN Ücreti (Kaynak Bedeli önerisi).
+     * Bağ yalnız denetim kaydında: BURSLULUK_CONVERT (target student = öğrenci, new_values.bursluluk_student_id).
+     * Bursluluk veritabanına yalnız okuma; bağ/DB yoksa null.
+     */
+    public static function bursKaynak(\PDO $db, int $studentId): ?float
+    {
+        try {
+            $st = $db->prepare("
+                SELECT new_values FROM audit_logs
+                WHERE action = 'BURSLULUK_CONVERT' AND target_type = 'student' AND target_id = ?
+                ORDER BY id DESC LIMIT 1
+            ");
+            $st->execute([$studentId]);
+            $nv = json_decode((string) $st->fetchColumn(), true);
+            $bid = is_array($nv) ? (int) ($nv['bursluluk_student_id'] ?? 0) : 0;
+            if ($bid <= 0) {
+                return null;
+            }
+            require_once __DIR__ . '/BurslulukDatabase.php';
+            $bp = BurslulukDatabase::getInstance()->getConnection();
+            $q  = $bp->prepare("SELECT yayin_ucreti FROM students WHERE id = ? LIMIT 1");
+            $q->execute([$bid]);
+            $v = $q->fetchColumn();
+            return ($v !== false && $v !== null && (float) $v > 0) ? (float) $v : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 
     // ----------------------------------------------------------------
@@ -387,7 +483,8 @@ final class StudentContract
         if ($v === '') {
             return '';
         }
-        return function_exists('tc_display') ? tc_display($v) : $v;
+        // İmzalı evrak: TC maskesiz (kullanıcı kararı v69; sözleşme sayfaları finans PIN'i ile korunur)
+        return $v;
     }
 
     private static function upper(string $s): string
