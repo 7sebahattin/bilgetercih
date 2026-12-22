@@ -10517,6 +10517,18 @@ $runSection(88, 'Derse de Giren Kurucu ve İdari Personel (v107)', function (): 
 });
 
 // =========================================================================
+// 89. Ders Programı: Listelerde Kaydırma Yeri (v108)
+// =========================================================================
+$runSection(89, 'Ders Programı: Listelerde Kaydırma Yeri (v108)', function (): array {
+    $errors = [];
+    $js = (string) file_get_contents(APP_ROOT . '/assets/panel/js/ders-programi.js');
+    foreach (["const CENTER_COLS = new Set(['at', 'ac', 'cls', 'po']);", 'const kept = keepScroll(b);', 'restoreScroll(b, kept);'] as $m) {
+        if (!str_contains($js, $m)) $errors[] = "ders-programi.js: «{$m}» yok.";
+    }
+    return ['errors' => $errors, 'note' => 'yeniden çizimde kaydırma yeri korunur, seçili satır ortaya alınır'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

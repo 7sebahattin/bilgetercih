@@ -300,11 +300,46 @@
     el?.focus();
   }
 
+  /* Yeniden çizim listeleri başa döndürür. Kaydırma yeri korunur; «sahip» listelerde
+     (öğretmen, sınıf, ders) yeni seçilen satır ortaya alınır. Çift tıklamayla işlem yapılan
+     listelerde satır yerinden oynamaz (ikinci tık başka satıra düşmesin). */
+  const CENTER_COLS = new Set(['at', 'ac', 'cls', 'po']);
+  const listBoxes = (b) => Array.from(b.querySelectorAll('.dp-list-scroll'))
+    .map((box, i) => [box.dataset.col || `#${i}`, box]);
+  const selState = (box) => {
+    const tr = box.querySelector('.dp-row.is-sel');
+    if (!tr) return { id: null, tr: null, visible: false };
+    const head = box.querySelector('thead th')?.getBoundingClientRect().height || 0;
+    const r = tr.getBoundingClientRect();
+    const area = box.getBoundingClientRect();
+    const top = area.top + head;
+    return {
+      id: tr.dataset.id, tr,
+      visible: r.top >= top - 1 && r.bottom <= area.bottom + 1,
+      delta: (r.top + r.bottom) / 2 - (top + area.bottom) / 2, // satır ortası − görünen alanın ortası
+    };
+  };
+  const keepScroll = (b) => new Map(listBoxes(b).map(([key, box]) => {
+    const s = selState(box);
+    return [key, { top: box.scrollTop, id: s.id, visible: s.visible }];
+  }));
+  function restoreScroll(b, kept) {
+    listBoxes(b).forEach(([key, box]) => {
+      const prev = kept.get(key);
+      if (prev) box.scrollTop = prev.top;
+      const now = selState(box);
+      if (!now.tr) return;
+      const changed = !prev || prev.id !== now.id;
+      if ((changed && CENTER_COLS.has(key)) || (!now.visible && (changed || prev.visible))) box.scrollTop += now.delta;
+    });
+  }
+
   function render(name, keepFocus) {
     const b = body(name);
     if (!b) return;
     const active = keepFocus ? document.activeElement : null;
     const activeName = active && b.contains(active) ? active.getAttribute('name') : null;
+    const kept = keepScroll(b);
     ({
       ayarlar: renderAyarlar,
       dersler: renderDersler,
@@ -329,6 +364,7 @@
       yedekleme: renderYedekleme,
       ...CK.render,
     })[name](b);
+    restoreScroll(b, kept);
     refreshTools();
     if (activeName) b.querySelector(`[name="${CSS.escape(activeName)}"]`)?.focus();
   }
