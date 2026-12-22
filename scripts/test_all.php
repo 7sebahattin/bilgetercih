@@ -10764,6 +10764,70 @@ $runSection(93, 'Mobil Alt Bar — Tüm Roller İçin 6 Düğmeli Sıralama', fu
 });
 
 // =========================================================================
+// 94. Günlük SMS Takibi, Akşam Saatlerinin Tonu, Derssiz Öğretmen Sonda, Şube Kartında Silme (v113)
+// =========================================================================
+$runSection(94, 'Günlük SMS Takibi, Akşam Saati Tonu, Derssiz Öğretmen Sonda, Mobilde Şubeden Çıkarma (v113)', function (): array {
+    $errors = [];
+    foreach (['ScheduleGrid', 'SmsBatches', 'AttendanceNotify', 'EtutTalep'] as $c) require_once APP_ROOT . "/core/{$c}.php";
+    require_once APP_ROOT . '/app/panel/controllers/ScheduleController.php';
+    $eq  = static function (mixed $got, mixed $want, string $what) use (&$errors): void {
+        if ($got !== $want) $errors[] = $what . ': beklenen ' . json_encode($want, JSON_UNESCAPED_UNICODE) . ', gelen ' . json_encode($got, JSON_UNESCAPED_UNICODE);
+    };
+    $src = static fn (string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
+
+    // 1. Mesaj türü: gerçek metin üreticileriyle
+    $subj = AttendanceNotify::subject('ALİ KAYA', '2026-12-22', '16:20:00', 'KİMYA2');
+    foreach (['absent', 'late'] as $st) $eq(SmsBatches::kind(['message' => AttendanceNotify::smsText(AttendanceNotify::message('ALİ KAYA', $subj, $st)['body'])]), 'yoklama', "Yoklama SMS'i ({$st})");
+    $eq(SmsBatches::kind(['message' => EtutTalep::absentSmsText('ALİ KAYA', '2026-12-22', '16:20', '16:40', 'BAHAR KUTLU')]), 'etut', 'Etüt SMS\'i');
+    $eq(SmsBatches::kind(['message' => 'Sayın Veli, 3. taksit ödemeniz gecikmiştir.']), 'taksit', 'Ödeme SMS\'i');
+    $eq(SmsBatches::kind(['message' => 'Yarın dersine katılmamıştır', 'source' => 'duyuru']), 'duyuru', 'Toplu gönderimin kaynağı metinden önce gelir');
+    $eq(SmsBatches::kind(['message' => 'Deneme']), 'diger', 'Tanınmayan mesaj');
+    $eq(array_diff_key(SmsBatches::SOURCES, SmsBatches::KINDS), [], 'Her gönderim kaynağının türü olmalı');
+
+    // 2. Gün özeti
+    $m    = static fn (string $st, string $src, string $who, string $ph): array => ['status' => $st, 'source' => $src, 'recipient' => $who, 'student' => '', 'phone' => $ph, 'message' => 'Merhaba', 'api_response' => '{"message":"Geçersiz numara"}'];
+    $logs = [$m('sent', 'elle', 'ŞEYMA IŞIK', '05321112233'), $m('failed', 'elle', 'ALİ KAYA', '05330000000'), $m('sent', 'duyuru', 'ALİ KAYA', '05330000000')];
+    $sum  = static function (array $v): array { $v['rows'] = count($v['rows']); return $v; };
+    $eq($sum(SmsBatches::dayView($logs)), ['rows' => 3, 'total' => 3, 'sent' => 2, 'failed' => 1, 'kinds' => ['duyuru' => 1, 'elle' => 2]], 'Gün özeti');
+    $eq($sum(SmsBatches::dayView($logs, '', 'failed')), ['rows' => 1, 'total' => 3, 'sent' => 2, 'failed' => 1, 'kinds' => ['elle' => 1]], 'Gönderilemeyenler');
+    $eq($sum(SmsBatches::dayView($logs, 'şeyma ışık'))['rows'], 1, 'Türkçe ad araması');
+    $eq($sum(SmsBatches::dayView($logs, '0533 000'))['rows'], 2, 'Telefon araması');
+    $eq($sum(SmsBatches::dayView($logs, '', '', 'duyuru'))['rows'], 1, 'Tür süzgeci');
+    $eq(array_map([SmsBatches::class, 'failReason'], array_slice($logs, 0, 2)), ['', 'Geçersiz numara'], 'Gönderilememe nedeni');
+
+    // 3. Günler ve gün sınırı (SQLite), öğretmen yalnız kendininkiler
+    $db = new \PDO('sqlite::memory:', null, null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
+    $db->exec("CREATE TABLE sms_logs(id INTEGER PRIMARY KEY, status TEXT, sent_by INT, created_at TEXT);
+        INSERT INTO sms_logs(status, sent_by, created_at) VALUES('sent',1,'2026-11-30 23:59:59'),('sent',1,'2026-12-01 00:00:00'),('failed',2,'2026-12-01 23:59:59'),('sent',2,'2026-12-22 09:00:00'),('sent',1,'2027-01-01 00:00:00')");
+    $eq(SmsBatches::monthDays($db, '2026-12'), [['day' => '2026-12-22', 'total' => 1, 'failed' => 0], ['day' => '2026-12-01', 'total' => 2, 'failed' => 1]], 'Ayın günleri');
+    $eq(array_column(SmsBatches::monthDays($db, '2026-12', 1), 'day'), ['2026-12-01'], 'Öğretmenin günleri');
+    $ctl = $src('app/panel/controllers/SmsController.php');
+    if (!preg_match('/function daily\(.*?TeacherScope::applies\(\).*?monthDays\(\$db, \$ay, \$by\).*?dayLogs\(\$db, \$day, \$by\)/s', $ctl)) $errors[] = 'Günlük takip öğretmeni kendi gönderdikleriyle sınırlamalı.';
+
+    // 4. Öğretmen programında akşam saatinin başlığı farklı tonda; yalnız hafta içi, JS aynı
+    $l   = static fn (string $s, string $e): array => ['time_start' => $s . ':00', 'time_end' => $e . ':00', 'course_name' => 'KİMYA2', 'class_name' => '511', 'teacher_name' => 'BAHAR KUTLU'];
+    $sch = [3 => [$l('10:30', '11:10'), $l('16:20', '17:00')], 4 => [$l('17:05', '17:45')], 6 => [$l('12:00', '12:40'), $l('16:20', '17:00')]];
+    $php = ScheduleGrid::html($sch, ['mode' => 'teacher']);
+    $eq(substr_count($php, 'sg-eve'), 2, 'Yalnız hafta içi 16:20 ve 17:05 başlığı');
+    $eq(substr_count(ScheduleGrid::html($sch, ['mode' => 'class']), 'sg-eve'), 0, 'Sınıf programında ton farkı yok');
+    $node = trim((string) shell_exec('command -v node 2>/dev/null'));
+    if ($node !== '') {
+        $code = 'process.stdout.write(require(' . json_encode(APP_ROOT . '/assets/panel/js/schedule-grid.js') . ').html(' . json_encode($sch) . ',{mode:"teacher"}))';
+        if ((string) shell_exec(escapeshellarg($node) . ' -e ' . escapeshellarg($code) . ' 2>&1') !== $php) $errors[] = 'schedule-grid.js öğretmen tablosu PHP ile aynı değil.';
+    }
+
+    // 5. Dersi olmayan öğretmen sonda
+    $cat = ScheduleController::buildAdminCatalog([], [['id' => 1, 'name' => 'ALİ BİO'], ['id' => 2, 'name' => 'BAHAR KUTLU'], ['id' => 3, 'name' => 'EREN MİDİLLİ'], ['id' => 4, 'name' => 'FATMA YILMAZ']],
+        [['id' => 9, 'class_id' => 1, 'teacher_id' => 4, 'day_of_week' => 1] + $l('09:00', '09:40'), ['id' => 10, 'class_id' => 1, 'teacher_id' => 2, 'day_of_week' => 1] + $l('09:45', '10:25')]);
+    $eq(array_column($cat['teachers'], 'id'), [2, 4, 1, 3], 'Öğretmen sırası');
+
+    // 6. Şube kartında × ve seçim kutusu telefonda da yalnız «Şube Değiştir / Sil» açıkken
+    if (!preg_match('/\.cs-card:not\(\.cs-select-mode\) \.cs-select-col \{\s*display: none;/', $src('assets/panel/css/panel.css'))) $errors[] = 'Şube kartında silme düğmesi seçim kipi dışında gizli olmalı.';
+
+    return ['errors' => $errors, 'note' => 'mesaj türü, gün özeti, arama, ay günleri, öğretmen kapsamı, akşam tonu (PHP = JS), öğretmen sırası ve şube kartı denetlendi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

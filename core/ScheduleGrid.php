@@ -14,6 +14,8 @@ require_once __DIR__ . '/SchemaCache.php';
 final class ScheduleGrid
 {
     public const DAYS = [1 => 'Pazartesi', 2 => 'Salı', 3 => 'Çarşamba', 4 => 'Perşembe', 5 => 'Cuma', 6 => 'Cumartesi', 7 => 'Pazar'];
+    /** Öğretmen programında hafta içi bu saatten sonrası «akşam» sayılır: sütun başlığı farklı tonda (v113). */
+    private const EVENING = '15:00';
     private const DEFAULT_HEX = '#0d6efd';
 
     /**
@@ -141,20 +143,28 @@ final class ScheduleGrid
         if ($cols === 0) {
             return '';
         }
-        $hours = static function (array $slots) use ($h, $cols): string {
+        $eve = [];
+        for ($d = 1; $mode === 'teacher' && $d <= 5; $d++) {
+            foreach ($days[$d] as $r) {
+                if ($r['start'] >= self::EVENING) {
+                    $eve[$r['start'] . '–' . $r['end']] = true;
+                }
+            }
+        }
+        $hours = static function (array $slots, bool $first) use ($h, $cols, $eve): string {
             $o = '<th class="sg-corner">Gün</th>';
             foreach ($slots as [$s, $e]) {
-                $o .= '<th class="sg-hour" data-start="' . $h($s) . '" data-end="' . $h($e) . '">' . $h($s) . '<small>' . $h($e) . '</small></th>';
+                $o .= '<th class="sg-hour' . ($first && isset($eve[$s . '–' . $e]) ? ' sg-eve' : '') . '" data-start="' . $h($s) . '" data-end="' . $h($e) . '">' . $h($s) . '<small>' . $h($e) . '</small></th>';
             }
             return $o . str_repeat('<th class="sg-none"></th>', $cols - count($slots));
         };
 
         $out = '<div class="sch-desktop-grid"><div class="card sg-card"><table class="sg-table" data-no-scroll-wrap data-sch-grid'
             . ' data-title="' . $h($opt['title'] ?? '') . '" data-sub="' . $h($opt['sub'] ?? '') . '" data-inst="' . $h($opt['inst'] ?? '') . '"'
-            . ' style="min-width:' . (92 + $cols * 84) . 'px"><thead><tr>' . $hours($blocks[0]['slots']) . '</tr></thead><tbody>';
+            . ' style="min-width:' . (92 + $cols * 84) . 'px"><thead><tr>' . $hours($blocks[0]['slots'], true) . '</tr></thead><tbody>';
         foreach ($blocks as $bi => $b) {
             if ($bi > 0) {
-                $out .= '<tr class="sg-hours sg-split">' . $hours($b['slots']) . '</tr>';
+                $out .= '<tr class="sg-hours sg-split">' . $hours($b['slots'], false) . '</tr>';
             }
             foreach ($b['days'] as $di => $d) {
                 // Cuma ile cumartesi arasındaki kalın çizgi; ayrı saat başlığı varsa çizgi başlığın üstündedir

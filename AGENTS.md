@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-22 — Claude — claude/festive-carson-kdszgp (v113)
+- Ne yapıldı: Gönderim Geçmişi'ne gün gün SMS takibi (Günlük sekmesi), öğretmen programında akşam saat başlıklarına ayrı ton, dersi olmayan öğretmenler listenin sonunda, telefonda şube kartındaki × yalnız «Şube Değiştir / Sil» açıkken. `test_all.php` 94. bölüm. Bursluluk dosyalarına dokunulmadı.
+- Açık işler: yok.
+- Dokunma: yok.
+
 ### 2026-12-22 — Antigravity — antigravity/mobil-altbar-yenileme (PR #98, v112)
 - Ne yapıldı: Mobil alt bar (`config/navigation.php`, `app/panel/views/layouts/main.php`, `assets/panel/css/panel.css`) Menü + 5 kısayol (toplam 6 düğme) olarak güncellendi ve tüm roller için en sık kullanılan ekranlara göre yeniden sıralandı. Önbüro (`muhasebe`) ve Yönetici: Menü · Anasayfa · Öğrenci · Yoklama Al · Alınmayan · SMS Gönder (yetkisi kapalı öğeler için Kasa/Borçlu/Bildirim yedekli); Öğretmen: Menü · Anasayfa · Yoklama Al · Program · Etüt · Ödev; Öğrenci: Menü · Anasayfa · Program · Etüt · Devamsızlık · Ödevler; Veli: Menü · Anasayfa · Devamsızlık · Program · Ödemeler · Duyuru; Rehberlik, Kurucu, Admin ve özel idareci rolleri de güncellendi. `nav_icon('missing')` eklendi, 6 düğmeye uyumlu mobil CSS iyileştirildi, `scripts/test_all.php` 15.5, 62 ve 93. bölümler güncellendi/eklendi. Kullanıcı «canlıya al» talimatıyla `v112` olarak `main`'e birleştirildi. Migrasyon gerekmez.
 - Açık işler: Yok.
