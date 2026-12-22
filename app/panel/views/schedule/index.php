@@ -80,7 +80,7 @@ $assetVer = defined('APP_VERSION') ? APP_VERSION : '1';
 <!-- Filtreler / Sekmeler -->
 <?php if (!empty($ownView)): ?>
 <?php if (count($classes) > 1): ?>
-<form method="GET" action="<?= $base ?>/panel/program" class="mb-4" style="max-width:360px">
+<form method="GET" action="<?= $base . ($ownUrl ?? '/panel/program') ?>" class="mb-4" style="max-width:360px">
     <label class="form-label" for="schOwnClass">Sınıf</label>
     <select name="sinif" id="schOwnClass" class="form-control" onchange="this.form.submit()">
         <option value="">Tüm sınıflarım</option>

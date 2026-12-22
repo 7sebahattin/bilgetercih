@@ -23,10 +23,23 @@ class ScheduleController extends PanelController
     // PROGRAM GÖRÜNTÜLE
     // ────────────────────────────────────────────────────────────────
 
+    private bool $mine = false;
+
+    /** Derse giren kurucu/idari personelin kendi haftalık dersleri (v107); öğretmen kendi ekranına gider. */
+    public function mine(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'ogretmen']);
+        if (!TeacherScope::teaches()) {
+            $this->redirect(TeacherScope::applies() || Auth::can('schedule_read') ? '/panel/program' : '/panel/yetkisiz');
+        }
+        $this->mine = true;
+        $this->index($params);
+    }
+
     public function index(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'ogretmen', 'ogrenci']);
-        Auth::requirePermission('schedule_read');
+        TeacherScope::requireOwnOr('schedule_read');
         $db = Database::getInstance()->getConnection();
 
         // Uygulama tarihi gelen ders programı yayını (zamanlayıcı kurulmamışsa yedek yol)
@@ -47,7 +60,7 @@ class ScheduleController extends PanelController
 
         // Öğretmen yalnız çalışılan dönemin programında dersine girdiği şubeleri ve kendi derslerini görür;
         // adresteki ogretmen/yil değerleri yok sayılır, dersi olmayan şube seçilirse tüm dersleri açılır.
-        $ownView = TeacherScope::applies();
+        $ownView = TeacherScope::ownOnly('schedule_read') || $this->mine;
         $studentView = !$ownView && Auth::hasRole(['ogrenci']);
         $ownRows     = [];
         $classes     = [];
@@ -161,13 +174,14 @@ class ScheduleController extends PanelController
         }
 
         $dpLocked  = DersProgramiYayin::legacyLocked($db);
-        $canCreate = Auth::roleGate(['admin', 'yonetici']) && Auth::can('schedule_create') && !$dpLocked;
-        $canDelete = Auth::roleGate(['admin', 'yonetici']) && Auth::can('schedule_delete') && !$dpLocked;
+        $canCreate = !$ownView && Auth::roleGate(['admin', 'yonetici']) && Auth::can('schedule_create') && !$dpLocked;
+        $canDelete = !$ownView && Auth::roleGate(['admin', 'yonetici']) && Auth::can('schedule_delete') && !$dpLocked;
         $canManage = $canCreate || $canDelete;
 
         $this->view('schedule/index', [
             'page_title'       => ($ownView || $studentView) ? 'Ders Programım' : 'Ders Programı',
             'ownView'          => $ownView,
+            'ownUrl'           => $this->mine ? '/panel/derslerim' : '/panel/program',
             'studentView'      => $studentView,
             'studentClassName' => $studentClassName,
             'pendingVersion'   => $pendingVersion,
@@ -216,7 +230,7 @@ class ScheduleController extends PanelController
     }
 
     /**
-     * Admin/yönetici ekranı: aktif öğretmenler (rol=ogretmen).
+     * Admin/yönetici ekranı: aktif öğretmenler (derse giren öteki personel dahil, v107).
      * @return array<int,array{id:int,name:string}>
      */
     public static function adminTeachers(\PDO $db): array
@@ -225,7 +239,7 @@ class ScheduleController extends PanelController
             SELECT u.id, TRIM(CONCAT(COALESCE(u.first_name,''), ' ', COALESCE(u.last_name,''))) AS name
             FROM users u
             JOIN roles r ON r.id = u.role_id
-            WHERE " . Roles::familySql($db, ['ogretmen']) . " AND u.status = 'active'
+            WHERE " . Roles::teacherSql($db) . " AND u.status = 'active'
             ORDER BY u.first_name, u.last_name
         ")->fetchAll(\PDO::FETCH_ASSOC);
         return array_map(static fn (array $r): array => [

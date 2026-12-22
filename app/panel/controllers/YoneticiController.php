@@ -29,7 +29,7 @@ class YoneticiController extends PanelController
         $stmt = $db->prepare("SELECT COUNT(*) FROM classes c WHERE c.is_active = 1" . $clsFrag);
         $stmt->execute($clsBinds);
         $totalClasses = (int) $stmt->fetchColumn();
-        $totalTeachers = (int) $db->query("SELECT COUNT(*) FROM users WHERE role_id = " . Roles::teacher() . " AND status='active'")->fetchColumn();
+        $totalTeachers = (int) $db->query("SELECT COUNT(*) FROM users u JOIN roles r ON r.id = u.role_id WHERE " . Roles::teacherSql($db) . " AND u.status='active'")->fetchColumn();
         $upcomingExams = (int) $db->query("SELECT COUNT(*) FROM exams WHERE date_start >= CURDATE() AND is_published=1")->fetchColumn();
 
         // Son kayıtlı öğrenciler (5 kişi) — seçili dönemde kaydı olanlar

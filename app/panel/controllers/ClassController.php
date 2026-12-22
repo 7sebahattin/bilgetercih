@@ -208,7 +208,7 @@ class ClassController extends PanelController
         // Öğretmenler
         $teachers = $db->query("
             SELECT u.id, u.first_name, u.last_name
-            FROM users u WHERE u.role_id = " . Roles::teacher() . " AND u.status = 'active'
+            FROM users u JOIN roles r ON r.id = u.role_id WHERE " . Roles::teacherSql($db) . " AND u.status = 'active'
             ORDER BY u.first_name
         ")->fetchAll();
 

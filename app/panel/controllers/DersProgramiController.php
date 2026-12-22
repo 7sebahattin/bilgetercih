@@ -712,7 +712,7 @@ class DersProgramiController extends PanelController
         }
 
         if ($id > 0) {
-            $st = $db->prepare("SELECT d.id AS dp_id, d.short_name, u.first_name, u.last_name FROM dp_teachers d JOIN users u ON u.id = d.user_id WHERE d.table_id = ? AND d.user_id = ?");
+            $st = $db->prepare("SELECT d.id AS dp_id, d.short_name, u.first_name, u.last_name, (" . Roles::familySql($db, ['ogretmen']) . ") AS is_teacher FROM dp_teachers d JOIN users u ON u.id = d.user_id JOIN roles r ON r.id = u.role_id WHERE d.table_id = ? AND d.user_id = ?");
             $st->execute([$tid, $id]);
             $cur = $st->fetch(\PDO::FETCH_ASSOC);
             if (!$cur) {
@@ -726,6 +726,15 @@ class DersProgramiController extends PanelController
             }
             if (isset(DersProgrami::takenTeacherShorts($db, $tid, $id)[DersProgrami::key($short)])) {
                 throw new DersProgramiInput("«{$short}» kısa adını başka bir öğretmen kullanıyor.", 'short_name');
+            }
+            // Rolü öğretmen olmayan personel (v107, ör. derse giren kurucu): adı buradan değişmez, branşsız kalırsa listeden düşer
+            if (!(int) $cur['is_teacher']) {
+                if (DersProgrami::key($full) !== DersProgrami::key($cur['first_name'] . ' ' . $cur['last_name'])) {
+                    throw new DersProgramiInput('Bu kişinin adı yalnız Süper Admin › Kullanıcılar ekranından değişir.', 'name');
+                }
+                if ($branchesOk && isset($_POST['branches_sent']) && !$branchIds) {
+                    throw new DersProgramiInput('En az bir branş seçin. Programdan çıkarmak için «Sil» düğmesini kullanın.', 'branches');
+                }
             }
             if (DersProgrami::key($full) !== DersProgrami::key($cur['first_name'] . ' ' . $cur['last_name'])) {
                 DersProgrami::set($db, 'users', ['id' => $id], ['first_name' => $first, 'last_name' => $last], $ops);

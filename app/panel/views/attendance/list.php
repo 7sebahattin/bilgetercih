@@ -28,10 +28,19 @@
         })();
         </script>
         <?php endif; ?>
+        <?php if (!empty($lessonSwitch)): ?>
+        <div class="d-flex" style="gap:.25rem">
+            <?php foreach (['benim' => 'Derslerim', 'tumu' => 'Tüm dersler'] as $k => $lbl): ?>
+            <a href="<?= $base ?>/panel/yoklama?tarih=<?= htmlspecialchars($date) ?>&dersler=<?= $k ?>"
+               class="btn btn-sm <?= $lessonSwitch === $k ? 'btn-primary' : 'btn-secondary' ?>"<?= $lessonSwitch === $k ? ' aria-current="page"' : '' ?>><?= $lbl ?></a>
+            <?php endforeach; ?>
+        </div>
+        <?php endif; ?>
         <!-- Tarih Seçici -->
         <form method="GET" action="<?= $base ?>/panel/yoklama" class="d-flex align-center" style="gap:.5rem">
             <input type="date" name="tarih" value="<?= htmlspecialchars($date) ?>"
                    class="form-control" style="width:160px" onchange="this.form.submit()">
+            <?php if (!empty($lessonSwitch)): ?><input type="hidden" name="dersler" value="<?= $lessonSwitch ?>"><?php endif; ?>
         </form>
     </div>
 </div>

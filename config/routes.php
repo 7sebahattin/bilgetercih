@@ -227,6 +227,7 @@ Router::post('/panel/admin/ders/{id}/sil',           'AdminController@deleteCour
 
 // Ders Programı
 Router::get( '/panel/program',                  'ScheduleController@index',         ['auth', 'role:admin,yonetici,ogretmen,ogrenci']);
+Router::get( '/panel/derslerim',                'ScheduleController@mine',          ['auth', 'role:admin,yonetici,ogretmen']);
 Router::post('/panel/program/kaydet',           'ScheduleController@store',         ['auth', 'role:admin,yonetici']);
 Router::post('/panel/program/{id}/sil',         'ScheduleController@destroy',       ['auth', 'role:admin,yonetici']);
 

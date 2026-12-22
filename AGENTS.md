@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-22 — Claude — claude/epic-archimedes-8plu1q (v107)
+- Ne yapıldı: Kullanıcı kararıyla kurucu ve öteki idari personel «Derse de giriyor» işaretlenip branş verilerek ders programına, yoklamaya ve etüde girebilir (rolü ve yetkileri değişmez). Öğretmen listeleri `Roles::teacherSql()`, kendi dersi/etüdü denetimi `TeacherScope::ownOnly()/requireOwnOr()` ile. `EtutController` yetki çağrıları `requireEtut()` oldu; `test_all.php` 48, 60 ve 71. bölümler buna göre güncellendi, 88. bölüm eklendi. Bursluluk dosyalarına dokunulmadı.
+- Açık işler: canlıya alma kullanıcı onayı bekliyor.
+- Dokunma: —
+
 ### 2026-12-22 — Antigravity — antigravity/idareci-notu-silme (PR #91, v105)
 - Ne yapıldı: Kullanıcı kararıyla öğrenci kartındaki sarı **İdareci Notları** için silme yetkisi (`StudentNotes::canDelete()` ve `StudentController::deleteAdminNote()`) `students_delete` yerine ekleme/düzenleme yetkisine (`students_update`) bağlandı. Böylece ekleme/düzenleme yetkisi olan tüm idareciler (Önbüro dahil) ayrı silme yetkisi olmadan da sarı notları silebilir (silinen notlar yine 30 gün Çöp Kutusu'na gider; Rehberlik/Öğretmen erişemez). `scripts/test_all.php` 79. bölüm güncellendi; kullanıcı «canlıya al» talimatıyla `v105` olarak `main`'e birleştirildi. Migrasyon gerekmez.
 - Açık işler: Yok.

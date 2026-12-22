@@ -214,12 +214,12 @@ $cronBox    = CronLine::build('etut_reminders_cron.php', 'minute');
         <form method="POST" action="<?= $e($base) ?>/panel/etut/talep-olustur" id="etutManageForm">
             <?= CSRF::field() ?>
             <input type="hidden" name="start_time" id="etutMgrSelectedTime" value="">
-            <?php if (!empty($isTeacherOnly)): ?>
+            <?php if (!empty($createOwnOnly)): ?>
             <input type="hidden" name="teacher_id" id="etutMgrTeacher" value="<?= (int) $currentUserId ?>">
             <?php endif; ?>
 
             <div class="etut-form-grid mb-3">
-                <?php if (empty($isTeacherOnly)): ?>
+                <?php if (empty($createOwnOnly)): ?>
                 <div class="form-group mb-0">
                     <label class="form-label" for="etutMgrTeacher">Öğretmen <span style="color:var(--t-red-fg)">*</span></label>
                     <select name="teacher_id" id="etutMgrTeacher" class="form-control" data-aranabilir required>
@@ -263,7 +263,7 @@ $cronBox    = CronLine::build('etut_reminders_cron.php', 'minute');
             <div class="form-group mb-3">
                 <label class="form-label">Açık 20 Dakikalık Saatler <span style="color:var(--t-red-fg)">*</span></label>
                 <div id="etutMgrSlots" class="etut-hint-box">
-                    Açık saatleri görmek için öğrenci<?= empty($isTeacherOnly) ? ', öğretmen' : '' ?> ve tarih seçin.
+                    Açık saatleri görmek için öğrenci<?= empty($createOwnOnly) ? ', öğretmen' : '' ?> ve tarih seçin.
                 </div>
             </div>
 
@@ -466,7 +466,7 @@ $cronBox    = CronLine::build('etut_reminders_cron.php', 'minute');
                             <?php endif; ?>
                         </td>
                         <td>
-                            <?php if (!empty($canUpdate)): ?>
+                            <?php if (!empty($canUpdate) && (empty($updateOwnOnly) || (int) $r['teacher_id'] === (int) $currentUserId)): ?>
                             <div class="etut-actions">
                                 <?php if ($r['status'] === 'pending'): ?>
                                     <form method="POST" action="<?= $e($base) ?>/panel/etut/talep/<?= (int) $r['id'] ?>/onayla" class="etut-inline-form">

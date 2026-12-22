@@ -37,9 +37,8 @@ class EtutController extends PanelController
     public function index(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen', 'ogrenci', 'veli', 'kurucu']);
-        Auth::requirePermission('etut_read');
-
         $db     = Database::getInstance()->getConnection();
+        $this->requireEtut('etut_read');
         $role   = Auth::family();
         $userId = (int) Auth::id();
 
@@ -1215,15 +1214,25 @@ class EtutController extends PanelController
         }
     }
 
+    /** Derse giren kurucu/idari personel yetkisi olmasa da kendi etütlerini yönetir (v107; yalnız 20 dk'lık talep sistemi). */
+    private function requireEtut(string $perm): void
+    {
+        if (!Auth::can($perm) && class_exists('EtutTalep') && EtutTalep::ready(Database::getInstance()->getConnection())) {
+            TeacherScope::requireOwnOr($perm);
+            return;
+        }
+        Auth::requirePermission($perm);
+    }
+
     private function fetchEtutTeachers(\PDO $db): array
     {
         try {
-            $isTeacher = Roles::familySql($db, ['ogretmen']);
+            $isTeacher = Roles::teacherSql($db);
             return $db->query("
                 SELECT u.id, CONCAT(u.first_name, ' ', u.last_name) AS name, r.label AS role_label
                 FROM users u
                 JOIN roles r ON r.id = u.role_id
-                WHERE " . Roles::familySql($db, ['ogretmen', 'rehberlik']) . " AND u.status = 'active'
+                WHERE " . Roles::teacherSql($db, ['rehberlik']) . " AND u.status = 'active'
                 ORDER BY {$isTeacher} DESC, u.first_name ASC, u.last_name ASC
             ")->fetchAll();
         } catch (\Throwable $e) {
@@ -1328,7 +1337,7 @@ class EtutController extends PanelController
     public function availableSlots(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen', 'ogrenci']);
-        Auth::requirePermission('etut_read');
+        $this->requireEtut('etut_read');
 
         header('Content-Type: application/json; charset=utf-8');
         $db = Database::getInstance()->getConnection();
@@ -1343,7 +1352,7 @@ class EtutController extends PanelController
         $role   = Auth::family();
         $userId = (int) Auth::id();
 
-        $teacherId = ($role === 'ogretmen') ? $userId : (int) ($_GET['teacher_id'] ?? 0);
+        $teacherId = TeacherScope::ownOnly('etut_create') ? $userId : (int) ($_GET['teacher_id'] ?? 0);
         $studentId = ($role === 'ogrenci')  ? $userId : (int) ($_GET['student_id'] ?? 0);
         $date      = trim((string) ($_GET['date'] ?? ''));
 
@@ -1366,7 +1375,7 @@ class EtutController extends PanelController
     public function createRequest(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen', 'ogrenci']);
-        Auth::requirePermission('etut_create');
+        $this->requireEtut('etut_create');
         CSRF::verifyOrFail();
         SubmitGuard::once();
 
@@ -1380,7 +1389,7 @@ class EtutController extends PanelController
         $userId = (int) Auth::id();
 
         $isStudent = ($role === 'ogrenci');
-        $isTeacher = ($role === 'ogretmen');
+        $isTeacher = TeacherScope::ownOnly('etut_create');
 
         $teacherId = $isTeacher ? $userId : (int) ($_POST['teacher_id'] ?? 0);
         $studentId = $isStudent ? $userId : (int) ($_POST['student_id'] ?? 0);
@@ -1395,7 +1404,7 @@ class EtutController extends PanelController
             SELECT u.id, CONCAT(u.first_name, ' ', u.last_name) AS name
             FROM users u
             JOIN roles r ON r.id = u.role_id
-            WHERE u.id = ? AND u.status = 'active' AND " . Roles::familySql($db, ['ogretmen', 'rehberlik']) . "
+            WHERE u.id = ? AND u.status = 'active' AND " . Roles::teacherSql($db, ['rehberlik']) . "
             LIMIT 1
         ");
         $tCheck->execute([$teacherId]);
@@ -1503,7 +1512,7 @@ class EtutController extends PanelController
     public function approveRequest(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']);
-        Auth::requirePermission('etut_update');
+        $this->requireEtut('etut_update');
         CSRF::verifyOrFail();
 
         $db    = Database::getInstance()->getConnection();
@@ -1513,7 +1522,7 @@ class EtutController extends PanelController
             $this->flash('error', 'Etüt talebi bulunamadı.');
             $this->redirect('/panel/etut');
         }
-        if (Auth::family() === 'ogretmen' && (int) $req['teacher_id'] !== (int) Auth::id()) {
+        if (TeacherScope::ownOnly('etut_update') && (int) $req['teacher_id'] !== (int) Auth::id()) {
             $this->redirect('/panel/yetkisiz');
         }
 
@@ -1552,7 +1561,7 @@ class EtutController extends PanelController
     public function rejectRequest(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']);
-        Auth::requirePermission('etut_update');
+        $this->requireEtut('etut_update');
         CSRF::verifyOrFail();
 
         $db    = Database::getInstance()->getConnection();
@@ -1562,7 +1571,7 @@ class EtutController extends PanelController
             $this->flash('error', 'Etüt talebi bulunamadı.');
             $this->redirect('/panel/etut');
         }
-        if (Auth::family() === 'ogretmen' && (int) $req['teacher_id'] !== (int) Auth::id()) {
+        if (TeacherScope::ownOnly('etut_update') && (int) $req['teacher_id'] !== (int) Auth::id()) {
             $this->redirect('/panel/yetkisiz');
         }
         if ($req['status'] !== 'pending') {
@@ -1605,7 +1614,7 @@ class EtutController extends PanelController
     public function updateRequestStatus(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']);
-        Auth::requirePermission('etut_update');
+        $this->requireEtut('etut_update');
         CSRF::verifyOrFail();
 
         $db        = Database::getInstance()->getConnection();
@@ -1621,7 +1630,7 @@ class EtutController extends PanelController
             $this->flash('error', 'Etüt kaydı bulunamadı.');
             $this->redirect('/panel/etut');
         }
-        if (Auth::family() === 'ogretmen' && (int) $req['teacher_id'] !== (int) Auth::id()) {
+        if (TeacherScope::ownOnly('etut_update') && (int) $req['teacher_id'] !== (int) Auth::id()) {
             $this->redirect('/panel/yetkisiz');
         }
         if (!in_array($req['status'], ['approved', 'completed', 'absent'], true)) {
@@ -1676,7 +1685,7 @@ class EtutController extends PanelController
     public function absentSms(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']);
-        Auth::requirePermission('etut_update');
+        $this->requireEtut('etut_update');
         CSRF::verifyOrFail();
 
         $db    = Database::getInstance()->getConnection();
@@ -1686,7 +1695,7 @@ class EtutController extends PanelController
             $this->flash('error', 'Etüt kaydı bulunamadı.');
             $this->redirect('/panel/etut');
         }
-        if (Auth::family() === 'ogretmen' && (int) $req['teacher_id'] !== (int) Auth::id()) {
+        if (TeacherScope::ownOnly('etut_update') && (int) $req['teacher_id'] !== (int) Auth::id()) {
             $this->redirect('/panel/yetkisiz');
         }
         if (!in_array($req['status'], ['approved', 'absent', 'completed'], true)) {
@@ -1750,6 +1759,7 @@ class EtutController extends PanelController
         if (!Auth::can('etut_delete')
             && !(Auth::hasRole('ogrenci') && Auth::can('etut_create'))
             && !(Auth::hasRole('ogretmen') && Auth::can('etut_update'))
+            && !TeacherScope::teaches()
         ) {
             Auth::requirePermission('etut_delete');
         }
@@ -1769,7 +1779,7 @@ class EtutController extends PanelController
         if ($role === 'ogrenci' && (int) $req['student_id'] !== $actorId) {
             $this->redirect('/panel/yetkisiz');
         }
-        if ($role === 'ogretmen' && (int) $req['teacher_id'] !== $actorId) {
+        if (TeacherScope::ownOnly('etut_delete') && (int) $req['teacher_id'] !== $actorId) {
             $this->redirect('/panel/yetkisiz');
         }
 
@@ -1815,7 +1825,7 @@ class EtutController extends PanelController
                 "{$studentName}, {$dateLabel} {$timeLabel} tarihli etütü iptal etti.{$reasonPart}",
                 '/panel/etut'
             );
-        } elseif ($role === 'ogretmen') {
+        } elseif ((int) $req['teacher_id'] === $actorId) {
             EtutTalep::notifyUser(
                 $db,
                 (int) $req['student_id'],
@@ -1997,9 +2007,10 @@ class EtutController extends PanelController
 
     private function renderManageRequestView(\PDO $db, string $role, int $userId): void
     {
-        $isTeacherOnly = ($role === 'ogretmen');
-        $canCreate     = Auth::can('etut_create');
-        $canUpdate     = Auth::can('etut_update');
+        $isTeacherOnly = TeacherScope::ownOnly('etut_read');
+        $teaches       = TeacherScope::teaches();
+        $canCreate     = Auth::can('etut_create') || $teaches;
+        $canUpdate     = Auth::can('etut_update') || $teaches;
         $canSettings   = Auth::roleGate(['admin', 'yonetici']) && Auth::can('etut_settings');
         $isAdminOrMgr  = in_array($role, ['admin', 'yonetici', 'kurucu'], true);
 
@@ -2077,7 +2088,8 @@ class EtutController extends PanelController
         $courses        = $this->fetchActiveCourses($db);
         $legacyBookings = $this->fetchLegacyBookings($db, $isTeacherOnly ? ['teacher_id' => $userId] : []);
         $smsReady       = EtutTalep::isSmsReady($db);
-        $absentWaMap    = $canUpdate ? EtutTalep::guardianWhatsAppLinksForRequests($db, $requests) : [];
+        $absentWaMap    = $canUpdate ? EtutTalep::guardianWhatsAppLinksForRequests($db, TeacherScope::ownOnly('etut_update')
+            ? array_values(array_filter($requests, static fn (array $r): bool => (int) $r['teacher_id'] === $userId)) : $requests) : [];
 
         // Yönlendirme sonrası aynı sayfada açık kalan «Gelmedi — Veliye WhatsApp» paneli
         $absentBanner = null;
@@ -2086,7 +2098,7 @@ class EtutController extends PanelController
             $gReq = $this->loadRequestById($db, $gelmediId);
             if ($gReq
                 && ($gReq['status'] ?? '') === 'absent'
-                && (!$isTeacherOnly || (int) $gReq['teacher_id'] === $userId)
+                && (!TeacherScope::ownOnly('etut_update') || (int) $gReq['teacher_id'] === $userId)
             ) {
                 $absentBanner = [
                     'req'       => $gReq,
@@ -2110,6 +2122,8 @@ class EtutController extends PanelController
             'isAdminOrManager' => $isAdminOrMgr,
             'canCreate'        => $canCreate,
             'canUpdate'        => $canUpdate,
+            'createOwnOnly'    => TeacherScope::ownOnly('etut_create'),
+            'updateOwnOnly'    => TeacherScope::ownOnly('etut_update'),
             'canSettings'      => $canSettings,
             'smsReady'         => $smsReady,
             'absentWaMap'      => $absentWaMap,

@@ -16,6 +16,59 @@ final class TeacherScope
         return Auth::check() && Auth::hasRole('ogretmen');
     }
 
+    /** @var array<int,bool> */
+    private static array $teaches = [];
+
+    /**
+     * Oturumdaki kullanıcı öğretmen rolünde değil ama derse giriyor mu? (v107: branşı tanımlı kurucu, yönetici…)
+     * Kendi derslerinin programını, yoklamasını ve etütlerini ek yetki aranmadan kullanır; kendi rolünün
+     * yetkileri değişmez, öğretmen sınırı (applies) uygulanmaz.
+     */
+    public static function teaches(): bool
+    {
+        if (!Auth::check() || !in_array(Auth::family(), ['admin', ...Auth::STAFF_FAMILIES], true) || self::applies()) {
+            return false;
+        }
+        $id = (int) Auth::id();
+        if (!isset(self::$teaches[$id])) {
+            try {
+                $st = Database::getInstance()->getConnection()->prepare('SELECT 1 FROM teacher_branches WHERE user_id = ? LIMIT 1');
+                $st->execute([$id]);
+                self::$teaches[$id] = (bool) $st->fetchColumn();
+            } catch (\Throwable $e) {
+                self::$teaches[$id] = false; // teacher_bulk kartı çalışmadı
+            }
+        }
+        return self::$teaches[$id];
+    }
+
+    /** Test için: kullanıcı → derse giriyor mu (null: temizle). */
+    public static function resetTeaches(array $map = []): void
+    {
+        self::$teaches = $map;
+    }
+
+    /** Yalnız kendi derslerine mi erişir: öğretmen ya da bu yetkisi olmayıp derse giren personel. */
+    public static function ownOnly(string $perm): bool
+    {
+        return self::applies() || (!Auth::can($perm) && self::teaches());
+    }
+
+    /** Yetki yoksa ve derse de girmiyorsa sayfa açılmaz (kendi dersi denetimini çağıran yapar: ownOnly). */
+    public static function requireOwnOr(string $perm): void
+    {
+        if (!Auth::can($perm) && !self::teaches()) {
+            Auth::requirePermission($perm);
+        }
+    }
+
+    /** Derse giren personele modül yetkisi aranmadan açılan yollar (RoleMiddleware). */
+    public static function ownPath(string $path): bool
+    {
+        return in_array($path, ['/panel/program', '/panel/yoklama', '/panel/yoklama/kaydet'], true)
+            || $path === '/panel/etut' || str_starts_with($path, '/panel/etut/');
+    }
+
     /**
      * Öğrenci sütunu için WHERE parçası. $col: öğrenci kullanıcı kimliği ifadesi (ör. 'u.id').
      * Bağlama adları $tag ile önekli (aynı sorguda iki kez kullanılabilsin).

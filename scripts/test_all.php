@@ -5380,7 +5380,7 @@ $runSection(48, 'TC Maskeleme, Menü Yetki Senkronu & Granüler RBAC (v59)', fun
         'app/panel/controllers/AttendanceController.php'     => ["Auth::requirePermission('attendance_sms')"],
         'app/panel/controllers/ReportController.php'         => ["Auth::requirePermission('reports_export')"],
         'app/panel/controllers/RehberlikController.php'      => ["Auth::can('guidance_confidential')", "Auth::requirePermission('guidance_create')"],
-        'app/panel/controllers/EtutController.php'           => ["Auth::requirePermission('etut_read')", "Auth::requirePermission('etut_create')", "Auth::requirePermission('etut_update')", "Auth::requirePermission('etut_delete')"],
+        'app/panel/controllers/EtutController.php'           => ["\$this->requireEtut('etut_read')", "\$this->requireEtut('etut_create')", "\$this->requireEtut('etut_update')", "Auth::requirePermission('etut_create')", "Auth::requirePermission('etut_update')", "Auth::requirePermission('etut_delete')"],
         'app/panel/controllers/TeacherController.php'        => ["Auth::requirePermission('teachers_read')", "Auth::requirePermission('teachers_create')", "Auth::requirePermission('teachers_update')", "Auth::requirePermission('teachers_password_share')"],
         'app/panel/controllers/SmsController.php'            => ["Auth::requirePermission('sms_read')", "Auth::requirePermission('sms_send')", "Auth::requirePermission('sms_templates')", "Auth::requirePermission('sms_settings')"],
         'app/panel/controllers/FinancePaymentController.php' => ["Auth::requirePermission('finance_close')", "Auth::requirePermission('finance_receipt')"],
@@ -7002,7 +7002,7 @@ $runSection(60, 'Öğretmen «Ders Programım»: yalnız programda dersine girdi
     }
 
     $c = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/ScheduleController.php');
-    if (!str_contains($c, '$ownView = TeacherScope::applies();') || !str_contains($c, "in_array(\$classId, array_column(\$classes, 'id'), true)")) {
+    if (!str_contains($c, "\$ownView = TeacherScope::ownOnly('schedule_read') || \$this->mine;") || !str_contains($c, "in_array(\$classId, array_column(\$classes, 'id'), true)")) {
         $errors[] = 'ScheduleController::index öğretmende şube seçimini kendi şubeleriyle sınırlamalı.';
     }
     $v = (string) file_get_contents(APP_ROOT . '/app/panel/views/schedule/index.php');
@@ -8367,7 +8367,7 @@ $runSection(71, 'Roller & Yetkiler Tutarlılığı: Rota × Rol × Yetki × Men�
                     $roles = array_values(array_intersect($roles, Auth::gateRoles($w[1])));
                 }
             }
-            if (!$branching && preg_match_all("/(?:requirePermission|requireNew)\('([a-z_]+)'/", $own, $p)) {
+            if (!$branching && preg_match_all("/(?:requirePermission|requireNew|requireOwnOr|requireEtut)\('([a-z_]+)'/", $own, $p)) {
                 foreach ($p[1] as $slug) {
                     foreach ($roles as $role) $min[$slug][$role] = "{$verb} {$r['path']}";
                 }
@@ -8464,6 +8464,7 @@ $runSection(71, 'Roller & Yetkiler Tutarlılığı: Rota × Rol × Yetki × Men�
     $cacheProp->setAccessible(true);
     $oldCache = $cacheProp->getValue();
     $allPerms = array_fill_keys(array_keys(PermissionCatalog::EFFECTIVE), true);
+    TeacherScope::resetTeaches([990 => false]);
     $as = static function (string $role, string $base, string $portal, array $perms) use ($cacheProp): void {
         $_SESSION = ['auth' => ['id' => 990, 'role_name' => $role, 'base_role' => $base, 'portal_type' => $portal, 'checked_at' => time()],
             'perm_rows' => array_fill_keys(array_keys(PermissionCatalog::SPLIT_FROM), true)];
@@ -10432,6 +10433,87 @@ $runSection(87, 'Ders Programı: Yerleşme Biçimini Toplu Uygulama (v106)', fun
         if (!str_contains($js, $m)) $errors[] = "Dersler penceresi: «{$m}» yok.";
     }
     return ['errors' => $errors, 'note' => '2\'li blok biçimi, toplu uygulama ucu ve Dersler penceresi düğmeleri'];
+});
+
+// =========================================================================
+// 88. Derse de giren kurucu / idari personel (v107)
+// =========================================================================
+$runSection(88, 'Derse de Giren Kurucu ve İdari Personel (v107)', function (): array {
+    $errors = [];
+    $src = static fn(string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
+    $eq = static function ($got, $want, string $what) use (&$errors): void {
+        if ($got !== $want) $errors[] = $what . ': ' . json_encode($got, JSON_UNESCAPED_UNICODE) . ' ≠ ' . json_encode($want, JSON_UNESCAPED_UNICODE);
+    };
+
+    // 1. Öğretmen havuzu: öğretmen ailesi + branşı olan personel; öğrenci/veli ve branşsız personel girmez
+    $memo = new ReflectionProperty(SchemaCache::class, 'memo');
+    $memo->setAccessible(true);
+    $old = $memo->getValue();
+    $pre = (defined('DB_NAME') ? DB_NAME : '') . '|';
+    $db  = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $db->exec("CREATE TABLE roles(id INTEGER, name TEXT, base_role TEXT); CREATE TABLE users(id INTEGER, role_id INTEGER); CREATE TABLE teacher_branches(user_id INTEGER, course_id INTEGER);
+        INSERT INTO roles VALUES(1,'ogretmen',NULL),(2,'kurucu',NULL),(3,'ogrenci',NULL),(4,'ozel_o','ogretmen'),(5,'ozel_k','kurucu'),(6,'ozel_v','veli'),(7,'rehberlik',NULL);
+        INSERT INTO users VALUES(1,1),(2,2),(3,2),(4,3),(5,4),(6,5),(7,6),(8,7); INSERT INTO teacher_branches VALUES(2,9),(2,10),(4,9),(6,9),(7,9);");
+    $ids = static fn(string $w): array => array_map('intval', $db->query("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE {$w} ORDER BY u.id")->fetchAll(PDO::FETCH_COLUMN));
+    $memo->setValue(null, [$pre . 'c:roles.base_role' => true, $pre . 't:teacher_branches' => true]);
+    $eq($ids(Roles::teacherSql($db)), [1, 2, 5, 6], 'Öğretmen havuzu');
+    $eq($ids(Roles::teacherSql($db, ['rehberlik'])), [1, 2, 5, 6, 8], 'Etüt havuzu rehberlikle');
+    $memo->setValue(null, [$pre . 'c:roles.base_role' => true, $pre . 't:teacher_branches' => false]);
+    $eq($ids(Roles::teacherSql($db)), [1, 5], 'Branş tablosu yokken eski davranış');
+    $memo->setValue(null, $old);
+
+    // 2. Havuzu kullanan listeler
+    foreach (['core/DersProgrami.php', 'app/panel/controllers/ScheduleController.php', 'app/panel/controllers/TeacherController.php', 'app/panel/controllers/ClassController.php',
+        'app/panel/controllers/EtutController.php', 'app/panel/controllers/KurucuController.php', 'core/StudentDefinitions.php', 'core/AnnouncementTargets.php'] as $f) {
+        if (!str_contains($src($f), 'Roles::teacherSql($db')) $errors[] = "{$f}: öğretmen listesi Roles::teacherSql kullanmalı.";
+    }
+
+    // 3. Kurucu: yetkisi olmadan yalnız kendi dersleri; yetkileri ve kimliği değişmez
+    $sess = $_SESSION ?? null;
+    $cache = new ReflectionProperty(Auth::class, '_permCache');
+    $cache->setAccessible(true);
+    $oldCache = $cache->getValue();
+    $as = static function (string $role, array $perms, bool $teaches) use ($cache): void {
+        $_SESSION = ['auth' => ['id' => 991, 'role_name' => $role, 'base_role' => '', 'portal_type' => 'idareci', 'checked_at' => time()],
+            'perm_rows' => array_fill_keys(array_keys(PermissionCatalog::SPLIT_FROM), true)];
+        $cache->setValue(null, [991 => $perms]);
+        TeacherScope::resetTeaches([991 => $teaches]);
+    };
+    $first = static function (): array {
+        $menu = get_navigation(Auth::role(), 'idareci');
+        foreach ($menu as $sec) if ($sec['section'] === 'Akademik') return array_column($sec['items'], 'url');
+        return [];
+    };
+    $own = ['/panel/derslerim', '/panel/yoklama', '/panel/etut'];
+    $as('kurucu', ['finance_read' => true], true);
+    $eq([TeacherScope::teaches(), TeacherScope::applies(), TeacherScope::ownOnly('attendance_create'), Auth::isOffice()], [true, false, true, true], 'Derse giren kurucu');
+    $eq($first(), $own, 'Derse giren kurucunun menüsü');
+    $as('kurucu', ['finance_read' => true, 'attendance_create' => true, 'attendance_read' => true, 'etut_read' => true], true);
+    $eq(TeacherScope::ownOnly('attendance_create'), false, 'Yoklama yetkisi olan kurucu tüm dersleri alır');
+    $menu = $first();
+    $eq([array_diff($own, $menu), count(array_unique($menu))], [[], count($menu)], 'Yetkili kurucuda üç ekran da var, adres tekrarı yok');
+    $as('kurucu', ['finance_read' => true], false);
+    $eq([TeacherScope::ownOnly('attendance_create'), $first()], [false, []], 'Derse girmeyen kurucuda değişiklik yok');
+    $as('ogrenci', [], true);
+    $eq(TeacherScope::teaches(), false, 'Öğrenci öğretmen sayılmaz');
+    $_SESSION = $sess;
+    $cache->setValue(null, $oldCache);
+    TeacherScope::resetTeaches();
+    foreach (['/panel/yoklama' => true, '/panel/yoklama/kaydet' => true, '/panel/yoklama/gecici' => false, '/panel/yoklama/alinmayan' => false, '/panel/program' => true,
+        '/panel/program/kaydet' => false, '/panel/etut/talep-olustur' => true, '/panel/finans' => false, '/panel/ders-programi' => false] as $p => $want) {
+        $eq(TeacherScope::ownPath($p), $want, "Kendi dersi yolu {$p}");
+    }
+
+    // 4. Uçlarda kendi dersi denetimi, form ve ders programı penceresi
+    foreach (['app/panel/controllers/AttendanceController.php' => ["requireOwnOr('attendance_create')", "TeacherScope::ownOnly('attendance_create')", "TeacherScope::ownOnly('attendance_read')"],
+        'app/panel/controllers/AdminController.php' => ["'also_teaches'", 'assignedLessons($db, $userId)', 'en az bir branş seçin'],
+        'app/panel/views/admin/user_form.php' => ['name="also_teaches"', 'Derse de giriyor'],
+        'app/panel/controllers/DersProgramiController.php' => ["if (!(int) \$cur['is_teacher'])", 'Kullanıcılar ekranından değişir'],
+        'core/DersProgramiYayin.php' => ["'/panel/derslerim'"], 'config/routes.php' => ['ScheduleController@mine']] as $f => $needles) {
+        foreach ($needles as $n) if (!str_contains($src($f), $n)) $errors[] = "{$f}: «{$n}» yok.";
+    }
+    if (substr_count($src('app/panel/controllers/EtutController.php'), "TeacherScope::ownOnly('etut_update') && (int) \$req['teacher_id']") !== 4) $errors[] = 'Etüt: dört işlemde de kendi etüdü denetimi olmalı.';
+    return ['errors' => $errors, 'note' => 'öğretmen havuzu, kendi dersleri kapsamı, menü, uç denetimleri ve kullanıcı formu'];
 });
 
 // =========================================================================

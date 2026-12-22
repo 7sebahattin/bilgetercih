@@ -563,7 +563,7 @@ function get_navigation(string $role, ?string $portalType = null): array
 
     // Admin God Mode — filtre uygulanmaz
     if ($role === 'admin') {
-        return $sections;
+        return nav_add_teaching($sections, $role);
     }
 
     // Diğer roller: 'perm' anahtarı varsa Auth::can() ile filtrele
@@ -589,9 +589,34 @@ function get_navigation(string $role, ?string $portalType = null): array
         $filtered = nav_merge_extra($filtered, $extra, $nav['yonetici']);
     }
     // Hiç yetkisi olmayan rolde menü boş kalmasın
-    return array_merge($home, $filtered) ?: [['section' => 'Hesabım', 'items' => [
+    return array_merge($home, nav_add_teaching($filtered, $role)) ?: [['section' => 'Hesabım', 'items' => [
         ['label' => 'Profilim', 'url' => '/panel/profil', 'icon' => 'profile'],
     ]]];
+}
+
+/**
+ * Derse de giren kurucu/idari personel (v107): kendi programı, yoklaması ve etütleri «Akademik» başlığının en üstünde
+ * (başlık yoksa açılır). Yetkiyle zaten menüde olan ekran ikinci kez eklenmez.
+ */
+function nav_add_teaching(array $sections, string $role): array
+{
+    if (!class_exists('TeacherScope', false) || !Auth::check() || Auth::role() !== $role || !TeacherScope::teaches()) {
+        return $sections;
+    }
+    $have = $sections ? array_column(array_merge(...array_column($sections, 'items')), 'url') : [];
+    $own  = array_values(array_filter([
+        ['label' => 'Ders Programım', 'url' => '/panel/derslerim', 'icon' => 'calendar'],
+        ['label' => 'Yoklama Al',     'url' => '/panel/yoklama',   'icon' => 'attendance', 'exact' => true],
+        ['label' => 'Birebir / Etüt', 'url' => '/panel/etut',      'icon' => 'calendar', 'perm' => null], // yetki aranmaz: yalnız kendi etütleri
+    ], static fn (array $i): bool => !in_array($i['url'], $have, true)));
+    foreach ($sections as $k => $section) {
+        if (in_array($section['section'], ['Akademik', 'Öğrenci & Akademik'], true)) {
+            $sections[$k]['items'] = array_merge($own, $section['items']);
+            return $sections;
+        }
+    }
+    array_unshift($sections, ['section' => 'Akademik', 'items' => $own]);
+    return $sections;
 }
 
 /**

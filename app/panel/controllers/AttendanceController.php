@@ -20,7 +20,7 @@ class AttendanceController extends PanelController
     public function index(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'ogretmen']);
-        Auth::requirePermission('attendance_read');
+        TeacherScope::requireOwnOr('attendance_read');
         $db = Database::getInstance()->getConnection();
 
         // Uygulama tarihi gelen ders programı yayını (zamanlayıcı kurulmamışsa yedek yol)
@@ -52,6 +52,8 @@ class AttendanceController extends PanelController
         $isSubstitute = TeacherScope::applies() && (int) $schedule['teacher_id'] !== Auth::id();
         if ($isSubstitute) {
             $this->requireSubstitute($db, $scheduleId, (string) $date, false);
+        } elseif ((int) $schedule['teacher_id'] !== Auth::id() && TeacherScope::ownOnly('attendance_read')) {
+            $this->redirect('/panel/yetkisiz'); // v107: derse giren kurucu vb. yetkisi yoksa yalnız kendi dersini açar
         }
 
         // Mevcut oturum var mı?
@@ -285,7 +287,7 @@ class AttendanceController extends PanelController
     public function store(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'ogretmen']);
-        Auth::requirePermission('attendance_create');
+        TeacherScope::requireOwnOr('attendance_create');
         CSRF::verifyOrFail();
         SubmitGuard::once();
 
@@ -314,6 +316,9 @@ class AttendanceController extends PanelController
         $isSubstitute = TeacherScope::applies() && (int) $schedule['teacher_id'] !== Auth::id();
         if ($isSubstitute) {
             $this->requireSubstitute($db, $scheduleId, $date, true);
+        } elseif ((int) $schedule['teacher_id'] !== Auth::id() && TeacherScope::ownOnly('attendance_create')) {
+            $this->flash('error', 'Yalnız kendi dersinizin yoklamasını kaydedebilirsiniz.');
+            $this->redirect('/panel/yoklama');
         }
         $formUrl = "/panel/yoklama?program_id=$scheduleId&tarih=$date";
 
@@ -834,7 +839,12 @@ class AttendanceController extends PanelController
     private function showPendingList(\PDO $db, string $date): void
     {
         $teacherId   = Auth::id();
-        $isAdmin     = !TeacherScope::applies(); // yetkili idari personel tüm dersleri görür (v91)
+        // Yetkili idari personel tüm dersleri görür (v91). Derse de giriyorsa «Derslerim / Tüm dersler» arasında geçer (v107);
+        // yoklama alma yetkisi yalnız kendi dersindeyse önce kendi dersleri açılır.
+        $canSeeAll   = !TeacherScope::ownOnly('attendance_read');
+        $canSwitch   = $canSeeAll && TeacherScope::teaches();
+        $pick        = (string) $this->query('dersler', '');
+        $isAdmin     = $canSeeAll && !($canSwitch && ($pick === 'benim' || ($pick !== 'tumu' && !Auth::can('attendance_create'))));
         $selectedDow = (int) date('N', strtotime($date) ?: time());
 
         // Seçili çalışma döneminin (arşiv seçildiyse o dönemin, aksi halde aktif dönemin) dersleri listelenir;
@@ -1019,6 +1029,7 @@ class AttendanceController extends PanelController
             'substituteBusy'        => $substituteBusy,
             'nowMinutes'            => SubstituteAttendance::minutes(date('H:i')),
             'page_title'            => 'Yoklama',
+            'lessonSwitch'          => $canSwitch ? ($isAdmin ? 'tumu' : 'benim') : null,
             'schedules'             => $schedules,
             'pending'               => $pending,
             'date'                  => $date,

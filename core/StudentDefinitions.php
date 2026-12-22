@@ -206,9 +206,8 @@ final class StudentDefinitions
     public static function teachers(\PDO $db, ?int $includeId = null): array
     {
         try {
-            $hasBase = SchemaCache::columnExists($db, 'roles', 'base_role');
             $hasDel  = SchemaCache::columnExists($db, 'users', 'deleted_at');
-            $roleCond = $hasBase ? "(r.name = 'ogretmen' OR r.base_role = 'ogretmen')" : "r.name = 'ogretmen'";
+            $roleCond = Roles::teacherSql($db);
             $delCond  = $hasDel ? " AND u.deleted_at IS NULL" : "";
             $statusCond = $includeId && $includeId > 0
                 ? " AND (u.status = 'active' OR u.id = " . (int) $includeId . ")"
