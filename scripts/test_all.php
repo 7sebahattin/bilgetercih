@@ -10370,6 +10370,50 @@ $runSection(85, 'Şube sınıf seviyesi filtresi, tek şube kaydı & toplu işle
 });
 
 // =========================================================================
+// 86. Ders Programı: Sürükle-Bırak, Branş Kuralı & Teneffüslü Saat Hesabı (v104)
+// =========================================================================
+$runSection(86, 'Ders Programı Sürükle-Bırak, Branş Kuralı & Teneffüslü Saat Hesabı (v104)', function (): array {
+    $errors = [];
+    $read = static fn (string $rel): string => (string) file_get_contents(APP_ROOT . '/' . $rel);
+    $js   = $read('assets/panel/js/ders-programi.js');
+    $ctrl = $read('app/panel/controllers/DersProgramiController.php');
+
+    // Sürükle-bırak: ders → sınıfın listesi, ders → öğretmen satırı / okuttuğu dersler
+    foreach (["dragRows(b, 'crs', 'ders'", "dropTarget(lesPane, 'ders'", "dragRows(b, 'ar', 'atama'", "dropTarget(minePane, 'atama'", '!dnd && !ui.program.drag'] as $m) {
+        if (!str_contains($js, $m)) $errors[] = "ders-programi.js içinde «{$m}» yok.";
+    }
+    // Ortada «Dersin okutulduğu sınıflar», sağda «Dersler»
+    if (!str_contains($js, '${left}${right}${middle}')) $errors[] = 'Öğretmenlere Ders Atanması: dersin okutulduğu sınıflar ortada olmalı.';
+
+    // Branş kuralı sunucuda da denetlenir
+    $from = (int) strpos($ctrl, 'function opAssign(');
+    $body = substr($ctrl, $from, (int) strpos($ctrl, 'function opUnassign(') - $from);
+    foreach (['TeacherAccounts::branchesFor($db, [$uid])', "isset(\$branches[\$lesson['course']])"] as $m) {
+        if (!str_contains($body, $m)) $errors[] = "opAssign branş denetimi eksik: {$m}";
+    }
+    if (!str_contains($js, 'const canTeach = (t, courseId) => !S.branches_ready')) $errors[] = 'İstemci canTeach kuralı sunucuyla aynı olmalı.';
+
+    // Saat hesabı: dosya yüklenir (ders-programi.js'ten önce), kullanılan ders süresi kaydedilir
+    $a = strpos($ctrl, "asset('assets/panel/js/dp-saat.js')");
+    $b = strpos($ctrl, "asset('assets/panel/js/ders-programi.js')");
+    if ($a === false || $b === false || $a > $b) $errors[] = 'dp-saat.js, ders-programi.js\'ten önce yüklenmeli.';
+    foreach (['id="dpGap"', 'data-fill-from', 'data-fill-all', 'window.dpSaat.fill(', "e.key === 'F6' && name === 'saatler'"] as $m) {
+        if (!str_contains($js, $m)) $errors[] = "Günler ve Saatler: «{$m}» yok.";
+    }
+
+    $note = 'saat hesabı testi atlandı (node yok)';
+    $node = trim((string) @shell_exec('command -v node 2>/dev/null'));
+    if ($node !== '') {
+        $out = [];
+        $code = 0;
+        exec(escapeshellarg($node) . ' ' . escapeshellarg(APP_ROOT . '/scripts/dp_saat_test.js') . ' 2>&1', $out, $code);
+        if ($code !== 0) $errors[] = 'dp_saat_test.js başarısız: ' . implode(' / ', array_slice($out, -5));
+        else $note = 'saat hesabı testi geçti';
+    }
+    return ['errors' => $errors, 'note' => 'sürükle-bırak bağları, sütun sırası, branş kuralı (istemci + sunucu); ' . $note];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

@@ -101,9 +101,14 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
-### 2026-12-22 — Antigravity — antigravity/idareci-notu-silme (v104)
-- Ne yapıldı: Kullanıcı kararıyla öğrenci kartındaki sarı **İdareci Notları** için silme yetkisi (`StudentNotes::canDelete()` ve `StudentController::deleteAdminNote()`) `students_delete` yerine ekleme/düzenleme yetkisine (`students_update`) bağlandı. Böylece ekleme/düzenleme yetkisi olan tüm idareciler (Önbüro dahil) ayrı silme yetkisi olmadan da sarı notları silebilir (silinen notlar yine 30 gün Çöp Kutusu'na gider; Rehberlik/Öğretmen erişemez). `scripts/test_all.php` 79. bölüm güncellendi; kullanıcı «canlıya al» talimatıyla `v104` olarak `main`'e birleştirildi. Migrasyon gerekmez.
+### 2026-12-22 — Antigravity — antigravity/idareci-notu-silme (PR #91, v105)
+- Ne yapıldı: Kullanıcı kararıyla öğrenci kartındaki sarı **İdareci Notları** için silme yetkisi (`StudentNotes::canDelete()` ve `StudentController::deleteAdminNote()`) `students_delete` yerine ekleme/düzenleme yetkisine (`students_update`) bağlandı. Böylece ekleme/düzenleme yetkisi olan tüm idareciler (Önbüro dahil) ayrı silme yetkisi olmadan da sarı notları silebilir (silinen notlar yine 30 gün Çöp Kutusu'na gider; Rehberlik/Öğretmen erişemez). `scripts/test_all.php` 79. bölüm güncellendi; kullanıcı «canlıya al» talimatıyla `v105` olarak `main`'e birleştirildi. Migrasyon gerekmez.
 - Açık işler: Yok.
+- Dokunma: Yok.
+
+### 2026-12-22 — Claude — claude/keen-sagan-ccyhql (v104 ders programı sürükle-bırak ve saat hesabı)
+- Ne yapıldı: Ders Programı'nda ders verme ve öğretmene atama sürükle-bırak ile de yapılır, öğretmen yalnız branşındaki dersi alır, Günler ve Saatler ders süresi + teneffüse göre imleçten itibaren hesaplanır (`ders-programi.js`, `dp-saat.js`, `DersProgramiController`). Bursluluk dosyalarına dokunulmadı. `scripts/test_all.php` 86. bölüm.
+- Açık işler: Migrasyon yok.
 - Dokunma: Yok.
 
 ### 2026-12-22 — Antigravity — antigravity/sube-yonetimi-iyilestirme (PR #89, v103)
