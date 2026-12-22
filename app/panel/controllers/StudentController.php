@@ -2729,16 +2729,18 @@ class StudentController extends PanelController
     {
         $stmt = $db->prepare("
             SELECT ar.status, ar.note, ar.late_minutes, a_sess.session_date,
-                   cs.time_start, cs.time_end,
+                   cs.time_start, cs.time_end, cs.course_id, cs.teacher_id,
+                   TRIM(CONCAT(COALESCE(t.first_name, ''), ' ', COALESCE(t.last_name, ''))) AS teacher_name,
                    c.name AS course_name, cl.name AS class_name
             FROM attendance_records ar
             JOIN attendance_sessions a_sess ON ar.session_id = a_sess.id
             LEFT JOIN class_schedules cs ON a_sess.schedule_id = cs.id
             LEFT JOIN courses c ON cs.course_id = c.id
+            LEFT JOIN users t ON t.id = cs.teacher_id
             LEFT JOIN classes cl ON a_sess.class_id = cl.id
             WHERE ar.student_id = ?
             ORDER BY a_sess.session_date DESC, cs.time_start DESC, ar.id DESC
-            LIMIT 60
+            LIMIT 5000
         ");
         $stmt->execute([$id]);
         $records = $stmt->fetchAll();
@@ -2749,9 +2751,15 @@ class StudentController extends PanelController
             $nm->execute([$id]);
             $u    = $nm->fetch() ?: ['first_name' => '', 'last_name' => ''];
             $name = trim($u['first_name'] . ' ' . $u['last_name']);
-            $logs = SmsBatches::forStudent($db, $id, 1000);
+            // SMS'ler metindeki tarihe göre ayrılır: her kayıt yalnız kendi gününün SMS'lerine bakar
+            $logs = [];
+            foreach (SmsBatches::forStudent($db, $id, 1000) as $l) {
+                if (preg_match('/\b\d{2}\.\d{2}\.\d{4}\b/', (string) ($l['message'] ?? ''), $m)) {
+                    $logs[$m[0]][] = $l;
+                }
+            }
             foreach ($records as &$r) {
-                $r['sms'] = AttendanceNotify::forLesson($logs, $id, $name, (string) $r['session_date'], (string) $r['time_start'], (string) ($r['course_name'] ?? 'Ders'));
+                $r['sms'] = AttendanceNotify::forLesson($logs[date('d.m.Y', (int) strtotime((string) $r['session_date']))] ?? [], $id, $name, (string) $r['session_date'], (string) $r['time_start'], (string) ($r['course_name'] ?? 'Ders'));
             }
             unset($r);
         } catch (\Throwable $e) {
@@ -2760,7 +2768,7 @@ class StudentController extends PanelController
         }
 
         $summary = ['present' => 0, 'absent' => 0, 'excused' => 0, 'late' => 0];
-        // Kartlar listedeki son 60 kaydı değil tüm kayıtları sayar (v82)
+        // Kartlar listedeki kayıtları değil tüm kayıtları sayar (v82)
         $sum = $db->prepare("SELECT status, COUNT(*) FROM attendance_records WHERE student_id = ? GROUP BY status");
         $sum->execute([$id]);
         foreach ($sum->fetchAll(\PDO::FETCH_KEY_PAIR) as $status => $n) {
@@ -2780,25 +2788,99 @@ class StudentController extends PanelController
             LEFT JOIN class_schedules cs ON cs.id = s.schedule_id LEFT JOIN courses c ON c.id = cs.course_id
             WHERE ar.student_id = ? AND ar.status = 'absent' GROUP BY cs.course_id, c.name");
         $by->execute([$id]);
-        $byCourse = self::absenceByCourse(array_merge(...array_values($this->fetchSchedule($db, $id)['scheduleByDay'])), $by->fetchAll());
+        $program  = $this->fetchSchedule($db, $id);
+        $lessons  = array_merge(...array_values($program['scheduleByDay']));
+        $byCourse = self::absenceByCourse($lessons, $by->fetchAll());
+        // Öğretmen telefonu yalnız Öğretmenler ekranını görebilen idari personele
+        $phones = [];
+        if (!TeacherScope::applies() && Auth::roleGate(['admin', 'yonetici']) && Auth::can('teachers_read') && $lessons) {
+            $tids = array_values(array_unique(array_filter(array_map(static fn (array $l): int => (int) $l['teacher_id'], $lessons))));
+            if ($tids) {
+                $ph = $db->prepare('SELECT id, phone FROM users WHERE id IN (' . implode(',', array_fill(0, count($tids), '?')) . ')');
+                $ph->execute($tids);
+                $phones = $ph->fetchAll(\PDO::FETCH_KEY_PAIR);
+            }
+        }
 
-        return ['attendanceSummary' => $summary, 'attendance' => $records, 'absenceByCourse' => $byCourse];
+        return [
+            'attendanceSummary' => $summary,
+            'absenceByCourse'   => $byCourse,
+            'attendanceData'    => self::attendanceData($records, $lessons, $phones) + ['cls' => $program['scheduleClass']],
+        ];
+    }
+
+    /**
+     * Devamsızlık sekmesinin tarayıcı verisi (v111, student-attendance.js): kayıtlar + ders bilgisi
+     * (öğretmen, gün ve saatler güncel programdan; programdan kalkmış derste öğretmen yoklama kaydından).
+     * @param array<int,array> $records  @param array<int,array> $lessons  @param array<int,string> $phones öğretmen => telefon
+     * @return array{rows:array<int,array>,courses:array<int,array>}
+     */
+    public static function attendanceData(array $records, array $lessons, array $phones = []): array
+    {
+        $hm      = static fn ($t): string => substr((string) $t, 0, 5);
+        $courses = [];
+        $teacher = static function (array &$c, array $r) use ($phones): void {
+            $tid  = (int) ($r['teacher_id'] ?? 0);
+            $name = trim((string) ($r['teacher_name'] ?? ''));
+            if ($tid > 0 && $name !== '') {
+                $c['teachers'][$tid] ??= ['name' => $name, 'short' => (string) ($r['teacher_short'] ?? '')]
+                    + (Phone::normalize((string) ($phones[$tid] ?? '')) !== null ? ['phone' => Phone::display($phones[$tid]), 'tel' => Phone::telHref($phones[$tid])] : []);
+            }
+        };
+        foreach ($lessons as $l) {
+            $cid = (int) $l['course_id'];
+            $courses[$cid] ??= ['name' => (string) ($l['course_name'] ?: 'Ders belirtilmemiş'), 'teachers' => [], 'times' => []];
+            $day = (int) $l['day_of_week'];
+            $courses[$cid]['times'][$day] ??= ['day' => ScheduleGrid::DAYS[$day] ?? '', 'hours' => []];
+            $courses[$cid]['times'][$day]['hours'][] = $hm($l['time_start']) . '–' . $hm($l['time_end']);
+            $teacher($courses[$cid], $l);
+        }
+        $inProgram = $courses;
+        $rows      = [];
+        foreach ($records as $r) {
+            $cid = (int) ($r['course_id'] ?? 0);
+            $courses[$cid] ??= ['name' => (string) (($r['course_name'] ?? '') ?: 'Ders belirtilmemiş'), 'teachers' => [], 'times' => []];
+            if (!isset($inProgram[$cid])) {
+                $teacher($courses[$cid], $r);
+            }
+            $row = [
+                'date' => substr((string) $r['session_date'], 0, 10), 'course' => $cid, 'cls' => (string) ($r['class_name'] ?? ''),
+                'start' => $hm($r['time_start'] ?? ''), 'end' => $hm($r['time_end'] ?? ''), 'status' => (string) $r['status'],
+            ];
+            if ($r['status'] === 'late' && (int) ($r['late_minutes'] ?? 0) > 0) {
+                $row['late'] = (int) $r['late_minutes'];
+            }
+            if (($note = trim((string) ($r['note'] ?? ''))) !== '') {
+                $row['note'] = $note;
+            }
+            foreach ($r['sms'] ?? [] as $m) {
+                [$label, $color] = SmsBatches::statusLabel($m);
+                $row['sms'][]    = ['at' => dt_tr($m['created_at'] ?? ''), 'label' => $label, 'color' => $color, 'text' => (string) $m['message']];
+            }
+            $rows[] = $row;
+        }
+        foreach ($courses as &$c) {
+            $c['teachers'] = array_values($c['teachers']);
+            $c['times']    = array_values($c['times']);
+        }
+        unset($c);
+        return ['rows' => $rows, 'courses' => $courses];
     }
 
     /**
      * @param array<int,array> $schedule program satırları (course_id, course_name)
      * @param array<int,array> $absences ders başına devamsızlık (course_id, name, n)
-     * @return array<int,array{name:string,count:int}> çok devamsızlıktan aza, sonra ada göre
+     * @return array<int,array{id:int,name:string,count:int}> çok devamsızlıktan aza, sonra ada göre
      */
     public static function absenceByCourse(array $schedule, array $absences): array
     {
         $out = [];
         foreach ($schedule as $r) {
-            $out[(int) $r['course_id']] ??= ['name' => (string) ($r['course_name'] ?: 'Ders belirtilmemiş'), 'count' => 0];
+            $out[(int) $r['course_id']] ??= ['id' => (int) $r['course_id'], 'name' => (string) ($r['course_name'] ?: 'Ders belirtilmemiş'), 'count' => 0];
         }
         foreach ($absences as $a) {
             $cid = (int) $a['course_id'];
-            $out[$cid] ??= ['name' => (string) ($a['name'] ?: 'Ders belirtilmemiş'), 'count' => 0];
+            $out[$cid] ??= ['id' => $cid, 'name' => (string) ($a['name'] ?: 'Ders belirtilmemiş'), 'count' => 0];
             $out[$cid]['count'] += (int) $a['n'];
         }
         usort($out, static fn (array $a, array $b): int => $b['count'] <=> $a['count'] ?: strcmp($a['name'], $b['name']));

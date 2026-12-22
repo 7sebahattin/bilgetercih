@@ -270,7 +270,7 @@ class ScheduleController extends PanelController
             ORDER BY cs.day_of_week ASC, SUBSTR(cs.time_start, 1, 5) ASC, cs.id ASC
         ");
         $stmt->execute($binds);
-        return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        return ScheduleGrid::withShort($db, $stmt->fetchAll(\PDO::FETCH_ASSOC));
     }
 
     /**
@@ -308,6 +308,7 @@ class ScheduleController extends PanelController
                 'course_name'  => trim((string) ($r['course_name'] ?? '')),
                 'color_hex'    => self::normalizeHex(isset($r['color_hex']) ? (string) $r['color_hex'] : null, '#0d6efd'),
                 'teacher_name' => trim((string) ($r['teacher_name'] ?? '')),
+                'teacher_short' => trim((string) ($r['teacher_short'] ?? '')),
                 'class_name'   => trim((string) ($r['class_name'] ?? '')),
                 'classroom'    => trim((string) ($r['classroom'] ?? '')),
             ];
@@ -497,7 +498,7 @@ class ScheduleController extends PanelController
             ORDER BY cs.day_of_week ASC, SUBSTR(cs.time_start, 1, 5) ASC, cs.id ASC
         ");
         $stmt->execute([':cid' => $classId] + $binds);
-        return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        return ScheduleGrid::withShort($db, $stmt->fetchAll(\PDO::FETCH_ASSOC));
     }
 
     /**
