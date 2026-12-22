@@ -4,7 +4,11 @@
  * GET  /panel/super-admin/cop
  * POST /panel/super-admin/cop/geri-yukle
  * POST /panel/super-admin/cop/kalici-sil
+ * POST /panel/super-admin/cop/kullanici-anonim   (v80)
  */
+$userLinks       = $userLinks ?? [];
+$linkCheckFailed = !empty($linkCheckFailed);
+$anonymizedCount = (int) ($anonymizedCount ?? 0);
 $base = defined('APP_BASE') ? APP_BASE : '';
 $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTES, 'UTF-8');
 ?>
@@ -40,7 +44,10 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
         <div class="card-header">
             <div>
                 <h2 class="card-title">Pasif / İnaktif Kullanıcılar</h2>
-                <span class="text-xs text-muted">İlişkisel veri bütünlüğü için kullanıcı kayıtları kalıcı olarak silinmez; tekrar aktif edilebilir.</span>
+                <span class="text-xs text-muted">Hiçbir kayda bağlı olmayan kullanıcı kalıcı silinebilir. Bağlı kaydı (ödeme, yoklama, şube kaydı…) olan kullanıcı silinmez, anonimleştirilir: adı, telefonu, kullanıcı adı ve e-postası silinir, giriş yapamaz, kayıtlarında «SİLİNMİŞ KULLANICI» görünür. Anonimleştirme geri alınamaz.</span>
+                <?php if ($anonymizedCount > 0): ?>
+                <span class="text-xs text-muted" style="display:block"><?= $anonymizedCount ?> anonimleştirilmiş hesap listede gösterilmiyor.</span>
+                <?php endif; ?>
             </div>
             <span class="badge badge-gray no-dot"><?= count($passiveUsers) ?> kayıt</span>
         </div>
@@ -54,12 +61,13 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
                         <th>Rol</th>
                         <th>Durum</th>
                         <th>Son Güncelleme</th>
+                        <th>Bağlı Kayıtlar</th>
                         <th class="text-right">İşlem</th>
                     </tr>
                 </thead>
                 <tbody>
                 <?php if (empty($passiveUsers)): ?>
-                    <tr><td colspan="7"><div class="empty-state"><p>Pasif veya inaktif kullanıcı bulunmuyor.</p></div></td></tr>
+                    <tr><td colspan="8"><div class="empty-state"><p>Pasif veya inaktif kullanıcı bulunmuyor.</p></div></td></tr>
                 <?php else: foreach ($passiveUsers as $u): ?>
                     <tr>
                         <td class="text-xs text-muted"><?= (int) $u['id'] ?></td>
@@ -72,14 +80,50 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
                         </td>
                         <td><span class="badge badge-gray"><?= $e($u['status']) ?></span></td>
                         <td class="text-xs text-muted nowrap"><?= !empty($u['updated_at']) ? date('d.m.Y H:i', strtotime($u['updated_at'])) : '—' ?></td>
+                        <?php
+                            $uid       = (int) $u['id'];
+                            $links     = $userLinks[$uid] ?? null;
+                            $blocking  = $links['blocking'] ?? [];
+                            $known     = !$linkCheckFailed && $links !== null;
+                            $canPurge  = $known && empty($blocking);
+                            $reason    = $known ? UserPurge::reasonText($blocking) : 'Bağlı kayıtlar denetlenemedi';
+                            $fullName  = trim(($u['first_name'] ?? '') . ' ' . ($u['last_name'] ?? ''));
+                        ?>
+                        <td class="text-xs">
+                            <?php if (!$known): ?>
+                                <span class="text-muted">Denetlenemedi</span>
+                            <?php elseif ($canPurge): ?>
+                                <span class="badge badge-green no-dot">Bağlı kayıt yok</span>
+                            <?php else: ?>
+                                <span class="text-muted"><?= $e($reason) ?></span>
+                            <?php endif; ?>
+                        </td>
                         <td class="text-right nowrap">
                             <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/cop/geri-yukle" class="sa-inline-form"
                                   onsubmit="return confirm('Bu kullanıcıyı tekrar aktif duruma getirmek istediğinize emin misiniz?')">
                                 <?= CSRF::field() ?>
                                 <input type="hidden" name="table" value="users">
-                                <input type="hidden" name="id" value="<?= (int) $u['id'] ?>">
+                                <input type="hidden" name="id" value="<?= $uid ?>">
                                 <button type="submit" class="btn btn-success btn-sm sa-btn-xs">Geri Yükle (Aktif Et)</button>
                             </form>
+                            <?php if ($canPurge): ?>
+                            <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/cop/kalici-sil" class="sa-inline-form"
+                                  onsubmit="return confirm(<?= $e(json_encode('«' . $fullName . '» kullanıcısı kalıcı olarak silinecek. Bu işlem geri alınamaz. Emin misiniz?', JSON_UNESCAPED_UNICODE)) ?>)">
+                                <?= CSRF::field() ?>
+                                <input type="hidden" name="table" value="users">
+                                <input type="hidden" name="id" value="<?= $uid ?>">
+                                <button type="submit" class="btn btn-danger btn-sm sa-btn-xs">Kalıcı Sil</button>
+                            </form>
+                            <?php else: ?>
+                            <button type="button" class="btn btn-danger btn-sm sa-btn-xs" disabled
+                                    title="<?= $e('Silinemez: ' . $reason) ?>">Kalıcı Sil</button>
+                            <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/cop/kullanici-anonim" class="sa-inline-form"
+                                  onsubmit="return confirm(<?= $e(json_encode('«' . $fullName . '» kullanıcısının adı, telefonu, kullanıcı adı ve e-postası silinecek; giriş yapamayacak ve kayıtlarında «SİLİNMİŞ KULLANICI» görünecek. Bu işlem geri alınamaz. Emin misiniz?', JSON_UNESCAPED_UNICODE)) ?>)">
+                                <?= CSRF::field() ?>
+                                <input type="hidden" name="id" value="<?= $uid ?>">
+                                <button type="submit" class="btn btn-warning btn-sm sa-btn-xs">Anonimleştir</button>
+                            </form>
+                            <?php endif; ?>
                         </td>
                     </tr>
                 <?php endforeach; endif; ?>

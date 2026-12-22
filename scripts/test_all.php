@@ -8080,6 +8080,188 @@ $runSection(68, 'Devamsızlık: yinelenmeyen bildirim, doğru sayım, sekme gizl
 });
 
 // =========================================================================
+// 69. Çöp Kutusu: pasif kullanıcıyı kalıcı silme & anonimleştirme
+// =========================================================================
+$runSection(69, 'Çöp Kutusu: pasif kullanıcı kalıcı silme (bağlı kayıt yoksa) ve anonimleştirme', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/core/UserPurge.php';
+
+    // 1. Saf yardımcılar
+    foreach (['user_id', 'student_id', 'teacher_id', 'guardian_id', 'advisor_teacher_id', 'counselor_id',
+              'sender_id', 'recipient_id', 'author_id', 'created_by', 'warned_by', 'finalized_by', 'payer_user_id'] as $c) {
+        if (!UserPurge::columnLooksLikeUserRef($c)) {
+            $errors[] = "{$c} kullanıcı bağı sayılmalı.";
+        }
+    }
+    foreach (['id', 'class_id', 'course_id', 'term_id', 'parent_id', 'role_id', 'schedule_id', 'installment_id', 'nearby'] as $c) {
+        if (UserPurge::columnLooksLikeUserRef($c)) {
+            $errors[] = "{$c} kullanıcı bağı sayılmamalı.";
+        }
+    }
+    if (UserPurge::anonUsername(42) !== 'silinmis_42' || !UserPurge::isAnonymized(['id' => 42, 'username' => 'silinmis_42'])
+        || UserPurge::isAnonymized(['id' => 43, 'username' => 'silinmis_42'])) {
+        $errors[] = 'Anonim kullanıcı adı / tanıma hatalı.';
+    }
+    if (!UserPurge::isAuthAction('LOGIN_SUCCESS') || !UserPurge::isAuthAction('password_change') || UserPurge::isAuthAction('FINANCE_PAYMENT')) {
+        $errors[] = 'Oturum/şifre olayları ayrılmalı, iş olayları ayrılmamalı.';
+    }
+    if (UserPurge::photoFile('uploads/students/stu_1_ab.jpg', '/k') !== '/k/uploads/students/stu_1_ab.jpg'
+        || UserPurge::photoFile('../config/database.php', '/k') !== null
+        || UserPurge::photoFile('uploads/students/../x.php', '/k') !== null
+        || UserPurge::photoFile('uploads/other/a.jpg', '/k') !== null) {
+        $errors[] = 'Fotoğraf yolu yalnız uploads/students altındaki tek dosyayı kabul etmeli.';
+    }
+    if (UserPurge::blankValue(['nullable' => true], 5) !== null
+        || UserPurge::blankValue(['nullable' => false, 'type' => 'varchar'], 5) !== ''
+        || UserPurge::blankValue(['nullable' => false, 'type' => 'varchar', 'unique' => true, 'len' => 20], 5) !== 'x5'
+        || UserPurge::blankValue(['nullable' => false, 'type' => 'date'], 5) !== false) {
+        $errors[] = 'Temizlenen kolon değeri (NULL / boş / tekil işaret / atla) hatalı.';
+    }
+    $sum = UserPurge::summarize([
+        ['table' => 'payments', 'column' => 'student_id', 'label' => 'Ödemeler', 'count' => 2, 'own' => false],
+        ['table' => 'payments', 'column' => 'created_by', 'label' => 'Ödemeler', 'count' => 1, 'own' => false],
+        ['table' => 'notifications', 'column' => 'user_id', 'label' => 'notifications', 'count' => 9, 'own' => true],
+    ]);
+    if (count($sum['blocking']) !== 1 || $sum['blocking'][0]['count'] !== 3 || count($sum['own']) !== 1
+        || UserPurge::reasonText($sum['blocking']) !== 'Ödemeler (3)') {
+        $errors[] = 'Bağlı kayıt özeti aynı tabloyu tek satırda toplamalı, kişisel satırları engel saymamalı.';
+    }
+
+    // 2. SQLite ile silme / anonimleştirme
+    $db = new \PDO('sqlite::memory:');
+    $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+    $db->exec("
+        CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT UNIQUE, first_name TEXT, last_name TEXT, email TEXT,
+                            phone TEXT, tc_no TEXT, password_hash TEXT, status TEXT, session_version INT DEFAULT 1,
+                            pin_hash TEXT, created_by INT);
+        CREATE TABLE student_profiles (user_id INT, anne_adi TEXT, address TEXT, photo_path TEXT, school_grade TEXT);
+        CREATE TABLE notifications (id INTEGER PRIMARY KEY, user_id INT);
+        CREATE TABLE payments (id INTEGER PRIMARY KEY, student_id INT, payer_name TEXT);
+        CREATE TABLE audit_logs (id INTEGER PRIMARY KEY, user_id INT, action TEXT);
+        INSERT INTO users (id, username, first_name, last_name, email, phone, tc_no, password_hash, status, created_by) VALUES
+            (1,'admin','ADMİN','YÖNETİCİ','a@x','5320000001',NULL,'h','active',NULL),
+            (2,'5320000002','ALİ','VELİ','b@x','5320000002','12345678901','h','passive',1),
+            (3,'5320000003','AYŞE','KAYA','c@x','5320000003','10987654321','h','passive',1),
+            (4,'5320000004','CAN','AK',NULL,'5320000004',NULL,'h','active',NULL),
+            (5,'5320000005','DEFNE','SU',NULL,'5320000005',NULL,'h','passive',5);
+        INSERT INTO student_profiles VALUES (2,'FATMA','MANAVGAT','uploads/students/stu_2.jpg','10'),
+                                            (3,'ZEYNEP','SİDE','uploads/students/stu_3.jpg','11');
+        INSERT INTO notifications (user_id) VALUES (2),(2),(3);
+        INSERT INTO payments (student_id, payer_name) VALUES (3,'AYŞE KAYA');
+        INSERT INTO audit_logs (user_id, action) VALUES (2,'LOGIN_SUCCESS'),(5,'LOGIN_FAILED');
+    ");
+    $refs = [
+        UserPurge::ref('users', 'created_by'),
+        UserPurge::ref('student_profiles', 'user_id'),
+        UserPurge::ref('notifications', 'user_id'),
+        UserPurge::ref('payments', 'student_id'),
+        UserPurge::ref('audit_logs', 'user_id'),
+    ];
+    $counts = UserPurge::counts($db, $refs, [2, 3, 5]);
+    if (UserPurge::summarize($counts[2])['blocking'] !== []) {
+        $errors[] = 'Yalnız kişisel satırları ve giriş kaydı olan kullanıcı engelsiz sayılmalı.';
+    }
+    if (UserPurge::reasonText(UserPurge::summarize($counts[3])['blocking']) !== 'Ödemeler (1)') {
+        $errors[] = 'Ödemesi olan kullanıcı «Ödemeler (1)» ile engellenmeli.';
+    }
+    if (UserPurge::summarize($counts[5])['blocking'] !== []) {
+        $errors[] = 'Kullanıcının kendine işaret eden created_by satırı engel sayılmamalı.';
+    }
+    $bad = UserPurge::counts($db, [['table' => 'olmayan_tablo', 'column' => 'user_id', 'label' => 'X', 'own' => false, 'where' => '']], [2]);
+    if (UserPurge::reasonText(UserPurge::summarize($bad[2])['blocking']) !== 'X (denetlenemedi)') {
+        $errors[] = 'Sorgusu çalışmayan bağ silmeyi engellemeli.';
+    }
+
+    $r3 = UserPurge::purge($db, 3, $refs);
+    if ($r3['ok'] || (int) $db->query('SELECT COUNT(*) FROM users WHERE id = 3')->fetchColumn() !== 1
+        || (int) $db->query('SELECT COUNT(*) FROM notifications WHERE user_id = 3')->fetchColumn() !== 1) {
+        $errors[] = 'Bağlı kaydı olan kullanıcı ve satırları silinmemeli.';
+    }
+    $r4 = UserPurge::purge($db, 4, $refs);
+    if ($r4['ok'] || (int) $db->query('SELECT COUNT(*) FROM users WHERE id = 4')->fetchColumn() !== 1) {
+        $errors[] = 'Aktif kullanıcı kalıcı silinmemeli.';
+    }
+    $r2 = UserPurge::purge($db, 2, $refs);
+    if (!$r2['ok'] || $r2['photo'] !== 'uploads/students/stu_2.jpg'
+        || (int) $db->query('SELECT COUNT(*) FROM users WHERE id = 2')->fetchColumn() !== 0
+        || (int) $db->query('SELECT COUNT(*) FROM notifications WHERE user_id = 2')->fetchColumn() !== 0
+        || (int) $db->query('SELECT COUNT(*) FROM student_profiles WHERE user_id = 2')->fetchColumn() !== 0
+        || (int) $db->query('SELECT COUNT(*) FROM audit_logs WHERE user_id = 2')->fetchColumn() !== 1) {
+        $errors[] = 'Bağlı kaydı olmayan pasif kullanıcı kişisel satırlarıyla silinmeli, işlem geçmişi kalmalı.';
+    }
+
+    $userMeta = [];
+    foreach (['username', 'first_name', 'last_name', 'password_hash', 'status', 'session_version'] as $c) {
+        $userMeta[$c] = ['nullable' => false, 'type' => 'varchar'];
+    }
+    $userMeta['email']   = ['nullable' => true, 'type' => 'varchar'];
+    $userMeta['phone']   = ['nullable' => false, 'type' => 'varchar', 'unique' => true, 'len' => 20];
+    $userMeta['tc_no']   = ['nullable' => true, 'type' => 'varchar'];
+    $userMeta['pin_hash'] = ['nullable' => true, 'type' => 'varchar'];
+    $profMeta = [
+        'anne_adi'   => ['nullable' => true, 'type' => 'varchar'],
+        'address'    => ['nullable' => false, 'type' => 'text'],
+        'photo_path' => ['nullable' => true, 'type' => 'varchar'],
+    ];
+    $ra = UserPurge::anonymize($db, 3, $refs, $userMeta, $profMeta, 'YENI_HASH');
+    $u = $db->query('SELECT * FROM users WHERE id = 3')->fetch(\PDO::FETCH_ASSOC);
+    $p = $db->query('SELECT * FROM student_profiles WHERE user_id = 3')->fetch(\PDO::FETCH_ASSOC);
+    if ($u['username'] !== 'silinmis_3' || $u['first_name'] !== 'SİLİNMİŞ' || $u['last_name'] !== 'KULLANICI'
+        || $u['email'] !== null || $u['phone'] !== 'x3' || $u['tc_no'] !== null || $u['password_hash'] !== 'YENI_HASH'
+        || $u['status'] !== 'passive' || (int) $u['session_version'] !== 2) {
+        $errors[] = 'Anonimleştirme kullanıcı satırını temizlememiş: ' . json_encode($u, JSON_UNESCAPED_UNICODE);
+    }
+    if (!$p || $p['anne_adi'] !== null || $p['address'] !== '' || $p['photo_path'] !== null || $p['school_grade'] !== '11'
+        || $ra['photo'] !== 'uploads/students/stu_3.jpg') {
+        $errors[] = 'Anonimleştirme öğrenci profilinde kişisel alanları temizlemeli, sınıf bilgisini korumalı.';
+    }
+    if ((int) $db->query('SELECT COUNT(*) FROM payments WHERE student_id = 3')->fetchColumn() !== 1
+        || (int) $db->query('SELECT COUNT(*) FROM notifications WHERE user_id = 3')->fetchColumn() !== 0) {
+        $errors[] = 'Anonimleştirme ödemeleri korumalı, bildirimleri silmeli.';
+    }
+    try {
+        UserPurge::anonymize($db, 4, $refs, $userMeta, $profMeta, 'H');
+        $errors[] = 'Aktif kullanıcı anonimleştirilmemeli.';
+    } catch (\RuntimeException $e) {
+        // beklenen
+    }
+    if ($db->query("SELECT username FROM users WHERE id = 4")->fetchColumn() !== '5320000004') {
+        $errors[] = 'Reddedilen anonimleştirme kullanıcı satırını değiştirmemeli.';
+    }
+
+    // 3. Denetleyici, rota ve görünüm
+    $src = static fn (string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
+    $ctl = $src('app/panel/controllers/SuperAdminController.php');
+    $routes = $src('config/routes.php');
+    $view = $src('app/panel/views/super_admin/trash.php');
+    if (str_contains($ctl, 'kalıcı olarak silinemez.')) {
+        $errors[] = 'Eski «kullanıcı silinemez» engeli kaldırılmalı.';
+    }
+    foreach (['private function purgeUser(', 'public function anonymizeUser(', 'UserPurge::isAnonymized($row)',
+              'Auth::revokeUserSessions($id)', "'USER_ANONYMIZE'", 'AccountPassword::unknownHash()'] as $needle) {
+        if (!str_contains($ctl, $needle)) {
+            $errors[] = "SuperAdminController: {$needle} eksik.";
+        }
+    }
+    if (preg_match('/function anonymizeUser\(.*?\{\s*Auth::requireRole\(\'admin\'\);\s*CSRF::verifyOrFail\(\);/s', $ctl) !== 1) {
+        $errors[] = 'anonymizeUser önce admin rolünü ve CSRF jetonunu denetlemeli.';
+    }
+    if (!preg_match("#/panel/super-admin/cop/kullanici-anonim',\s*'SuperAdminController@anonymizeUser',\s*\['auth', 'role:admin'\]#", $routes)) {
+        $errors[] = 'Anonimleştirme rotası role:admin ile tanımlı olmalı.';
+    }
+    foreach (['cop/kullanici-anonim', 'Anonimleştir', 'Bağlı Kayıtlar', 'disabled', 'UserPurge::reasonText', 'confirm('] as $needle) {
+        if (!str_contains($view, $needle)) {
+            $errors[] = "trash.php: {$needle} eksik.";
+        }
+    }
+    if (!str_contains($src('panel/index.php'), "core/UserPurge.php")) {
+        $errors[] = 'panel/index.php UserPurge.php dosyasını yüklemeli.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Bağlı kayıt sayımı, kalıcı silme, anonimleştirme, foto yolu ve rota/yetki denetlendi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

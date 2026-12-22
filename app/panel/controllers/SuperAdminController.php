@@ -835,6 +835,29 @@ class SuperAdminController extends PanelController
             $passiveUsers = [];
         }
 
+        // v80: anonimleştirilmiş hesaplar listede gösterilmez; kalanlar için bağlı kayıt sayımı.
+        $anonymizedCount = 0;
+        $passiveUsers = array_values(array_filter($passiveUsers, static function (array $u) use (&$anonymizedCount): bool {
+            if (UserPurge::isAnonymized($u)) {
+                $anonymizedCount++;
+                return false;
+            }
+            return true;
+        }));
+        $userLinks = [];
+        $linkCheckFailed = false;
+        if ($passiveUsers) {
+            try {
+                $counts = UserPurge::counts($db, UserPurge::discover($db), array_map(static fn (array $u): int => (int) $u['id'], $passiveUsers));
+                foreach ($counts as $uid => $entries) {
+                    $userLinks[$uid] = UserPurge::summarize($entries);
+                }
+            } catch (\Throwable $e) {
+                error_log('Trash user links failed: ' . $e->getMessage());
+                $linkCheckFailed = true;
+            }
+        }
+
         $softDeletedItems  = [];
         $missingSoftTables = [];
 
@@ -863,6 +886,9 @@ class SuperAdminController extends PanelController
             'page_title'        => 'Çöp Kutusu',
             'sa_tab'            => 'trash',
             'passiveUsers'      => $passiveUsers,
+            'userLinks'         => $userLinks,
+            'linkCheckFailed'   => $linkCheckFailed,
+            'anonymizedCount'   => $anonymizedCount,
             'softDeletedItems'  => $softDeletedItems,
             'missingSoftTables' => $missingSoftTables,
             'trashCount'        => $trashCount,
@@ -893,6 +919,10 @@ class SuperAdminController extends PanelController
 
             if (!$row || !in_array($row['status'], ['passive', 'inactive'], true)) {
                 $this->flash('error', 'Pasif kullanıcı kaydı bulunamadı.');
+                $this->redirect('/panel/super-admin/cop');
+            }
+            if (UserPurge::isAnonymized($row)) {
+                $this->flash('error', 'Anonimleştirilmiş kullanıcı tekrar aktif edilemez.');
                 $this->redirect('/panel/super-admin/cop');
             }
 
@@ -951,8 +981,7 @@ class SuperAdminController extends PanelController
         }
 
         if ($table === 'users') {
-            $this->flash('error', 'Kullanıcı hesapları ilişkisel veri bütünlüğü için kalıcı olarak silinemez.');
-            $this->redirect('/panel/super-admin/cop');
+            $this->purgeUser($id);
         }
 
         if (!array_key_exists($table, self::TRASH_TABLES)) {
@@ -991,6 +1020,115 @@ class SuperAdminController extends PanelController
         }
 
         $this->redirect('/panel/super-admin/cop');
+    }
+
+    /** Pasif kullanıcıyı (hiçbir kayda bağlı değilse) kalıcı siler. */
+    private function purgeUser(int $id): void
+    {
+        $db  = Database::getInstance()->getConnection();
+        $row = $this->passiveUserRow($db, $id);
+        if ($row === null) {
+            $this->redirect('/panel/super-admin/cop');
+        }
+
+        try {
+            $res = UserPurge::purge($db, $id, UserPurge::discover($db));
+        } catch (\Throwable $e) {
+            error_log("User purge failed [users#{$id}]: " . $e->getMessage());
+            $this->flash('error', 'Kullanıcı silinemedi: bağlı kayıtlar denetlenemedi ya da veritabanı silmeye izin vermedi. Anonimleştirmeyi kullanabilirsiniz.');
+            $this->redirect('/panel/super-admin/cop');
+        }
+
+        if (!$res['ok']) {
+            if ($res['blocking']) {
+                $this->flash('error', 'Kullanıcı bağlı kayıtları olduğu için silinemedi: ' . UserPurge::reasonText($res['blocking']) . '. Anonimleştirmeyi kullanabilirsiniz.');
+            } else {
+                $this->flash('warning', 'Kullanıcı silinemedi ya da zaten kaldırılmış.');
+            }
+            $this->redirect('/panel/super-admin/cop');
+        }
+
+        UserPurge::removePhoto($res['photo']);
+        $this->audit('TRASH_PURGE', 'super_admin', 'users', $id, [
+            'username'  => (string) $row['username'],
+            'role'      => (string) ($row['role_name'] ?? ''),
+            'status'    => (string) $row['status'],
+        ], null);
+        $this->flash('success', 'Kullanıcı kalıcı olarak silindi: ' . $row['username']);
+        $this->redirect('/panel/super-admin/cop');
+    }
+
+    /** Bağlı kaydı olan pasif kullanıcının kişisel bilgilerini siler (kayıtlar «SİLİNMİŞ KULLANICI» görünür). */
+    public function anonymizeUser(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+
+        $id = (int) ($_POST['id'] ?? 0);
+        if ($id <= 0) {
+            $this->flash('error', 'Geçersiz kayıt kimliği.');
+            $this->redirect('/panel/super-admin/cop');
+        }
+
+        $db  = Database::getInstance()->getConnection();
+        $row = $this->passiveUserRow($db, $id);
+        if ($row === null) {
+            $this->redirect('/panel/super-admin/cop');
+        }
+        if (UserPurge::isAnonymized($row)) {
+            $this->flash('warning', 'Bu kullanıcı zaten anonimleştirilmiş.');
+            $this->redirect('/panel/super-admin/cop');
+        }
+
+        try {
+            $profileMeta = SchemaCache::tableExists($db, 'student_profiles') ? UserPurge::columnMeta($db, 'student_profiles') : [];
+            $res = UserPurge::anonymize(
+                $db,
+                $id,
+                UserPurge::discover($db),
+                UserPurge::columnMeta($db, 'users'),
+                $profileMeta,
+                AccountPassword::unknownHash()
+            );
+        } catch (\Throwable $e) {
+            error_log("User anonymize failed [users#{$id}]: " . $e->getMessage());
+            $this->flash('error', 'Kullanıcı anonimleştirilemedi.');
+            $this->redirect('/panel/super-admin/cop');
+        }
+
+        Auth::revokeUserSessions($id);
+        UserPurge::removePhoto($res['photo']);
+        // Denetim kaydına kişisel bilgi yazılmaz; yalnız rol ve temizlenen alan adları.
+        $this->audit('USER_ANONYMIZE', 'super_admin', 'users', $id, [
+            'role' => (string) ($row['role_name'] ?? ''),
+        ], [
+            'username' => UserPurge::anonUsername($id),
+            'cleared'  => $res['cleared'],
+        ]);
+        $this->flash('success', 'Kullanıcı anonimleştirildi. Kayıtlarında artık «SİLİNMİŞ KULLANICI» görünür.');
+        $this->redirect('/panel/super-admin/cop');
+    }
+
+    /** Pasif kullanıcı satırı; yoksa uyarı yazıp null döner. */
+    private function passiveUserRow(\PDO $db, int $id): ?array
+    {
+        $stmt = $db->prepare("
+            SELECT u.id, u.username, u.first_name, u.last_name, u.status, r.name AS role_name
+            FROM users u
+            LEFT JOIN roles r ON r.id = u.role_id
+            WHERE u.id = ? LIMIT 1
+        ");
+        $stmt->execute([$id]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if (!$row || !in_array($row['status'], ['passive', 'inactive'], true)) {
+            $this->flash('error', 'Pasif kullanıcı kaydı bulunamadı. Yalnız pasif kullanıcılar silinebilir ya da anonimleştirilebilir.');
+            return null;
+        }
+        if ($id === (int) Auth::id()) {
+            $this->flash('error', 'Kendi hesabınızı silemezsiniz.');
+            return null;
+        }
+        return $row;
     }
 
     // ================================================================

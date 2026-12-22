@@ -208,3 +208,8 @@ Biçim:
 - Ne yapıldı: Kullanıcının onayıyla bu dosya ve `CLAUDE.md`'deki «Ajanlar arası iş bölümü» bölümü eklendi. Kod değişmedi, sürüm v67'de kaldı.
 - Açık işler: Antigravity'nin ilk dalı henüz yok. (Kullanıcı aynı gün «Kesin Kayda Aktar» akışının Claude'da kalmasına karar verdi; yukarıdaki bölüme işlendi.)
 - Dokunma: Yok. Bursluluk dosyalarında açık Claude işi bulunmuyor.
+
+### 2026-12-22 — Claude — claude/project-thread-1s56g3 (Çöp Kutusu kullanıcı silme)
+- Ne yapıldı: Süper Admin › Çöp Kutusu'nda pasif kullanıcı, bağlı kaydı yoksa kalıcı silinir; varsa anonimleştirilir (`core/UserPurge.php`, `SuperAdminController`, `super_admin/trash.php`, rota `/panel/super-admin/cop/kullanici-anonim`). Bursluluk dosyalarına dokunulmadı. Sürüm değişmedi (birleştirmede verilecek).
+- Açık işler: Canlıya alındı: v83, `scripts/test_all.php` 69. bölüm (PR #67).
+- Dokunma: Yok.
