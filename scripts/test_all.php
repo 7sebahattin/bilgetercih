@@ -7128,6 +7128,195 @@ $runSection(62, 'Alınmayan yoklama: öğretmene 4 hatırlatma, yönetime bildir
 });
 
 // =========================================================================
+// 63. Öğrenci & Veli Ders Programı kararlılık testleri
+// =========================================================================
+$runSection(63, 'Öğrenci & Veli Ders Programı: dönem/şube çözümü, kapsam, boş hücreler, tema ve mobil', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/app/panel/controllers/ScheduleController.php';
+    require_once APP_ROOT . '/core/DersProgramiYayin.php';
+
+    $db = new \PDO('sqlite::memory:');
+    $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+    if (method_exists($db, 'sqliteCreateFunction')) {
+        $db->sqliteCreateFunction('CONCAT', static fn (...$a): string => implode('', $a));
+    }
+    $db->exec("
+        CREATE TABLE classes (id INT, name TEXT, academic_year TEXT, is_active INT);
+        CREATE TABLE class_enrollments (id INT, student_id INT, class_id INT, term_id INT, enrolled_at TEXT, left_at TEXT);
+        CREATE TABLE courses (id INT, name TEXT, color_hex TEXT);
+        CREATE TABLE users (id INT, first_name TEXT, last_name TEXT);
+        CREATE TABLE class_schedules (id INTEGER PRIMARY KEY, class_id INT, course_id INT, teacher_id INT, day_of_week INT, time_start TEXT, time_end TEXT, classroom TEXT, academic_year TEXT, is_active INT);
+
+        INSERT INTO classes VALUES
+            (10,'11-A','2025-2026',1),
+            (11,'11-B','2025-2026',1),
+            (20,'12-A','2026-2027',1),
+            (30,'PASIF','2025-2026',0);
+
+        -- Öğrenci 100: aktif dönem (term 1, 11-A) + erken kayıt (term 2, 12-A, daha yeni tarihli)
+        -- Öğrenci 101: yalnız eski/pasif kayıtları var
+        -- Öğrenci 102: yalnız gelecek dönem kaydı var (tercih edilen dönemde kaydı yok → yedek dönüş)
+        -- Öğrenci 103: şube kaydı yok
+        INSERT INTO class_enrollments VALUES
+            (1, 100, 10, 1, '2025-09-01', NULL),
+            (2, 100, 20, 2, '2026-04-01', NULL),
+            (3, 101, 30, 1, '2025-09-01', NULL),
+            (4, 101, 10, 1, '2025-08-01', '2025-08-15'),
+            (5, 102, 20, 2, '2026-04-01', NULL);
+
+        INSERT INTO courses VALUES (1,'MATEMATİK','#1e3a8a'),(2,'','#f00');
+        INSERT INTO users VALUES (5,'ALİ','VELİ'),(6,NULL,NULL);
+
+        -- 11-A (2025-2026): normal ders, ortak ders (11-B ile aynı saat), öğretmensiz/ders adı boş satır, eski yıl satırı, pasif satır
+        INSERT INTO class_schedules (id,class_id,course_id,teacher_id,day_of_week,time_start,time_end,classroom,academic_year,is_active) VALUES
+            (1, 10, 1, 5, 1, '09:00:00', '09:40:00', 'B-12', '2025-2026', 1),
+            (2, 11, 1, 5, 1, '09:00:00', '09:40:00', 'B-12', '2025-2026', 1),
+            (3, 10, 2, 0, 1, '09:00',    '09:40',    '',     '2025-2026', 1),
+            (4, 10, 99, 6, 2, '10:00:00', '10:40:00', NULL,  '2025-2026', 1),
+            (5, 10, 1, 5, 1, '11:00:00', '11:40:00', NULL,   '2024-2025', 1),
+            (6, 10, 1, 5, 1, '12:00:00', '12:40:00', NULL,   '2025-2026', 0);
+    ");
+
+    // 1. Aktif şube çözümü (erken kayıt koruması + pasif şube/ayrılmış kayıt elemesi)
+    $c100 = ScheduleController::resolveStudentClass($db, 100, 1);
+    if (($c100['class_id'] ?? 0) !== 10 || ($c100['term_id'] ?? 0) !== 1) {
+        $errors[] = 'Erken kayıtlı öğrenci tercih edilen aktif dönemin şubesini (11-A) almalı: ' . json_encode($c100);
+    }
+    if (ScheduleController::resolveStudentClass($db, 101, 1) !== null) {
+        $errors[] = 'Pasif şube veya left_at dolu kayıt aktif şube sayılmamalı.';
+    }
+    $c102 = ScheduleController::resolveStudentClass($db, 102, 1);
+    if (($c102['class_id'] ?? 0) !== 20) {
+        $errors[] = 'Tercih edilen dönemde kaydı olmayan öğrenci en son aktif şubesine düşmeli.';
+    }
+    if (ScheduleController::resolveStudentClass($db, 103, 1) !== null) {
+        $errors[] = 'Şube kaydı olmayan öğrenci null dönmeli.';
+    }
+
+    // 2. Öğrenci/Veli ortak program satırları (dönem süzgeci, ortak ders tekilliği, LEFT JOIN)
+    $rows = ScheduleController::studentRows($db, 10, null, '2025-2026');
+    $ids  = array_map('intval', array_column($rows, 'id'));
+    if ($ids !== [1, 3, 4]) {
+        $errors[] = 'studentRows yalnız şubenin ilgili dönemdeki aktif satırlarını (eksik öğretmen/ders dahil) döndürmeli: ' . json_encode($ids);
+    }
+    $day1 = ScheduleController::studentRows($db, 10, null, '2025-2026', 1);
+    if (array_map('intval', array_column($day1, 'id')) !== [1, 3]) {
+        $errors[] = 'studentRows gün filtresi yalnız o günün derslerini döndürmeli.';
+    }
+    foreach ($rows as $r) {
+        if (!is_string($r['course_name']) || !is_string($r['teacher_name'])) {
+            $errors[] = 'studentRows course_name/teacher_name asla NULL olmamalı.';
+            break;
+        }
+    }
+
+    // 3. Güvenli hex renk normalizasyonu
+    if (ScheduleController::normalizeHex('#2563EB') !== '#2563eb'
+        || ScheduleController::normalizeHex('#f0A') !== '#ff00aa'
+        || ScheduleController::normalizeHex('') !== '#2563eb'
+        || ScheduleController::normalizeHex(null, '#0d6efd') !== '#0d6efd'
+        || ScheduleController::normalizeHex('not-a-color') !== '#2563eb') {
+        $errors[] = 'normalizeHex 6 hane, 3 hane genişletme ve geçersiz/boş yedek davranışını sağlamalı.';
+    }
+
+    // 4. Görünüm render testi (PHP 8.3 uyarısı yok, saat biçimi farkında hücre kaybı yok, tema & mobil kuralları)
+    $phpWarns = [];
+    $prevHandler = set_error_handler(static function (int $no, string $str, string $file, int $line) use (&$phpWarns): bool {
+        $phpWarns[] = "[$no] $str ($file:$line)";
+        return true;
+    });
+    try {
+        $schedule = [];
+        foreach ($rows as $r) {
+            $schedule[(int) $r['day_of_week']][] = $r;
+        }
+        $dayNames = [1=>'Pazartesi',2=>'Salı',3=>'Çarşamba',4=>'Perşembe',5=>'Cuma',6=>'Cumartesi',7=>'Pazar'];
+        $base = '';
+        $render = static function (string $file, array $vars): string {
+            extract($vars, EXTR_SKIP);
+            $base = '';
+            ob_start();
+            include $file;
+            return (string) ob_get_clean();
+        };
+
+        $stuHtml = $render(APP_ROOT . '/app/panel/views/schedule/index.php', [
+            'ownView' => false, 'studentView' => true, 'studentClassName' => '11-A',
+            'pendingVersion' => ['applies' => '01.02.2027'],
+            'classes' => [], 'teachers' => [], 'courses' => [],
+            'schedule' => $schedule, 'dayNames' => $dayNames,
+            'classId' => 10, 'teacherId' => 0, 'academicYear' => '2025-2026',
+            'conflicts' => 0, 'canManage' => false, 'canCreate' => false, 'canDelete' => false,
+            'dpLocked' => true, 'dpCanOpen' => false,
+        ]);
+        if (str_contains($stuHtml, '— Sınıf Seçin —') || str_contains($stuHtml, 'Ders Programı</strong> modülünden')) {
+            $errors[] = 'Öğrenci görünümünde yönetici filtre formu veya dpLocked uyarısı görünmemeli.';
+        }
+        if (!str_contains($stuHtml, 'Ders Programım') || !str_contains($stuHtml, '01.02.2027')) {
+            $errors[] = 'Öğrenci görünümünde «Ders Programım» başlığı ve bekleyen yayın tarihi bandı olmalı.';
+        }
+        $gPos = strpos($stuHtml, 'class="sch-desktop-grid"');
+        $lPos = strpos($stuHtml, 'Ders Listesi');
+        if ($gPos === false || $lPos === false || substr_count(substr($stuHtml, $gPos, $lPos - $gPos), 'class="schedule-cell"') !== 3) {
+            $errors[] = 'Masaüstü tabloda 09:00:00 ve 09:00 biçimli tüm ders hücreleri (3 adet) görünmeli.';
+        }
+        if (str_contains($stuHtml, 'background:18') || str_contains($stuHtml, '#f0018')) {
+            $errors[] = 'Boş veya 3 haneli color_hex bozuk CSS üretmemeli.';
+        }
+        if (!str_contains($stuHtml, 'sch-desktop-list') || !str_contains($stuHtml, '[data-theme="dark"] .sch-course-title')) {
+            $errors[] = 'schedule/index.php telefonda Ders Listesi gizleme ve koyu tema kontrast kurallarını içermeli.';
+        }
+
+        // Şubesiz ve boş program durumları
+        $noClassHtml = $render(APP_ROOT . '/app/panel/views/schedule/index.php', [
+            'ownView' => false, 'studentView' => true, 'studentClassName' => '', 'pendingVersion' => null,
+            'classes' => [], 'teachers' => [], 'courses' => [], 'schedule' => [], 'dayNames' => $dayNames,
+            'classId' => 0, 'teacherId' => 0, 'academicYear' => '2025-2026',
+            'conflicts' => 0, 'canManage' => false, 'canCreate' => false, 'canDelete' => false,
+            'dpLocked' => true, 'dpCanOpen' => false,
+        ]);
+        if (!str_contains($noClassHtml, 'Aktif şube kaydı bulunamadı') || str_contains($noClassHtml, 'Sınıf veya öğretmen seçin')) {
+            $errors[] = 'Şubesiz öğrenci «Sınıf veya öğretmen seçin» yerine aktif şube kaydı yok mesajı görmeli.';
+        }
+
+        $veliHtml = $render(APP_ROOT . '/app/panel/views/veli/schedule.php', [
+            'student' => ['id' => 100, 'first_name' => 'AYŞE', 'last_name' => 'YILMAZ', 'class_id' => 10, 'class_name' => '11-A'],
+            'linkedChildren' => [], 'activeChildId' => 100,
+            'schedule' => $schedule, 'dayNames' => $dayNames, 'totalLessons' => count($rows),
+            'academicYear' => '2025-2026', 'pendingVersion' => ['applies' => '01.02.2027'],
+        ]);
+        $vgPos = strpos($veliHtml, 'class="sch-desktop-grid"');
+        $vlPos = strpos($veliHtml, 'Tüm Haftalık Dersler');
+        if ($vgPos === false || $vlPos === false || substr_count(substr($veliHtml, $vgPos, $vlPos - $vgPos), 'border-left:3px solid') !== 3) {
+            $errors[] = 'Veli masaüstü tablosunda 3 ders hücresinin tamamı görünmeli.';
+        }
+        if (!str_contains($veliHtml, '01.02.2027') || !str_contains($veliHtml, 'sch-desktop-list') || !str_contains($veliHtml, '[data-theme="dark"] .sch-course-title')) {
+            $errors[] = 'veli/schedule.php bekleyen yayın bandı, mobil liste gizleme ve koyu tema kontrast kurallarını içermeli.';
+        }
+    } finally {
+        restore_error_handler();
+    }
+    if ($phpWarns) {
+        $errors[] = 'Görünüm render sırasında PHP uyarısı: ' . implode(' | ', $phpWarns);
+    }
+
+    // 5. Denetleyici tutarlılığı
+    $src = static fn (string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
+    foreach ([
+        'app/panel/controllers/ScheduleController.php' => 'self::resolveStudentClass(',
+        'app/panel/controllers/VeliController.php'     => 'DersProgramiYayin::activateDue($db)',
+        'app/panel/controllers/OgrenciController.php'  => 'ScheduleController::resolveStudentClass(',
+        'core/DersProgramiYayin.php'                   => 'function pendingForTerm(',
+    ] as $f => $needle) {
+        if (!str_contains($src($f), $needle)) {
+            $errors[] = "{$f}: {$needle} eksik.";
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'Aktif dönem şube seçimi, ortak ders/boş hücre, bekleyen yayın bandı, koyu tema, mobil liste gizleme ve veli eşitlemesi denetlendi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";
