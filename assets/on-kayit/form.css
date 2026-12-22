@@ -1,0 +1,338 @@
+/*
+ * Halka açık «Ön Kayıt Formu» ve durum ekranları (app/panel/views/on_kayit/form.php, state.php).
+ * Yalnız açık tema. Panel CSS'i bu sayfalarda yüklenmez.
+ * Kapaktaki S eğrisi kurum logosundaki eğrinin aynısıdır (iki yarım daire).
+ */
+:root {
+  color-scheme: light;
+  --lacivert: #1A2B4C;
+  --lacivert-koyu: #12203B;
+  --bordo: #8B1538;
+  --bordo-koyu: #6F0F2B;
+  --sari: #F4C430;
+  --mavi: #245D96;          /* logonun mavisi: odak ve bağlantı */
+  --zemin: #FFFFFF;
+  --zemin-2: #F3F5F9;
+  --cizgi: #D9DFE8;
+  --kutu: #8391A7;          /* kutu kenarlığı, beyaz üstünde 3:1 */
+  --yazi: #1D2739;
+  --yazi-2: #55617A;
+  --hata: #B42318;
+  --hata-zemin: #FEF3F1;
+  --uyari: #7A4B00;
+  --baslik: ui-serif, "New York", "Iowan Old Style", "Palatino Linotype", Palatino, "Noto Serif", Georgia, serif;
+  --govde: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* school-picker.js öneri kutusunun okuduğu adlar */
+  --card-bg: #FFFFFF;
+  --surface-3: #E9EEF6;
+  --border: #C3CCD9;
+  --text-primary: #1D2739;
+  --text-muted: #55617A;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+* { margin: 0; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--zemin);
+  color: var(--yazi);
+  font: 400 1rem/1.5 var(--govde);
+  overflow-wrap: break-word;
+}
+[hidden] { display: none !important; }
+a { color: var(--mavi); text-underline-offset: .18em; }
+:focus { outline: none; }
+:focus-visible { outline: 3px solid var(--mavi); outline-offset: 2px; }
+h2:focus-visible, .bildirim:focus-visible { outline: none; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+.atla {
+  position: absolute; left: 1rem; top: -5rem; z-index: 5;
+  padding: .75rem 1rem; border-radius: 8px; background: var(--zemin); color: var(--lacivert); font-weight: 600;
+}
+.atla:focus { top: 1rem; }
+
+/* ── Kapak ─────────────────────────────────────────────
+ * S eğrisi başlık bloğuna bağlıdır: logo ve başlık hep bordo alanda kalır, çizgi yazının altından geçer. */
+.kapak { position: relative; isolation: isolate; overflow: hidden; background: var(--lacivert); color: #fff; }
+.kapak-ic {
+  padding: calc(1.25rem + env(safe-area-inset-top)) calc(1.25rem + env(safe-area-inset-right)) 0 calc(1.25rem + env(safe-area-inset-left));
+}
+.kapak-kimlik { position: relative; display: flex; align-items: center; gap: 1rem; margin-bottom: 3.25rem; }
+.kapak-s {
+  position: absolute; z-index: -1; left: -1.25rem; top: calc(100% + 1.5rem);
+  width: min(100vw, 440px); height: auto; aspect-ratio: 1 / 2; transform: translateY(-50%); overflow: visible;
+}
+.kapak-s-alan { fill: var(--bordo); }
+.kapak-s-cizgi { fill: none; stroke: #fff; stroke-width: 2.5; }
+.kapak-logo {
+  flex: none; width: 92px; height: 92px; padding: 3px;
+  border-radius: 50%; background: #fff; object-fit: contain;
+}
+.kapak h1 { font: 600 1.75rem/1.15 var(--baslik); letter-spacing: -.01em; text-wrap: balance; }
+.kapak-kurum { margin-top: .25rem; font-size: .9375rem; line-height: 1.35; }
+.kapak-giris p + p { margin-top: .5rem; }
+.kapak-sure { font-size: .9375rem; line-height: 1.45; }
+.kapak-sure strong { font-weight: 600; white-space: nowrap; }
+.kapak-iletisim { display: none; }
+@media (max-width: 959.98px) {
+  .kapak-giris { margin: 0 -1.25rem; padding: 1.25rem 1.25rem .25rem; background: var(--zemin); color: var(--yazi); }
+  .kapak-giris > p { max-width: 41.5rem; margin-inline: auto; }
+  .kapak-sure { color: var(--yazi-2); }
+}
+
+/* ── Sayfa ─────────────────────────────────────────────── */
+.sayfa {
+  width: 100%; max-width: 44rem; margin: 0 auto;
+  padding: 0 calc(1.25rem + env(safe-area-inset-right)) 2rem calc(1.25rem + env(safe-area-inset-left));
+}
+.sayfa h2, .alt p, .form-hint { text-wrap: pretty; }
+.sayfa h2 { text-wrap: balance; font: 600 1.5rem/1.25 var(--baslik); color: var(--lacivert); letter-spacing: -.005em; }
+.sayfa h3 { font-size: 1.0625rem; font-weight: 600; line-height: 1.35; color: var(--lacivert); }
+.adim-aciklama { margin-top: .25rem; color: var(--yazi-2); }
+.adim .fields { margin-top: 1.25rem; }
+.adim h3 { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--cizgi); }
+.adim h3 + .fields { margin-top: 1rem; }
+.opt { font-weight: 400; color: var(--yazi-2); }
+.req { color: var(--bordo); font-weight: 700; }
+
+/* Adımlar: yalnız JavaScript ile */
+.adimlar, .js .adim { display: none; }
+html:not(.js) [data-devam], .son-adim [data-devam], .js:not(.son-adim) [data-gonder] { display: none; }
+.js .adimlar { display: block; padding: 1rem 0 1.25rem; }
+.js .adim.is-aktif { display: block; }
+html:not(.js) .sayfa > form { padding-top: 1.5rem; }
+.js .jssiz { display: none; }
+html:not(.js) .adim + .adim { margin-top: 2.5rem; padding-top: 2rem; border-top: 1px solid var(--cizgi); }
+html:not(.js) .veli-ekle, html:not(.js) .veli-kaldir { display: none; }
+
+.adimlar ol { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .375rem; padding: 0; list-style: none; }
+.adimlar button {
+  position: relative; display: flex; align-items: center; gap: .375rem;
+  width: 100%; min-height: 48px; padding: .25rem 0 0; border: 0; border-radius: 4px;
+  background: none; color: var(--yazi-2); font: 500 .875rem/1.2 var(--govde); text-align: left; cursor: pointer;
+}
+.adimlar button::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; border-radius: 2px;
+  background: var(--cizgi);
+}
+.adimlar button::after {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; border-radius: 2px;
+  background: var(--lacivert); transform: scaleX(0); transform-origin: left; transition: transform .35s ease;
+}
+.adimlar button.is-tamam::after { transform: scaleX(1); }
+.adimlar button[aria-current]::after { transform: scaleX(1); background: var(--bordo); }
+.adimlar button[aria-current] { color: var(--bordo); font-weight: 700; }
+.adimlar button.is-tamam:not([aria-current]) { color: var(--lacivert); }
+.adimlar button:disabled { cursor: default; }
+.adim-no { font-variant-numeric: tabular-nums; }
+
+/* ── Alanlar ───────────────────────────────────────────── */
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.125rem .75rem; align-items: start; }
+.form-group { min-width: 0; }
+.fields > .form-group { grid-column: 1 / -1; }
+.fields > .yari, .fields > .form-group:has(> [name="city"], > [name="district"]) { grid-column: auto; }
+.form-label { display: block; margin-bottom: .375rem; font-weight: 600; font-size: .9375rem; line-height: 1.35; }
+.form-control {
+  display: block; width: 100%; min-width: 0; min-height: 52px; padding: .75rem .875rem;
+  border: 1.5px solid var(--kutu); border-radius: 8px;
+  background: var(--zemin); color: var(--yazi); font: 400 1.0625rem/1.4 var(--govde);
+  -webkit-appearance: none; appearance: none;
+  transition: border-color .15s, box-shadow .15s;
+}
+.form-control::placeholder { color: #6B778D; opacity: 1; }
+textarea.form-control { min-height: 5rem; resize: vertical; }
+select.form-control {
+  padding-right: 2.5rem; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%231A2B4C' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 6 8 10.5 12.5 6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right .875rem center; background-size: 16px;
+}
+select.form-control:disabled { background-color: var(--zemin-2); color: var(--yazi-2); }
+.form-control:focus { border-color: var(--mavi); outline: none; box-shadow: 0 0 0 3px rgba(36, 93, 150, .28); }
+.form-control[aria-invalid="true"] { border-color: var(--hata); background-color: var(--hata-zemin); }
+.form-control[aria-invalid="true"]:focus { box-shadow: 0 0 0 3px rgba(180, 35, 24, .22); }
+.form-hint { margin-top: .375rem; font-size: .875rem; line-height: 1.45; color: var(--yazi-2); }
+.form-error { margin-top: .375rem; font-size: .9375rem; line-height: 1.4; font-weight: 600; color: var(--hata); }
+.form-warn { margin-top: .375rem; font-size: .9375rem; line-height: 1.4; color: var(--uyari); }
+.form-error:empty, .form-warn:empty, .form-hint:empty { display: none; }
+.form-error-genel { margin-top: 1rem; }
+.fields .bt-okul-note { display: none; }
+body .bt-okul-row { min-height: 44px; font-size: 1rem; }
+body .bt-okul-row small { font-size: .8125rem; }
+
+/* Doğum tarihi: gün / ay / yıl */
+.tarih { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr) minmax(0, 5fr); gap: .5rem; }
+.tarih select.form-control { padding-left: .75rem; padding-right: 1.75rem; background-position: right .625rem center; background-size: 14px; }
+
+/* Fotoğraf */
+.foto { display: flex; align-items: center; gap: 1rem; }
+.foto-onizleme {
+  flex: none; display: grid; place-items: center; width: 84px; height: 84px; overflow: hidden;
+  border-radius: 50%; background: var(--zemin-2); color: var(--kutu); border: 1.5px solid var(--cizgi);
+}
+.foto-onizleme svg { width: 46px; }
+.foto-onizleme img { width: 100%; height: 100%; object-fit: cover; }
+.foto-secim { min-width: 0; }
+.js .foto-input {
+  position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%);
+}
+html:not(.js) [data-foto-dugme] { display: none; }
+.foto-input:focus-visible + label { outline: 3px solid var(--mavi); outline-offset: 2px; }
+
+/* Veli */
+.veli { position: relative; min-width: 0; margin: 1.25rem 0 0; padding: 0; border: 0; }
+.veli + .veli { margin-top: 1.75rem; padding-top: 1.25rem; border-top: 1px solid var(--cizgi); }
+.veli legend { float: left; padding: 0; font-size: 1.0625rem; font-weight: 600; line-height: 44px; color: var(--lacivert); }
+.veli legend ~ .fields { clear: both; margin-top: 0; padding-top: .25rem; }
+.veli-kaldir { float: right; }
+.veli-ekle { margin-top: 1.5rem; }
+
+/* Onay kutuları */
+.onay { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: .75rem; padding: .5rem 0; cursor: pointer; }
+.onay input {
+  width: 28px; height: 28px; margin: 0; border: 1.5px solid var(--kutu); border-radius: 6px;
+  -webkit-appearance: none; appearance: none; background: var(--zemin) center / 18px no-repeat; cursor: pointer;
+}
+.onay input:checked {
+  border-color: var(--lacivert); background-color: var(--lacivert);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 8.5 3.3 3.3L13 4.8'/%3E%3C/svg%3E");
+}
+.onay input[aria-invalid="true"] { border-color: var(--hata); background-color: var(--hata-zemin); }
+.onay-kvkk { margin-top: 1.5rem; }
+
+/* Özet */
+.ozet { margin-top: 2rem; padding: 1.25rem; border-radius: 12px; background: var(--zemin-2); }
+.adim .ozet h3 { margin: 0; padding: 0; border: 0; }
+.ozet section { margin-top: .75rem; padding-top: .5rem; border-top: 1px solid var(--cizgi); }
+.ozet-bas { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.ozet-bas h4 { font-size: 1rem; font-weight: 600; color: var(--lacivert); }
+.ozet dl { display: grid; grid-template-columns: minmax(6.5rem, 2fr) minmax(0, 5fr); gap: .3125rem .75rem; font-size: .9375rem; line-height: 1.4; }
+.ozet dt { color: var(--yazi-2); }
+.ozet dd { font-weight: 500; font-variant-numeric: tabular-nums; }
+.ozet dl + dl { margin-top: .75rem; }
+
+/* ── Düğmeler ──────────────────────────────────────────── */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+  min-height: 52px; padding: .75rem 1.5rem; border: 1.5px solid transparent; border-radius: 8px;
+  font: 600 1.0625rem/1.25 var(--govde); text-align: center; text-decoration: none; cursor: pointer;
+  transition: background-color .15s, border-color .15s;
+}
+.btn-ana { background: var(--lacivert); color: #fff; }
+.btn-ana:hover { background: var(--lacivert-koyu); }
+.btn-gonder { background: var(--bordo); color: #fff; }
+.btn-gonder:hover { background: var(--bordo-koyu); }
+.btn-ikincil { background: var(--zemin); border-color: var(--kutu); color: var(--lacivert); }
+.btn-ikincil:hover { background: var(--zemin-2); }
+.foto .btn { min-height: 44px; padding: .5rem 1rem; font-size: 1rem; }
+.btn[disabled], .btn[aria-disabled="true"] { cursor: default; opacity: .72; }
+.link-btn {
+  min-height: 44px; padding: 0 .5rem; border: 0; border-radius: 6px; background: none;
+  color: var(--mavi); font: 600 1rem/1.2 var(--govde); text-decoration: underline; text-underline-offset: .18em; cursor: pointer;
+}
+.ozet .link-btn, .veli-kaldir { margin-right: -.5rem; }
+.gecis { display: flex; gap: .75rem; margin-top: 2rem; }
+.gecis .btn-ana, .gecis .btn-gonder { flex: 1; }
+.donen { width: 18px; height: 18px; border: 2.5px solid rgba(255, 255, 255, .4); border-top-color: #fff; border-radius: 50%; animation: don .8s linear infinite; }
+@keyframes don { to { transform: rotate(1turn); } }
+
+.bildirim { margin-bottom: 1.25rem; padding: .875rem 1rem; border-left: 4px solid var(--hata); border-radius: 4px 8px 8px 4px; background: var(--hata-zemin); }
+.bildirim .btn { margin-top: .75rem; min-height: 44px; }
+
+.alt { padding: 1.5rem 1.25rem calc(1.75rem + env(safe-area-inset-bottom)); background: var(--zemin-2); font-size: .9375rem; color: var(--yazi-2); text-align: center; }
+.alt-ad { font-weight: 600; color: var(--lacivert); }
+.alt a { display: inline-block; padding: .6875rem 1rem; font-weight: 600; }
+
+/* 2. adımdan sonra telefonda kapak küçülür, form öne gelir */
+@media (max-width: 959.98px) {
+  .ileri-adim .kapak-giris { display: none; }
+  .ileri-adim .kapak-logo { width: 60px; height: 60px; padding: 2px; }
+  .ileri-adim .kapak h1 { font-size: 1.375rem; }
+  .ileri-adim .kapak-ic { padding-top: calc(.75rem + env(safe-area-inset-top)); }
+  .ileri-adim .kapak-kimlik { margin-bottom: 2rem; }
+}
+
+@media (max-width: 379.98px) {
+  .kapak-logo { width: 76px; height: 76px; }
+  .kapak h1 { font-size: 1.5rem; }
+  .adim-no { display: none; }
+  .tarih { gap: .375rem; }
+  .tarih select.form-control { padding-left: .625rem; padding-right: 1.25rem; background-position: right .375rem center; }
+  .btn { padding-inline: 1.125rem; }
+}
+
+@media (min-width: 560px) {
+  .fields { column-gap: 1rem; }
+  .fields > .form-group:not(.tam) { grid-column: auto; }
+  .tarih { max-width: 26rem; }
+  .gecis .btn-ana, .gecis .btn-gonder { flex: 0 1 15rem; margin-left: auto; }
+  .adimlar button { font-size: .9375rem; }
+}
+
+/* ── Geniş ekran: kapak solda sabit ────────────────────── */
+@media (min-width: 960px) {
+  body { --kapak: clamp(360px, 38vw, 560px); display: grid; grid-template-columns: var(--kapak) minmax(0, 1fr); align-items: start; }
+  .kapak { position: sticky; top: 0; height: 100vh; min-height: 640px; }
+  .kapak-ic { display: flex; flex-direction: column; height: 100%; padding: clamp(1.75rem, 5vh, 3.5rem) 2.75rem 2rem; }
+  .kapak-kimlik { flex-direction: column; align-items: flex-start; gap: 1.5rem; margin-bottom: calc(var(--kapak) * .36); }
+  .kapak-s { left: -2.75rem; top: calc(100% + var(--kapak) * .25); width: var(--kapak); }
+  .kapak-s-cizgi { stroke-width: 2; }
+  .kapak-logo { width: clamp(132px, 24vh, 208px); height: clamp(132px, 24vh, 208px); padding: 6px; }
+  .kapak h1 { font-size: 2.5rem; }
+  .kapak-kurum { font-size: 1.125rem; }
+  .kapak-giris { max-width: 24rem; }
+  .kapak-iletisim { display: grid; gap: .125rem; margin-top: auto; padding-top: 1rem; font-style: normal; font-size: .9375rem; max-width: 22rem; }
+  .kapak-iletisim a { color: #fff; font-weight: 600; font-size: 1.125rem; }
+  .kapak-iletisim a:focus-visible { outline-color: var(--sari); }
+  .sayfa { padding: 2rem 2.5rem 4rem; }
+  .alt { display: none; }
+}
+@media (min-width: 960px) and (max-height: 760px) { .kapak-iletisim span { display: none; } }
+
+/* ── Durum ekranları (state.php) ───────────────────────── */
+@media (max-width: 959.98px) {
+  body.durum { display: flex; flex-direction: column; }
+  .durum .sayfa { flex: 1; }
+}
+.durum .sayfa { padding-top: 2rem; }
+.durum .kapak h1 { font-size: 1.5rem; }
+.durum .sayfa h2 { font-size: 1.75rem; }
+.durum-metin { margin-top: .75rem; font-size: 1.0625rem; max-width: 36rem; }
+.durum .gecis { flex-wrap: wrap; justify-content: flex-start; }
+.durum .gecis .btn { flex: 1 1 100%; margin-left: 0; }
+.durum-tik { width: 28px; height: 28px; margin-right: .625rem; vertical-align: -.5rem; }
+.durum-tik circle { fill: var(--sari); }
+.durum-tik path { fill: none; stroke: var(--lacivert); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+@media (min-width: 560px) { .durum .gecis .btn { flex: 0 1 auto; } }
+@media (min-width: 960px) {
+  .durum .kapak h1 { font-size: 2.125rem; }
+  .durum .sayfa { padding-top: clamp(3rem, 14vh, 8rem); margin-left: 0; padding-left: clamp(2.5rem, 6vw, 6rem); }
+}
+.sonraki { margin: 1.75rem 0 0; padding: 0; list-style: none; counter-reset: s; max-width: 36rem; }
+.sonraki li { position: relative; padding: 0 0 1.5rem 3.25rem; counter-increment: s; }
+.sonraki li::before {
+  content: counter(s); position: absolute; left: 0; top: 0; width: 2.25rem; height: 2.25rem; border-radius: 50%;
+  display: grid; place-items: center; background: var(--lacivert); color: #fff; font-weight: 600;
+}
+.sonraki li:not(:last-child)::after { content: ""; position: absolute; left: 1.0625rem; top: 2.5rem; bottom: .25rem; width: 2px; background: var(--cizgi); }
+.sonraki li:last-child { padding-bottom: 0; }
+.sonraki strong { display: block; padding-top: .3125rem; color: var(--lacivert); }
+.durum-not { margin-top: 1.75rem; padding: .875rem 1rem; border-left: 4px solid var(--sari); background: var(--zemin-2); max-width: 36rem; }
+
+/* ── Hareket ───────────────────────────────────────────── */
+@media (prefers-reduced-motion: no-preference) {
+  .adim.is-ileri { animation: gel-sag .24s ease-out backwards; }
+  .adim.is-geri { animation: gel-sol .24s ease-out backwards; }
+  /* Teşekkür ekranında logodaki çizgi bir kez çizilir */
+  .durum-tesekkur .kapak-s-cizgi { stroke-dasharray: 2514; animation: ciz 1.8s cubic-bezier(.5, 0, .2, 1) backwards; }
+}
+@keyframes gel-sag { from { opacity: 0; transform: translateX(20px); } }
+@keyframes gel-sol { from { opacity: 0; transform: translateX(-20px); } }
+@keyframes ciz { from { stroke-dashoffset: 2514; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}

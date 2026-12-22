@@ -11,6 +11,7 @@ class PermissionCatalog
     /** Modüllerin ekrandaki sırası ve Türkçe başlıkları */
     public const MODULE_LABELS = [
         'students'      => 'Öğrenci Yönetimi',
+        'on_kayit'      => 'Ön Kayıt',
         'teachers'      => 'Öğretmenler',
         'classes'       => 'Sınıf / Şube Yönetimi',
         'schedule'      => 'Haftalık Ders Programı',
@@ -37,6 +38,7 @@ class PermissionCatalog
     /** Kullanıcı yetki istisnaları modalı için modül ikonları */
     public const MODULE_ICONS = [
         'students'      => '👤',
+        'on_kayit'      => '📋',
         'teachers'      => '👨‍🏫',
         'classes'       => '🏫',
         'schedule'      => '📅',
@@ -94,7 +96,7 @@ class PermissionCatalog
 
     /** Standart 4 CRUD aksiyonlu modüller */
     private const CRUD_MODULES = [
-        'students', 'teachers', 'classes', 'schedule', 'etut',
+        'students', 'on_kayit', 'teachers', 'classes', 'schedule', 'etut',
         'attendance', 'assignments', 'exams', 'bursluluk', 'guidance',
         'finance', 'expenses', 'salaries', 'reports', 'announcements',
         'messages', 'website', 'users', 'roles', 'settings',
@@ -104,6 +106,7 @@ class PermissionCatalog
     private const EXTRA_PERMS = [
         ['students',   'export',         'Öğrenci Yönetimi — Excel Dışa Aktar'],
         ['students',   'import',         'Öğrenci Yönetimi — Excel İçe Aktar / Eşleştir'],
+        ['on_kayit',   'convert',        'Ön Kayıt — Resmi Kayıt Aç'],
         ['teachers',   'password_share', 'Öğretmenler — Geçici Şifre Paylaş'],
         ['bursluluk',  'import',         'Bursluluk — Excel İçe Aktar'],
         ['bursluluk',  'export',         'Bursluluk — Başvuruları Dışa Aktar'],
@@ -135,6 +138,11 @@ class PermissionCatalog
     public const NEW_PERM_DEFAULTS = [
         'students_export'         => ['yonetici'],
         'students_import'         => ['yonetici'],
+        'on_kayit_read'           => ['yonetici', 'muhasebe'],
+        'on_kayit_create'         => ['yonetici', 'muhasebe'],
+        'on_kayit_update'         => ['yonetici', 'muhasebe'],
+        'on_kayit_delete'         => ['yonetici'],
+        'on_kayit_convert'        => ['yonetici', 'muhasebe'],
         'teachers_read'           => ['yonetici'],
         'teachers_create'         => ['yonetici'],
         'teachers_update'         => ['yonetici'],
@@ -196,6 +204,8 @@ class PermissionCatalog
         'students_export' => ['yonetici'],
         'students_import' => ['yonetici'],
         'students_history' => self::FIN3,
+        'on_kayit_read' => ['yonetici'], 'on_kayit_create' => ['yonetici'], 'on_kayit_update' => ['yonetici'],
+        'on_kayit_delete' => ['yonetici'], 'on_kayit_convert' => ['yonetici'],
         'teachers_read' => ['yonetici'], 'teachers_create' => ['yonetici'], 'teachers_update' => ['yonetici'],
         'teachers_delete' => [],
         'teachers_password_share' => ['yonetici'],

@@ -466,7 +466,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin', 'onburo'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin', 'onburo', 'on_kayit'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -484,6 +484,7 @@ class SuperAdminController extends PanelController
                 'attendance_sms_setting' => $this->applyAttendanceSmsSettingMigration($db),
                 'etut_system'            => $this->applyEtutSystemMigration($db),
                 'etut_talep'             => EtutTalep::apply($db),
+                'on_kayit'               => OnKayit::apply($db),
                 'bursluluk_applications' => $this->applyBurslulukApplicationsMigration($db),
                 'bursluluk_rooms'        => $this->applyBurslulukRoomsMigration($db),
                 'term_isolation'         => $this->applyTermIsolationMigration($db),
@@ -1914,6 +1915,7 @@ class SuperAdminController extends PanelController
             $this->attendanceRemindersCard($db),
             $this->cashLedgerCard($db),
             $this->etutTalepCard($db),
+            $this->onKayitCard($db),
             $this->trashBinCard($db),
             $this->onburoCard($db),
         ];
@@ -2086,6 +2088,19 @@ class SuperAdminController extends PanelController
             'description' => 'trash_items tablosunu ekler. Kart çalışınca sistemde silinen kayıtlar (duyuru, ödev, şube, ders programı satırı, ders, dönem, rol, gider, maaş, tanımlar, web sitesi içeriği…) önce bu tabloya kopyalanır, sonra silinir; kullanıcılar için silinmiş görünür, yalnız Süper Admin Çöp Kutusu\'nda başlık başlık görür, geri alır ya da kalıcı siler. 30 gün dolan kayıt kendiliğinden kalıcı silinir. Veriye dokunmaz, tekrar çalıştırılabilir. Kart çalışana kadar silme eski davranışla (doğrudan) yapılır.',
             'applied'     => $ready,
             'detail'      => $ready ? 'trash_items tablosu hazır.' : 'trash_items tablosu yok.',
+        ];
+    }
+
+    /** Ön Kayıt modülü kartı (core/OnKayit.php). */
+    private function onKayitCard(PDO $db): array
+    {
+        $missing = OnKayit::missing($db);
+        return [
+            'key'         => 'on_kayit',
+            'title'       => 'Ön Kayıt — Kayıt Görüşmeleri & Tek Kullanımlık Form Linki',
+            'description' => 'Ön kayıt, görüşme notu ve form linki tablolarını (pre_registrations, pre_registration_notes, pre_registration_links) ve «Ön Kayıt» yetkilerini ekler. Yetkiler ilk kurulumda yönetici ve Önbüro rollerine verilir (silme yalnız yöneticide); öteki rollere Roller & Yetkiler ekranından açılır. Kayıt görüşmesi yapılan öğrenciler listelenir, süreli ve bir kez kullanılabilen form linki WhatsApp\'tan gönderilir, gelen formlar kontrol edilip tek tıkla resmi kayda çevrilir. Mevcut veriye dokunmaz, tekrar çalıştırılabilir. Kart çalışana kadar Ön Kayıt sayfası kurulum notu gösterir.',
+            'applied'     => $missing === [],
+            'detail'      => $missing === [] ? 'Ön kayıt tabloları ve yetkileri hazır.' : 'Eksik: ' . implode(', ', $missing) . '.',
         ];
     }
 

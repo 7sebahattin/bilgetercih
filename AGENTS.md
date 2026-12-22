@@ -278,3 +278,8 @@ Biçim:
 - **Yapıldı:** `muhasebe` rolünün görünen adı «Önbüro»; silme yetkileri müdüre bağlandı (migrasyon kartı `onburo`); `/panel/muhasebe` tutar göstermeyen canlı «Anasayfa»; Mesajlar yalnız Süper Admin; duyuruda işaretlemeli rol + sınıf; SMS şablonlarında alan düğmeleri; bildirim silme.
 - **Antigravity'ye:** (1) Bursluluk ekranlarında rol adı olarak «Muhasebe» yazıyorsa «Önbüro» yapın (rol anahtarı `muhasebe` kalır). (2) Excel içe aktarmadaki «önce temizle» seçeneği kayıt sildiği hâlde yalnız `bursluluk_import` arıyor; bu seçenek için `bursluluk_delete` de aranmalı (kullanıcı kararı: silme yalnız müdürde). Kart, bu düzelene kadar `bursluluk_import`'u Önbüro'ya kendiliğinden vermez.
 - **Ortak dosyalar:** `config/navigation.php`, `config/routes.php`, `SuperAdminController` (yeni kart), `scripts/test_all.php` (76. bölüm).
+
+### 2026-12-22 — Claude — claude/confident-planck-u5gfwh (v96 Ön Kayıt)
+- Ne yapıldı: `/panel/on-kayit` ekranı, süreli tek kullanımlık form linki (`/on-kayit/{jeton}`), taslak onayı ve «Resmi Kayıt Aç» eklendi (`core/OnKayit.php`, `OnKayitController`, `OnKayitFormController`, migrasyon kartı `on_kayit`). Ortak öğrenci penceresi `_new_student_window.php` yeni `$nsOpt` seçenekleri aldı (varsayılanlar eski davranış). Bursluluk dosyalarına dokunulmadı. `scripts/test_all.php` 77. bölüm.
+- Açık işler: Canlıda Süper Admin › Migrasyon Merkezi'nde «Ön Kayıt» kartı çalıştırılmalı.
+- Dokunma: Yok.

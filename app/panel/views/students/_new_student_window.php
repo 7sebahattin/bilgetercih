@@ -7,6 +7,11 @@
  * $modalOld (ön doldurma), $modalErrors, $openNewModal.
  * İsteğe bağlı $nsOpt: action, title, subtitle, submit, hidden (ad => değer), notice (HTML), tc_renew (bool),
  * close_url (Vazgeç / × bu adrese gider), success_url (yanıt yönlendirme vermezse).
+ * Ön Kayıt ekranı için (varsayılanlar eski davranış):
+ *   guardian_required (1. veli yakınlık/ad/soyad/telefon zorunlu), login_card (false: Giriş Bilgileri kartı yok),
+ *   extra_buttons (alt çubukta Kaydet'ten önce HTML), footer_left (alt çubuğun soluna HTML),
+ *   readonly (alanlar kapalı, Kaydet yok), photo_url (yüklenmiş fotoğrafın küçük önizlemesi).
+ * Pencere betiği: gönderen düğmede formaction varsa o adrese gider, data-onay varsa önce onay sorar.
  */
 $nsOpt = ($nsOpt ?? []) + [
     'action'   => $base . '/panel/ogrenci/kaydet',
@@ -17,7 +22,16 @@ $nsOpt = ($nsOpt ?? []) + [
     'notice'   => '',
     'tc_renew' => true,
     'close_url' => null,
+    'guardian_required' => false,
+    'login_card'    => true,
+    'extra_buttons' => '',
+    'footer_left'   => '',
+    'readonly'      => false,
+    'photo_url'     => null,
 ];
+    $nsReadonly = !empty($nsOpt['readonly']);
+    $nsGReq     = !empty($nsOpt['guardian_required']);
+    $nsGStar    = $nsGReq ? ' <span class="req ns-g-req" hidden>*</span>' : '';
     $mOld  = $modalOld ?? [];
     $mErr  = $modalErrors ?? [];
     $mVal  = static fn(string $k, string $def = '') => htmlspecialchars((string) ($mOld[$k] ?? $def));
@@ -83,7 +97,13 @@ $nsOpt = ($nsOpt ?? []) + [
             <input type="hidden" name="<?= htmlspecialchars((string) $nsHk) ?>" value="<?= htmlspecialchars((string) $nsHv) ?>">
             <?php endforeach; ?>
 
+            <?php if ((string) $nsOpt['extra_buttons'] !== '' && !$nsReadonly): ?>
+            <!-- Enter tuşu her zaman Kaydet demek olsun (ek gönderim düğmeleri değil) -->
+            <button type="submit" tabindex="-1" aria-hidden="true" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"></button>
+            <?php endif; ?>
+
             <div class="ns-window-body" id="nsWinBody">
+                <?php if ($nsReadonly): ?><fieldset disabled style="border:0;margin:0;padding:0;min-width:0"><?php endif; ?>
                 <?php if ((string) $nsOpt['notice'] !== ''): ?>
                 <div class="alert alert-info mb-3 ns-window-notice"><?= $nsOpt['notice'] ?></div>
                 <?php endif; ?>
@@ -198,6 +218,14 @@ $nsOpt = ($nsOpt ?? []) + [
                                         <input type="file" name="photo" class="form-control <?= isset($mErr['photo']) ? 'is-error' : '' ?>" accept="image/jpeg,image/png,image/webp">
                                         <div class="form-error" data-err-for="photo"><?= htmlspecialchars((string) ($mErr['photo'] ?? '')) ?></div>
                                         <small class="text-muted" style="font-size:.72rem">JPG, PNG veya WebP. Maks. 2MB.</small>
+                                        <?php if (!empty($nsOpt['photo_url'])): ?>
+                                        <div style="margin-top:.4rem">
+                                            <a href="<?= htmlspecialchars((string) $nsOpt['photo_url']) ?>" target="_blank" rel="noopener">
+                                                <img src="<?= htmlspecialchars((string) $nsOpt['photo_url']) ?>" alt="Yüklenen fotoğraf"
+                                                     style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--border)">
+                                            </a>
+                                        </div>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                             </div>
@@ -335,6 +363,7 @@ $nsOpt = ($nsOpt ?? []) + [
                             </div>
                         </div>
 
+                        <?php if (!empty($nsOpt['login_card'])): ?>
                         <!-- Giriş Bilgileri -->
                         <div class="ns-card">
                             <div class="ns-card-head slate">
@@ -355,17 +384,25 @@ $nsOpt = ($nsOpt ?? []) + [
                                 </div>
                             </div>
                         </div>
+                        <?php endif; ?>
                     </div>
                 </div>
+                <?php if ($nsReadonly): ?></fieldset><?php endif; ?>
             </div>
 
             <!-- Sağ Alt: Vazgeç + Yeşil Öğrenci Ekle yan yana -->
             <div class="ns-window-footer">
-                <button type="button" class="btn btn-secondary" data-ns-close>Vazgeç</button>
+                <?php if ((string) $nsOpt['footer_left'] !== ''): ?>
+                <div class="ns-footer-left" style="margin-right:auto"><?= $nsOpt['footer_left'] ?></div>
+                <?php endif; ?>
+                <button type="button" class="btn btn-secondary" data-ns-close><?= $nsReadonly ? 'Kapat' : 'Vazgeç' ?></button>
+                <?= $nsOpt['extra_buttons'] ?>
+                <?php if (!$nsReadonly): ?>
                 <button type="submit" class="btn btn-success" id="nsSubmitBtn">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
                     <?= htmlspecialchars((string) $nsOpt['submit']) ?>
                 </button>
+                <?php endif; ?>
             </div>
         </form>
 
@@ -402,7 +439,7 @@ $nsOpt = ($nsOpt ?? []) + [
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:.55rem">
             <div class="form-group" style="margin:0">
-                <label class="form-label" style="font-size:.75rem">Yakınlık</label>
+                <label class="form-label" style="font-size:.75rem">Yakınlık<?= $nsGStar ?></label>
                 <select name="veli_relationship[]" class="form-control">
                     <option value="anne">Anne</option>
                     <option value="baba">Baba</option>
@@ -413,7 +450,7 @@ $nsOpt = ($nsOpt ?? []) + [
                 </select>
             </div>
             <div class="form-group" style="margin:0">
-                <label class="form-label" style="font-size:.75rem">Telefon</label>
+                <label class="form-label" style="font-size:.75rem">Telefon<?= $nsGStar ?></label>
                 <div style="display:flex;gap:.3rem">
                     <input type="tel" name="veli_phone[]" class="form-control veli-phone-input" placeholder="5xx xxx xx xx" autocomplete="tel">
                     <button type="button" class="btn btn-sm btn-secondary veli-lookup-btn" style="flex-shrink:0;padding:.3rem .5rem" title="Telefona göre ara">
@@ -422,11 +459,11 @@ $nsOpt = ($nsOpt ?? []) + [
                 </div>
             </div>
             <div class="form-group" style="margin:0">
-                <label class="form-label" style="font-size:.75rem">Ad</label>
+                <label class="form-label" style="font-size:.75rem">Ad<?= $nsGStar ?></label>
                 <input type="text" name="veli_first_name[]" class="form-control cap-name" placeholder="AD" style="text-transform:uppercase">
             </div>
             <div class="form-group" style="margin:0">
-                <label class="form-label" style="font-size:.75rem">Soyad</label>
+                <label class="form-label" style="font-size:.75rem">Soyad<?= $nsGStar ?></label>
                 <input type="text" name="veli_last_name[]" class="form-control cap-name" placeholder="SOYAD" style="text-transform:uppercase">
             </div>
             <div class="form-group" style="grid-column:1/-1;margin:0">
@@ -601,7 +638,8 @@ $nsOpt = ($nsOpt ?? []) + [
     const gContainer = document.getElementById('nsGuardianContainer');
     const gTpl       = document.getElementById('nsGuardianCardTpl');
     const addGBtn    = document.getElementById('nsAddGuardianBtn');
-    const initialGuardians = <?= json_encode(array_values($mGuardians)) ?>;
+    const initialGuardians = <?= json_encode(array_values($mGuardians), JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    const gRequired = <?= $nsGReq ? 'true' : 'false' ?>;
     let gCount = 0;
 
     function updateGControls() {
@@ -610,6 +648,11 @@ $nsOpt = ($nsOpt ?? []) + [
         gContainer.querySelectorAll('.guardian-card').forEach((card, i) => {
             const lbl = card.querySelector('.guardian-label');
             if (lbl) lbl.textContent = labels[i] || 'Veli';
+            if (gRequired) {
+                card.querySelectorAll('[name="veli_relationship[]"], [name="veli_phone[]"], [name="veli_first_name[]"], [name="veli_last_name[]"]')
+                    .forEach(el => { el.required = i === 0; });
+                card.querySelectorAll('.ns-g-req').forEach(el => { el.hidden = i !== 0; });
+            }
         });
     }
 
@@ -790,15 +833,23 @@ $nsOpt = ($nsOpt ?? []) + [
 
     formEl.addEventListener('submit', async function (e) {
         e.preventDefault();
+        // Ek düğme (ör. «Resmi Kayıt Aç»): formaction adresine gider, data-onay varsa önce sorar
+        const sub = e.submitter || null;
+        if (sub && sub.dataset.onay && !window.confirm(sub.dataset.onay)) return;
+        const url = sub && sub.hasAttribute('formaction') ? sub.getAttribute('formaction') : formEl.getAttribute('action');
+        const defBtn = document.getElementById('nsSubmitBtn');
+        const btn = sub && (sub.hasAttribute('formaction') || !defBtn) ? sub : defBtn;
+        const buttons = Array.from(formEl.querySelectorAll('button[type="submit"]')).filter(b => b.form === formEl);
+        if (btn && btn.disabled) return;
         clearErrors();
-        const btn = document.getElementById('nsSubmitBtn');
-        const origHtml = btn.innerHTML;
-        btn.disabled = true;
-        btn.innerHTML = '<span class="spinner"></span> Kaydediliyor...';
+        const origHtml = btn ? btn.innerHTML : '';
+        const fd = new FormData(formEl);
+        buttons.forEach(b => { b.disabled = true; });
+        if (btn) btn.innerHTML = '<span class="spinner"></span> Kaydediliyor...';
 
+        let leaving = false;
         try {
-            const fd = new FormData(formEl);
-            const res = await fetch(formEl.action, {
+            const res = await fetch(url, {
                 method: 'POST',
                 headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
                 body: fd,
@@ -806,6 +857,7 @@ $nsOpt = ($nsOpt ?? []) + [
             });
             const data = await res.json();
             if (data.success) {
+                leaving = true;
                 window.location.href = data.redirect || (BASE + '/panel/ogrenciler');
                 return;
             }
@@ -815,8 +867,11 @@ $nsOpt = ($nsOpt ?? []) + [
             renewSubmitId();
             showErrors({ general: 'Sunucuya bağlanılamadı. Lütfen tekrar deneyin.' });
         } finally {
-            btn.disabled = false;
-            btn.innerHTML = origHtml;
+            // Yönlendirme başladıysa düğmeler kapalı kalır (ikinci tıklama olmasın)
+            if (!leaving) {
+                buttons.forEach(b => { b.disabled = false; });
+                if (btn) btn.innerHTML = origHtml;
+            }
         }
     });
 
