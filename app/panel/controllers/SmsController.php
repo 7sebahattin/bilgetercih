@@ -29,7 +29,15 @@ class SmsController extends PanelController
         Auth::requirePermission('sms_settings');
 
         $db   = Database::getInstance()->getConnection();
-        $stmt = $db->query("SELECT * FROM system_settings WHERE setting_group = 'sms' ORDER BY setting_key");
+        $stmt = $db->query("
+            SELECT * FROM system_settings
+            WHERE setting_group = 'sms'
+               OR setting_key IN (
+                   'sms_api_username','sms_api_password','sms_sender_title',
+                   'sms_enabled','whatsapp_enabled','sms_default_channel'
+               )
+            ORDER BY setting_key
+        ");
         $settings = [];
         while ($row = $stmt->fetch()) {
             $settings[$row['setting_key']] = $row;
@@ -50,22 +58,44 @@ class SmsController extends PanelController
         $fields = ['sms_api_username', 'sms_api_password', 'sms_sender_title',
                     'sms_enabled', 'whatsapp_enabled', 'sms_default_channel'];
 
+        $saved       = [];
+        $passChanged = false;
         foreach ($fields as $key) {
             $val = $_POST[$key] ?? '';
             // checkbox → '1' veya '0'
-            if (in_array($key, ['sms_enabled', 'whatsapp_enabled'])) {
+            if (in_array($key, ['sms_enabled', 'whatsapp_enabled'], true)) {
                 $val = isset($_POST[$key]) ? '1' : '0';
+            } elseif (is_string($val)) {
+                $val = trim($val);
+            } else {
+                $val = '';
+            }
+            if ($key === 'sms_default_channel' && !in_array($val, ['sms', 'whatsapp'], true)) {
+                $val = 'sms';
             }
             // v97: kayıtlı şifre ekrana basılmaz; kutu boşsa eskisi kalır
             if ($key === 'sms_api_password' && (!is_string($val) || $val === '')) {
                 continue;
             }
+            if ($key === 'sms_api_password') {
+                $passChanged = true;
+            } else {
+                $saved[$key] = $val;
+            }
             $db->prepare("
                 INSERT INTO system_settings (setting_key, setting_value, setting_group, label)
                 VALUES (?, ?, 'sms', ?)
-                ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
+                ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), setting_group = 'sms'
             ")->execute([$key, $val, $key]);
         }
+
+        AuditService::log('SMS_SETTINGS_UPDATE', 'sms', null, null, null, [
+            'sms_enabled'      => $saved['sms_enabled'] ?? '0',
+            'whatsapp_enabled' => $saved['whatsapp_enabled'] ?? '0',
+            'has_username'     => ($saved['sms_api_username'] ?? '') !== '',
+            'has_title'        => ($saved['sms_sender_title'] ?? '') !== '',
+            'password_changed' => $passChanged,
+        ]);
 
         SmsService::resetInstance();
         $this->flash('success', 'SMS ayarları kaydedildi.');
@@ -85,7 +115,9 @@ class SmsController extends PanelController
         session_write_close(); // sağlayıcı yavaşken öteki istekler oturum kilidinde beklemesin
 
         $sms = SmsService::getInstance();
-        $result = $sms->isEnabled() || $sms->isWpEnabled() ? $sms->getBalance() : ['success' => false, 'message' => 'Servis kapalı.'];
+        $result = $sms->hasCredentials()
+            ? $sms->getBalance()
+            : ['success' => false, 'message' => 'API kullanıcı adı ve şifresi eksik.'];
         echo json_encode($result, JSON_UNESCAPED_UNICODE);
         exit;
     }
@@ -100,15 +132,16 @@ class SmsController extends PanelController
         CSRF::verifyOrFail();
         header('Content-Type: application/json; charset=utf-8');
 
-        $phone   = trim($_POST['phone'] ?? '');
-        $message = trim($_POST['message'] ?? '');
+        $phone   = trim((string) ($_POST['phone'] ?? ''));
+        $message = trim((string) ($_POST['message'] ?? ''));
         $channel = ($_POST['channel'] ?? 'sms') === 'whatsapp' ? 'whatsapp' : 'sms';
 
         if (!$phone || !$message) {
-            echo json_encode(['success' => false, 'message' => 'Telefon ve mesaj zorunludur.']);
+            echo json_encode(['success' => false, 'message' => 'Telefon ve mesaj zorunludur.'], JSON_UNESCAPED_UNICODE);
             exit;
         }
 
+        session_write_close();
         $sms = SmsService::getInstance();
         $result = ($channel === 'whatsapp')
             ? $sms->sendWhatsApp($phone, $message)
