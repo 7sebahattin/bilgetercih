@@ -119,7 +119,7 @@ $filtered = $query !== [];
 <section class="card ok-drafts mb-4" id="ok-taslaklar" aria-labelledby="okDraftTitle">
     <div class="ok-drafts-head">
         <h2 id="okDraftTitle">Ön Kayıt Taslakları <span class="badge badge-amber no-dot"><?= count($drafts) ?></span></h2>
-        <p>Link ile gelen formlar. Kontrol edip Kaydet deyince ön kayıt oluşur.</p>
+        <p>Paylaşılan linkten ve web sitesindeki kayıt formundan gelenler. Açıp kontrol edin, sonra kaydı onaylayın ya da ön kayıt listesine alın.</p>
     </div>
     <ul class="ok-draft-list">
         <?php foreach ($drafts as $d): $dn = $fullName($d); ?>
@@ -133,7 +133,7 @@ $filtered = $query !== [];
                     <span><?= $h($d['guardian_name'] ?? '') ?></span>
                     <span><?= $h(Phone::display($d['guardian_phone'] ?? '')) ?></span>
                 </span>
-                <span class="ok-draft-time"><?= $h(dt_tr($d['created_at'] ?? '')) ?></span>
+                <span class="ok-draft-time"><?= $h(OnKayit::sourceLabel($d['source'] ?? '')) ?> · <?= $h(dt_tr($d['created_at'] ?? '')) ?></span>
                 <span class="btn btn-sm btn-secondary ok-draft-btn">Kontrol et</span>
             </a>
         </li>
@@ -270,7 +270,7 @@ $filtered = $query !== [];
                     <td data-label="Kayıt">
                         <div class="ok-cell">
                             <span><?= $h(dt_tr($r['created_at'] ?? '')) ?></span>
-                            <span class="ok-sub"><?= $h(($r['creator_name'] ?? '') ?: (($r['source'] ?? '') === 'link' ? 'Link ile' : '')) ?></span>
+                            <span class="ok-sub"><?= $h(($r['creator_name'] ?? '') ?: OnKayit::sourceLabel($r['source'] ?? '')) ?></span>
                         </div>
                     </td>
                 </tr>

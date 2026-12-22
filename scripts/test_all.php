@@ -9113,7 +9113,7 @@ $runSection(76, 'Önbüro: Anasayfa, silme yetkisi müdürde, işaretlemeli duyu
 // =========================================================================
 // 77. Ön Kayıt (v96, kullanıcı kararı)
 // =========================================================================
-$runSection(77, 'Ön Kayıt: tek kullanımlık link, form doğrulama, resmi kayda çevirme (v96)', function (): array {
+$runSection(77, 'Ön Kayıt: tek kullanımlık link, form doğrulama, resmi kayda çevirme, web başvurusu (v96–v97)', function (): array {
     $errors = [];
     $eq = static function (string $what, mixed $got, mixed $want) use (&$errors): void {
         if ($got !== $want) {
@@ -9210,7 +9210,35 @@ $runSection(77, 'Ön Kayıt: tek kullanımlık link, form doğrulama, resmi kayd
         $errors[] = '/on-kayit/{jeton} yönlendirmesi ve önizleme görseli olmalı.';
     }
 
-    return ['errors' => $errors, 'note' => 'link durumları, zorunlu alanlar, KVKK, yetki/CSRF ve transaction sırası denetlendi'];
+    // ── Web sitesindeki kayıt formu → taslak (v97) ──────────────
+    $pub = $read('app/panel/controllers/PublicRegistrationController.php');
+    foreach (['showForm' => 'webShow', 'register' => 'webSubmit'] as $m => $to) {
+        if (!preg_match('/function ' . $m . '\(.*?\n    \}/s', $pub, $b) || !str_contains($b[0], "->{$to}()")) {
+            $errors[] = "/panel/kayit ({$m}) Ön Kayıt kuruluyken OnKayitFormController::{$to} ile çalışmalı.";
+        }
+    }
+    if (!preg_match('/function webSubmit\(.*?\n    \}/s', $form, $b)) {
+        $errors[] = 'OnKayitFormController::webSubmit yok.';
+    } else {
+        foreach (['CSRF::verifyOrFail()', 'SubmitGuard::isDuplicate()', 'tooManyRequests(', 'recordRequest(', '$this->readForm($db)', "'source' => 'web'"] as $n) {
+            if (!str_contains($b[0], $n)) {
+                $errors[] = "webSubmit «{$n}» içermeli.";
+            }
+        }
+        if (preg_match('/INSERT INTO users|Auth::attempt/', $form)) {
+            $errors[] = 'Halka açık form öğrenci hesabı açmamalı; hesap yalnız personel onayıyla açılır.';
+        }
+    }
+    $eq('taslak durumu', (bool) preg_match("/function draftExtra\(.*?'status'\s*=> 'taslak'/s", $form), true);
+    $eq('kaynak adı', [OnKayit::sourceLabel('web'), OnKayit::sourceLabel('link'), OnKayit::sourceLabel('panel')], ['Web sitesinden geldi', 'Link ile geldi', '']);
+    if (!str_contains($read('app/panel/views/on_kayit/_pencere.php'), 'Onayla ve Kaydı Aç')) {
+        $errors[] = 'Taslak penceresinde «Onayla ve Kaydı Aç» düğmesi olmalı.';
+    }
+    if (!str_contains($read('core/FrontDesk.php'), 'OnKayit::drafts(')) {
+        $errors[] = 'Anasayfa «Kayıt Bekleyen Başvurular» kutusu ön kayıt taslaklarını göstermeli.';
+    }
+
+    return ['errors' => $errors, 'note' => 'link durumları, zorunlu alanlar, KVKK, yetki/CSRF, transaction sırası ve web başvurusunun taslağa düşmesi denetlendi'];
 });
 
 // =========================================================================

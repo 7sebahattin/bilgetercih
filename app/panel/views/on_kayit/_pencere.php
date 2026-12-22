@@ -28,8 +28,8 @@ ob_start();
 <div class="ok-meet">
     <?php if ($isDraft): ?>
     <div class="ok-meet-banner">
-        <strong>Link ile geldi</strong> · <?= $h(dt_tr($cur['created_at'] ?? '')) ?>.
-        Bilgileri kontrol edip «Kaydet ve Ön Kayda Al» deyin.
+        <strong><?= $h(OnKayit::sourceLabel($cur['source'] ?? '')) ?></strong> · <?= $h(dt_tr($cur['created_at'] ?? '')) ?>.
+        Bilgileri kontrol edin. <?= !empty($canConvert) ? '«Onayla ve Kaydı Aç» öğrenci kaydını hemen açar; ' : '' ?>«Kaydet ve Ön Kayda Al» görüşme listesine alır.
     </div>
     <?php elseif ($isDone): ?>
     <div class="ok-meet-banner is-done">
@@ -123,7 +123,7 @@ if ($cur && !empty($canDelete) && !$isDone) {
 }
 if ($cur && !$isDone && !empty($canConvert)) {
     $extra = '<button type="submit" class="btn btn-primary" formaction="' . $h($listPath . '/' . $curId . '/resmi-kayit') . '"'
-           . ' data-onay="' . $h($curName . ' için resmi öğrenci kaydı açılacak. Devam edilsin mi?') . '">Resmi Kayıt Aç</button>';
+           . ' data-onay="' . $h($curName . ' için resmi öğrenci kaydı açılacak. Devam edilsin mi?') . '">' . ($isDraft ? 'Onayla ve Kaydı Aç' : 'Resmi Kayıt Aç') . '</button>';
 }
 if ($isDone && !empty($cur['converted_user_id'])) {
     $extra = '<a class="btn btn-success" href="' . $h($base . '/panel/ogrenci/' . (int) $cur['converted_user_id']) . '">Öğrenci kartına git</a>';

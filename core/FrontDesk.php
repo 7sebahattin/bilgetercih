@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/EtutTalep.php';
+require_once __DIR__ . '/OnKayit.php';
 
 /**
  * FrontDesk — Önbüro «Anasayfa» kutuları (v95, kullanıcı kararı).
@@ -20,7 +21,7 @@ final class FrontDesk
         'gelmeyen'     => ['Bugünkü Devamsızlık', 'attendance_read', 'amber', 'Bugün devamsız ya da geç kalan öğrenci yok.'],
         'alinmayan'    => ['Yoklama Alınmayan Sınıflar', 'attendance_missing', 'red', 'Bugün yoklaması eksik biten ders yok.'],
         'cok_devamsiz' => ['Çok Devamsızlık Yapanlar', 'attendance_read', 'amber', 'Bu sınırı aşan öğrenci yok.'],
-        'basvuru'      => ['Kayıt Bekleyen Başvurular', 'students_read', 'blue', 'Bekleyen web sitesi başvurusu yok.'],
+        'basvuru'      => ['Kayıt Bekleyen Başvurular', 'students_read', 'blue', 'Onay bekleyen başvuru yok.'],
         'bursluluk'    => ['Yeni Bursluluk Başvuruları', 'bursluluk_read', 'purple', 'Son 7 günde başvuru yok.'],
         'etut'         => ['Bugünkü Etütler', 'etut_read', 'cyan', 'Bugün etüt yok.'],
     ];
@@ -210,7 +211,10 @@ final class FrontDesk
         ];
     }
 
-    /** Web sitesinden kayıt başvurusu yapıp henüz etkinleştirilmemiş öğrenciler (PublicRegistrationController::applicationNote). */
+    /**
+     * Onay bekleyen kayıtlar: Ön Kayıt Taslakları (web formu + paylaşılan link, v97) ve v97 öncesinin henüz
+     * etkinleştirilmemiş pasif başvuruları (PublicRegistrationController::applicationNote).
+     */
     private static function registrations(\PDO $db): array
     {
         $where = "u.role_id = " . Roles::student() . " AND u.status = 'passive' AND sp.notes LIKE 'WEB SİTESİNDEN KAYIT BAŞVURUSU%'" . TeacherScope::andStudents($db, 'u.id');
@@ -218,12 +222,18 @@ final class FrontDesk
             SELECT u.id, CONCAT(u.first_name, ' ', u.last_name) AS name, u.created_at, sp.school_grade
             FROM users u JOIN student_profiles sp ON sp.user_id = u.id WHERE {$where} ORDER BY u.created_at DESC
         ")->fetchAll(\PDO::FETCH_ASSOC);
+        $drafts = OnKayit::ready($db) && Auth::can('on_kayit_read') ? OnKayit::drafts($db) : [];
+        $row = static fn (array $r, string $name, string $url): array => [
+            'title' => $name, 'sub' => implode(' · ', array_filter([$r['school_grade'], dt_tr($r['created_at'])])), 'url' => $url . (int) $r['id'],
+        ];
         return [
-            'count' => count($all), 'more' => '/panel/ogrenciler?durum=passive', 'sub' => 'Web sitesinden gelen, henüz etkinleştirilmemiş kayıtlar',
-            'rows'  => array_map(static fn (array $r): array => [
-                'title' => $r['name'], 'sub' => implode(' · ', array_filter([$r['school_grade'], dt_tr($r['created_at'])])),
-                'url'   => '/panel/ogrenci/' . (int) $r['id'],
-            ], array_slice($all, 0, self::LIMIT)),
+            'count' => count($drafts) + count($all),
+            'more'  => $drafts ? '/panel/on-kayit' : ($all ? '/panel/ogrenciler?durum=passive' : null),
+            'sub'   => 'Web sitesinden ve paylaşılan linkten gelen, onay bekleyen kayıtlar',
+            'rows'  => array_slice(array_merge(
+                array_map(static fn (array $r): array => $row($r, trim($r['first_name'] . ' ' . $r['last_name']), '/panel/on-kayit?ac='), $drafts),
+                array_map(static fn (array $r): array => $row($r, $r['name'], '/panel/ogrenci/'), $all)
+            ), 0, self::LIMIT),
         ];
     }
 

@@ -1,6 +1,6 @@
 <?php
 /**
- * Halka açık «Ön Kayıt Formu» (tek kullanımlık link) — kendi başına sayfa, panel yerleşimi yok.
+ * Halka açık «Ön Kayıt Formu» (tek kullanımlık link ya da $isWeb: web sitesindeki /panel/kayit) — kendi başına sayfa, panel yerleşimi yok.
  *
  * Değişkenler: $base, $token, $formAction, $institution (name, phone, email, address, web),
  * $studentDefs, $okulListesi, $parentNamesReady, $expiresText, $ogUrl, $ogImage, $ogTitle, $ogDescription.
@@ -19,6 +19,7 @@ $okulListesi = array_values(array_map(
     static fn($o): array => is_array($o) ? ['n' => (string) ($o['n'] ?? ''), 'i' => (string) ($o['i'] ?? '')] : ['n' => (string) $o, 'i' => ''],
     is_array($okulListesi ?? null) ? $okulListesi : []
 ));
+$isWeb       = !empty($isWeb);
 $expiresText = trim((string) ($expiresText ?? ''));
 $ogTitle       = (string) ($ogTitle ?? ('Ön Kayıt Formu | ' . $kurum));
 $ogDescription = (string) ($ogDescription ?? 'Ön kayıt bilgilerinizi bu formla bize iletin.');
@@ -218,7 +219,11 @@ $steps   = [1 => 'Öğrenci', 2 => 'Okul', 3 => 'Veli', 4 => 'Onay'];
         </div>
         <div class="kapak-giris">
             <p>Dört kısa adımda bilgilerinizi bize iletin, kayıt görüşmesi için sizi arayalım. TC kimlik numarası ve veli telefonu yanınızda olsun.</p>
+            <?php if ($isWeb): ?>
+            <p class="kapak-sure">Kaydınız, bilgileriniz kurumumuzca onaylandıktan sonra açılır.</p>
+            <?php else: ?>
             <p class="kapak-sure">Bu link size özeldir ve bir kez kullanılır.<?php if ($expiresText !== ''): ?> Son kullanım: <strong><?= $e($expiresText) ?></strong><?php endif; ?></p>
+            <?php endif; ?>
         </div>
         <?php if ($tel !== '' || trim((string) $institution['address']) !== ''): ?>
         <address class="kapak-iletisim">
@@ -373,6 +378,7 @@ $steps   = [1 => 'Öğrenci', 2 => 'Okul', 3 => 'Veli', 4 => 'Onay'];
     <p class="alt-ad"><?= $e($kurum) ?></p>
     <?php if (trim((string) $institution['address']) !== ''): ?><p><?= $e($institution['address']) ?></p><?php endif; ?>
     <?php if ($tel !== ''): ?><p><a href="tel:<?= $e($telHref) ?>"><?= $e(Phone::display($tel)) ?></a></p><?php endif; ?>
+    <?php if ($isWeb): ?><p>Hesabınız var mı? <a href="<?= $e($base) ?>/panel/giris">Giriş yapın</a></p><?php endif; ?>
 </footer>
 
 <?php if ($okulListesi): ?>

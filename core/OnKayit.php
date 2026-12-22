@@ -510,6 +510,12 @@ final class OnKayit
         return is_array($d) ? $d : [];
     }
 
+    /** Personel eklemediyse kaydın nereden geldiği (panelden eklenen: boş). */
+    public static function sourceLabel(?string $source): string
+    {
+        return ['link' => 'Link ile geldi', 'web' => 'Web sitesinden geldi'][(string) $source] ?? '';
+    }
+
     public static function statusLabel(?string $status): string
     {
         return self::STATUSES[(string) $status] ?? (string) $status;

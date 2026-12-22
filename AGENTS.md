@@ -283,3 +283,8 @@ Biçim:
 - Ne yapıldı: `/panel/on-kayit` ekranı, süreli tek kullanımlık form linki (`/on-kayit/{jeton}`), taslak onayı ve «Resmi Kayıt Aç» eklendi (`core/OnKayit.php`, `OnKayitController`, `OnKayitFormController`, migrasyon kartı `on_kayit`). Ortak öğrenci penceresi `_new_student_window.php` yeni `$nsOpt` seçenekleri aldı (varsayılanlar eski davranış). Bursluluk dosyalarına dokunulmadı. `scripts/test_all.php` 77. bölüm.
 - Açık işler: Canlıda Süper Admin › Migrasyon Merkezi'nde «Ön Kayıt» kartı çalıştırılmalı.
 - Dokunma: Yok.
+
+### 2026-12-22 — Claude — claude/confident-planck-u5gfwh (v97 web kayıt başvurusu taslağa düşer)
+- Ne yapıldı: `/panel/kayit` başvuruları pasif öğrenci açmak yerine Ön Kayıt Taslakları'na düşer; personel taslakta «Onayla ve Kaydı Aç» der. Bursluluk dosyalarına dokunulmadı.
+- Açık işler: Migrasyon yok (v96 «Ön Kayıt» kartı çalışmış olmalı).
+- Dokunma: Yok.
