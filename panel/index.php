@@ -137,6 +137,7 @@ require_once APP_ROOT . '/core/FinancePayments.php';
 require_once APP_ROOT . '/core/FinanceCash.php';
 require_once APP_ROOT . '/core/FinanceCashReport.php';
 require_once APP_ROOT . '/core/CashLedger.php';
+require_once APP_ROOT . '/core/TrashBin.php';
 require_once APP_ROOT . '/core/FinanceReminders.php';
 require_once APP_ROOT . '/core/TrUpper.php';
 require_once APP_ROOT . '/core/Phone.php';

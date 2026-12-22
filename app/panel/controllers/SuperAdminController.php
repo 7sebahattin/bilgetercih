@@ -466,7 +466,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -508,6 +508,7 @@ class SuperAdminController extends PanelController
                 'student_contract'       => StudentContract::apply($db),
                 'attendance_reminders'   => AttendanceReminders::apply($db),
                 'cash_ledger'            => CashLedger::apply($db),
+                'trash_bin'              => TrashBin::apply($db),
             };
 
             SchemaCache::forget(); // yeni tablo/kolonlar bir sonraki istekte hemen görülsün
@@ -782,6 +783,13 @@ class SuperAdminController extends PanelController
         Auth::requireRole('admin');
         $db = Database::getInstance()->getConnection();
 
+        // 30 günü dolanlar açılışta kalıcı silinir (saatlik yedek cron'u da aynısını yapar).
+        try {
+            TrashBin::purgeExpired($db);
+        } catch (\Throwable $e) {
+            error_log('Trash purgeExpired failed: ' . $e->getMessage());
+        }
+
         $passiveUsers = [];
         try {
             $passiveUsers = $db->query("
@@ -842,7 +850,38 @@ class SuperAdminController extends PanelController
             return strcmp((string) ($b['deleted_at'] ?? ''), (string) ($a['deleted_at'] ?? ''));
         });
 
-        $trashCount = count($passiveUsers) + count($softDeletedItems);
+        // v84: silinen her şey başlık başlık (modül), 30 gün; çöp kutusu (trash_items) + eski soft-delete satırları.
+        $now = time();
+        $deletedRows = [];
+        foreach (TrashBin::items($db) as $it) {
+            $deletedRows[] = [
+                'source'          => 'trash',
+                'id'              => (int) $it['id'],
+                'module'          => (string) $it['module'],
+                'title'           => (string) $it['title'],
+                'meta'            => '',
+                'deleted_at'      => (string) $it['deleted_at'],
+                'deleted_by_name' => (string) $it['deleted_by_name'],
+                'days_left'       => TrashBin::daysLeft((string) $it['expires_at'], $now),
+            ];
+        }
+        foreach ($softDeletedItems as $it) {
+            $deletedRows[] = [
+                'source'          => 'legacy',
+                'table'           => $it['table'],
+                'id'              => (int) $it['id'],
+                'module'          => TrashBin::LEGACY_TABLES[$it['table']] ?? $it['table'],
+                'title'           => (string) $it['title'],
+                'meta'            => (string) $it['meta'],
+                'deleted_at'      => (string) $it['deleted_at'],
+                'deleted_by_name' => (string) $it['deleted_by_name'],
+                'days_left'       => $it['deleted_at'] !== '' ? TrashBin::daysLeft(TrashBin::expiresFrom((string) $it['deleted_at']), $now) : TrashBin::DAYS,
+            ];
+        }
+        usort($deletedRows, static fn (array $a, array $b): int => strcmp($b['deleted_at'], $a['deleted_at']));
+        $deletedGroups = TrashBin::group($deletedRows);
+
+        $trashCount = count($passiveUsers) + count($deletedRows);
 
         $this->view('super_admin/trash', [
             'page_title'        => 'Çöp Kutusu',
@@ -852,6 +891,9 @@ class SuperAdminController extends PanelController
             'linkCheckFailed'   => $linkCheckFailed,
             'anonymizedCount'   => $anonymizedCount,
             'softDeletedItems'  => $softDeletedItems,
+            'deletedGroups'     => $deletedGroups,
+            'deletedTotal'      => count($deletedRows),
+            'trashBinReady'     => TrashBin::ready($db),
             'missingSoftTables' => $missingSoftTables,
             'trashCount'        => $trashCount,
             'pendingMigrations' => $this->countPendingMigrations($db),
@@ -917,7 +959,20 @@ class SuperAdminController extends PanelController
         $sql = $hasDeletedBy
             ? "UPDATE `{$table}` SET deleted_at = NULL, deleted_by = NULL WHERE id = ?"
             : "UPDATE `{$table}` SET deleted_at = NULL WHERE id = ?";
-        $db->prepare($sql)->execute([$id]);
+        try {
+            $db->beginTransaction();
+            $db->prepare($sql)->execute([$id]);
+            if ($table === 'expenses') {
+                $this->reviveLegacyExpenseCash($db, $id);
+            }
+            $db->commit();
+        } catch (\DomainException $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $this->flash('error', 'Geri alınamadı: ' . $e->getMessage());
+            $this->redirect('/panel/super-admin/cop');
+        }
 
         $this->audit('TRASH_RESTORE', 'super_admin', $table, $id, [
             'deleted_at' => $old['deleted_at'] ?? null,
@@ -981,6 +1036,88 @@ class SuperAdminController extends PanelController
             $this->flash('error', 'Bağlı kayıtlar nedeniyle kalıcı silme yapılamadı.');
         }
 
+        $this->redirect('/panel/super-admin/cop');
+    }
+
+    /** v84: eski soft-delete gider geri alınınca silmede iptal edilen kasa hareketi yeniden etkin olur. */
+    private function reviveLegacyExpenseCash(PDO $db, int $expenseId): void
+    {
+        if (!TrashBin::tableExists($db, 'cash_movements')) {
+            return;
+        }
+        if (TrashBin::activeCashIds($db, 'gider', $expenseId)) {
+            return; // zaten etkin hareketi var
+        }
+        $st = $db->prepare("SELECT id, voided_at FROM cash_movements
+                            WHERE source_type = 'gider' AND source_id = ? AND is_void = 1 AND void_reason = 'GİDER SİLİNDİ'
+                            ORDER BY voided_at DESC, id DESC");
+        $st->execute([$expenseId]);
+        $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
+        if (!$rows) {
+            return;
+        }
+        $last = (string) $rows[0]['voided_at'];
+        $ids  = [];
+        foreach ($rows as $r) {
+            if ((string) $r['voided_at'] === $last) {
+                $ids[] = (int) $r['id'];
+            }
+        }
+        TrashBin::reviveCash($db, $ids);
+    }
+
+    /** v84: çöp kutusundaki kaydı (trash_items) aynı numarayla geri alır. */
+    public function restoreTrashItem(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+        $id = (int) ($_POST['item'] ?? 0);
+        $db = Database::getInstance()->getConnection();
+        if ($id <= 0 || !TrashBin::ready($db)) {
+            $this->flash('error', 'Geçersiz çöp kutusu kaydı.');
+            $this->redirect('/panel/super-admin/cop');
+        }
+        try {
+            $item = TrashBin::restore($db, $id);
+            SchemaCache::forget();
+            $this->audit('TRASH_RESTORE', 'super_admin', 'trash_items', $id, null, [
+                'module' => $item['module'], 'table' => $item['main_table'], 'record_id' => $item['main_id'], 'title' => $item['title'],
+            ]);
+            $this->flash('success', TrashBin::moduleLabel((string) $item['module']) . ' › «' . $item['title'] . '» geri alındı.');
+        } catch (\DomainException $e) {
+            $this->flash('error', 'Geri alınamadı: ' . $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('Trash item restore failed [' . $id . ']: ' . $e->getMessage());
+            $this->flash('error', 'Kayıt geri alınamadı.');
+        }
+        $this->redirect('/panel/super-admin/cop');
+    }
+
+    /** v84: çöp kutusundaki kaydı kalıcı siler (geri alınamaz). */
+    public function purgeTrashItem(array $params = []): void
+    {
+        Auth::requireRole('admin');
+        CSRF::verifyOrFail();
+        $id = (int) ($_POST['item'] ?? 0);
+        $db = Database::getInstance()->getConnection();
+        if ($id <= 0 || !TrashBin::ready($db)) {
+            $this->flash('error', 'Geçersiz çöp kutusu kaydı.');
+            $this->redirect('/panel/super-admin/cop');
+        }
+        try {
+            $item = TrashBin::purge($db, $id);
+            if (!$item) {
+                $this->flash('warning', 'Kayıt zaten silinmiş.');
+            } else {
+                $this->audit('TRASH_PURGE', 'super_admin', 'trash_items', $id, [
+                    'module' => $item['module'], 'table' => $item['main_table'], 'record_id' => $item['main_id'], 'title' => $item['title'],
+                ], null);
+                $this->flash('success', TrashBin::moduleLabel((string) $item['module']) . ' › «' . $item['title'] . '» kalıcı olarak silindi.');
+            }
+        } catch (\Throwable $e) {
+            error_log('Trash item purge failed [' . $id . ']: ' . $e->getMessage());
+            $this->flash('error', 'Kayıt kalıcı silinemedi.');
+        }
         $this->redirect('/panel/super-admin/cop');
     }
 
@@ -1776,6 +1913,7 @@ class SuperAdminController extends PanelController
             $this->attendanceRemindersCard($db),
             $this->cashLedgerCard($db),
             $this->etutTalepCard($db),
+            $this->trashBinCard($db),
         ];
     }
 
@@ -1933,6 +2071,19 @@ class SuperAdminController extends PanelController
             'description' => 'cash_handovers, cash_month_reports, cash_ledger_settings tablolarını, cash_accounts.role_key kolonunu ve MÜDÜR KASASI hesabını ekler. Çalıştırıldığında muhasebe için günlük defter görünümü, müdür teslim alma/bozukluk akışı, kör sayım ayarı ve kuruculara aylık döküm etkinleşir. Kart çalışana kadar kasa bugünkü gibi çalışır; veriye dokunmaz.',
             'applied'     => $ready,
             'detail'      => $ready ? 'Kasa defteri tabloları ve MÜDÜR KASASI hazır.' : 'Eksik: ' . implode(', ', $missing ?: ['Finans v2 kasa tabloları']) . '.',
+        ];
+    }
+
+    /** Çöp kutusu: silinenler 30 gün (core/TrashBin.php). */
+    private function trashBinCard(PDO $db): array
+    {
+        $ready = TrashBin::ready($db);
+        return [
+            'key'         => 'trash_bin',
+            'title'       => 'Çöp Kutusu — Silinenler 30 Gün',
+            'description' => 'trash_items tablosunu ekler. Kart çalışınca sistemde silinen kayıtlar (duyuru, ödev, şube, ders programı satırı, ders, dönem, rol, gider, maaş, tanımlar, web sitesi içeriği…) önce bu tabloya kopyalanır, sonra silinir; kullanıcılar için silinmiş görünür, yalnız Süper Admin Çöp Kutusu\'nda başlık başlık görür, geri alır ya da kalıcı siler. 30 gün dolan kayıt kendiliğinden kalıcı silinir. Veriye dokunmaz, tekrar çalıştırılabilir. Kart çalışana kadar silme eski davranışla (doğrudan) yapılır.',
+            'applied'     => $ready,
+            'detail'      => $ready ? 'trash_items tablosu hazır.' : 'trash_items tablosu yok.',
         ];
     }
 
@@ -3118,6 +3269,10 @@ class SuperAdminController extends PanelController
                 }
             } catch (\Throwable $e) {
             }
+        }
+        try {
+            $total += TrashBin::count($db);
+        } catch (\Throwable $e) {
         }
         return $total;
     }

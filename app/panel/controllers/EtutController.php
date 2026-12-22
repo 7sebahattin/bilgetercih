@@ -289,7 +289,16 @@ class EtutController extends PanelController
             $this->redirect('/panel/etut');
         }
 
-        $db->prepare("DELETE FROM etut_slots WHERE id = ?")->execute([$slotId]);
+        $tName = '';
+        try {
+            $tn = $db->prepare("SELECT name FROM users WHERE id = ?");
+            $tn->execute([(int) $slot['teacher_id']]);
+            $tName = (string) ($tn->fetchColumn() ?: '');
+        } catch (\Throwable $e) {
+        }
+        $slotTitle = trim($tName . ' — ' . date('d.m.Y', strtotime((string) $slot['slot_date'])) . ' '
+            . substr((string) $slot['start_time'], 0, 5) . ' ETÜT SAATİ', ' —');
+        TrashBin::remove($db, 'etut', $slotTitle, [['etut_slots', 'id = ?', [$slotId]]], [], Auth::id());
         $this->audit('ETUT_SLOT_DELETE', 'etut', 'etut_slot', $slotId, $oldSnapshot, ['action' => 'deleted']);
 
         $this->flash('success', 'Etüt saati silindi.');

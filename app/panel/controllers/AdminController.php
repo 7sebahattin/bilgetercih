@@ -1235,8 +1235,10 @@ class AdminController extends PanelController
 
         $db->beginTransaction();
         try {
-            $db->prepare("DELETE FROM role_permissions WHERE role_id = ?")->execute([$roleId]);
-            $db->prepare("DELETE FROM roles WHERE id = ?")->execute([$roleId]);
+            TrashBin::remove($db, 'rol', (string) ($role['label'] ?: $role['name']), [
+                ['roles', 'id = ?', [$roleId]],
+                ['role_permissions', 'role_id = ?', [$roleId]],
+            ], [], Auth::id());
             $db->commit();
         } catch (\Throwable $e) {
             $db->rollBack();
@@ -1328,7 +1330,10 @@ class AdminController extends PanelController
         $oldStmt->execute([$id]);
         $oldCourse = $oldStmt->fetch() ?: null;
 
-        $db->prepare("DELETE FROM courses WHERE id=?")->execute([$id]);
+        if ($oldCourse) {
+            TrashBin::remove($db, 'ders', trim((string) $oldCourse['name'] . ((string) ($oldCourse['code'] ?? '') !== '' ? ' (' . $oldCourse['code'] . ')' : '')),
+                [['courses', 'id = ?', [$id]]], [], Auth::id());
+        }
         if (class_exists('AuditService') && $oldCourse) {
             AuditService::log('COURSE_DELETE', 'settings', 'course', $id, $oldCourse, null);
         }

@@ -683,7 +683,8 @@ class ScheduleController extends PanelController
             $this->redirect('/panel/program');
         }
 
-        $db->prepare("DELETE FROM class_schedules WHERE id = ?")->execute([$id]);
+        TrashBin::remove($db, 'program_satiri', TrashBin::scheduleTitle($db, $row),
+            [['class_schedules', 'id = ?', [$id]]], [], Auth::id());
 
         if (class_exists('AuditService')) {
             AuditService::log(

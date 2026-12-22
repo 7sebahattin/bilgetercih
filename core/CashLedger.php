@@ -52,7 +52,7 @@ final class CashLedger
             return 'accountant';
         }
         if (Auth::family() === 'kurucu') {
-            // Kurucuya devir ya da ay kapatma yetkisi verildiyse (v87) müdür görünümü; düğmeleri kendi yetkileri açar
+            // Kurucuya devir ya da ay kapatma yetkisi verildiyse (v88) müdür görünümü; düğmeleri kendi yetkileri açar
             return Auth::can('finance_cash_handover') || Auth::can('finance_cash_month') ? 'manager' : 'founder';
         }
         if (Auth::roleGate(['admin', 'yonetici'])) {

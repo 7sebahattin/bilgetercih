@@ -215,8 +215,20 @@ class WebsiteController extends PanelController
         }
 
         [$table, $imgCol] = $tableMap[$section];
-        if ($imgCol) $this->deleteOldImage($table, $imgCol, $id, $db);
-        $db->prepare("DELETE FROM {$table} WHERE id=?")->execute([$id]);
+        $cur = $db->prepare("SELECT * FROM {$table} WHERE id=?");
+        $cur->execute([$id]);
+        $row = $cur->fetch(\PDO::FETCH_ASSOC) ?: [];
+        if (TrashBin::ready($db)) {
+            // Resim çöp kutusu süresince durur; kalıcı silinince TrashBin siler.
+            $files = ($imgCol && !empty($row[$imgCol])) ? [(string) $row[$imgCol]] : [];
+            $labels = ['anasayfa' => 'BAŞARILI ÖĞRENCİ', 'galeri' => 'GALERİ', 'yorumlar' => 'YORUM', 'yks' => 'YKS İÇERİĞİ'];
+            $name = (string) ($row['name'] ?? $row['title'] ?? $row['caption'] ?? $row['author_name'] ?? '');
+            $title = trim(($name !== '' ? $name . ' — ' : '') . $labels[$section], ' —');
+            TrashBin::remove($db, 'website', $title, [[$table, 'id = ?', [$id]]], ['files' => $files], Auth::id());
+        } else {
+            if ($imgCol) $this->deleteOldImage($table, $imgCol, $id, $db);
+            $db->prepare("DELETE FROM {$table} WHERE id=?")->execute([$id]);
+        }
         echo json_encode(['success' => true]);
         exit;
     }

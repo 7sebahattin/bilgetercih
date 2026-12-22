@@ -183,7 +183,8 @@ class StudentDefinitionController extends PanelController
             $cur->execute([$id]);
             $row = $cur->fetch(\PDO::FETCH_ASSOC);
             if ($row) {
-                $db->prepare("DELETE FROM `" . StudentDefinitions::TABLE . "` WHERE id = ?")->execute([$id]);
+                TrashBin::remove($db, 'ogrenci_tanim', (string) $row['name'] . ' (' . (string) $row['category'] . ')',
+                    [[StudentDefinitions::TABLE, 'id = ?', [$id]]], [], Auth::id());
                 AuditService::log('STUDENT_DEF_DELETE', 'student_definitions', $id, [
                     'category' => $row['category'],
                     'name'     => $row['name'],

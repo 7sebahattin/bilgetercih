@@ -382,7 +382,7 @@ class Auth
     }
 
     /**
-     * Kurucu, yöneticiye açık her rol kapısından geçer (v87, kullanıcı kararı); neyi görüp yapacağını yalnız Roller
+     * Kurucu, yöneticiye açık her rol kapısından geçer (v88, kullanıcı kararı); neyi görüp yapacağını yalnız Roller
      * ekranındaki yetkileri belirler. Bu yüzden yöneticiye açık her uç ayrıca bir yetki aramalıdır (test 71).
      * @param string[] $roles @return string[]
      */

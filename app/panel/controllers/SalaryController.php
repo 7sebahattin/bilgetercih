@@ -474,10 +474,14 @@ class SalaryController extends PanelController
 
         try {
             $db->beginTransaction();
+            $cashIds = TrashBin::activeCashIds($db, 'maas', $id);
             if ($this->cashReady($db)) {
                 FinanceCash::voidSource($db, 'maas', $id, Auth::id(), 'MAAŞ KAYDI SİLİNDİ');
             }
-            $db->prepare("DELETE FROM staff_salaries WHERE id = ?")->execute([$id]);
+            $staffSt = $db->prepare("SELECT CONCAT(COALESCE(first_name,''), ' ', COALESCE(last_name,'')) FROM users WHERE id = ?");
+            $staffSt->execute([(int) $salary['user_id']]);
+            TrashBin::remove($db, 'maas', trim((string) $staffSt->fetchColumn()) . ' — ' . $month . ' MAAŞI',
+                [['staff_salaries', 'id = ?', [$id]]], $cashIds ? ['cash' => $cashIds] : [], Auth::id());
             $db->commit();
 
             if (class_exists('AuditService')) {

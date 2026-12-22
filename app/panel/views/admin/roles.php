@@ -75,7 +75,7 @@ if (!$currentRole && !empty($roles)) {
 $activePerms = $rolePermMap[$activeRole] ?? [];
 
 // Bu rolde ekranı olmayan yetki kutu olarak gösterilmez (yerinde «—»); kayıtlı ataması gizli alanla korunur.
-// Böylece görünen her kutu gerçekten çalışır (v87, kullanıcı kararı).
+// Böylece görünen her kutu gerçekten çalışır (v88, kullanıcı kararı).
 $roleFamily = Auth::familyOf((string) ($currentRole['name'] ?? ''), $currentRole['base_role'] ?? null, $currentRole['portal_type'] ?? null);
 $hiddenKeep = [];
 foreach ($grouped as $mod => $perms) {

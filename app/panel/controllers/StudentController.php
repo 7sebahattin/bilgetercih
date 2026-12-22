@@ -704,7 +704,7 @@ class StudentController extends PanelController
     {
         Auth::requireRole(self::FINANCE_ROLES);
         Auth::requirePermission('finance_read');
-        PermissionCatalog::requireNew('finance_contract_print'); // çıktıda TC ve telefon açık (v87)
+        PermissionCatalog::requireNew('finance_contract_print'); // çıktıda TC ve telefon açık (v88)
         $id = (int) ($params['id'] ?? 0);
         $db = Database::getInstance()->getConnection();
 

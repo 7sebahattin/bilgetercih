@@ -289,7 +289,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Finans Ayarları','url' => '/panel/finans/ayarlar',    'icon' => 'settings', 'perm' => 'finance_settings'],
                 ],
             ],
-            // Yönetici ekranları: yalnız kurucuya yetkisi verilenler görünür (v87)
+            // Yönetici ekranları: yalnız kurucuya yetkisi verilenler görünür (v88)
             [
                 'section' => 'Öğrenci & Öğretmen',
                 'items'   => [

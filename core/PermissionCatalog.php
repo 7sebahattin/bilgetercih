@@ -167,7 +167,7 @@ class PermissionCatalog
         'attendance_missing'    => ['yonetici' => 'attendance_read', 'muhasebe' => null],
         'finance_cash_handover' => ['yonetici' => 'finance_read'],
         'finance_cash_month'    => ['yonetici' => 'finance_read'],
-        // v87: sayfa içindeki hassas işlemler
+        // v88: sayfa içindeki hassas işlemler
         'finance_contract_print' => ['yonetici' => 'finance_read', 'muhasebe' => 'finance_read', 'kurucu' => 'finance_read'],
         'settings_rollover'      => ['yonetici' => 'settings_read'],
     ];

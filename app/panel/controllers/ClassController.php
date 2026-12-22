@@ -406,8 +406,10 @@ class ClassController extends PanelController
                 $mode = 'deactivated';
             } else {
                 try {
-                    $db->prepare("DELETE FROM class_schedules WHERE class_id = ?")->execute([$classId]);
-                    $db->prepare("DELETE FROM classes WHERE id = ?")->execute([$classId]);
+                    TrashBin::remove($db, 'sube', (string) ($class['name'] ?? 'Şube'), [
+                        ['classes', 'id = ?', [$classId]],
+                        ['class_schedules', 'class_id = ?', [$classId]],
+                    ], [], Auth::id());
                     $mode = 'deleted';
                 } catch (\PDOException $e) {
                     $db->prepare("UPDATE classes SET is_active = 0 WHERE id = ?")->execute([$classId]);
@@ -649,8 +651,10 @@ class ClassController extends PanelController
         $oldStmt->execute([$pid, $classId]);
         $oldRow = $oldStmt->fetch() ?: null;
 
-        $db->prepare("DELETE FROM class_schedules WHERE id = ? AND class_id = ?")
-           ->execute([$pid, $classId]);
+        if ($oldRow) {
+            TrashBin::remove($db, 'program_satiri', TrashBin::scheduleTitle($db, $oldRow),
+                [['class_schedules', 'id = ? AND class_id = ?', [$pid, $classId]]], [], Auth::id());
+        }
 
         if ($oldRow && class_exists('AuditService')) {
             AuditService::log(
