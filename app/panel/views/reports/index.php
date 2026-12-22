@@ -3,12 +3,14 @@
  * Raporlar Dashboard
  * /panel/raporlar?tab=kasa|alacaklar|ogrenciler|devamsizlik
  */
-$tabs = [
+$tabLabels = [
     'kasa'        => ['icon' => 'finance',     'label' => 'Kasa Raporu'],
     'alacaklar'   => ['icon' => 'installment', 'label' => 'Gecikmiş Alacaklar'],
     'ogrenciler'  => ['icon' => 'users',       'label' => 'Öğrenci Listesi'],
     'devamsizlik' => ['icon' => 'attendance',  'label' => 'Devamsızlık'],
 ];
+$tabs = array_intersect_key($tabLabels, array_flip($tabs ?? array_keys($tabLabels)));
+$canPrintAttendance = Auth::roleGate(['admin', 'yonetici', 'ogretmen', 'rehberlik']) && Auth::can('attendance_read');
 $methodLabels = ['nakit'=>'Nakit','kart'=>'Kart','havale'=>'Havale/EFT','diger'=>'Diğer'];
 
 // Mevcut filtre params'larını URL string'e dönüştür (export / print için)
@@ -384,7 +386,7 @@ $reportPager  = static function () use ($report_page, $report_pages, $report_tot
     <div class="card-header">
         <h2 class="card-title">Öğrenci Listesi</h2>
         <div class="d-flex" style="gap:.5rem">
-            <?php if ($filterClass > 0): ?>
+            <?php if ($filterClass > 0 && $canPrintAttendance): ?>
             <a href="<?= $base ?>/panel/yazdir?type=yoklama&class_id=<?= $filterClass ?>&tarih=<?= date('Y-m') ?>&mode=blank"
                target="_blank" class="btn btn-sm btn-secondary">
                 Yoklama Listesi (Boş)
@@ -494,7 +496,7 @@ $reportPager  = static function () use ($report_page, $report_pages, $report_tot
     </div>
 </form>
 
-<?php if (($filterClass ?? 0) > 0 && Auth::hasRole(['admin', 'yonetici', 'ogretmen', 'rehberlik'])): ?>
+<?php if (($filterClass ?? 0) > 0 && $canPrintAttendance): ?>
 <div class="d-flex" style="gap:.5rem;margin-bottom:1rem">
     <a href="<?= $base ?>/panel/yazdir?type=yoklama&class_id=<?= $filterClass ?>&tarih=<?= date('Y-m', strtotime($filterBaslangic ?? 'now')) ?>&mode=filled"
        target="_blank" class="btn btn-secondary btn-sm">

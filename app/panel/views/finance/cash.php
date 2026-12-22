@@ -46,7 +46,7 @@ $handovers    = $handovers ?? [];
         <a class="btn btn-secondary btn-sm" href="<?= $base ?>/panel/kasa/aylik">Aylık döküm</a>
         <?php endif; ?>
         <?php endif; ?>
-        <?php if ($ledger && $mode === 'manager'): ?>
+        <?php if ($ledger && !empty($canHandover)): ?>
         <form method="POST" action="<?= $base ?>/panel/kasa/kor-sayim" style="display:inline">
             <?= CSRF::field() ?>
             <input type="hidden" name="blind" value="<?= $blindSetting ? '0' : '1' ?>">
@@ -63,7 +63,7 @@ $handovers    = $handovers ?? [];
 </div>
 <?php else: ?>
 
-<?php if ($ledger && $mode === 'manager' && $pending): ?>
+<?php if ($ledger && !empty($canHandover) && $pending): ?>
 <!-- BEKLEYEN DEVİR (v73) -->
 <div class="alert alert-warning d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
     <div>
@@ -550,7 +550,7 @@ $accOptions = static function (string $empty = '— Seçin —') use ($allAccoun
 </div>
 <?php endif; ?>
 
-<?php if ($ledger && $mode === 'manager' && $pending): ?>
+<?php if ($ledger && !empty($canHandover) && $pending): ?>
 <!-- MÜDÜR TESLİM ALDI (v73) -->
 <div id="kasaHandoverModal" class="modal-backdrop" data-static-backdrop="1">
     <div class="modal" style="max-width:540px">

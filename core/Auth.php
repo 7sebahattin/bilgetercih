@@ -419,6 +419,41 @@ class Auth
         return self::check() && !in_array($_SESSION['auth']['role_name'] ?? '', [...self::SYSTEM_ROLES, 'ortak'], true);
     }
 
+    /**
+     * Rolün ailesi (v85): sistem rolü kendisidir; özel rol `base_role` (klonlandığı rol), yoksa portalına göre
+     * ogretmen/ogrenci/veli. «Bu kayıt benim mi?», «öğretmen kendi dersini mi görüyor?» gibi role göre DALLANAN
+     * kod `Auth::role() === 'ogretmen'` yerine bunu kullanır; yoksa özel roller sahiplik kuralını atlar.
+     */
+    public static function family(): string
+    {
+        $a = $_SESSION['auth'] ?? [];
+        return self::familyOf((string) ($a['role_name'] ?? ''), $a['base_role'] ?? null, $a['portal_type'] ?? null);
+    }
+
+    /**
+     * Girişten / kilitten sonra gidilecek adres (v85). Süper Admin kendi kulesine, diğerleri `/panel`'e gider:
+     * DashboardController panosu kapalıysa kullanıcının açabildiği ilk ekranı seçer.
+     */
+    public static function home(): string
+    {
+        return self::role() === 'admin' ? (string) (self::user()['dashboard'] ?? '/panel') : '/panel';
+    }
+
+    /** Saf hesap (test edilir; Roller ekranı da bir rol satırı için bunu kullanır). */
+    public static function familyOf(string $role, ?string $base = null, ?string $portal = null): string
+    {
+        if ($role === 'ortak') {
+            return 'kurucu'; // geçiş uyumluluğu (merge_ortak_kurucu öncesi)
+        }
+        if (in_array($role, self::SYSTEM_ROLES, true)) {
+            return $role;
+        }
+        if ($base !== null && $base !== 'admin' && in_array($base, self::SYSTEM_ROLES, true)) {
+            return $base; // özel rol asla admin ailesine giremez
+        }
+        return in_array($portal, ['ogretmen', 'ogrenci', 'veli'], true) ? (string) $portal : $role;
+    }
+
     // ----------------------------------------------------------------
     // GUARD HELPERları (Controller'larda kısa kullanım)
     // ----------------------------------------------------------------
@@ -515,15 +550,21 @@ class Auth
     public static function requirePermission(string $permission, string $redirect = '/panel/yetkisiz'): void
     {
         if (!self::can($permission)) {
-            if (!self::isAjax()) {
-                header('Location: ' . self::prefixBase($redirect));
-            } else {
-                http_response_code(403);
-                header('Content-Type: application/json');
-                echo json_encode(['error' => 'Bu işlem için yetkiniz yok.']);
-            }
-            exit;
+            self::denyAccess($redirect);
         }
+    }
+
+    /** Yetkisiz sayfasına yönlendirir (AJAX'ta 403 JSON) ve isteği bitirir. */
+    public static function denyAccess(string $redirect = '/panel/yetkisiz'): never
+    {
+        if (!self::isAjax()) {
+            header('Location: ' . self::prefixBase($redirect));
+        } else {
+            http_response_code(403);
+            header('Content-Type: application/json');
+            echo json_encode(['error' => 'Bu işlem için yetkiniz yok.']);
+        }
+        exit;
     }
 
     // ----------------------------------------------------------------

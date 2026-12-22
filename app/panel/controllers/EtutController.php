@@ -40,7 +40,7 @@ class EtutController extends PanelController
         Auth::requirePermission('etut_read');
 
         $db     = Database::getInstance()->getConnection();
-        $role   = (string) Auth::role();
+        $role   = Auth::family();
         $userId = (int) Auth::id();
 
         // Yeni 20 dakikalık talep sistemi aktifse (migrasyon kartı «etut_talep» uygulandıysa)
@@ -99,7 +99,7 @@ class EtutController extends PanelController
             $this->redirect('/panel/etut');
         }
 
-        $role      = (string) Auth::role();
+        $role      = Auth::family();
         $actorId   = (int) Auth::id();
         $teacherId = ($role === 'ogretmen')
             ? $actorId
@@ -245,7 +245,7 @@ class EtutController extends PanelController
         }
 
         // Öğretmen yalnızca kendi slotunu silebilir
-        if (Auth::role() === 'ogretmen' && (int) $slot['teacher_id'] !== (int) Auth::id()) {
+        if (Auth::family() === 'ogretmen' && (int) $slot['teacher_id'] !== (int) Auth::id()) {
             $this->redirect('/panel/yetkisiz');
         }
 
@@ -322,7 +322,7 @@ class EtutController extends PanelController
             $this->redirect('/panel/etut');
         }
 
-        $role      = (string) Auth::role();
+        $role      = Auth::family();
         $actorId   = (int) Auth::id();
         $isStudent = ($role === 'ogrenci');
 
@@ -579,7 +579,7 @@ class EtutController extends PanelController
         }
 
         // Öğretmen yalnızca kendi slotundaki randevuyu güncelleyebilir
-        if (Auth::role() === 'ogretmen' && (int) $booking['teacher_id'] !== (int) Auth::id()) {
+        if (Auth::family() === 'ogretmen' && (int) $booking['teacher_id'] !== (int) Auth::id()) {
             $this->redirect('/panel/yetkisiz');
         }
 
@@ -690,7 +690,7 @@ class EtutController extends PanelController
             $this->redirect('/panel/etut');
         }
 
-        $role    = (string) Auth::role();
+        $role    = Auth::family();
         $actorId = (int) Auth::id();
 
         if ($role === 'ogrenci') {
@@ -1218,12 +1218,13 @@ class EtutController extends PanelController
     private function fetchEtutTeachers(\PDO $db): array
     {
         try {
+            $isTeacher = Roles::familySql($db, ['ogretmen']);
             return $db->query("
                 SELECT u.id, CONCAT(u.first_name, ' ', u.last_name) AS name, r.label AS role_label
                 FROM users u
                 JOIN roles r ON r.id = u.role_id
-                WHERE r.name IN ('ogretmen', 'rehberlik') AND u.status = 'active'
-                ORDER BY FIELD(r.name, 'ogretmen', 'rehberlik'), u.first_name ASC, u.last_name ASC
+                WHERE " . Roles::familySql($db, ['ogretmen', 'rehberlik']) . " AND u.status = 'active'
+                ORDER BY {$isTeacher} DESC, u.first_name ASC, u.last_name ASC
             ")->fetchAll();
         } catch (\Throwable $e) {
             return [];
@@ -1339,7 +1340,7 @@ class EtutController extends PanelController
 
         EtutTalep::expireOverduePending($db);
 
-        $role   = (string) Auth::role();
+        $role   = Auth::family();
         $userId = (int) Auth::id();
 
         $teacherId = ($role === 'ogretmen') ? $userId : (int) ($_GET['teacher_id'] ?? 0);
@@ -1375,7 +1376,7 @@ class EtutController extends PanelController
             $this->redirect('/panel/etut');
         }
 
-        $role   = (string) Auth::role();
+        $role   = Auth::family();
         $userId = (int) Auth::id();
 
         $isStudent = ($role === 'ogrenci');
@@ -1394,7 +1395,7 @@ class EtutController extends PanelController
             SELECT u.id, CONCAT(u.first_name, ' ', u.last_name) AS name
             FROM users u
             JOIN roles r ON r.id = u.role_id
-            WHERE u.id = ? AND u.status = 'active' AND r.name IN ('ogretmen', 'rehberlik')
+            WHERE u.id = ? AND u.status = 'active' AND " . Roles::familySql($db, ['ogretmen', 'rehberlik']) . "
             LIMIT 1
         ");
         $tCheck->execute([$teacherId]);
@@ -1512,7 +1513,7 @@ class EtutController extends PanelController
             $this->flash('error', 'Etüt talebi bulunamadı.');
             $this->redirect('/panel/etut');
         }
-        if (Auth::role() === 'ogretmen' && (int) $req['teacher_id'] !== (int) Auth::id()) {
+        if (Auth::family() === 'ogretmen' && (int) $req['teacher_id'] !== (int) Auth::id()) {
             $this->redirect('/panel/yetkisiz');
         }
 
@@ -1561,7 +1562,7 @@ class EtutController extends PanelController
             $this->flash('error', 'Etüt talebi bulunamadı.');
             $this->redirect('/panel/etut');
         }
-        if (Auth::role() === 'ogretmen' && (int) $req['teacher_id'] !== (int) Auth::id()) {
+        if (Auth::family() === 'ogretmen' && (int) $req['teacher_id'] !== (int) Auth::id()) {
             $this->redirect('/panel/yetkisiz');
         }
         if ($req['status'] !== 'pending') {
@@ -1620,7 +1621,7 @@ class EtutController extends PanelController
             $this->flash('error', 'Etüt kaydı bulunamadı.');
             $this->redirect('/panel/etut');
         }
-        if (Auth::role() === 'ogretmen' && (int) $req['teacher_id'] !== (int) Auth::id()) {
+        if (Auth::family() === 'ogretmen' && (int) $req['teacher_id'] !== (int) Auth::id()) {
             $this->redirect('/panel/yetkisiz');
         }
         if (!in_array($req['status'], ['approved', 'completed', 'absent'], true)) {
@@ -1685,7 +1686,7 @@ class EtutController extends PanelController
             $this->flash('error', 'Etüt kaydı bulunamadı.');
             $this->redirect('/panel/etut');
         }
-        if (Auth::role() === 'ogretmen' && (int) $req['teacher_id'] !== (int) Auth::id()) {
+        if (Auth::family() === 'ogretmen' && (int) $req['teacher_id'] !== (int) Auth::id()) {
             $this->redirect('/panel/yetkisiz');
         }
         if (!in_array($req['status'], ['approved', 'absent', 'completed'], true)) {
@@ -1762,7 +1763,7 @@ class EtutController extends PanelController
             $this->redirect('/panel/etut');
         }
 
-        $role    = (string) Auth::role();
+        $role    = Auth::family();
         $actorId = (int) Auth::id();
 
         if ($role === 'ogrenci' && (int) $req['student_id'] !== $actorId) {

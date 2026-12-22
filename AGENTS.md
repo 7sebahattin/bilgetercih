@@ -101,6 +101,12 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-22 — Claude — claude/epic-archimedes-8plu1q (v85 Roller & Yetkiler denetimi)
+- Ne yapıldı: Tüm rotalar 8 sistem rolü + 7 özel rol × 3 yetki düzeyinde yalıtılmış ortamda denendi; yetki açıkları, ölü menü bağlantıları ve özel rol atlamaları düzeltildi. Ayrıntı `CLAUDE.md` v85 satırı ve «Yetki eklerken» kuralı; test 71.
+- Bilgi: `EtutController` artık `Auth::family()` kullanır; `core/EtutTalep.php` `applySchema` yetki kurulumu düzeltildi (olmayan `description` kolonu, ters bağımsız değişken). `etut_talep` kartı yetki adımında hata verdiyse yeniden çalıştırılmalı.
+- Açık işler: Canlıya alınmadı. Alınınca Süper Admin › Migrasyon Merkezi › `full_permissions` kartı çalıştırılmalı.
+- Dokunma: Yok.
+
 ### 2026-12-22 — Claude — claude/stoic-bardeen-nq3v5f (v82 Devamsızlık Denetimi)
 - Ne yapıldı: Devamsızlık modülü tüm rollerde yalıtılmış ortamda uçtan uca denendi, hatalar düzeltildi (`core/AttendanceNotify.php`, `AttendanceController`, `AttendanceReminders`, öğrenci kartı sekme denetimi, yoklama çizelgesi, oranlar). Ayrıntı `CLAUDE.md` v82 satırı; test 68. bölüm. Migrasyon yok.
 - Açık işler: Canlıya alındı: v82 (`test_all.php` 68. bölüm).
@@ -212,4 +218,9 @@ Biçim:
 ### 2026-12-22 — Claude — claude/project-thread-1s56g3 (Çöp Kutusu kullanıcı silme)
 - Ne yapıldı: Süper Admin › Çöp Kutusu'nda pasif kullanıcı, bağlı kaydı yoksa kalıcı silinir; varsa anonimleştirilir (`core/UserPurge.php`, `SuperAdminController`, `super_admin/trash.php`, rota `/panel/super-admin/cop/kullanici-anonim`). Bursluluk dosyalarına dokunulmadı. Sürüm değişmedi (birleştirmede verilecek).
 - Açık işler: Canlıya alındı: v83, `scripts/test_all.php` 69. bölüm (PR #67).
+- Dokunma: Yok.
+
+### 2026-12-22 — Claude — claude/compassionate-cori-tlxqe0 (v84 aranabilir öğrenci seçimi)
+- Ne yapıldı: Birebir / Etüt «Öğrenci İçin Etüt Oluştur» öğrenci kutusu yazılabilir + listeden seçilebilir (`assets/panel/js/searchable-select.js`, `<select data-aranabilir>`). Bursluluk dosyalarına dokunulmadı. `scripts/test_all.php` 70. bölüm.
+- Açık işler: Migrasyon yok.
 - Dokunma: Yok.

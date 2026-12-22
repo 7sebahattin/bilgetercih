@@ -1802,7 +1802,11 @@ $runSection(14, 'Roller, Yetkiler & Kullanıcılar (v14)', function (): array {
             $errors[] = "admin 'Sistem' bölümü '{$reqUrl}' öğesini içermeli.";
         }
     }
+    // v85: kurucu panosu finance_read ister; yetkileri açık görünüm için admin oturumu taklit edilir
+    $sess14 = $_SESSION ?? null;
+    $_SESSION = ['auth' => ['id' => 1, 'role_name' => 'admin', 'checked_at' => time()]];
     $kn = get_navigation('kurucu');
+    $_SESSION = $sess14 ?? [];
     if (empty($kn) || strpos(json_encode($kn, JSON_UNESCAPED_SLASHES), '/panel/kurucu') === false) {
         $errors[] = 'kurucu navigasyonu /panel/kurucu bağlantılarını içermeli.';
     }
@@ -8262,9 +8266,257 @@ $runSection(69, 'Çöp Kutusu: pasif kullanıcı kalıcı silme (bağlı kayıt 
 });
 
 // =========================================================================
-// 70. Çöp Kutusu: silinenler 30 gün (geri al / kalıcı sil / otomatik temizlik)
+// 70. Yazarak aranan öğrenci seçimi (Birebir / Etüt)
 // =========================================================================
-$runSection(70, 'Çöp Kutusu: silinen kayıtlar 30 gün tutulur, geri alınır, kalıcı silinir', function (): array {
+$runSection(70, 'Birebir / Etüt: öğrenci kutusu yazılabilir ve listeden seçilebilir', function (): array {
+    $errors = [];
+    $view = (string) file_get_contents(APP_ROOT . '/app/panel/views/etut/talep_manage.php');
+    $js = (string) @file_get_contents(APP_ROOT . '/assets/panel/js/searchable-select.js');
+    if (preg_match('/<select name="student_id" id="etutMgrStudent"[^>]*data-aranabilir/', $view) !== 1) {
+        $errors[] = 'talep_manage.php: öğrenci seçimi data-aranabilir olmalı.';
+    }
+    if (!str_contains($view, 'searchable-select.js')) {
+        $errors[] = 'talep_manage.php searchable-select.js betiğini yüklemeli.';
+    }
+    foreach (["select.dispatchEvent(new Event('change'", 'setCustomValidity', 'select.required = false', "'data-buyuk-harf', 'hayir'"] as $needle) {
+        if (!str_contains($js, $needle)) {
+            $errors[] = "searchable-select.js: {$needle} eksik.";
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'Arama kutusu bağlantısı ve seçim davranışı denetlendi'];
+});
+
+// =========================================================================
+// 71. Roller & Yetkiler tutarlılığı: rota × rol × yetki × menü (v85)
+// =========================================================================
+$runSection(71, 'Roller & Yetkiler Tutarlılığı: Rota × Rol × Yetki × Menü (v85)', function (): array {
+    $errors = [];
+    $src = static fn(string $rel): string => (string) file_get_contents(APP_ROOT . '/' . $rel);
+    require_once APP_ROOT . '/core/PermissionCatalog.php';
+    require_once APP_ROOT . '/core/Roles.php';
+    require_once APP_ROOT . '/middleware/RoleMiddleware.php';
+    require_once APP_ROOT . '/app/panel/controllers/ReportController.php';
+    $eq = static function ($got, $want, string $what) use (&$errors): void {
+        if ($got !== $want) {
+            $errors[] = "{$what}: beklenen " . json_encode($want, JSON_UNESCAPED_UNICODE) . ', gelen ' . json_encode($got, JSON_UNESCAPED_UNICODE);
+        }
+    };
+    $families = ['yonetici', 'muhasebe', 'kurucu', 'rehberlik', 'ogretmen', 'ogrenci', 'veli'];
+
+    // 1. Rol ailesi
+    $eq(Auth::familyOf('muhasebe'), 'muhasebe', 'Sistem rolü kendi ailesidir');
+    $eq(Auth::familyOf('gece_ogretmeni', 'ogretmen', 'ogretmen'), 'ogretmen', 'Özel rol base_role ailesindedir');
+    $eq(Auth::familyOf('gece_ogretmeni', null, 'ogretmen'), 'ogretmen', 'base_role yoksa portal ailesi');
+    $eq(Auth::familyOf('sahte', 'admin', 'idareci'), 'sahte', 'base_role=admin asla admin ailesi vermez');
+    $eq(Auth::familyOf('ortak'), 'kurucu', 'Eski ortak rolü kurucu ailesidir');
+
+    // 2. PermissionCatalog::EFFECTIVE gerçek kodla uyuşuyor mu?
+    //    alt sınır: uç yetkiyi kendi gövdesinde istiyorsa o ucun rolleri listede olmalı
+    //    üst sınır: listedeki her rol, yetkiyi anan bir uca gerçekten girebilmeli
+    $methods = static function (string $file): array {
+        $t = token_get_all((string) file_get_contents($file));
+        $n = count($t);
+        $out = [];
+        for ($i = 0; $i < $n; $i++) {
+            if (!is_array($t[$i]) || $t[$i][0] !== T_FUNCTION) continue;
+            $j = $i + 1;
+            while (is_array($t[$j]) && $t[$j][0] === T_WHITESPACE) $j++;
+            if (!is_array($t[$j]) || $t[$j][0] !== T_STRING) continue;
+            $body = '';
+            $depth = 0;
+            for ($k = $j; $k < $n; $k++) {
+                if (is_array($t[$k]) && in_array($t[$k][0], [T_COMMENT, T_DOC_COMMENT], true)) continue;
+                $x = is_array($t[$k]) ? $t[$k][1] : $t[$k];
+                $body .= $x;
+                if ($x === '{' || $x === '${') $depth++;
+                if ($x === '}' && --$depth === 0) break;
+                if ($x === ';' && $depth === 0) break;
+            }
+            $out[$t[$j][1]] = $body;
+        }
+        return $out;
+    };
+    $cache = [];
+    $min = [];
+    $max = [];
+    $openRoutes = [];
+    foreach (Router::all() as $verb => $routes) {
+        foreach ($routes as $r) {
+            [$ctrl, $method] = explode('@', $r['handler']);
+            $cache[$ctrl] ??= $methods(APP_ROOT . "/app/panel/controllers/{$ctrl}.php");
+            $own   = $cache[$ctrl][$method] ?? '';
+            $roles = array_values(array_intersect($families, Router::rolesFor($r['path'], $verb) ?: $families));
+            // PrintController rolleri `type`'a göre ayırır; alt sınıra girmez
+            $branching = $ctrl === 'PrintController';
+            if (!$branching && preg_match_all("/Auth::requireRole\((\[[^\]]*\]|'\w+')\)/s", $own, $q)) {
+                foreach ($q[1] as $list) {
+                    preg_match_all("/'(\w+)'/", $list, $w);
+                    $roles = array_values(array_intersect($roles, $w[1]));
+                }
+            }
+            if (!$branching && preg_match_all("/(?:requirePermission|requireNew)\('([a-z_]+)'/", $own, $p)) {
+                foreach ($p[1] as $slug) {
+                    foreach ($roles as $role) $min[$slug][$role] = "{$verb} {$r['path']}";
+                }
+            }
+            $seen = [];
+            $todo = [$method];
+            $text = '';
+            while ($todo) {
+                $m = array_pop($todo);
+                if (isset($seen[$m]) || !isset($cache[$ctrl][$m])) continue;
+                $seen[$m] = true;
+                $text .= $cache[$ctrl][$m];
+                preg_match_all('/(?:\$this->|self::|static::)(\w+)\(/', $cache[$ctrl][$m], $q);
+                array_push($todo, ...$q[1]);
+            }
+            preg_match_all("/'([a-z]+_[a-z_]+)'/", $text, $p);
+            foreach (array_unique($p[1]) as $slug) {
+                foreach ($roles as $role) $max[$slug][$role] = true;
+            }
+            // Rol kapılı uç hiçbir yetki anmıyorsa bilinçli istisna olmalı
+            if (Router::rolesFor($r['path'], $verb) && array_diff($roles, ['admin']) !== [] && !array_intersect(array_unique($p[1]), array_keys(PermissionCatalog::EFFECTIVE))) {
+                $openRoutes["{$ctrl}@{$method}"] = true;
+            }
+        }
+    }
+    // Yetkiyi denetleyici değil çekirdek sınıf / görünüm okuyor
+    foreach (['yonetici', 'muhasebe', 'kurucu'] as $role) $max['students_history'][$role] = true;
+    $max['exams_read']['ogrenci'] = true;
+    foreach ([['core/StudentHistory.php', 'students_history'], ['app/panel/views/ogrenci/dashboard.php', 'exams_read']] as [$file, $slug]) {
+        if (!str_contains($src($file), "'{$slug}'")) $errors[] = "{$file} artık {$slug} okumuyor; EFFECTIVE listesini güncelleyin.";
+    }
+    foreach (PermissionCatalog::EFFECTIVE as $slug => $list) {
+        foreach (array_diff(array_keys($min[$slug] ?? []), $list) as $role) {
+            $errors[] = "PermissionCatalog::EFFECTIVE['{$slug}'] «{$role}» içermeli ({$min[$slug][$role]} bu yetkiyi istiyor).";
+        }
+        foreach (array_diff($list, array_keys($max[$slug] ?? [])) as $role) {
+            $errors[] = "PermissionCatalog::EFFECTIVE['{$slug}'] «{$role}» içermemeli (bu rolün girebildiği hiçbir uç yetkiyi okumuyor).";
+        }
+    }
+    foreach (array_keys($min) as $slug) {
+        if (!isset(PermissionCatalog::EFFECTIVE[$slug])) $errors[] = "PermissionCatalog::EFFECTIVE «{$slug}» yetkisini içermiyor.";
+    }
+    foreach (PermissionCatalog::catalog() as [$mod, $act]) {
+        if (!isset(PermissionCatalog::EFFECTIVE["{$mod}_{$act}"])) $errors[] = "PermissionCatalog::EFFECTIVE katalogdaki «{$mod}_{$act}» yetkisini içermiyor.";
+        if (empty(PermissionCatalog::ACTION_LABELS[$act])) $errors[] = "ACTION_LABELS «{$act}» içermiyor.";
+    }
+
+    // 3. Yetki aramayan rol kapılı uçlar: yalnız bilinçli istisnalar
+    $allowedOpen = [
+        'BackupController@prepare', 'BackupController@postpone', 'BackupController@file', 'BackupController@done', 'BackupController@fallback', // yedek penceresi rolle açılır (v67 kararı)
+        'SchoolController@list', 'OgretmenController@index', 'OgrenciController@index', 'VeliController@index', 'YoneticiController@index',
+        'StudentController@history', // StudentHistory::canView
+        'FinanceReminderController@fallback', // arka plan yedek yolu
+        'KurucuController@legacyRedirect', 'LegacyController@adminRedirect',
+    ];
+    foreach (array_diff(array_keys($openRoutes), $allowedOpen) as $h) {
+        $errors[] = "{$h}: rol kapısı var ama hiçbir granüler yetki aranmıyor (Auth::requirePermission ekleyin ya da bilinçliyse 71. bölümün istisna listesine yazın).";
+    }
+
+    // 4. Menü: her öğe tanımlı bir rotaya gider; özel rol açamayacağı bağlantıyı görmez
+    $sess = $_SESSION ?? null;
+    $cacheProp = new ReflectionProperty(Auth::class, '_permCache');
+    $cacheProp->setAccessible(true);
+    $oldCache = $cacheProp->getValue();
+    $allPerms = array_fill_keys(array_keys(PermissionCatalog::EFFECTIVE), true);
+    $as = static function (string $role, string $base, string $portal, array $perms) use ($cacheProp): void {
+        $_SESSION = ['auth' => ['id' => 990, 'role_name' => $role, 'base_role' => $base, 'portal_type' => $portal, 'checked_at' => time()],
+            'perm_rows' => array_fill_keys(array_keys(PermissionCatalog::SPLIT_FROM), true)];
+        $cacheProp->setValue(null, [990 => $perms]);
+    };
+    $portalOf = static fn(string $f): string => in_array($f, ['ogretmen', 'ogrenci', 'veli'], true) ? $f : 'idareci';
+    foreach ($families as $family) {
+        foreach ([[$family, ''], ["ozel_{$family}", $family]] as [$role, $base]) {
+            $as($role, $base, $portalOf($family), $allPerms);
+            $urls = [];
+            foreach (get_navigation($role, $portalOf($family)) as $sec) {
+                foreach ($sec['items'] as $it) $urls[] = $it['url'];
+            }
+            if (count($urls) !== count(array_unique($urls))) $errors[] = "{$role} menüsünde aynı adres iki kez var.";
+            foreach (array_merge($urls, array_column(get_bottom_nav($role, $portalOf($family)), 'url')) as $url) {
+                $gate = Router::rolesFor($url);
+                if ($gate === null) {
+                    $errors[] = "{$role} menüsü: «{$url}» rotası tanımlı değil.";
+                } elseif ($gate && !Auth::roleGate($gate)) {
+                    $errors[] = "{$role} menüsü: «{$url}» bu role kapalı ama menüde görünüyor.";
+                }
+            }
+            $home = Portal::defaultDashboard($family, $portalOf($family));
+            $eq(nav_landing($role, $portalOf($family), $home), $home, "{$role} tam yetkiyle kendi panosuna gider");
+        }
+    }
+    // Panosu kapatılan rol «yetkisiz»de kalmaz
+    $as('muhasebe', '', 'idareci', ['expenses_read' => true]);
+    $eq(nav_landing('muhasebe', 'idareci', '/panel/muhasebe'), '/panel/giderler', 'finance_read olmayan muhasebe açabildiği ilk ekrana gider');
+    $as('muhasebe', '', 'idareci', []);
+    $eq(nav_landing('muhasebe', 'idareci', '/panel/muhasebe'), '/panel/profil', 'Hiç yetkisi olmayan rol profile gider');
+
+    // 5. Özel rolün modül kapısı
+    foreach ([
+        '/panel/ogrenci/5/finans' => 'finance_read', '/panel/ogrenci/5/sozlesme/yazdir' => 'finance_read', '/panel/ogrenci/5' => 'students_read',
+        '/panel/ogrenci/5/gecmis' => null, '/panel/ogrenci' => null, '/panel/yoklama/alinmayan' => null, '/panel/yoklama' => 'attendance_read',
+        '/panel/sinif/3' => 'classes_read', '/panel/odev/3' => 'assignments_read', '/panel/duyuru/3' => 'announcements_read', '/panel/mesaj/3' => 'messages_read',
+    ] as $path => $want) {
+        $eq(RoleMiddleware::modulePermission($path), $want, "modulePermission({$path})");
+    }
+
+    // 6. Sonradan ayrılan yetkiler: kart çalışana kadar eski kural; kart yalnız bugün erişeni yetkilendirir
+    $has = static fn(string ...$p): callable => static fn(string $x): bool => in_array($x, $p, true);
+    $eq(PermissionCatalog::legacyAllows('attendance_missing', 'muhasebe', $has()), true, 'Eski kural: muhasebe rolüyle');
+    $eq(PermissionCatalog::legacyAllows('attendance_missing', 'yonetici', $has()), false, 'Eski kural: yönetici attendance_read ister');
+    $eq(PermissionCatalog::legacyAllows('finance_cash_month', 'muhasebe', $has('finance_read')), false, 'Ay kapatma muhasebeye açılmaz');
+    $eq(PermissionCatalog::splitGrantRoles('attendance_missing', [
+        ['id' => 1, 'name' => 'admin'], ['id' => 2, 'name' => 'yonetici'], ['id' => 3, 'name' => 'muhasebe'], ['id' => 6, 'name' => 'ogretmen'],
+        ['id' => 11, 'name' => 'sube_mudur', 'base_role' => 'yonetici'], ['id' => 12, 'name' => 'kasiyer', 'base_role' => 'muhasebe'],
+    ], ['yonetici' => ['attendance_read'], 'sube_mudur' => ['students_read']]), [2, 3, 12], 'Kart yalnız bugün erişen rollere verir');
+    foreach (array_keys(PermissionCatalog::SPLIT_FROM) as $slug) {
+        if (empty(PermissionCatalog::NEW_PERM_DEFAULTS[$slug])) $errors[] = "NEW_PERM_DEFAULTS «{$slug}» eksik.";
+    }
+
+    $cacheProp->setValue(null, $oldCache);
+    $_SESSION = $sess ?? [];
+
+    // 7. Raporlar: finans sekmeleri finance_read ister, Kasa Defteri'nde muhasebeciye kasa kapalı
+    $eq(ReportController::visibleTabs(true, false), ['kasa', 'alacaklar', 'ogrenciler', 'devamsizlik'], 'Raporlar: tam görünüm');
+    $eq(ReportController::visibleTabs(true, true), ['alacaklar', 'ogrenciler', 'devamsizlik'], 'Raporlar: kısıtlı muhasebe');
+    $eq(ReportController::visibleTabs(false, false), ['ogrenciler', 'devamsizlik'], 'Raporlar: finance_read yok');
+
+    // 8. Kaynak denetimleri
+    foreach (glob(APP_ROOT . '/app/panel/controllers/*.php') as $f) {
+        $code = (string) file_get_contents($f);
+        if (preg_match("/Auth::role\(\)\s*[!=]==?\s*'(?!admin')/", $code)) {
+            $errors[] = basename($f) . ": Auth::role() === '…' özel rolleri atlar; Auth::family() ya da Auth::hasRole() kullanın.";
+        }
+        if (preg_match("/r\.name\s*=\s*'(ogretmen|rehberlik|muhasebe|kurucu|yonetici)'/", $code) && !str_contains($code, 'base_role')) {
+            $errors[] = basename($f) . ": r.name = '…' özel rolleri atlar; Roles::familySql() kullanın.";
+        }
+    }
+    if (preg_match('/public function roles\(.*?\n    \}/s', $src('app/panel/controllers/AdminController.php'), $m) && str_contains($m[0], 'syncMissing(')) {
+        $errors[] = 'AdminController::roles (GET) yetki satırı EKLEMEMELİ (syncMissing yalnız migrasyon kartında).';
+    }
+    foreach ([
+        ['app/panel/controllers/KurucuController.php', "/function index\(.*?requirePermission\('finance_read'\);.*?denyLedgerLimited/s"],
+        ['app/panel/controllers/KurucuController.php', "/function financials\(.*?requirePermission\('finance_read'\);.*?denyLedgerLimited/s"],
+        ['app/panel/controllers/PrintController.php', '/case \'kasa\':.*?CashLedger::limited/s'],
+        ['app/panel/controllers/PrintController.php', '/function dataYoklama\(.*?TeacherScope::canSeeClass/s'],
+        ['app/panel/controllers/RehberlikController.php', '/function storeNote\(.*?TeacherScope::canSeeStudent/s'],
+        ['app/panel/controllers/FinanceCashController.php', "/function receiveHandover\(.{0,260}requireNew\('finance_cash_handover'\)/s"],
+        ['app/panel/controllers/FinanceCashController.php', "/function setBlind\(.{0,260}requireNew\('finance_cash_handover'\)/s"],
+        ['app/panel/controllers/FinanceCashController.php', "/function monthlyClose\(.{0,260}requireNew\('finance_cash_month'\)/s"],
+        ['app/panel/controllers/FinanceCashController.php', "/function monthlyReopen\(.{0,260}requireNew\('finance_cash_month'\)/s"],
+    ] as [$file, $re]) {
+        if (!preg_match($re, $src($file))) $errors[] = "{$file}: beklenen yetki denetimi yok ({$re}).";
+    }
+
+    return ['errors' => $errors, 'note' => count($max) . ' anahtar, ' . array_sum(array_map('count', Router::all())) . ' rota: etkili yetki listesi, menü ↔ rol kapısı, özel roller, ayrılan yetkiler, kasa kısıtı doğrulandı'];
+});
+
+// =========================================================================
+// 72. Çöp Kutusu: silinenler 30 gün (geri al / kalıcı sil / otomatik temizlik)
+// =========================================================================
+$runSection(72, 'Çöp Kutusu: silinen kayıtlar 30 gün tutulur, geri alınır, kalıcı silinir', function (): array {
     $errors = [];
     require_once APP_ROOT . '/core/TrashBin.php';
 

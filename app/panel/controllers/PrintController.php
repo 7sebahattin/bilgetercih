@@ -57,6 +57,9 @@ class PrintController extends PanelController
             case 'kasa':
                 Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu']);
                 Auth::requirePermission('finance_read');
+                if (CashLedger::limited($db)) { // v78: muhasebeci geçmiş kasa toplamını görmez
+                    $this->redirect('/panel/yetkisiz');
+                }
                 $data += $this->dataKasa($db);
                 $tpl = 'kasa';
                 break;
@@ -204,6 +207,10 @@ class PrintController extends PanelController
         $mode    = ($_GET['mode'] ?? 'blank') === 'filled' ? 'filled' : 'blank';
 
         if ($classId <= 0) $this->abort404('Geçersiz sınıf ID.');
+        // Öğretmen yalnız dersine girdiği şubenin çizelgesini yazdırır (v85)
+        if (TeacherScope::applies() && !TeacherScope::canSeeClass($db, (int) Auth::id(), $classId)) {
+            $this->redirect('/panel/yetkisiz');
+        }
         if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $tarih)) $tarih = date('Y-m');
 
         $stmtCl = $db->prepare("SELECT * FROM classes WHERE id = ? LIMIT 1");

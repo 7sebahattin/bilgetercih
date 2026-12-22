@@ -225,7 +225,7 @@ class ScheduleController extends PanelController
             SELECT u.id, TRIM(CONCAT(COALESCE(u.first_name,''), ' ', COALESCE(u.last_name,''))) AS name
             FROM users u
             JOIN roles r ON r.id = u.role_id
-            WHERE r.name = 'ogretmen' AND u.status = 'active'
+            WHERE " . Roles::familySql($db, ['ogretmen']) . " AND u.status = 'active'
             ORDER BY u.first_name, u.last_name
         ")->fetchAll(\PDO::FETCH_ASSOC);
         return array_map(static fn (array $r): array => [

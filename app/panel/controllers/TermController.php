@@ -222,7 +222,7 @@ class TermController extends PanelController
         Auth::require();
         CSRF::verifyOrFail();
 
-        $role = Auth::user()['role_name'] ?? '';
+        $role = Auth::family();
         if (in_array($role, ['ogrenci', 'veli'])) {
             $this->redirect('/panel');
             return;
@@ -296,7 +296,7 @@ class TermController extends PanelController
      */
     public static function activeTermId(): ?int
     {
-        $role = Auth::user()['role_name'] ?? '';
+        $role = Auth::family();
 
         if ($role === 'ogrenci' || $role === 'veli') {
             $db = Database::getInstance()->getConnection();

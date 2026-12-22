@@ -723,9 +723,8 @@ final class CashLedger
     private static function notify(\PDO $db, array $roles, string $type, string $title, string $key, string $url): void
     {
         try {
-            $in = implode(',', array_fill(0, count($roles), '?'));
-            $st = $db->prepare("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE r.name IN ($in) AND u.status = 'active'");
-            $st->execute($roles);
+            $st = $db->query("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE "
+                . Roles::familySql($db, $roles) . " AND u.status = 'active'");
             $ins = $db->prepare("INSERT INTO notifications (user_id, type, title, body, action_url) VALUES (?, ?, ?, ?, ?)");
             $ids = [];
             foreach ($st->fetchAll(\PDO::FETCH_COLUMN) as $uid) {

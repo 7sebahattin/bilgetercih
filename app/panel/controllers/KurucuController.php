@@ -52,13 +52,24 @@ class KurucuController extends PanelController
         $this->redirect('/panel/' . ($new !== '' ? $new : 'kurucu'), 301);
     }
 
+    /** Kasa Defteri açıkken muhasebeci geçmiş gelir toplamlarını görmez (v78 kuralı; v85'de bu ekranlara da uygulanır). */
+    private function denyLedgerLimited(\PDO $db): void
+    {
+        if (CashLedger::limited($db)) {
+            $this->flash('error', 'Kasa defteri açıkken geçmiş gelir toplamlarını yalnız yönetici ve kurucu görür.');
+            $this->redirect('/panel/muhasebe');
+        }
+    }
+
     // ================================================================
     // 1. KOKPİT (/panel/kurucu)
     // ================================================================
     public function index(array $params = []): void
     {
         Auth::requireRole(self::ALLOWED_ROLES);
+        Auth::requirePermission('finance_read');
         $db = Database::getInstance()->getConnection();
+        $this->denyLedgerLimited($db);
         FinanceHelper::syncOverdueInstallments($db);
 
         $scope     = $this->resolveTermScope($db);
@@ -88,6 +99,7 @@ class KurucuController extends PanelController
         Auth::requireRole(self::ALLOWED_ROLES);
         Auth::requirePermission('finance_read');
         $db = Database::getInstance()->getConnection();
+        $this->denyLedgerLimited($db);
         FinanceHelper::syncOverdueInstallments($db);
 
         $scope             = $this->resolveTermScope($db);
@@ -135,6 +147,7 @@ class KurucuController extends PanelController
         $this->view('kurucu/statistics', [
             'page_title'        => 'İstatistikler ve Akademik Analiz',
             'activeTab'         => 'statistics',
+            'showFinance'       => Auth::can('finance_read') && !CashLedger::limited($db),
             'scope'             => $scope,
             'kpi'               => $kpi,
             'occupancy'         => $occupancy,
@@ -1102,7 +1115,7 @@ class KurucuController extends PanelController
                       AND MONTH(session_date) = MONTH(CURDATE())
                     GROUP BY teacher_id
                 ) att ON att.teacher_id = u.id
-                WHERE r.name = 'ogretmen' AND u.status = 'active'
+                WHERE " . Roles::familySql($db, ['ogretmen']) . " AND u.status = 'active'
                 ORDER BY weekly_minutes DESC, monthly_sessions DESC, teacher_name ASC
             ");
             $stmt->execute($binds);
