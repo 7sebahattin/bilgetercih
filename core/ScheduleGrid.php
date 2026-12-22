@@ -249,7 +249,7 @@ final class ScheduleGrid
             . ' data-title="' . $h($opt['title'] ?? '') . '" data-sub="' . $h($opt['sub'] ?? '') . '" data-inst="' . $h($opt['inst'] ?? '') . '"'
             . ' style="--sg-n:' . $n . '"><thead><tr><th class="sg-corner">Gün</th>';
         foreach ($cols as [$no, $s, $e]) {
-            $out .= '<th class="sg-hour' . ($mode === 'teacher' && $s >= self::EVENING ? ' sg-eve' : '') . '" data-no="' . $h($no) . '" data-start="' . $h($s) . '" data-end="' . $h($e) . '">'
+            $out .= '<th class="sg-hour' . ($s >= self::EVENING ? ' sg-eve' : '') . '" data-no="' . $h($no) . '" data-start="' . $h($s) . '" data-end="' . $h($e) . '">'
                 . '<div class="sg-h">' . ($no !== '' ? '<b>' . $h($no) . '</b>' : '') . '<span>' . $h($s) . '<small>' . $h($e) . '</small></span></div></th>';
         }
         $out .= '</tr></thead><tbody>';

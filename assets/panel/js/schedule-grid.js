@@ -81,7 +81,7 @@
       ' data-title="' + esc(opt.title) + '" data-sub="' + esc(opt.sub) + '" data-inst="' + esc(opt.inst) + '"' +
       ' style="--sg-n:' + n + '"><thead><tr><th class="sg-corner">Gün</th>';
     cols.forEach(function (h) {
-      out += '<th class="sg-hour' + (teacher && h[1] >= EVENING ? ' sg-eve' : '') + '" data-no="' + esc(h[0]) + '" data-start="' + esc(h[1]) + '" data-end="' + esc(h[2]) + '">' +
+      out += '<th class="sg-hour' + (h[1] >= EVENING ? ' sg-eve' : '') + '" data-no="' + esc(h[0]) + '" data-start="' + esc(h[1]) + '" data-end="' + esc(h[2]) + '">' +
         '<div class="sg-h">' + (h[0] !== '' ? '<b>' + esc(h[0]) + '</b>' : '') + '<span>' + esc(h[1]) + '<small>' + esc(h[2]) + '</small></span></div></th>';
     });
     out += '</tr></thead><tbody>';
@@ -153,6 +153,7 @@
   }
   document.addEventListener('pointerover', function (e) {
     var slot = e.target.closest && e.target.closest('.sg-slot');
+    if (slot && lit.some(function (c) { return c.parentNode.dataset.b === slot.dataset.b && c.closest('table') === slot.closest('table'); })) return;
     clear();
     if (!slot) return;
     lit = Array.from(group(slot));
@@ -170,9 +171,15 @@
       tip.appendChild(line);
     });
     tip.hidden = false;
-    var r = lit[0].getBoundingClientRect(), top = r.top - tip.offsetHeight - 12;
-    tip.style.left = Math.max(8, Math.min(r.left, document.documentElement.clientWidth - tip.offsetWidth - 8)) + 'px';
-    tip.style.top = (top < 8 ? r.bottom + 14 : top) + 'px';
+    // Panel bilgisayarda «zoom» ile küçük çizilir (--ui-zoom): fare/kutu ölçüsü ile CSS pikseli farklıdır.
+    // Oran kutunun kendisinden ölçülür; böylece her tarayıcıda dersin hemen üstüne gelir.
+    tip.style.left = tip.style.top = '100px';
+    var t = tip.getBoundingClientRect(), k = t.left / 100 || 1;
+    var a = lit[0].getBoundingClientRect(), z = lit[lit.length - 1].getBoundingClientRect();
+    var x = (a.left + z.right - t.width) / 2, y = a.top - t.height - 10;
+    if (y < 4) y = z.bottom + 12;
+    tip.style.left = Math.max(6, Math.min(x, window.innerWidth - t.width - 6)) / k + 'px';
+    tip.style.top = y / k + 'px';
   });
   document.addEventListener('pointerdown', function (e) {
     if (e.target.closest && e.target.closest('.sg-slot') && !e.target.closest('.sg-del')) lit.forEach(function (c) { c.classList.add('is-down'); });
@@ -239,7 +246,7 @@
     return 'rgb(' + [1, 3, 5].map(function (i) { return Math.round(parseInt(hexColor.slice(i, i + 2), 16) * ratio + to * (1 - ratio)); }).join(',') + ')';
   }
   function draw(g) {
-    var S = 2, PAD = 26, GAP = 5, DAY_W = 116, HEAD = 98, HOUR_H = 50, SPLIT = 12;
+    var S = 2, PAD = 26, GAP = 5, DAY_W = 116, HEAD = 98, HOUR_H = 56, SPLIT = 12;
     var FONT = '"Inter","Segoe UI",Roboto,Arial,sans-serif';
     var F_TOP = '700 16px ' + FONT, F_BOTTOM = '600 13px ' + FONT, F_ROOM = '500 11px ' + FONT;
     var canvas = document.createElement('canvas');
@@ -250,7 +257,7 @@
     var innerW = colW - GAP - 10;
 
     g.days.forEach(function (day) {
-      day.h = 68;
+      day.h = 82;
       day.cells.forEach(function (list) {
         var sum = 0;
         list.forEach(function (c) {
@@ -296,17 +303,17 @@
     var x0 = PAD + GAP, y = HEAD + GAP, xOf = function (i) { return x0 + DAY_W + colW * i; };
     box(x0, y, DAY_W - GAP, HOUR_H, '#e2e8f0', '#cbd5e1');
     ctx.textAlign = 'center'; ctx.fillStyle = '#1e293b'; ctx.font = '700 14px ' + FONT;
-    ctx.fillText('Gün', x0 + (DAY_W - GAP) / 2, y + 30);
+    ctx.fillText('Gün', x0 + (DAY_W - GAP) / 2, y + 33);
     g.hours.forEach(function (hr, i) {
       var x = xOf(i), w = colW - GAP, mid = x + w / 2;
       box(x, y, w, HOUR_H, hr[3] ? '#cddbf5' : '#e2e8f0', '#cbd5e1');
       if (hr[0]) {
-        ctx.fillStyle = '#0f172a'; ctx.font = '700 18px ' + FONT; ctx.fillText(hr[0], mid - 23, y + 31);
+        ctx.fillStyle = '#0f172a'; ctx.font = '700 21px ' + FONT; ctx.fillText(hr[0], mid - 24, y + 35);
         ctx.fillStyle = '#94a3b8'; ctx.fillRect(mid - 7, y + 10, 1, HOUR_H - 20);
       }
       var tx = hr[0] ? mid + 17 : mid;
-      ctx.fillStyle = '#0f172a'; ctx.font = '700 13px ' + FONT; ctx.fillText(hr[1], tx, y + 22);
-      ctx.fillStyle = '#64748b'; ctx.font = '500 12px ' + FONT; ctx.fillText(hr[2], tx, y + 38);
+      ctx.fillStyle = '#0f172a'; ctx.font = '700 14px ' + FONT; ctx.fillText(hr[1], tx, y + 25);
+      ctx.fillStyle = '#64748b'; ctx.font = '500 13px ' + FONT; ctx.fillText(hr[2], tx, y + 43);
     });
     y += HOUR_H + GAP;
 

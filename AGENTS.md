@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-23 — Claude — claude/keen-sagan-ccyhql (v115)
+- Ne yapıldı: Haftalık program tablosunda bilgi kutusu dersin üstünde açılıyor, saat yazıları ve satırlar büyüdü, 16:20 tonu sınıf programında da var. Migrasyon yok. Bursluluk dosyalarına dokunulmadı.
+- Açık işler: yok.
+- Dokunma: yok.
+
 ### 2026-12-23 — Claude — claude/keen-sagan-ccyhql (v114)
 - Ne yapıldı: Haftalık program tablosu yeniden çizildi (1–14 sabit kutu, tek saat başlığı, telefonda da tablo), Bilgi Panosu sayfası (`/panel/ders-programi/bilgi-panosu`), Ders Programı Menüsü'nde Araçlar üst çubuğa taşındı. `test_all.php` 95. bölüm. Migrasyon yok. Bursluluk dosyalarına dokunulmadı; ortak dosyalarda yalnız Ders Programı satırları (`config/routes.php`, `config/navigation.php`) değişti.
 - Açık işler: yok.
