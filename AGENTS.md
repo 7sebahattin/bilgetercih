@@ -103,7 +103,7 @@ Biçim:
 
 ### 2026-12-22 — Antigravity — antigravity/bursluluk-cop-kutusu
 - Ne yapıldı: `app/panel/controllers/BurslulukController.php` içindeki `deleteApplication()`, `deleteRoom()` ve `internalDelete()` metotları doğrudan `DELETE` yerine `TrashBin::remove()` ile Çöp Kutusu'na (`bursluluk_basvuru`, `bursluluk_salon`, `bursluluk_kurum`) bağlandı. Başlıklarda TC kimlik no kullanılmadı; `deleteRoom()` silmeden önce salon kaydını okuyup yoksa hata/yönlendirme yapıyor. Bursluluk DB tabloları (`students`, `interviews`) olduğu gibi bırakıldı. `scripts/test_all.php` 74. bölüm eklendi; `lint.php`, `smoke_test.php`, `theme_check.php` ve `test_all.php` (74/74) geçti. Sürüm numarasına dokunulmadı (`v89`).
-- Açık işler: PR incelemesi, canlıya alma ve sürüm numarası Claude'da.
+- Açık işler: Migrasyon gerekmez. Canlıya alındı: v90 (`test_all.php` 74. bölüm). Bilinen: salon silinip geri alınınca öğrencilerin salon/sıra atamaları geri gelmez (kullanıcı kabul etti).
 - Dokunma: Yok.
 
 ### 2026-12-22 — Claude — claude/epic-archimedes-8plu1q (v88 Kurucu yetkileri)
