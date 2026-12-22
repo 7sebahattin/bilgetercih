@@ -8486,8 +8486,20 @@ $runSection(71, 'Roller & Yetkiler Tutarlılığı: Rota × Rol × Yetki × Men�
     $as('muhasebe', '', 'idareci', ['classes_read' => true]);
     $eq([Auth::roleGate(['admin', 'yonetici']), Auth::hasRole(['admin', 'yonetici']), Auth::roleGate('admin'), Auth::roleGate(['admin', 'veli'])], [true, false, false, false], 'Muhasebe yönetici kapısından geçer, yönetici sayılmaz');
     $eq(CashLedger::mode(), 'accountant', 'Muhasebe kasada muhasebeci kalır');
-    $extra = array_values(array_filter(get_navigation('muhasebe', 'idareci'), static fn(array $x): bool => $x['section'] === 'Ek Yetkiler'));
-    $eq(array_column($extra[0]['items'] ?? [], 'url'), ['/panel/siniflar'], 'Ek yetkinin ekranı menüye gelir');
+    $eq(array_map(static fn(array $x): array => [$x['section'], array_column($x['items'], 'url')], get_navigation('muhasebe', 'idareci')), [['Öğrenci & Öğretmen', ['/panel/siniflar']]], 'Ek yetkinin ekranı kendi başlığında çıkar');
+    $heads = [
+        'muhasebe'  => ['Finans', 'Öğrenci & Öğretmen', 'Ders Programı', 'Akademik', 'Bursluluk', 'İletişim', 'Ayarlar'],
+        'kurucu'    => ['Analiz', 'Öğrenci & Öğretmen', 'Ders Programı', 'Akademik', 'Bursluluk', 'İletişim', 'Ayarlar'],
+        'rehberlik' => ['Rehberlik', 'Öğrenci & Öğretmen', 'Akademik', 'Finans', 'Bursluluk', 'İletişim', 'Ayarlar'],
+        'ogretmen'  => ['Derslerim', 'Öğrenci & Öğretmen', 'Akademik', 'Finans', 'Bursluluk', 'İletişim', 'Ayarlar'],
+    ];
+    foreach ($heads as $fam => $want) {
+        $as($fam, '', $portalOf($fam), $allPerms);
+        $menu = get_navigation($fam, $portalOf($fam));
+        $eq(array_column($menu, 'section'), $want, "{$fam} tam yetkili menü başlıkları");
+        $urls = array_column(array_merge(...array_column($menu, 'items')), 'url');
+        $eq(count($urls), count(array_unique($urls)), "{$fam} menüsünde aynı adres iki kez yok");
+    }
     $as('muhasebe', '', 'idareci', ['finance_cash_handover' => true]);
     $eq(CashLedger::mode(), 'manager', 'Kasa devri yetkisi muhasebeye verilirse çalışır');
     $as('rehberlik', '', 'idareci', $allPerms);
