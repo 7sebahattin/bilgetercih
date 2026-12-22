@@ -2616,7 +2616,13 @@ class BurslulukController extends PanelController
             $this->redirect('/panel/bursluluk/basvurular');
         }
 
-        $mainDb->prepare("DELETE FROM bursluluk_applications WHERE id = ?")->execute([$id]);
+        $adSoyad = trim((string) ($app['ad_soyad'] ?? ''));
+        $appNo   = trim((string) ($app['application_no'] ?? ''));
+        $baslik  = $adSoyad !== '' ? $adSoyad : ('Başvuru #' . $id);
+        if ($appNo !== '') {
+            $baslik .= ' — BAŞVURU NO ' . $appNo;
+        }
+        TrashBin::remove($mainDb, 'bursluluk_basvuru', $baslik, [['bursluluk_applications', 'id = ?', [$id]]], [], Auth::id());
 
         if (class_exists('AuditService')) {
             AuditService::log('BURSLULUK_APP_DELETE', 'bursluluk', 'bursluluk_applications', $id, [
@@ -2837,8 +2843,20 @@ class BurslulukController extends PanelController
             $this->redirect('/panel/bursluluk/salonlar');
         }
 
+        $st = $mainDb->prepare("SELECT * FROM bursluluk_rooms WHERE id = ? LIMIT 1");
+        $st->execute([$id]);
+        $room = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$room) {
+            $this->flash('error', 'Salon kaydı bulunamadı.');
+            $this->redirect('/panel/bursluluk/salonlar' . ($seans !== '' ? '?seans=' . urlencode($seans) : ''));
+        }
+
+        $roomName  = trim((string) ($room['name'] ?? ''));
+        $roomFloor = trim((string) ($room['floor'] ?? ''));
+        $baslik    = $roomName !== '' ? ($roomFloor !== '' ? $roomFloor . ' — ' . $roomName : $roomName) : ('Salon #' . $id);
+
         $mainDb->prepare("UPDATE bursluluk_applications SET room_id = NULL, seat_no = NULL WHERE room_id = ?")->execute([$id]);
-        $mainDb->prepare("DELETE FROM bursluluk_rooms WHERE id = ?")->execute([$id]);
+        TrashBin::remove($mainDb, 'bursluluk_salon', $baslik, [['bursluluk_rooms', 'id = ?', [$id]]], [], Auth::id());
 
         if (class_exists('AuditService')) {
             AuditService::log('BURSLULUK_ROOM_DELETE', 'bursluluk', 'bursluluk_rooms', $id, null, null);
@@ -3419,7 +3437,13 @@ class BurslulukController extends PanelController
             $this->redirect(self::INTERNAL_URL);
         }
 
-        $mainDb->prepare("DELETE FROM bursluluk_applications WHERE id = ? AND is_internal = 1")->execute([$id]);
+        $adSoyad = trim((string) ($row['ad_soyad'] ?? ''));
+        $appNo   = trim((string) ($row['application_no'] ?? ''));
+        $baslik  = $adSoyad !== '' ? $adSoyad : ('Kurum Öğrencisi #' . $id);
+        if ($appNo !== '') {
+            $baslik .= ' — BAŞVURU NO ' . $appNo;
+        }
+        TrashBin::remove($mainDb, 'bursluluk_kurum', $baslik, [['bursluluk_applications', 'id = ? AND is_internal = 1', [$id]]], [], Auth::id());
         if (class_exists('AuditService')) {
             AuditService::log('BURSLULUK_INTERNAL_DELETE', 'bursluluk', 'bursluluk_applications', $id,
                 ['application_no' => $row['application_no'], 'ad_soyad' => $row['ad_soyad']], null);
