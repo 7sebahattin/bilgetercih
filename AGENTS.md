@@ -101,9 +101,9 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
-### 2026-12-22 — Antigravity — antigravity/ogrenci-idareci-notlari
-- Ne yapıldı: Kullanıcı isteği ve 2 kararının onayıyla öğrenci profili «Genel Bilgiler» sekmesinde Kişisel Bilgiler kartının altına doğrudan eklenebilen, satır içinde düzenlenebilen ve silinebilen çoklu **İdareci Notları** eklendi (`core/StudentNotes.php`, `app/panel/controllers/StudentController.php` `storeAdminNote`/`updateAdminNote`/`deleteAdminNote`, `app/panel/views/students/_admin_notes.php`, `app/panel/views/students/show.php`, `assets/panel/js/student-notes.js`, `assets/panel/css/panel.css`, `config/routes.php`, `panel/index.php`). Erişim yalnız Süper Admin (`admin`), Müdür (`yonetici`), Kurucu (`kurucu`) ve Önbüro (`muhasebe`) rol ailelerine (bunların özel rolleri dahil) açıktır; Rehberlik ve Öğretmen göremez/işlem yapamaz (`StudentNotes::requireManager()` + `students_read` / `students_update` / `students_delete`, v95 kuralı gereği Önbüro'da silme kapalı kalabilir). Notlar Türkçe BÜYÜK HARF (`TrUpper`) kaydedilir, silinen notlar Çöp Kutusu'na (`TrashBin`, `ogrenci_idareci_not`) 30 gün gider, ekleme/düzenleme/silme İşlem Geçmişi'ne (`StudentHistory`) yazılır ve idareci olmayan ailelerden gizlenir. Migrasyon kartı `student_admin_notes` (`student_admin_notes` tablosu; kart çalışana kadar güvenli geri dönüş). `scripts/test_all.php` 77. bölüm eklendi; sürüm numarasına (`v95`) dokunulmadı.
-- Açık işler: Canlıya alınınca Süper Admin › Migrasyon Merkezi › «Öğrenci Kartı — İdareci Notları» (`student_admin_notes`) kartı çalıştırılmalı.
+### 2026-12-22 — Antigravity — antigravity/ogrenci-idareci-notlari (PR #84, v98)
+- Ne yapıldı: Kullanıcı isteği ve 2 kararının onayıyla öğrenci profili «Genel Bilgiler» sekmesinde Kişisel Bilgiler kartının altına doğrudan eklenebilen, satır içinde düzenlenebilen ve silinebilen çoklu **İdareci Notları** eklendi (`core/StudentNotes.php`, `app/panel/controllers/StudentController.php` `storeAdminNote`/`updateAdminNote`/`deleteAdminNote`, `app/panel/views/students/_admin_notes.php`, `app/panel/views/students/show.php`, `assets/panel/js/student-notes.js`, `assets/panel/css/panel.css`, `config/routes.php`, `panel/index.php`). Erişim yalnız Süper Admin (`admin`), Müdür (`yonetici`), Kurucu (`kurucu`) ve Önbüro (`muhasebe`) rol ailelerine (bunların özel rolleri dahil) açıktır; Rehberlik ve Öğretmen göremez/işlem yapamaz (`StudentNotes::requireManager()` + `students_read` / `students_update` / `students_delete`, v95 kuralı gereği Önbüro'da silme kapalı kalabilir). Notlar Türkçe BÜYÜK HARF (`TrUpper`) kaydedilir, silinen notlar Çöp Kutusu'na (`TrashBin`, `ogrenci_idareci_not`) 30 gün gider, ekleme/düzenleme/silme İşlem Geçmişi'ne (`StudentHistory`) yazılır ve idareci olmayan ailelerden gizlenir. Migrasyon kartı `student_admin_notes` (`student_admin_notes` tablosu; kart çalışana kadar güvenli geri dönüş). `scripts/test_all.php` 79. bölüm eklendi; kullanıcı «canlıya al» talimatıyla `v98` olarak `main`'e birleştirildi.
+- Açık işler: Canlıda Süper Admin › Migrasyon Merkezi › «Öğrenci Kartı — İdareci Notları (v98)» (`student_admin_notes`) kartı çalıştırılmalı.
 - Dokunma: Yok.
 
 ### 2026-12-22 — Claude — claude/epic-archimedes-8plu1q (v93 Akademik başlığı)
@@ -283,3 +283,13 @@ Biçim:
 - **Yapıldı:** `muhasebe` rolünün görünen adı «Önbüro»; silme yetkileri müdüre bağlandı (migrasyon kartı `onburo`); `/panel/muhasebe` tutar göstermeyen canlı «Anasayfa»; Mesajlar yalnız Süper Admin; duyuruda işaretlemeli rol + sınıf; SMS şablonlarında alan düğmeleri; bildirim silme.
 - **Antigravity'ye:** (1) Bursluluk ekranlarında rol adı olarak «Muhasebe» yazıyorsa «Önbüro» yapın (rol anahtarı `muhasebe` kalır). (2) Excel içe aktarmadaki «önce temizle» seçeneği kayıt sildiği hâlde yalnız `bursluluk_import` arıyor; bu seçenek için `bursluluk_delete` de aranmalı (kullanıcı kararı: silme yalnız müdürde). Kart, bu düzelene kadar `bursluluk_import`'u Önbüro'ya kendiliğinden vermez.
 - **Ortak dosyalar:** `config/navigation.php`, `config/routes.php`, `SuperAdminController` (yeni kart), `scripts/test_all.php` (76. bölüm).
+
+### 2026-12-22 — Claude — claude/confident-planck-u5gfwh (v96 Ön Kayıt)
+- Ne yapıldı: `/panel/on-kayit` ekranı, süreli tek kullanımlık form linki (`/on-kayit/{jeton}`), taslak onayı ve «Resmi Kayıt Aç» eklendi (`core/OnKayit.php`, `OnKayitController`, `OnKayitFormController`, migrasyon kartı `on_kayit`). Ortak öğrenci penceresi `_new_student_window.php` yeni `$nsOpt` seçenekleri aldı (varsayılanlar eski davranış). Bursluluk dosyalarına dokunulmadı. `scripts/test_all.php` 77. bölüm.
+- Açık işler: Canlıda Süper Admin › Migrasyon Merkezi'nde «Ön Kayıt» kartı çalıştırılmalı.
+- Dokunma: Yok.
+
+### 2026-12-22 — Claude — claude/magical-mayer-4j3wni (v97 SMS gönderim özeti ve geçmişi)
+- **Yapıldı:** SMS ekranında alıcı seçimi + gönderim öncesi özet; gönderim geçmişi, başarısızlara tekrar gönderme, öğrenci kartında Mesajlar sekmesi (migrasyon kartı `sms_batches`). Bursluluk dosyalarına dokunulmadı.
+- **Ortak dosyalar:** `config/navigation.php` («SMS Loglar» → «Gönderim Geçmişi»), `config/routes.php`, `SuperAdminController` (yeni kart), `scripts/test_all.php` (78. bölüm).
+- **Dokunma:** `core/SmsAudience.php`, `core/SmsBatches.php`, `core/SmsService.php` (Claude).

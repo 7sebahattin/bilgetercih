@@ -29,6 +29,7 @@ final class TrashBin
 
     /** Modül anahtarı → Çöp Kutusu başlığı (sıra = ekrandaki sıra). */
     public const MODULES = [
+        'on_kayit'          => 'Ön Kayıtlar',
         'duyuru'            => 'Duyurular',
         'rehberlik'         => 'Rehberlik Notları',
         'odev'              => 'Ödevler',
@@ -77,7 +78,7 @@ final class TrashBin
     ];
 
     /** Kalıcı silmede dosyası silinebilecek klasörler (APP_ROOT'a göre). */
-    public const FILE_DIRS = ['uploads/'];
+    public const FILE_DIRS = ['uploads/', 'storage/on_kayit/'];
 
     // ================================================================
     // ŞEMA
@@ -139,7 +140,7 @@ final class TrashBin
         return date('Y-m-d H:i:s', ($ts === false ? time() : $ts) + self::DAYS * 86400);
     }
 
-    /** Kalıcı silmede silinebilecek güvenli dosya yolu mu? (uploads/ altında, «..» yok) */
+    /** Kalıcı silmede silinebilecek güvenli dosya yolu mu? (FILE_DIRS altında, «..» yok) */
     public static function safeFile(string $path): bool
     {
         $path = ltrim(str_replace('\\', '/', trim($path)), '/');

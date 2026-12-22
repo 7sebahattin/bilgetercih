@@ -92,6 +92,7 @@ class RoleMiddleware
             '/panel/yoklama'                     => 'attendance_read',
             '/panel/ogrenci-devamsizlik'         => 'attendance_read',
             '/panel/etut'                        => 'etut_read',
+            '/panel/on-kayit'                    => 'on_kayit_read',
             '/panel/ogrenciler'                  => 'students_read',
             '/panel/ogrenci'                     => 'students_read',
             '/panel/siniflar'                    => 'classes_read',

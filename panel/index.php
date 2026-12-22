@@ -33,7 +33,8 @@ if (PHP_SAPI !== 'cli' && !APP_DEBUG) {
             'msg'  => $e->getMessage(),
             'file' => str_replace(APP_ROOT, '', $e->getFile()),
             'line' => $e->getLine(),
-            'uri'  => (string) ($_SERVER['REQUEST_URI'] ?? ''),
+            // Ön kayıt linkinin gizli jetonu günlüğe düşmesin
+            'uri'  => (string) preg_replace('#(/on-kayit(?:-formu)?/)[A-Za-z0-9_-]{20,}#', '$1***', (string) ($_SERVER['REQUEST_URI'] ?? '')),
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         error_log('[uncaught] ' . ($entry ?: $e->getMessage()));
 
@@ -141,6 +142,8 @@ require_once APP_ROOT . '/core/TrashBin.php';
 require_once APP_ROOT . '/core/AnnouncementTargets.php';
 require_once APP_ROOT . '/core/SmsTemplates.php';
 require_once APP_ROOT . '/core/OnburoSetup.php';
+require_once APP_ROOT . '/core/SmsBatches.php';
+require_once APP_ROOT . '/core/SmsAudience.php';
 require_once APP_ROOT . '/core/FinanceReminders.php';
 require_once APP_ROOT . '/core/TrUpper.php';
 require_once APP_ROOT . '/core/Phone.php';
@@ -153,6 +156,7 @@ require_once APP_ROOT . '/core/IlIlce.php';
 require_once APP_ROOT . '/core/StudentExcel.php';
 require_once APP_ROOT . '/core/SchoolList.php';
 require_once APP_ROOT . '/core/StudentDefinitions.php';
+require_once APP_ROOT . '/core/OnKayit.php';
 require_once APP_ROOT . '/core/DersProgrami.php';
 require_once APP_ROOT . '/core/DersProgramiYayin.php';
 require_once APP_ROOT . '/core/SecurityV65.php';

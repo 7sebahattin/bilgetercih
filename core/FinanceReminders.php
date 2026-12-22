@@ -1000,6 +1000,7 @@ class FinanceReminders
             $out['messages'][] = [
                 'phone'    => $phone,
                 'students' => array_keys($names),
+                'student_id' => count(array_unique(array_column($g['rows'], 'student_id'))) === 1 ? (int) $g['rows'][0]['student_id'] : null,
                 'message'  => self::render($template, [
                     'veli'        => $g['veli'] !== '' ? $g['veli'] : 'Veli',
                     'ogrenci'     => implode(', ', array_keys($names)),

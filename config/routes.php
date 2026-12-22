@@ -20,6 +20,11 @@ Router::get( '/panel/cikis', 'AuthController@logout',    ['auth']);
 Router::get( '/panel/kayit', 'PublicRegistrationController@showForm',   ['guest']);
 Router::post('/panel/kayit', 'PublicRegistrationController@register',   ['guest']);
 
+// Halka açık ön kayıt formu: /on-kayit/{jeton} (kök index.php buraya devreder; süreli, tek kullanımlık link)
+Router::get( '/panel/on-kayit-formu',         'OnKayitFormController@show',   []);
+Router::get( '/panel/on-kayit-formu/{token}', 'OnKayitFormController@show',   []);
+Router::post('/panel/on-kayit-formu/{token}', 'OnKayitFormController@submit', []);
+
 // ================================================================
 // ANA PANEL (rol bazlı otomatik yönlendirme)
 // ================================================================
@@ -127,6 +132,17 @@ Router::get('/panel/yonetici',                  'YoneticiController@index',     
 
 // Öğrenci Yönetimi
 Router::get( '/panel/ogrenciler',               'StudentController@index',          ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+// Ön Kayıt (core/OnKayit.php): kayıt görüşmeleri, link ile gelen taslaklar, resmi kayda çevirme
+Router::get( '/panel/on-kayit',                      'OnKayitController@index',        ['auth', 'role:admin,yonetici']);
+Router::post('/panel/on-kayit/kaydet',               'OnKayitController@store',        ['auth', 'role:admin,yonetici']);
+Router::post('/panel/on-kayit/link',                 'OnKayitController@createLink',   ['auth', 'role:admin,yonetici']);
+Router::post('/panel/on-kayit/link/{id}/sure',       'OnKayitController@linkDuration', ['auth', 'role:admin,yonetici']);
+Router::post('/panel/on-kayit/link/{id}/paylasildi', 'OnKayitController@linkShared',   ['auth', 'role:admin,yonetici']);
+Router::post('/panel/on-kayit/link/{id}/iptal',      'OnKayitController@linkRevoke',   ['auth', 'role:admin,yonetici']);
+Router::post('/panel/on-kayit/{id}/guncelle',        'OnKayitController@update',       ['auth', 'role:admin,yonetici']);
+Router::post('/panel/on-kayit/{id}/resmi-kayit',     'OnKayitController@convert',      ['auth', 'role:admin,yonetici']);
+Router::post('/panel/on-kayit/{id}/sil',             'OnKayitController@delete',       ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/on-kayit/{id}/foto',            'OnKayitController@photo',        ['auth', 'role:admin,yonetici']);
 // Okul listesi: «Okul Adı» kutularında öneri + elle ekleme (v44, core/SchoolList.php)
 Router::get( '/panel/okullar/liste',          'SchoolController@list',            ['auth', 'role:admin,yonetici,muhasebe']);
 Router::post('/panel/okullar/ekle',           'SchoolController@store',           ['auth', 'role:admin,yonetici,muhasebe']);
@@ -486,6 +502,10 @@ Router::post('/panel/sms/test',              'SmsController@testSend',      ['au
 Router::get( '/panel/sms/bakiye',            'SmsController@balance',       ['auth', 'role:admin,yonetici']);
 Router::get( '/panel/sms/gonder',            'SmsController@compose',       ['auth', 'role:admin,yonetici']);
 Router::post('/panel/sms/gonder',            'SmsController@send',          ['auth', 'role:admin,yonetici']);
+Router::post('/panel/sms/gonder/onizle',     'SmsController@preview',       ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/sms/gonder/liste',      'SmsController@studentList',   ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/sms/loglar/{id}',       'SmsController@batch',         ['auth', 'role:admin,yonetici']);
+Router::post('/panel/sms/loglar/{id}/tekrar', 'SmsController@retry',        ['auth', 'role:admin,yonetici']);
 Router::get( '/panel/sms/sablonlar',         'SmsController@templates',     ['auth', 'role:admin,yonetici']);
 Router::post('/panel/sms/sablon/kaydet',     'SmsController@saveTemplate',  ['auth', 'role:admin,yonetici']);
 Router::post('/panel/sms/sablon/{id}/sil',   'SmsController@deleteTemplate', ['auth', 'role:admin,yonetici']);

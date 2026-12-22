@@ -102,10 +102,34 @@ final class FrontDesk
 
     // ── Kutular ─────────────────────────────────────────────────────
 
-    private static function overdue(\PDO $db, ?int $termId): array
+    /**
+     * SMS alıcı seçimindeki hazır listeler (SmsAudience::LISTS; yetkiyi çağıran denetler). Tutar içermez.
+     * @return array<int,array{id:int,name:string,class_name:?string,info:string}>
+     */
+    public static function studentList(\PDO $db, string $key): array
+    {
+        $row = static fn (int $id, string $name, ?string $class, string $info): array => ['id' => $id, 'name' => $name, 'class_name' => $class, 'info' => $info];
+        return match ($key) {
+            'geciken'      => array_map(static fn (array $r): array => $row((int) $r['student_id'], (string) $r['student_name'], $r['class_name'], $r['overdue_days'] . ' gün gecikti'),
+                self::overdueRows($db, TermController::activeTermId())),
+            'gelmeyen'     => array_map(static fn (array $r): array => $row($r['student_id'], (string) $r['name'], $r['class_name'], self::absenceText($r)),
+                array_values(array_filter(self::absentRows($db), static fn (array $r): bool => $r['absent'] > 0))),
+            'cok_devamsiz' => array_map(static fn (array $r): array => $row((int) $r['student_id'], (string) $r['name'], $r['class_name'], $r['days'] . ' gün gelmedi'),
+                self::highAbsenceRows($db)),
+            default        => [],
+        };
+    }
+
+    private static function overdueRows(\PDO $db, ?int $termId): array
     {
         $all = FinanceCash::debtors($db, $termId, ['only_overdue' => true]);
         usort($all, static fn (array $a, array $b): int => $b['overdue_days'] <=> $a['overdue_days']);
+        return $all;
+    }
+
+    private static function overdue(\PDO $db, ?int $termId): array
+    {
+        $all = self::overdueRows($db, $termId);
         return [
             'count' => count($all), 'more' => '/panel/finans/borclular', 'sub' => 'En çok gecikenler üstte',
             'rows'  => array_map(static fn (array $r): array => [
@@ -141,7 +165,7 @@ final class FrontDesk
         ];
     }
 
-    private static function absentToday(\PDO $db): array
+    private static function absentRows(\PDO $db): array
     {
         $st = $db->prepare("
             SELECT ar.student_id, ar.status, CONCAT(u.first_name, ' ', u.last_name) AS name, cl.name AS class_name
@@ -151,7 +175,12 @@ final class FrontDesk
             LEFT JOIN classes cl ON cl.id = ast.class_id
             WHERE ast.session_date = ? AND ar.status IN ('absent', 'late', 'excused')" . TeacherScope::andClasses('ast.class_id'));
         $st->execute([date('Y-m-d')]);
-        $rows  = self::absenceRows($st->fetchAll(\PDO::FETCH_ASSOC));
+        return self::absenceRows($st->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
+    private static function absentToday(\PDO $db): array
+    {
+        $rows  = self::absentRows($db);
         $count = static fn (string $k): int => count(array_filter($rows, static fn (array $r): bool => $r[$k] > 0));
         return [
             'count' => $count('absent'), 'more' => '/panel/devamsizlik?gun=' . date('Y-m-d'),
@@ -182,9 +211,13 @@ final class FrontDesk
         ];
     }
 
-    private static function highAbsence(\PDO $db): array
+    private static function absentFrom(): string
     {
-        $from = date('Y-m-d', strtotime('-' . self::ABSENT_SPAN . ' days'));
+        return date('Y-m-d', strtotime('-' . self::ABSENT_SPAN . ' days'));
+    }
+
+    private static function highAbsenceRows(\PDO $db): array
+    {
         $st = $db->prepare("
             SELECT a.*, CONCAT(u.first_name, ' ', u.last_name) AS name,
                    (SELECT cl.name FROM class_enrollments ce JOIN classes cl ON cl.id = ce.class_id
@@ -196,8 +229,14 @@ final class FrontDesk
                 GROUP BY ar.student_id HAVING days >= " . self::ABSENT_DAYS . "
             ) a JOIN users u ON u.id = a.student_id AND u.status = 'active'
             ORDER BY a.days DESC, a.lessons DESC, name");
-        $st->execute([$from, date('Y-m-d')]);
-        $all = $st->fetchAll(\PDO::FETCH_ASSOC);
+        $st->execute([self::absentFrom(), date('Y-m-d')]);
+        return $st->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    private static function highAbsence(\PDO $db): array
+    {
+        $from = self::absentFrom();
+        $all  = self::highAbsenceRows($db);
         return [
             'count' => count($all), 'more' => '/panel/devamsizlik?baslangic=' . $from . '&bitis=' . date('Y-m-d') . '&esik=' . self::ABSENT_DAYS,
             'sub'   => 'Son ' . self::ABSENT_SPAN . ' günde ' . self::ABSENT_DAYS . ' gün ve üzeri',

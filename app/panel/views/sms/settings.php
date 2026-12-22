@@ -3,7 +3,7 @@
 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1.5rem">
     <h1 style="font-size:1.375rem;font-weight:700;margin:0">SMS & WhatsApp Ayarları</h1>
     <div style="display:flex;gap:.5rem">
-        <a href="<?= $base ?>/panel/sms/loglar" class="btn btn-secondary btn-sm">Loglar</a>
+        <a href="<?= $base ?>/panel/sms/loglar" class="btn btn-secondary btn-sm">Gönderim Geçmişi</a>
         <a href="<?= $base ?>/panel/sms/sablonlar" class="btn btn-secondary btn-sm">Şablonlar</a>
         <a href="<?= $base ?>/panel/sms/gonder" class="btn btn-primary btn-sm">Mesaj Gönder</a>
     </div>
@@ -26,8 +26,8 @@
                 <div class="form-group" style="margin-bottom:1rem">
                     <label class="form-label">API Şifre</label>
                     <input type="password" name="sms_api_password" class="form-control"
-                           value="<?= htmlspecialchars($settings['sms_api_password']['setting_value'] ?? '') ?>"
-                           placeholder="ilksms API şifreniz">
+                           autocomplete="new-password"
+                           placeholder="<?= ($settings['sms_api_password']['setting_value'] ?? '') !== '' ? 'Kayıtlı. Değiştirmek için yenisini yazın' : 'ilksms API şifreniz' ?>">
                 </div>
                 <div class="form-group" style="margin-bottom:1rem">
                     <label class="form-label">Onaylı Gönderici Başlığı</label>
