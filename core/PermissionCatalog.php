@@ -117,11 +117,13 @@ class PermissionCatalog
         ['finance',    'cash_handover',  'Finans — Kasa Devrini Teslim Al / Kör Sayım Ayarı'],
         ['finance',    'cash_month',     'Finans — Kasa Ayını Kapat / Yeniden Aç'],
         ['finance',    'contract_print', 'Finans — Kayıt Sözleşmesini Yazdır (TC ve telefon açık görünür)'],
+        ['dp',         'delete',         'Ders Programı Modülü — Yedek / Sürüm Sil'],
         ['settings',   'rollover',       'Dönem Yönetimi — Dönem Devri (şube kopyalama, öğrencileri toplu aktarma)'],
         ['reports',    'export',         'Raporlar — Dışa Aktar'],
         ['sms',        'read',           'SMS / WhatsApp — Logları Görüntüle'],
         ['sms',        'send',           'SMS / WhatsApp — Mesaj Gönder'],
         ['sms',        'templates',      'SMS / WhatsApp — Şablon Yönetimi'],
+        ['sms',        'delete',         'SMS / WhatsApp — Şablon Sil'],
         ['sms',        'settings',       'SMS / WhatsApp — Sağlayıcı Ayarları'],
         ['etut',       'settings',       'Birebir / Etüt — Ayarlar'],
     ];
@@ -155,6 +157,8 @@ class PermissionCatalog
         'finance_cash_month'      => ['yonetici'],
         'finance_contract_print'  => ['yonetici', 'muhasebe', 'kurucu'],
         'settings_rollover'       => ['yonetici'],
+        'dp_delete'               => ['yonetici'],
+        'sms_delete'              => ['yonetici'],
     ];
 
     /**
@@ -170,6 +174,8 @@ class PermissionCatalog
         // v88: sayfa içindeki hassas işlemler
         'finance_contract_print' => ['yonetici' => 'finance_read', 'muhasebe' => 'finance_read', 'kurucu' => 'finance_read'],
         'settings_rollover'      => ['yonetici' => 'settings_read'],
+        // v95: silme yalnız müdürde (kullanıcı kararı); eskiden yayınlama yetkisiyle siliniyordu
+        'dp_delete'              => ['yonetici' => 'dp_publish'],
     ];
 
     private const ALL_FAMILIES = ['yonetici', 'muhasebe', 'kurucu', 'rehberlik', 'ogretmen', 'ogrenci', 'veli'];
@@ -186,7 +192,7 @@ class PermissionCatalog
         'students_read' => ['yonetici', 'rehberlik', 'ogretmen', 'muhasebe', 'kurucu', 'veli'],
         'students_create' => ['yonetici', 'muhasebe'],
         'students_update' => ['yonetici', 'muhasebe'],
-        'students_delete' => [],
+        'students_delete' => ['yonetici'], // öğrenci tanımı silme (v95)
         'students_export' => ['yonetici'],
         'students_import' => ['yonetici'],
         'students_history' => self::FIN3,
@@ -198,7 +204,7 @@ class PermissionCatalog
         'schedule_read' => ['yonetici', 'ogretmen', 'ogrenci', 'veli'],
         'schedule_create' => ['yonetici'], 'schedule_delete' => ['yonetici'],
         'schedule_update' => [],
-        'dp_read' => ['yonetici'], 'dp_update' => ['yonetici'], 'dp_publish' => ['yonetici'],
+        'dp_read' => ['yonetici'], 'dp_update' => ['yonetici'], 'dp_publish' => ['yonetici'], 'dp_delete' => ['yonetici'],
         'etut_read' => ['yonetici', 'rehberlik', 'ogretmen', 'ogrenci', 'veli', 'kurucu'],
         'etut_create' => ['yonetici', 'rehberlik', 'ogretmen', 'ogrenci'],
         'etut_update' => ['yonetici', 'rehberlik', 'ogretmen'],
@@ -239,9 +245,10 @@ class PermissionCatalog
         'announcements_read' => self::ALL_FAMILIES,
         'announcements_create' => ['yonetici', 'ogretmen'], 'announcements_update' => ['yonetici', 'ogretmen'],
         'announcements_delete' => ['yonetici'],
-        'messages_read' => self::ALL_FAMILIES, 'messages_create' => self::ALL_FAMILIES, 'messages_delete' => self::ALL_FAMILIES,
-        'messages_update' => [],
+        // Mesajlar yalnız Süper Admin'dedir (v95, kullanıcı kararı)
+        'messages_read' => [], 'messages_create' => [], 'messages_update' => [], 'messages_delete' => [],
         'sms_read' => ['yonetici'], 'sms_send' => ['yonetici'], 'sms_templates' => ['yonetici'], 'sms_settings' => ['yonetici'],
+        'sms_delete' => ['yonetici'],
         'website_read' => ['yonetici'], 'website_create' => ['yonetici'], 'website_update' => ['yonetici'], 'website_delete' => ['yonetici'],
         // Kullanıcı ve rol yönetimi yalnız Süper Admin'dedir (v14): devredilemez
         'users_read' => [], 'users_create' => [], 'users_update' => [], 'users_delete' => [],
@@ -374,7 +381,6 @@ class PermissionCatalog
             'salaries_read', 'salaries_create', 'salaries_update', 'salaries_delete',
             'reports_read', 'reports_export',
             'announcements_read', 'announcements_create', 'announcements_update', 'announcements_delete',
-            'messages_read', 'messages_create', 'messages_delete',
             'website_read', 'website_create', 'website_update', 'website_delete',
             'sms_read', 'sms_send', 'sms_templates',
         ],
@@ -382,26 +388,26 @@ class PermissionCatalog
             'students_read', 'classes_read', 'schedule_read',
             'attendance_read', 'attendance_create', 'attendance_update',
             'assignments_read', 'assignments_create', 'assignments_update', 'assignments_delete',
-            'exams_read', 'announcements_read', 'messages_read', 'messages_create',
+            'exams_read', 'announcements_read',
         ],
         'muhasebe' => [
             'students_read', 'students_update',
             'finance_read', 'finance_create', 'finance_update', 'finance_receipt', 'finance_close', 'finance_export',
-            'expenses_read', 'expenses_create', 'expenses_update', 'expenses_delete',
+            'expenses_read', 'expenses_create', 'expenses_update',
             'salaries_read', 'salaries_create', 'salaries_update',
-            'reports_read', 'reports_export', 'announcements_read', 'messages_read', 'messages_create',
+            'reports_read', 'reports_export', 'announcements_read',
             'attendance_missing',
         ],
         'rehberlik' => [
             'students_read', 'classes_read', 'schedule_read', 'attendance_read', 'exams_read',
             'guidance_read', 'guidance_create', 'guidance_update', 'guidance_delete', 'guidance_confidential',
             'bursluluk_read', 'bursluluk_export', 'reports_read',
-            'announcements_read', 'messages_read', 'messages_create',
+            'announcements_read',
         ],
         'kurucu' => [
             'students_read', 'finance_read', 'finance_export', 'expenses_read', 'salaries_read',
             'reports_read', 'reports_export', 'bursluluk_read', 'bursluluk_export',
-            'announcements_read', 'messages_read', 'messages_create',
+            'announcements_read',
         ],
     ];
 

@@ -20,6 +20,8 @@ $classesJson = json_encode(array_map(fn($c) => [
     <a href="<?= $base ?>/panel/mesajlar" class="btn btn-secondary btn-sm">&larr; Geri</a>
 </div>
 
+<div class="alert alert-warning mb-4" style="max-width:720px"><span>Mesajlar bölümü yalnız Süper Admin'e açıktır: öğretmen, öğrenci, veli ve diğer personel gönderdiğiniz mesajı göremez. Onlara ulaşmak için <a href="<?= $base ?>/panel/duyuru/yeni">Duyuru</a> ya da SMS kullanın.</span></div>
+
 <div class="card" style="max-width:720px">
     <div class="card-body">
         <form data-buyuk-harf="hayir" method="POST" action="<?= $base ?>/panel/mesaj/gonder" id="composeForm">

@@ -133,6 +133,7 @@ class FinanceReminderController extends PanelController
     public function deleteRule(array $params = []): void
     {
         $db  = $this->guard();
+        Auth::requirePermission('finance_delete'); // v95: silme yalnız müdürde
         CSRF::verifyOrFail();
         $id  = (int) ($params['id'] ?? 0);
         $row = $this->rule($db, $id);

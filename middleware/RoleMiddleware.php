@@ -105,7 +105,6 @@ class RoleMiddleware
             '/panel/mesajlar'                    => 'messages_read',
             '/panel/mesaj'                       => 'messages_read',
             '/panel/notlarim'                    => 'reports_read',
-            '/panel/muhasebe'                    => 'finance_read',
             '/panel/sozlesme'                    => 'finance_read',
             '/panel/taksit'                      => 'finance_read',
             '/panel/odeme'                       => 'finance_read',

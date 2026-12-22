@@ -14,7 +14,9 @@
   const btnGenerate = q('[data-pw-generate]');
   const btnCopy = q('[data-pw-copy]');
   const linkWa = q('[data-pw-wa]');
-  const linkWeb = q('[data-pw-web]');
+  // v95: tek «Paylaş» düğmesi — telefonda WhatsApp uygulaması, bilgisayarda WhatsApp Web açılır
+  const isPhone = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   let currentId = null;
   let busy = false;
 
@@ -26,10 +28,7 @@
     btnGenerate.hidden = step !== 'confirm';
     const isResult = step === 'result';
     btnCopy.hidden = !isResult;
-    if (!isResult) {
-      linkWa.hidden = true;
-      linkWeb.hidden = true;
-    }
+    if (!isResult) linkWa.hidden = true;
   }
 
   function wipe() {
@@ -40,7 +39,6 @@
     q('[data-pw-phone-line]').textContent = '';
     q('[data-pw-error]').textContent = '';
     linkWa.removeAttribute('href');
-    linkWeb.removeAttribute('href');
     currentId = null;
   }
 
@@ -105,13 +103,11 @@
       show('result');
       const noPhone = q('[data-pw-nophone]');
       if (data.wa_url && data.phone) {
-        linkWa.href = data.wa_url;
-        linkWeb.href = data.wa_web_url || data.wa_url;
+        linkWa.href = isPhone ? data.wa_url : (data.wa_web_url || data.wa_url);
         linkWa.hidden = false;
-        linkWeb.hidden = false;
         noPhone.hidden = true;
         q('[data-pw-phone-line]').textContent = 'Gönderilecek numara: ' + data.phone +
-          '. Telefonda «WhatsApp\'ta gönder», bilgisayarda «WhatsApp Web» kullanın; mesajı WhatsApp\'ta siz gönderirsiniz.';
+          '. «Paylaş» WhatsApp\'ı mesaj yazılı olarak açar; göndermek için WhatsApp\'ta gönder düğmesine basın.';
       } else {
         noPhone.hidden = false;
         q('[data-pw-phone-line]').textContent = '';

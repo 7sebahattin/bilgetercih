@@ -6,7 +6,7 @@
 $docType      = 'FİNANSAL EKSTRE';
 $docRef       = ($student['student_number'] ?? '') . ' — ' . $student['first_name'] . ' ' . $student['last_name'];
 $withSignature= true;
-$sigLabels    = ['Hazırlayan (Muhasebe)', 'Öğrenci / Veli İmzası'];
+$sigLabels    = ['Hazırlayan (Önbüro)', 'Öğrenci / Veli İmzası'];
 
 include APP_ROOT . '/app/panel/views/print/_header.php';
 

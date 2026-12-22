@@ -45,10 +45,6 @@ require __DIR__ . '/_child_switcher.php';
                 </div>
             </div>
         </div>
-        <a href="<?= $base ?>/panel/mesaj/yeni" class="btn btn-primary btn-sm">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-            Kuruma / Öğretmene Mesaj
-        </a>
     </div>
 </div>
 
@@ -88,15 +84,6 @@ require __DIR__ . '/_child_switcher.php';
         <div>
             <div style="font-weight:700;font-size:.875rem;color:var(--text-primary)">Ödemeler</div>
             <div class="text-xs text-muted">Taksit ve ödeme planı</div>
-        </div>
-    </a>
-    <a href="<?= $base ?>/panel/mesaj/yeni" class="veli-quick-card">
-        <div class="stat-card-icon cyan">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-        </div>
-        <div>
-            <div style="font-weight:700;font-size:.875rem;color:var(--text-primary)">Kuruma Mesaj</div>
-            <div class="text-xs text-muted">Öğretmen / danışman iletişimi</div>
         </div>
     </a>
 </div>

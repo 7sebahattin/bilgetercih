@@ -44,6 +44,7 @@ final class TrashBin
         'gider_kategori'    => 'Gider Kategorileri',
         'sozlesme'          => 'Sözleşmeler',
         'sms_kural'         => 'SMS Hatırlatma Kuralları',
+        'sms_sablon'        => 'SMS Şablonları',
         'ogrenci_tanim'     => 'Öğrenci Tanımları',
         'dp_surum'          => 'Ders Programı Yedekleri',
         'website'           => 'Web Sitesi İçerikleri',

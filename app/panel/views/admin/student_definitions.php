@@ -89,12 +89,14 @@ foreach ($grouped as $list) {
                                             <?= $isAct ? 'Pasif' : 'Aktif' ?>
                                         </button>
                                     </form>
+                                    <?php if (Auth::can('students_delete')): ?>
                                     <form method="POST" action="<?= $base ?>/panel/admin/ogrenci-tanimlari/<?= (int) $it['id'] ?>/sil"
                                           style="display:inline"
                                           onsubmit="return confirm('«<?= $h(addslashes($it['name'])) ?>» tanımını silmek istediğinize emin misiniz?')">
                                         <?= CSRF::field() ?>
                                         <button type="submit" class="btn btn-xs btn-danger">Sil</button>
                                     </form>
+                                    <?php endif; ?>
                                 </td>
                             </tr>
                         <?php endforeach; ?>

@@ -27,6 +27,18 @@ $typeIcons = [
         <button type="submit" class="btn btn-secondary btn-sm">Tümünü Okundu İşaretle</button>
     </form>
     <?php endif; ?>
+    <?php if (!empty($notifications)): ?>
+    <form method="POST" action="<?= $base ?>/panel/bildirimler/sil">
+        <?= CSRF::field() ?>
+        <input type="hidden" name="hangi" value="okunan">
+        <button type="submit" class="btn btn-secondary btn-sm">Okunanları Sil</button>
+    </form>
+    <form method="POST" action="<?= $base ?>/panel/bildirimler/sil" onsubmit="return confirm('Bütün bildirimleriniz silinecek. Emin misiniz?')">
+        <?= CSRF::field() ?>
+        <input type="hidden" name="hangi" value="hepsi">
+        <button type="submit" class="btn btn-danger btn-sm">Tümünü Sil</button>
+    </form>
+    <?php endif; ?>
     </div>
 </div>
 <?php if (class_exists('WebPush') && WebPush::publicKeyForClient() !== ''): ?>
@@ -89,6 +101,14 @@ $typeIcons = [
     <?php if (!$n['is_read']): ?>
     <button type="submit" form="nf-<?= $n['id'] ?>" class="btn btn-secondary btn-sm" title="Okundu işaretle" style="flex-shrink:0;padding:.25rem .5rem;font-size:.7rem">✓</button>
     <?php endif; ?>
+    <form method="POST" action="<?= $base ?>/panel/bildirim/<?= (int) $n['id'] ?>/sil" style="margin:0;flex-shrink:0">
+        <?= CSRF::field() ?>
+        <input type="hidden" name="filtre" value="<?= htmlspecialchars($filter) ?>">
+        <input type="hidden" name="sayfa" value="<?= (int) $page ?>">
+        <button type="submit" class="btn btn-secondary btn-sm notif-del" title="Bildirimi sil" aria-label="Bildirimi sil">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5"/></svg>
+        </button>
+    </form>
 </div>
 <?php endforeach; ?>
 </div>

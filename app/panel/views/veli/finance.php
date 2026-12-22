@@ -8,10 +8,6 @@ $activeChildId  = (int) ($activeChildId ?? ($students[0]['id'] ?? 0));
 
 <div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
     <h1 style="font-size:1.375rem;font-weight:700;margin:0">Ödeme Bilgileri</h1>
-    <a href="<?= $base ?>/panel/mesaj/yeni" class="btn btn-secondary btn-sm">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-        Muhasebe / Kuruma Mesaj
-    </a>
 </div>
 
 <?php if (empty($students)): ?>

@@ -466,7 +466,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin', 'onburo'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -509,6 +509,7 @@ class SuperAdminController extends PanelController
                 'attendance_reminders'   => AttendanceReminders::apply($db),
                 'cash_ledger'            => CashLedger::apply($db),
                 'trash_bin'              => TrashBin::apply($db),
+                'onburo'                 => OnburoSetup::apply($db),
             };
 
             SchemaCache::forget(); // yeni tablo/kolonlar bir sonraki istekte hemen görülsün
@@ -1914,6 +1915,7 @@ class SuperAdminController extends PanelController
             $this->cashLedgerCard($db),
             $this->etutTalepCard($db),
             $this->trashBinCard($db),
+            $this->onburoCard($db),
         ];
     }
 
@@ -2087,6 +2089,19 @@ class SuperAdminController extends PanelController
         ];
     }
 
+    /** Önbüro rolü, çok hedefli duyuru ve hazır SMS şablonları kartı (v95, core/OnburoSetup.php). */
+    private function onburoCard(PDO $db): array
+    {
+        $missing = OnburoSetup::missing($db);
+        return [
+            'key'         => 'onburo',
+            'title'       => 'Önbüro Rolü, Duyuru Hedefleri & Hazır SMS Şablonları (v95)',
+            'description' => '«Muhasebe» rolünün adını «Önbüro» yapar ve bu role günlük işlerin yetkilerini verir. Silme ve tahsilat iptali yetkilerini Önbüro\'dan kaldırır, müdüre (Yönetici) verir. Maaş, ayarlar, kasa devri / kapanmış günü açma, gizli rehberlik notu ve bursluluk Excel yükleme yetkilerine dokunmaz (Roller & Yetkiler\'den siz açarsınız). Duyuruda birden çok rol ve sınıf seçilmesini sağlar, hazır SMS şablonlarını ekler. Kayıt silmez; rol ve yetki adımı bir kez uygulanır.',
+            'applied'     => $missing === [],
+            'detail'      => $missing ? 'Eksik: ' . implode(', ', $missing) . '.' : 'Hazır.',
+        ];
+    }
+
     /** Birebir / Etüt 20 dakikalık talep sistemi kartı (core/EtutTalep.php). */
     private function etutTalepCard(PDO $db): array
     {
@@ -2112,10 +2127,10 @@ class SuperAdminController extends PanelController
         if ($in['muhasebe'] === false) $missing[] = 'muhasebe rolü öğrenci düzenleyemiyor';
         return [
             'key'         => 'student_history',
-            'title'       => 'Öğrenci İşlem Geçmişi & Muhasebe Öğrenci Düzenleme (v37)',
-            'description' => 'Muhasebe rolüne «Öğrenci Yönetimi — Güncelle» yetkisini verir (öğrenciyi düzenler, Kaydı kapat düğmesini görür). «Öğrenci — İşlem Geçmişini Gör» yetkisini ekler; ilk eklenişte yönetici ve kurucu rollerine verilir (Süper Admin her zaman görür; muhasebeye Roller & Yetkiler\'den verilebilir). Denetim günlüğüne (audit_logs) öğrenci kartındaki geçmişi hızlı açan index ekler. Veriye dokunmaz, tekrar çalıştırılabilir. Kart çalışana kadar düzenleme kayıtları yine yazılır ve geçmişi yönetici/kurucu görür; muhasebe düzenleyemez.',
+            'title'       => 'Öğrenci İşlem Geçmişi & Önbüro Öğrenci Düzenleme (v37)',
+            'description' => 'Önbüro rolüne «Öğrenci Yönetimi — Güncelle» yetkisini verir (öğrenciyi düzenler, Kaydı kapat düğmesini görür). «Öğrenci — İşlem Geçmişini Gör» yetkisini ekler; ilk eklenişte yönetici ve kurucu rollerine verilir (Süper Admin her zaman görür; muhasebeye Roller & Yetkiler\'den verilebilir). Denetim günlüğüne (audit_logs) öğrenci kartındaki geçmişi hızlı açan index ekler. Veriye dokunmaz, tekrar çalıştırılabilir. Kart çalışana kadar düzenleme kayıtları yine yazılır ve geçmişi yönetici/kurucu görür; muhasebe düzenleyemez.',
             'applied'     => $applied,
-            'detail'      => $applied ? 'Muhasebe öğrenci düzenleyebiliyor; işlem geçmişi yetkisi ve index hazır.' : implode('; ', $missing) . '.',
+            'detail'      => $applied ? 'Önbüro öğrenci düzenleyebiliyor; işlem geçmişi yetkisi ve index hazır.' : implode('; ', $missing) . '.',
         ];
     }
 

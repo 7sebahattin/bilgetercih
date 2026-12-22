@@ -164,11 +164,13 @@ $sourceLabels = ['cron' => 'Zamanlanmış', 'yedek' => 'Yedek yol', 'elle' => 'E
                                 <textarea name="template" class="form-control" rows="4" maxlength="<?= FinanceReminders::MAX_TEMPLATE ?>" required aria-label="SMS metni" data-sms-count><?= $h($r['template']) ?></textarea>
                                 <button type="submit" class="btn btn-primary btn-sm">Kaydet</button>
                             </form>
+                            <?php if (Auth::can('finance_delete')): ?>
                             <form method="POST" action="<?= $base ?>/panel/finans/sms-hatirlatma/kural/<?= (int) $r['id'] ?>/sil"
                                   onsubmit="return confirm('Bu kural silinsin mi? Gönderim geçmişi kalır.')">
                                 <?= CSRF::field() ?>
                                 <button type="submit" class="btn btn-danger btn-sm">Sil</button>
                             </form>
+                            <?php endif; ?>
                         </details>
                     </td>
                 </tr>

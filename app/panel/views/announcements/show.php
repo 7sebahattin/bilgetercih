@@ -28,7 +28,7 @@
                 <?= htmlspecialchars($announcement['title']) ?>
             </h1>
             <?php if (!$announcement['published_at'] || strtotime($announcement['published_at']) > time()): ?>
-            <span class="badge badge-gray no-dot">Taslak</span>
+            <span class="badge badge-gray no-dot"><?= $announcement['published_at'] ? 'İleri tarihli' : 'Taslak' ?></span>
             <?php endif; ?>
         </div>
 
@@ -40,16 +40,14 @@
             <?php if ($announcement['expires_at']): ?>
             <span>Son: <?= date('d.m.Y H:i', strtotime($announcement['expires_at'])) ?></span>
             <?php endif; ?>
-            <?php if ($announcement['target_role_name']): ?>
-            <span>Hedef: <strong><?= htmlspecialchars($announcement['target_role_name']) ?></strong></span>
+            <?php if ($announcement['target_label']): ?>
+            <span>Hedef: <strong><?= htmlspecialchars($announcement['target_label']) ?></strong></span>
             <?php endif; ?>
-            <?php if ($announcement['target_class_name']): ?>
-            <span>Sınıf: <strong><?= htmlspecialchars($announcement['target_class_name']) ?></strong></span>
+            <?php if ($announcement['target_class_label']): ?>
+            <span>Sınıf: <strong><?= htmlspecialchars($announcement['target_class_label']) ?></strong></span>
             <?php endif; ?>
         </div>
 
-        <div style="line-height:1.8;white-space:pre-wrap;font-size:.9375rem">
-            <?= nl2br(htmlspecialchars($announcement['content'])) ?>
-        </div>
+        <div style="line-height:1.8;white-space:pre-wrap;font-size:.9375rem"><?= htmlspecialchars($announcement['content']) ?></div>
     </div>
 </div>

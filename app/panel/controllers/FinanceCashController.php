@@ -278,7 +278,7 @@ class FinanceCashController extends PanelController
         $back   = $this->backDate();
         $reason = $this->reason($back, 'Günü yeniden açma gerekçesini yazın.');
         if (CashLedger::ready($db) && CashLedger::mode() === 'accountant') {
-            $this->fail($back, 'Kapanan günü muhasebe yeniden açamaz.');
+            $this->fail($back, 'Kapanan günü Önbüro yeniden açamaz.');
         }
         try {
             CashLedger::guardReopen($db, (int) ($params['id'] ?? 0));
@@ -582,7 +582,7 @@ class FinanceCashController extends PanelController
         $on = ($_POST['blind'] ?? '') === '1' ? '1' : '0';
         CashLedger::setSetting($db, CashLedger::SETTING_BLIND, $on, Auth::id());
         AuditService::log('FINANCE_CASH_BLIND_SETTING', 'finance', 'cash_setting', null, null, ['blind_count' => $on]);
-        $this->flash('success', $on === '1' ? 'Kör sayım açıldı: muhasebeci beklenen kasayı görmez.' : 'Kör sayım kapatıldı.');
+        $this->flash('success', $on === '1' ? 'Kör sayım açıldı: Önbüro beklenen kasayı görmez.' : 'Kör sayım kapatıldı.');
         $this->redirect(self::BACK);
     }
 

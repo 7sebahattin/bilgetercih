@@ -2846,7 +2846,7 @@
     const list = Y.versions || [];
     if (u.sel !== null && !list.some((v) => v.id === u.sel)) u.sel = null;
     const cur = list.find((v) => v.id === u.sel) || null;
-    const canDel = cur && Y.can_publish && cur.status !== 'yayinda' && cur.status !== 'bekliyor';
+    const canDel = cur && Y.can_delete && cur.status !== 'yayinda' && cur.status !== 'bekliyor';
     b.innerHTML = `
       <div class="modal-body dp-yy dp-yy-backup">
         ${readOnlyNote()}

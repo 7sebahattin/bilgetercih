@@ -1889,14 +1889,14 @@ $runSection(15, 'Bot Koruması, Masaüstü PIN Kilidi & Mobil Alt Bar (v20)', fu
     if (PinLock::isValidPinFormat('1111') !== true || PinLock::isWeakPin('1111') !== true) {
         $errors[] = 'PinLock: 1111 biçimce geçerli ama zayıf sayılmalı.';
     }
-    foreach (['/panel/muhasebe', '/panel/sozlesme/5', '/panel/sozlesmeler', '/panel/taksitler', '/panel/taksit/7/guncelle', '/panel/odeme/kaydet',
+    foreach (['/panel/sozlesme/5', '/panel/sozlesmeler', '/panel/taksitler', '/panel/taksit/7/guncelle', '/panel/odeme/kaydet',
               '/panel/makbuz/3', '/panel/giderler', '/panel/maaslar', '/panel/maas/2/ode', '/panel/raporlar',
               '/panel/kurucu/gelir-gider', '/panel/admin/gider-kategorileri'] as $fp) {
         if (!PinLock::isFinancePath($fp)) {
             $errors[] = "PinLock::isFinancePath finans yolunu tanımalı: {$fp}";
         }
     }
-    foreach (['/panel/ogrenciler', '/panel/muhasebeci', '/panel/profil', '/panel/kurucu', '/panel/giris'] as $np) {
+    foreach (['/panel/ogrenciler', '/panel/muhasebe', '/panel/muhasebeci', '/panel/profil', '/panel/kurucu', '/panel/giris'] as $np) {
         if (PinLock::isFinancePath($np)) {
             $errors[] = "PinLock::isFinancePath finans dışı yolu yakalamamalı: {$np}";
         }
@@ -1910,7 +1910,7 @@ $runSection(15, 'Bot Koruması, Masaüstü PIN Kilidi & Mobil Alt Bar (v20)', fu
             $errors[] = "Kilitliyken açık kalmalı: {$op}";
         }
     }
-    if (PinLock::isOpenPath('/panel/muhasebe')) {
+    if (PinLock::isOpenPath('/panel/kasa')) {
         $errors[] = 'Kilitliyken finans açık kalmamalı.';
     }
     if (PinLock::CLIENT_IDLE_SECONDS !== 300 || PinLock::SERVER_IDLE_SECONDS <= PinLock::CLIENT_IDLE_SECONDS || PinLock::MAX_FAILS !== 5) {
@@ -3132,8 +3132,8 @@ $runSection(22, 'Finans v2 — 5c: Kasa, Gün Sonu, Borçlular & Tahsilatlar (v2
             $errors[] = "{$f} kasa hareketini senkronlamalı (syncSource/voidSource).";
         }
     }
-    foreach (['MuhasebeController', 'KurucuController'] as $cn) {
-        if (!str_contains($read("app/panel/controllers/{$cn}.php"), 'FinanceCash::paySql')) {
+    foreach (['core/FrontDesk', 'app/panel/controllers/KurucuController'] as $cn) { // v95: Önbüro panosu FrontDesk'te
+        if (!str_contains($read("{$cn}.php"), 'FinanceCash::paySql')) {
             $errors[] = "{$cn} pano toplamları iptalleri dışlamalı ve v2 ödemelerini saymalı (paySql).";
         }
     }
@@ -5386,7 +5386,6 @@ $runSection(48, 'TC Maskeleme, Menü Yetki Senkronu & Granüler RBAC (v59)', fun
         'app/panel/controllers/FinancePaymentController.php' => ["Auth::requirePermission('finance_close')", "Auth::requirePermission('finance_receipt')"],
         'app/panel/controllers/FinanceCashController.php'    => ["Auth::requirePermission('finance_export')"],
         'app/panel/controllers/AnnouncementController.php'   => ["'kurucu'"],
-        'app/panel/controllers/MessageController.php'        => ["'kurucu'"],
     ];
     foreach ($ctrlChecks as $rel => $needles) {
         $src = (string) file_get_contents(APP_ROOT . '/' . $rel);
@@ -5661,8 +5660,10 @@ $runSection(52, 'Yüksek Öncelikli Güvenlik Düzeltmeleri: XSS, IDOR, Mesaj, Y
     }
 
     // YÜKSEK-02: Duyuru görünürlüğü
+    require_once APP_ROOT . '/core/AnnouncementTargets.php';
     require_once APP_ROOT . '/app/panel/controllers/AnnouncementController.php';
-    [$visSql, $visBinds] = AnnouncementController::visibilityCondition(55, 8);
+    foreach ([['veli', false], ['veli', true], ['muhasebe', true]] as [$visFam, $visMulti]) {
+    [$visSql, $visBinds] = AnnouncementController::visibilityCondition(55, 8, $visFam, $visMulti);
     foreach (['a.published_at <= NOW()', 'a.expires_at', 'a.target_role_id', 'a.target_class_id', 'class_enrollments', 'student_guardian_links', 'class_schedules', 'a.author_id'] as $part) {
         if (!str_contains($visSql, $part)) {
             $errors[] = "Duyuru görünürlük koşulu «{$part}» içermeli.";
@@ -5671,6 +5672,10 @@ $runSection(52, 'Yüksek Öncelikli Güvenlik Düzeltmeleri: XSS, IDOR, Mesaj, Y
     preg_match_all('/:[a-z_]+/', $visSql, $mm);
     if (count($mm[0]) !== count(array_unique($mm[0])) || array_diff($mm[0], array_keys($visBinds))) {
         $errors[] = 'Duyuru görünürlük koşulundaki bağlama adları benzersiz ve tanımlı olmalı.';
+    }
+    if (array_diff(array_keys($visBinds), $mm[0])) {
+        $errors[] = "Duyuru görünürlük koşulunda kullanılmayan bağlama var ({$visFam}).";
+    }
     }
     $ann = $src('app/panel/controllers/AnnouncementController.php');
     if (!str_contains($ann, 'self::canView(') || substr_count($ann, 'self::visibilityCondition(') < 2) {
@@ -8447,6 +8452,7 @@ $runSection(71, 'Roller & Yetkiler Tutarlılığı: Rota × Rol × Yetki × Men�
         'StudentController@history', // StudentHistory::canView
         'FinanceReminderController@fallback', // arka plan yedek yolu
         'KurucuController@legacyRedirect', 'LegacyController@adminRedirect',
+        'MuhasebeController@index', // Önbüro Anasayfa: her kutu kendi yetkisini arar (FrontDesk::BOXES, v95)
     ];
     foreach (array_diff(array_keys($openRoutes), $allowedOpen) as $h) {
         $errors[] = "{$h}: rol kapısı var ama hiçbir granüler yetki aranmıyor (Auth::requirePermission ekleyin ya da bilinçliyse 71. bölümün istisna listesine yazın).";
@@ -8488,9 +8494,9 @@ $runSection(71, 'Roller & Yetkiler Tutarlılığı: Rota × Rol × Yetki × Men�
     $as('muhasebe', '', 'idareci', ['classes_read' => true]);
     $eq([Auth::roleGate(['admin', 'yonetici']), Auth::hasRole(['admin', 'yonetici']), Auth::roleGate('admin'), Auth::roleGate(['admin', 'veli'])], [true, false, false, false], 'Muhasebe yönetici kapısından geçer, yönetici sayılmaz');
     $eq(CashLedger::mode(), 'accountant', 'Muhasebe kasada muhasebeci kalır');
-    $eq(array_map(static fn(array $x): array => [$x['section'], array_column($x['items'], 'url')], get_navigation('muhasebe', 'idareci')), [['Akademik', ['/panel/siniflar']]], 'Ek yetkinin ekranı kendi başlığında çıkar');
+    $eq(array_map(static fn(array $x): array => [$x['section'], array_column($x['items'], 'url')], get_navigation('muhasebe', 'idareci')), [['Anasayfa', ['/panel/muhasebe']], ['Akademik', ['/panel/siniflar']]], 'Ek yetkinin ekranı kendi başlığında çıkar');
     $heads = [
-        'muhasebe'  => ['Akademik', 'Finans', 'Ders Programı', 'Bursluluk', 'İletişim', 'Ayarlar'],
+        'muhasebe'  => ['Anasayfa', 'Akademik', 'Finans', 'Ders Programı', 'Bursluluk', 'İletişim', 'Ayarlar'],
         'kurucu'    => ['Akademik', 'Analiz', 'Ders Programı', 'Bursluluk', 'İletişim', 'Ayarlar'],
         'rehberlik' => ['Rehberlik', 'Akademik', 'Finans', 'Bursluluk', 'İletişim', 'Ayarlar'],
         'ogretmen'  => ['Derslerim', 'Akademik', 'Finans', 'Bursluluk', 'İletişim', 'Ayarlar'],
@@ -8512,9 +8518,11 @@ $runSection(71, 'Roller & Yetkiler Tutarlılığı: Rota × Rol × Yetki × Men�
     $eq(Auth::roleGate(['admin', 'yonetici']), false, 'Öğrenci personel ekranına giremez');
     // Panosu kapatılan rol «yetkisiz»de kalmaz
     $as('muhasebe', '', 'idareci', ['expenses_read' => true]);
-    $eq(nav_landing('muhasebe', 'idareci', '/panel/muhasebe'), '/panel/giderler', 'finance_read olmayan muhasebe açabildiği ilk ekrana gider');
+    $eq(nav_landing('muhasebe', 'idareci', '/panel/muhasebe'), '/panel/muhasebe', 'Önbüro finance_read olmadan da Anasayfa\'ya gider (kutular yetkiye göre)');
     $as('muhasebe', '', 'idareci', []);
-    $eq(nav_landing('muhasebe', 'idareci', '/panel/muhasebe'), '/panel/profil', 'Hiç yetkisi olmayan rol profile gider');
+    $eq(nav_landing('muhasebe', 'idareci', '/panel/muhasebe'), '/panel/muhasebe', 'Yetkisi olmayan Önbüro boş Anasayfa\'da kalır');
+    $as('rehberlik', '', 'idareci', []);
+    $eq(nav_landing('rehberlik', 'idareci', '/panel/rehberlik'), '/panel/profil', 'Hiç yetkisi olmayan rol profile gider');
 
     // 5. Özel rolün modül kapısı
     foreach ([
@@ -8998,6 +9006,108 @@ $runSection(75, 'Anlık Filtre & Üst Bar Başlığı', function (): array {
     }
 
     return ['errors' => $errors, 'note' => "{$forms} anlık filtre formu; üst bar başlık/düğme/arama/tema yerleşimi denetlendi"];
+});
+
+// =========================================================================
+// 76. Önbüro Rolü, Anasayfa, Çok Hedefli Duyuru, SMS Şablonları & Bildirim Silme (v95, kullanıcı kararı)
+// =========================================================================
+$runSection(76, 'Önbüro: Anasayfa, silme yetkisi müdürde, işaretlemeli duyuru, SMS alan düğmeleri, bildirim silme', function (): array {
+    $errors = [];
+    $src = static fn (string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
+    $eq  = static function ($got, $want, string $what) use (&$errors): void {
+        if ($got !== $want) {
+            $errors[] = $what . ': beklenen ' . json_encode($want, JSON_UNESCAPED_UNICODE) . ', gelen ' . json_encode($got, JSON_UNESCAPED_UNICODE);
+        }
+    };
+    foreach (['PermissionCatalog', 'AnnouncementTargets', 'SmsTemplates', 'OnburoSetup', 'FrontDesk'] as $c) {
+        require_once APP_ROOT . "/core/{$c}.php";
+    }
+
+    // 1. Yetki dağıtımı: silme / iptal Önbüro'ya verilmez, müdürde vardır
+    $grant = OnburoSetup::grantList();
+    $del   = OnburoSetup::deleteList();
+    $eq(array_values(array_filter($grant, static fn (string $s): bool => str_ends_with($s, '_delete') || str_ends_with($s, '_void'))), [], 'Önbüro\'ya silme/iptal yetkisi verilmez');
+    foreach (['students_delete', 'finance_delete', 'finance_payment_void', 'announcements_delete', 'dp_delete', 'sms_delete', 'expenses_delete'] as $s) {
+        if (!in_array($s, $del, true)) $errors[] = "{$s} müdürün silme listesinde olmalı.";
+    }
+    foreach (['students_read', 'students_update', 'attendance_read', 'announcements_create', 'sms_send', 'sms_templates', 'guidance_read', 'finance_create', 'bursluluk_update'] as $s) {
+        if (!in_array($s, $grant, true)) $errors[] = "{$s} Önbüro'ya verilmeli.";
+    }
+    foreach (OnburoSetup::LEAVE_AS_IS as $s) {
+        if (!isset(PermissionCatalog::EFFECTIVE[$s])) $errors[] = "LEAVE_AS_IS içinde bilinmeyen yetki: {$s}";
+        if (in_array($s, $grant, true)) $errors[] = "{$s} kendiliğinden açılmamalı.";
+    }
+    foreach (PermissionCatalog::STAFF_BASELINE['muhasebe'] as $s) {
+        if (OnburoSetup::isDelete($s)) $errors[] = "Temel listede Önbüro silme yetkisi olmamalı: {$s}";
+    }
+    foreach ([['StudentDefinitionController', 'students_delete'], ['FinanceReminderController', 'finance_delete'], ['FinanceCardController', 'finance_delete'],
+        ['DersProgramiController', 'dp_delete'], ['SmsController', 'sms_delete']] as [$c, $slug]) {
+        if (!str_contains($src("app/panel/controllers/{$c}.php"), "('{$slug}')")) $errors[] = "{$c} silmede {$slug} aramalı.";
+    }
+
+    // 2. Anasayfa: tutar yok, her kutu yetkili, finans PIN'i istemez
+    $fd = $src('core/FrontDesk.php') . $src('app/panel/views/muhasebe/_boxes.php') . $src('app/panel/views/muhasebe/dashboard.php');
+    if (preg_match('/₺|amount_paid|number_format|\[\'(remaining|overdue|paid)\'\]/', $fd)) $errors[] = 'Anasayfa\'da tutar gösterilmemeli.';
+    foreach (FrontDesk::BOXES as $k => $b) {
+        if (!in_array('yonetici', PermissionCatalog::EFFECTIVE[$b[1]] ?? [], true)) $errors[] = "Anasayfa kutusu {$k}: yetki {$b[1]} tanınmıyor.";
+    }
+    $rows = FrontDesk::absenceRows([
+        ['student_id' => 1, 'name' => 'A', 'class_name' => '9-A', 'status' => 'late'],
+        ['student_id' => 2, 'name' => 'B', 'class_name' => '9-A', 'status' => 'absent'],
+        ['student_id' => 2, 'name' => 'B', 'class_name' => '9-A', 'status' => 'late'],
+    ]);
+    $eq(array_column($rows, 'student_id'), [2, 1], 'Gelmeyen öğrenci geç kalandan önce');
+    $eq(FrontDesk::absenceText($rows[0]), 'Gelmedi: 1 ders · Geç: 1 ders', 'Devamsızlık satırı');
+    $l = static fn (int $c, string $n, string $t): array => ['class_id' => $c, 'class_name' => $n, 'time_start' => $t, 'course_name' => 'MAT', 'teacher_first' => 'ALİ', 'teacher_last' => 'VELİ'];
+    $eq(array_map(static fn (array $r): array => [$r['name'], $r['count']], FrontDesk::missingByClass([$l(1, '9-A', '09:00'), $l(2, '9-B', '09:00'), $l(2, '9-B', '10:00')])),
+        [['9-B', 2], ['9-A', 1]], 'Yoklama alınmayan dersler sınıfa toplanır');
+
+    // 3. Duyuru hedefleri
+    $eq(AnnouncementTargets::parseRoles(['veli', 'admin', 'ogretmen', ['x']]), ['ogretmen', 'veli'], 'Yalnız üç rol kabul edilir');
+    $eq(AnnouncementTargets::parseClasses(['5', '0', 'x', '5', '7'], [5]), [5], 'Yalnız izinli sınıflar');
+    $ids = ['ogretmen' => 6, 'ogrenci' => 7, 'veli' => 8];
+    $eq(AnnouncementTargets::columns(['ogretmen', 'veli'], [3, 4], true, $ids), ['target_role_id' => null, 'target_class_id' => null, 'target_roles' => 'ogretmen,veli', 'target_class_ids' => '3,4'], 'Çok hedef kolonları');
+    $eq(AnnouncementTargets::columns(['ogretmen', 'veli'], [], false, $ids), null, 'Kart çalışmadan iki rol yazılamaz');
+    $eq(AnnouncementTargets::columns(['veli'], [3], false, $ids), ['target_role_id' => 8, 'target_class_id' => 3], 'Kart çalışmadan tek hedef eski kolonlara');
+    $eq(AnnouncementTargets::fromRow(['target_role_id' => 8, 'target_class_id' => 3], [8 => 'veli']), ['roles' => ['veli'], 'classes' => [3], 'legacy' => null], 'Eski satır okunur');
+    $eq(AnnouncementTargets::fromRow(['target_role_id' => 4], [4 => 'rehberlik']), ['roles' => [], 'classes' => [], 'legacy' => 'rehberlik'], 'Eski personel hedefi');
+    $annCtl = $src('app/panel/controllers/AnnouncementController.php');
+    foreach (['name="roles[]"', 'name="classes[]"'] as $n) {
+        if (!str_contains($src('app/panel/views/announcements/form.php'), $n)) $errors[] = "Duyuru formunda {$n} olmalı.";
+    }
+    if (!str_contains($annCtl, 'count($classes) !== count($sent)')) $errors[] = 'Geçersiz sınıf «bütün sınıflar» sayılmamalı.';
+
+    // 4. SMS şablonları
+    foreach (SmsTemplates::DEFAULTS as $slug => [$label, $body]) {
+        if (SmsTemplates::unknown($body, $slug)) $errors[] = "Hazır şablon «{$label}» bilinmeyen alan içeriyor.";
+    }
+    if (count(SmsTemplates::DEFAULTS) < 15) $errors[] = 'En az 15 hazır şablon olmalı.';
+    $aud = [['phone' => '1', 'veli' => 'AYŞE', 'ogrenci' => 'ALİ', 'sinif' => '9-A'], ['phone' => '1', 'veli' => 'AYŞE', 'ogrenci' => 'CAN', 'sinif' => '9-B'], ['phone' => '2', 'veli' => 'FATMA', 'ogrenci' => null, 'sinif' => null]];
+    $m = SmsTemplates::messages('Sayın {veli}, {ogrenci} {saat}', $aud, ['saat' => '14:00']);
+    $eq([array_column($m['messages'], 'message'), $m['skipped']], [['Sayın AYŞE, ALİ 14:00', 'Sayın AYŞE, CAN 14:00'], 1], 'Kişiye özel mesaj; eksik bilgili alıcı atlanır');
+    $eq(count(SmsTemplates::messages('Merhaba {veli}', $aud, [])['messages']), 2, 'İki çocuklu veliye aynı metin bir kez gider');
+    $m = SmsTemplates::messages('Tutar {tutar}', $aud, []);
+    $eq([$m['messages'], $m['blank']], [[], ['tutar']], 'Boş alanı kalan mesaj gönderilmez');
+    $eq(SmsTemplates::fill('{veli} {saat}', ['veli' => '{saat}', 'saat' => '9']), '{saat} 9', 'Değerin içindeki parantez yeniden doldurulmaz');
+
+    // 5. Mesajlar yalnız Süper Admin; bildirim silme; şifre paylaş
+    preg_match_all("/Router::(?:get|post)\\( ?'\\/panel\\/mesaj[^\\n]*/", $src('config/routes.php'), $mr);
+    foreach ($mr[0] as $line) {
+        if (!str_contains($line, '$messageRoles')) $errors[] = 'Mesaj rotası yalnız Süper Admin\'e açık olmalı: ' . $line;
+    }
+    $eq(count($mr[0]), 6, 'Mesaj rotaları');
+    $eq(substr_count($src('config/navigation.php'), "'/panel/mesajlar'"), 1, 'Mesajlar yalnız Süper Admin menüsünde');
+    foreach (glob(APP_ROOT . '/app/panel/views/{ogrenci,veli}/*.php', GLOB_BRACE) as $f) {
+        if (str_contains((string) file_get_contents($f), '/panel/mesaj')) $errors[] = basename(dirname($f)) . '/' . basename($f) . ' kapalı mesaj ekranına bağlantı vermemeli.';
+    }
+    $nc = $src('app/panel/controllers/NotificationController.php');
+    if (substr_count($nc, 'DELETE FROM notifications WHERE') !== 2 || !str_contains($nc, 'WHERE id = ? AND user_id = ?')) $errors[] = 'Bildirim silme yalnız kullanıcının kendi satırlarında olmalı.';
+    $pw = $src('app/panel/views/admin/_password_share.php');
+    $foot = substr($pw, (int) strpos($pw, 'modal-footer'));
+    $eq([substr_count($foot, 'class="btn'), str_contains($foot, '>Paylaş<'), str_contains($foot, 'data-pw-web')], [3, true, false], 'Şifre penceresi: Şifre oluştur · Mesajı kopyala · Paylaş');
+    if (!str_contains($src('assets/panel/css/panel.css'), '.btn[hidden]')) $errors[] = 'Gizli düğme (.btn[hidden]) gerçekten gizlenmeli.';
+
+    return ['errors' => $errors, 'note' => 'Yetki dağıtımı, tutar içermeyen Anasayfa kutuları, duyuru hedefleri, kişiye özel SMS, mesaj kapatma, bildirim silme ve tek satır düğmeler denetlendi'];
 });
 
 // =========================================================================

@@ -51,11 +51,9 @@ $base = $base ?? (defined('APP_BASE') ? APP_BASE : '');
             </div>
         </div>
         <div class="modal-footer pw-share-actions">
-            <button type="button" class="btn btn-secondary" data-pw-share-close>Kapat</button>
             <button type="button" class="btn btn-primary" data-pw-generate>Şifre oluştur</button>
             <button type="button" class="btn btn-secondary" data-pw-copy hidden>Mesajı kopyala</button>
-            <a class="btn btn-secondary" data-pw-web target="_blank" rel="noopener noreferrer" hidden>WhatsApp Web</a>
-            <a class="btn btn-success pw-share-wa" data-pw-wa target="_blank" rel="noopener noreferrer" hidden>WhatsApp'ta gönder</a>
+            <a class="btn btn-success pw-share-wa" data-pw-wa target="_blank" rel="noopener noreferrer" hidden>Paylaş</a>
         </div>
     </div>
 </div>
