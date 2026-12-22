@@ -29,7 +29,7 @@ class OnKayitController extends PanelController
         $filters = [
             'ara'   => mb_substr($q('ara'), 0, 100),
             'durum' => $q('durum') === 'hepsi' || isset(OnKayit::STATUSES[$q('durum')]) ? $q('durum') : '',
-            'sinif' => in_array($q('sinif'), OnKayit::GRADES, true) ? $q('sinif') : '',
+            'sinif' => in_array($q('sinif'), StudentExcel::knownGrades(), true) ? $q('sinif') : '',
             'donem' => max(0, (int) $q('donem')),
             'takip' => in_array($q('takip'), ['bugun', 'gecikti', 'ileri'], true) ? $q('takip') : '',
         ];

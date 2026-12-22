@@ -384,3 +384,8 @@ Biçim:
 - Ne yapıldı: Ders Programı ızgarasında Shift ile ekleme bloğu bölüp tek saat koyuyor. Bursluluk dosyalarına dokunulmadı.
 - Açık işler: Migrasyon yok.
 - Ortak dosyalar: `scripts/test_all.php` (90. bölüm). Dokunma: Yok.
+
+### 2026-12-22 — Claude — claude/friendly-faraday-ww0kp2 (v116 ücret kalemleri ve sınıf ücretleri)
+- Ne yapıldı: Finans › Ücret penceresinde Yaz/Kış/Yayın kalemleri; Öğrenci Tanımları'nda sınıf başına ücret ve yönetilen Okul Sınıfı listesi; Düzenle formunda E-posta ↔ Anne Adı. Bursluluk dosyalarına dokunulmadı.
+- Açık işler: Canlıda Süper Admin › Migrasyon Merkezi'nde «Okul Sınıfı ve Ücret Tanımları» kartı çalıştırılmalı.
+- Ortak dosyalar: `config/routes.php`, `SuperAdminController` (yeni kart), `scripts/test_all.php` (96. bölüm). Dokunma: Yok.

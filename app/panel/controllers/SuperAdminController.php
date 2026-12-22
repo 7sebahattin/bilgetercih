@@ -466,7 +466,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'bursluluk_checkin', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin', 'onburo', 'on_kayit', 'sms_batches', 'student_admin_notes', 'class_school_grade'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'bursluluk_checkin', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin', 'onburo', 'on_kayit', 'sms_batches', 'student_admin_notes', 'class_school_grade', 'grade_fees'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -513,6 +513,7 @@ class SuperAdminController extends PanelController
                 'security_v65'           => SecurityV65::apply($db),
                 'db_backup'              => DbBackup::apply($db),
                 'student_contract'       => StudentContract::apply($db),
+                'grade_fees'             => GradeFees::apply($db),
                 'attendance_reminders'   => AttendanceReminders::apply($db),
                 'cash_ledger'            => CashLedger::apply($db),
                 'trash_bin'              => TrashBin::apply($db),
@@ -1896,6 +1897,7 @@ class SuperAdminController extends PanelController
             $this->securityV65Card($db),
             $this->dbBackupCard($db),
             $this->studentContractCard($db),
+            $this->gradeFeesCard($db),
             $this->attendanceRemindersCard($db),
             $this->cashLedgerCard($db),
             $this->etutTalepCard($db),
@@ -2049,6 +2051,19 @@ class SuperAdminController extends PanelController
             'description' => 'student_profiles tablosuna anne_adi ve baba_adi, contracts tablosuna kaynak_bedeli kolonlarını ekler. Öğrenci «Yeni ekle» ve «Düzenle» formlarında Anne Adı / Baba Adı alanları görünür (boşsa sözleşmede yakınlığı Anne/Baba olan velinin adı yazılır); öğrenci kartı › Sözleşme sekmesinde Kaynak Bedeli kaydedilir (Ücret = Kaynak + Kurs; Ücret ve taksit planı değişmez). Kart çalışana kadar bu alanlar görünmez/kaydedilmez. Veriye dokunmaz; tekrar çalıştırılabilir (v68\'de çalıştırıldıysa v69 için yeniden çalıştırın).',
             'applied'     => $in['ready'],
             'detail'      => $in['ready'] ? 'Anne Adı / Baba Adı ve Kaynak Bedeli kolonları hazır.' : 'Eksik: ' . implode(', ', $in['missing']) . '.',
+        ];
+    }
+
+    /** Okul Sınıfı ve ücret tanımları (v116, core/GradeFees.php). */
+    private function gradeFeesCard(PDO $db): array
+    {
+        $missing = GradeFees::missing($db);
+        return [
+            'key'         => 'grade_fees',
+            'title'       => 'Okul Sınıfı ve Ücret Tanımları (v116)',
+            'description' => 'student_definitions tablosuna ucret_yaz / ucret_kis / ucret_yayin, contracts tablosuna yaz_bedeli (yoksa kaynak_bedeli) kolonlarını ekler ve Okul Sınıfı listesi boşsa hazır sınıfları yazar. Öğrenci Tanımları ekranında sınıf başına Yaz Kursu, Kış Kursu ve Yayın Ücreti tanımlanır; Finans › Ücret penceresi bu değerlerle açılır. Mevcut öğrenci, sözleşme ve ödeme kayıtlarını değiştirmez; tekrar çalıştırılabilir.',
+            'applied'     => $missing === [],
+            'detail'      => $missing === [] ? 'Ücret tanımları hazır.' : 'Eksik: ' . implode(', ', $missing) . '.',
         ];
     }
 

@@ -22,6 +22,8 @@ foreach ($grouped as $list) {
     <a href="<?= $base ?>/panel/ogrenciler" class="btn btn-secondary btn-sm">Öğrencilere Dön</a>
 </div>
 
+<?php require __DIR__ . '/_grade_fees.php'; ?>
+
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:1rem;align-items:start">
 <?php foreach ($categories as $catKey => $meta):
     $items = $grouped[$catKey] ?? [];

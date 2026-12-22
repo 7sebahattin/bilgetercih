@@ -729,6 +729,10 @@ class StudentController extends PanelController
             $this->flash('error', 'Kaynak Bedeli 0 ile Ücret (' . FinanceV2::money($fee) . ') arasında olmalı.');
             $this->redirect($back);
         }
+        if ($new !== null && $new + (float) ($contract['yaz_bedeli'] ?? 0) > $fee) {
+            $this->flash('error', 'Kaynak Bedeli + Yaz Kursu, Ücret\'ten büyük olamaz.');
+            $this->redirect($back);
+        }
         $old = $contract['kaynak_bedeli'] ?? null;
         $db->prepare("UPDATE contracts SET kaynak_bedeli = ? WHERE id = ?")->execute([$new, (int) $contract['id']]);
         AuditService::log(StudentContract::AUDIT_KAYNAK, 'finance', 'student', $id,
@@ -1155,9 +1159,21 @@ class StudentController extends PanelController
             ];
         }
 
+        // v116: ücret kalemleri (okul sınıfına tanımlı değerler + bursluluk YAYIN önerisi)
+        $fees = null;
+        if ($tab === 'finans' && GradeFees::ready($db)) {
+            $st = $db->prepare("SELECT school_grade FROM student_profiles WHERE user_id = ?");
+            $st->execute([$id]);
+            $fees = [
+                'def'  => GradeFees::forGrade($db, (string) $st->fetchColumn()),
+                'burs' => ($b = StudentContract::bursKaynak($db, $id)) !== null ? (int) round($b) : null,
+            ];
+        }
+
         return [
             'financeV2'      => true,
             'fin'            => [
+                'fees'        => $fees,
                 'termId'      => $termId,
                 'termName'    => $termName,
                 'contract'    => $contract,
@@ -2268,7 +2284,7 @@ class StudentController extends PanelController
             }
             $grade = StudentExcel::schoolGrade((string) ($row[$col['school_grade']] ?? ''));
             if ($grade !== '' && !StudentExcel::gradeKnown($grade)) {
-                $warnings[] = 'Okul sınıfı «' . $grade . '» listede yok (5–12. Sınıf ya da Mezun olmalı)';
+                $warnings[] = 'Okul sınıfı «' . $grade . '» listede yok (Öğrenci Tanımları › Okul Sınıfı)';
             }
             $rawPhone = trim((string) ($row[$col['phone']] ?? ''));
             if ($rawPhone !== '' && !Phone::isValid($rawPhone)) {

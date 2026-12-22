@@ -37,6 +37,11 @@ class FinanceCardController extends PanelController
         }
 
         $amount = FinanceV2::parseLira($_POST['agreed_amount'] ?? '');
+        if ($amount === 0) { // yalnız kalemler yazıldıysa toplam = kalemler
+            foreach (['yaz_bedeli', 'kis_bedeli', 'yayin_bedeli'] as $k) {
+                $amount += max(0, FinanceV2::parseLira($_POST[$k] ?? ''));
+            }
+        }
         $reason = trim((string) ($_POST['reason'] ?? ''));
         if ($amount <= 0 || $amount > 100000000) {
             $this->flash('error', 'Ücret geçerli bir tutar olmalı.');
@@ -44,6 +49,23 @@ class FinanceCardController extends PanelController
         }
 
         $contract = FinanceV2::contractFor($db, $studentId, $termId);
+
+        // v116: Yaz Kursu + Yayın Ücreti sabit, Kış Kursu = toplam − sabitler (saklanmaz)
+        $feeReady = GradeFees::ready($db);
+        $part     = static function (string $key): ?int {
+            $raw = trim((string) ($_POST[$key] ?? ''));
+            return $raw === '' ? null : FinanceV2::parseLira($raw);
+        };
+        $yaz = $yayin = null;
+        if ($feeReady) {
+            $yaz   = $part('yaz_bedeli');
+            $yayin = $part('yayin_bedeli');
+            $split = GradeFees::split($amount, $yaz, $yayin);
+            if ($split['problem'] !== '') {
+                $this->flash('error', $split['problem']);
+                $this->redirect($back . '#ucret');
+            }
+        }
 
         if ($contract === null) {
             Auth::requirePermission('finance_create');
@@ -58,6 +80,10 @@ class FinanceCardController extends PanelController
                     VALUES (?, ?, ?, ?, 0, ?, 0, CURDATE(), NULL, ?, NOW(), ?, 'taslak', 0)
                 ")->execute([$studentId, $classId, $termId, $amount, $amount, Auth::id(), $amount]);
                 $cid = (int) $db->lastInsertId();
+                if ($feeReady) {
+                    $db->prepare("UPDATE contracts SET yaz_bedeli = ?, kaynak_bedeli = ? WHERE id = ?")
+                       ->execute([$yaz, $yayin, $cid]);
+                }
                 $db->prepare("INSERT INTO contract_price_history (contract_id, old_amount, new_amount, reason, changed_by, changed_at) VALUES (?, NULL, ?, 'İlk giriş', ?, NOW())")
                    ->execute([$cid, $amount, Auth::id()]);
                 $db->commit();
@@ -71,6 +97,7 @@ class FinanceCardController extends PanelController
             }
             AuditService::log('FINANCE_PRICE_SET', 'finance', 'contract', $cid, null, [
                 'student_id' => $studentId, 'term_id' => $termId, 'agreed_amount' => $amount,
+                'yaz_bedeli' => $yaz, 'yayin_bedeli' => $yayin,
             ]);
             $this->flash('success', 'Ücret kaydedildi: ' . FinanceV2::money($amount) . '. Şimdi «Taksitlendir» ile planı oluşturabilirsiniz.');
             $this->redirect($back);
@@ -84,6 +111,19 @@ class FinanceCardController extends PanelController
         // Değişiklik: özel yetki + gerekçe
         Auth::requirePermission('finance_price_edit');
         $old = (int) round((float) $contract['agreed_amount']);
+        $oldPart  = static fn($v): ?int => $v === null || $v === '' ? null : (int) round((float) $v);
+        $oldYaz   = $oldPart($contract['yaz_bedeli'] ?? null);
+        $oldYayin = $oldPart($contract['kaynak_bedeli'] ?? null);
+        if ($amount === $old && $feeReady && ($yaz !== $oldYaz || $yayin !== $oldYayin)) {
+            // Toplam aynı, yalnız dağılım değişti: gerekçe istenmez
+            $db->prepare("UPDATE contracts SET yaz_bedeli = ?, kaynak_bedeli = ? WHERE id = ?")
+               ->execute([$yaz, $yayin, (int) $contract['id']]);
+            AuditService::log('FINANCE_PRICE_CHANGE', 'finance', 'contract', (int) $contract['id'],
+                ['yaz_bedeli' => $oldYaz, 'yayin_bedeli' => $oldYayin],
+                ['yaz_bedeli' => $yaz, 'yayin_bedeli' => $yayin, 'student_id' => $studentId]);
+            $this->flash('success', 'Ücret dağılımı güncellendi.');
+            $this->redirect($back);
+        }
         if ($amount === $old) {
             $this->flash('info', 'Ücret aynı; değişiklik yapılmadı.');
             $this->redirect($back);
@@ -105,6 +145,10 @@ class FinanceCardController extends PanelController
         try {
             $db->prepare("UPDATE contracts SET agreed_amount = ?, total_amount = ?, net_amount = ?, discount_amount = 0 WHERE id = ?")
                ->execute([$amount, $amount, $amount, (int) $contract['id']]);
+            if ($feeReady) {
+                $db->prepare("UPDATE contracts SET yaz_bedeli = ?, kaynak_bedeli = ? WHERE id = ?")
+                   ->execute([$yaz, $yayin, (int) $contract['id']]);
+            }
             $db->prepare("INSERT INTO contract_price_history (contract_id, old_amount, new_amount, reason, changed_by, changed_at) VALUES (?, ?, ?, ?, ?, NOW())")
                ->execute([(int) $contract['id'], $old, $amount, mb_substr($reason, 0, 500), Auth::id()]);
             $db->commit();
@@ -117,7 +161,8 @@ class FinanceCardController extends PanelController
             $this->redirect($back . '#ucret');
         }
         AuditService::log('FINANCE_PRICE_CHANGE', 'finance', 'contract', (int) $contract['id'],
-            ['agreed_amount' => $old], ['agreed_amount' => $amount, 'reason' => $reason, 'student_id' => $studentId]);
+            ['agreed_amount' => $old, 'yaz_bedeli' => $oldYaz, 'yayin_bedeli' => $oldYayin],
+            ['agreed_amount' => $amount, 'yaz_bedeli' => $yaz, 'yayin_bedeli' => $yayin, 'reason' => $reason, 'student_id' => $studentId]);
 
         $msg = 'Ücret ' . FinanceV2::money($old) . ' → ' . FinanceV2::money($amount) . ' olarak değişti.';
         if (($contract['plan_status'] ?? '') === 'kesin') {

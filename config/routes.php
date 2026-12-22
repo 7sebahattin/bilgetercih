@@ -289,6 +289,8 @@ Router::post('/panel/admin/gider-kategori/kaydet', 'ExpenseController@storeCateg
 Router::post('/panel/admin/gider-kategori/{id}/sil', 'ExpenseController@deleteCategory', ['auth', 'role:admin']);
 // Öğrenci Tanımları (v56): Referans, Kurs Tipi, Alan Bölüm Dal
 Router::get( '/panel/admin/ogrenci-tanimlari',              'StudentDefinitionController@index',  ['auth', 'role:admin,yonetici']);
+Router::post('/panel/admin/ogrenci-tanimlari/sinif-ekle',   'StudentDefinitionController@addGrade',  ['auth', 'role:admin,yonetici']);
+Router::post('/panel/admin/ogrenci-tanimlari/siniflar',     'StudentDefinitionController@saveGrades', ['auth', 'role:admin,yonetici']);
 Router::post('/panel/admin/ogrenci-tanimlari/kaydet',       'StudentDefinitionController@store',  ['auth', 'role:admin,yonetici']);
 Router::post('/panel/admin/ogrenci-tanimlari/{id}/guncelle','StudentDefinitionController@update', ['auth', 'role:admin,yonetici']);
 Router::post('/panel/admin/ogrenci-tanimlari/{id}/durum',   'StudentDefinitionController@toggle', ['auth', 'role:admin,yonetici']);
