@@ -4,6 +4,9 @@ class YoneticiController extends PanelController
     public function index(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
+        if (Auth::family() === 'kurucu') {
+            $this->redirect('/panel'); // kurucunun panosu ayrı
+        }
         $db = Database::getInstance()->getConnection();
 
         // Seçili dönem: öğrenci = o dönemde şube/dönem kaydı olan aktif öğrenciler, şube = o akademik yılın şubeleri

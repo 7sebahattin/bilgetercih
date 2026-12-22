@@ -516,7 +516,7 @@ class TeacherAccounts
      * Şifre paylaşma kuralı. Dönüş: null = izin var, string = engel nedeni.
      * - Kendi şifreni paylaşamazsın; pasif/askıdaki hesaba paylaşılmaz.
      * - Süper Admin (admin) herkese paylaşabilir.
-     * - Yönetici ailesi yalnızca öğretmen, rehberlik, muhasebe, öğrenci ve veli hesaplarına paylaşabilir
+     * - Yönetici ve kurucu ailesi yalnızca öğretmen, rehberlik, muhasebe, öğrenci ve veli hesaplarına paylaşabilir
      *   (Süper Admin, yönetici ve kurucu hesapları hariç).
      */
     public static function shareDenyReason(string $actorFamily, string $targetFamily, bool $isSelf, string $targetStatus): ?string
@@ -530,7 +530,7 @@ class TeacherAccounts
         if ($actorFamily === 'admin') {
             return null;
         }
-        if ($actorFamily !== 'yonetici') {
+        if (!in_array($actorFamily, ['yonetici', 'kurucu'], true)) {
             return 'Şifre paylaşma yetkiniz yok.';
         }
         if (!in_array($targetFamily, ['ogretmen', 'rehberlik', 'muhasebe', 'ogrenci', 'veli'], true)) {

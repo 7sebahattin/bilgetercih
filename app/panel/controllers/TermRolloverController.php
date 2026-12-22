@@ -21,6 +21,7 @@ class TermRolloverController extends PanelController
     {
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('settings_read');
+        PermissionCatalog::requireNew('settings_rollover');
         $db = Database::getInstance()->getConnection();
 
         $target = $this->requireTerm((int) ($params['id'] ?? 0));
@@ -58,6 +59,7 @@ class TermRolloverController extends PanelController
     {
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('settings_read');
+        PermissionCatalog::requireNew('settings_rollover');
         Auth::requirePermission('classes_create');
         CSRF::verifyOrFail();
         $db = Database::getInstance()->getConnection();
@@ -126,6 +128,7 @@ class TermRolloverController extends PanelController
     {
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('settings_read');
+        PermissionCatalog::requireNew('settings_rollover');
         Auth::requirePermission('students_update');
         CSRF::verifyOrFail();
         $db = Database::getInstance()->getConnection();

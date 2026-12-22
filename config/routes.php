@@ -331,9 +331,9 @@ Router::get( '/panel/rehberlik',                    'RehberlikController@index',
 Router::get( '/panel/rehberlik/notlar',             'RehberlikController@notesList',    ['auth', 'role:admin,yonetici,rehberlik']);
 Router::get( '/panel/rehberlik/ogrenci/{id}',       'RehberlikController@student',      ['auth', 'role:admin,yonetici,rehberlik']);
 Router::post('/panel/rehberlik/not/kaydet',         'RehberlikController@storeNote',    ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
-Router::get( '/panel/rehberlik/not/{id}/duzenle',   'RehberlikController@editNote',     ['auth', 'role:admin,rehberlik']);
-Router::post('/panel/rehberlik/not/{id}/guncelle',  'RehberlikController@updateNote',   ['auth', 'role:admin,rehberlik']);
-Router::post('/panel/rehberlik/not/{id}/sil',       'RehberlikController@deleteNote',   ['auth', 'role:admin,rehberlik']);
+Router::get( '/panel/rehberlik/not/{id}/duzenle',   'RehberlikController@editNote',     ['auth', 'role:admin,yonetici,rehberlik']);
+Router::post('/panel/rehberlik/not/{id}/guncelle',  'RehberlikController@updateNote',   ['auth', 'role:admin,yonetici,rehberlik']);
+Router::post('/panel/rehberlik/not/{id}/sil',       'RehberlikController@deleteNote',   ['auth', 'role:admin,yonetici,rehberlik']);
 Router::get( '/panel/devamsizlik',                  'AttendanceController@summary',     ['auth', 'role:admin,yonetici,rehberlik']);
 Router::post('/panel/devamsizlik/veli-bildir',      'AttendanceController@notifyParent',['auth', 'role:admin,yonetici,rehberlik']);
 

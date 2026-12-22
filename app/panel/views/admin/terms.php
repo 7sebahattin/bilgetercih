@@ -73,8 +73,10 @@
                                 Düzenle
                             </button>
                             <!-- Dönem Geçiş Sihirbazı (devir) -->
+                            <?php if (PermissionCatalog::allows('settings_rollover')): ?>
                             <a href="<?= $base ?>/panel/admin/donem/<?= $t['id'] ?>/devir" class="btn btn-primary btn-xs"
                                title="Önceki dönemin şube ve öğrencilerini bu döneme taşı">Devir Sihirbazı</a>
+                            <?php endif; ?>
                             <!-- Öğrenci Aktar -->
                             <button type="button" class="btn btn-secondary btn-xs"
                                     onclick="migrateStudents(<?= $t['id'] ?>, '<?= htmlspecialchars(addslashes($t['name'])) ?>')">

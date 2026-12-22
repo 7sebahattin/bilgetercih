@@ -86,6 +86,8 @@ class PermissionCatalog
         'close'          => 'Kayıt Kapat',
         'cash_handover'  => 'Kasa Devri & Kör Sayım',
         'cash_month'     => 'Kasa Ayını Kapat / Aç',
+        'contract_print' => 'Sözleşme Yazdır (açık TC)',
+        'rollover'       => 'Dönem Devri (toplu aktarma)',
         'missing'        => 'Alınmayan Yoklamalar',
         'settings'       => 'Ayarlar',
     ];
@@ -114,6 +116,8 @@ class PermissionCatalog
         ['finance',    'export',         'Finans — Kasa / Borçlu / Tahsilat Dışa Aktar'],
         ['finance',    'cash_handover',  'Finans — Kasa Devrini Teslim Al / Kör Sayım Ayarı'],
         ['finance',    'cash_month',     'Finans — Kasa Ayını Kapat / Yeniden Aç'],
+        ['finance',    'contract_print', 'Finans — Kayıt Sözleşmesini Yazdır (TC ve telefon açık görünür)'],
+        ['settings',   'rollover',       'Dönem Yönetimi — Dönem Devri (şube kopyalama, öğrencileri toplu aktarma)'],
         ['reports',    'export',         'Raporlar — Dışa Aktar'],
         ['sms',        'read',           'SMS / WhatsApp — Logları Görüntüle'],
         ['sms',        'send',           'SMS / WhatsApp — Mesaj Gönder'],
@@ -149,6 +153,8 @@ class PermissionCatalog
         'attendance_missing'      => ['yonetici', 'muhasebe'],
         'finance_cash_handover'   => ['yonetici'],
         'finance_cash_month'      => ['yonetici'],
+        'finance_contract_print'  => ['yonetici', 'muhasebe', 'kurucu'],
+        'settings_rollover'       => ['yonetici'],
     ];
 
     /**
@@ -161,6 +167,9 @@ class PermissionCatalog
         'attendance_missing'    => ['yonetici' => 'attendance_read', 'muhasebe' => null],
         'finance_cash_handover' => ['yonetici' => 'finance_read'],
         'finance_cash_month'    => ['yonetici' => 'finance_read'],
+        // v87: sayfa içindeki hassas işlemler
+        'finance_contract_print' => ['yonetici' => 'finance_read', 'muhasebe' => 'finance_read', 'kurucu' => 'finance_read'],
+        'settings_rollover'      => ['yonetici' => 'settings_read'],
     ];
 
     private const ALL_FAMILIES = ['yonetici', 'muhasebe', 'kurucu', 'rehberlik', 'ogretmen', 'ogrenci', 'veli'];
@@ -170,8 +179,9 @@ class PermissionCatalog
     /**
      * Yetki hangi rol ailesinde GERÇEKTEN bir şey açar? (v85) Ekranların rol kapısı yetkiden önce gelir: ör.
      * rehberliğe `classes_read` vermek hiçbir ekran açmaz. Boş liste = kodda hiçbir ekran bu yetkiyi okumaz.
-     * Roller ekranı ve kullanıcı istisnaları etkisiz kutuları buradan işaretler. Listede olmayan yetki
-     * (bilinmeyen) etkili sayılır. test_all.php 68. bölüm listeyi route'lar + denetleyicilerle karşılaştırır.
+     * Roller ekranı ve kullanıcı istisnaları ekranı olmayan yetkiyi buradan bilip göstermez. «yonetici» yazan her satır
+     * kurucuyu da kapsar (Auth::expandRoles). Listede olmayan yetki
+     * (bilinmeyen) etkili sayılır. test_all.php 71. bölüm listeyi route'lar + denetleyicilerle karşılaştırır.
      */
     public const EFFECTIVE = [
         'students_read' => ['yonetici', 'rehberlik', 'ogretmen', 'muhasebe', 'kurucu', 'veli'],
@@ -219,6 +229,7 @@ class PermissionCatalog
         'finance_price_edit' => self::FIN3, 'finance_payment_void' => self::FIN3, 'finance_refund' => self::FIN3,
         'finance_cash_close' => self::FIN3, 'finance_cash_reopen' => self::FIN3,
         'finance_cash_handover' => ['yonetici'], 'finance_cash_month' => ['yonetici'],
+        'finance_contract_print' => self::FIN3,
         'finance_settings' => ['yonetici', 'muhasebe'], 'finance_sms' => self::FIN3,
         'expenses_read' => self::FIN3, 'expenses_create' => self::FIN3, 'expenses_update' => self::FIN3, 'expenses_delete' => self::FIN3,
         'salaries_read' => ['yonetici', 'muhasebe'], 'salaries_create' => ['yonetici', 'muhasebe'],
@@ -236,6 +247,7 @@ class PermissionCatalog
         // Kullanıcı ve rol yönetimi yalnız Süper Admin'dedir (v14): devredilemez
         'users_read' => [], 'users_create' => [], 'users_update' => [], 'users_delete' => [],
         'roles_read' => [], 'roles_create' => [], 'roles_update' => [], 'roles_delete' => [],
+        'settings_rollover' => ['yonetici'],
         'settings_read' => ['yonetici'], 'settings_create' => ['yonetici'], 'settings_update' => ['yonetici'], 'settings_delete' => ['yonetici'],
     ];
 
@@ -247,7 +259,7 @@ class PermissionCatalog
 
     public static function isEffective(string $slug, string $family): bool
     {
-        return !isset(self::EFFECTIVE[$slug]) || in_array($family, self::EFFECTIVE[$slug], true);
+        return !isset(self::EFFECTIVE[$slug]) || in_array($family, Auth::expandRoles(self::EFFECTIVE[$slug]), true);
     }
 
     /** Sonradan ayrılan yetki (SPLIT_FROM) var mı / kullanıcıda açık mı? Satır yokken eski kural geçerlidir. */
@@ -358,7 +370,7 @@ class PermissionCatalog
             'bursluluk_import', 'bursluluk_export', 'bursluluk_convert',
             'guidance_read', 'guidance_create', 'guidance_update',
             'finance_read', 'finance_create', 'finance_update', 'finance_receipt', 'finance_close', 'finance_export',
-            'finance_cash_handover', 'finance_cash_month', 'attendance_missing',
+            'finance_cash_handover', 'finance_cash_month', 'attendance_missing', 'finance_contract_print', 'settings_rollover',
             'expenses_read', 'expenses_create', 'expenses_update', 'expenses_delete',
             'salaries_read', 'salaries_create', 'salaries_update', 'salaries_delete',
             'reports_read', 'reports_export',

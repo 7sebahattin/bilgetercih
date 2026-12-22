@@ -49,11 +49,13 @@ $printUrl = $base . '/panel/ogrenci/' . $sid . '/sozlesme/yazdir';
             ];
         ?>
         <div class="ct-actions">
+            <?php if (PermissionCatalog::allows('finance_contract_print')): ?>
             <a href="<?= $h($printUrl) ?>?otomatik=1" target="_blank" rel="noopener" class="btn btn-primary">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
                 Sözleşmeyi yazdır
             </a>
             <a href="<?= $h($printUrl) ?>" target="_blank" rel="noopener" class="btn btn-secondary">Önizle</a>
+            <?php endif; ?>
             <?php if ($missing && !empty($canUpdate)): ?>
             <a href="<?= $base ?>/panel/ogrenci/<?= $sid ?>/duzenle" class="btn btn-secondary"<?= $editOpenAttr ?? '' ?>>Eksikleri tamamla</a>
             <?php endif; ?>

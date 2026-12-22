@@ -3842,8 +3842,8 @@ $runSection(28, 'Tutar Kutuları «10.000,00», Tıklanabilir Ödeme Satırları
     if ($incl === false || $formEnd === false || $incl < $formEnd) $errors[] = 'Kaydı kapat penceresi öğrenci formunun dışında olmalı (iç içe form olmaz).';
     if (!str_contains($sf, 'finance-close.js')) $errors[] = 'Düzenle formu finance-close.js yüklemeli.';
     $sc = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/StudentController.php');
-    if (!preg_match("/'finClose'\s*=>\s*\\\$this->finCloseData\(/", $sc) || !preg_match("/function finCloseData.*Auth::can\('finance_update'\).*plan_status.*kapali/s", $sc)) {
-        $errors[] = 'Kaydı kapat yalnız finance_update yetkisi ve açık v2 kaydında gösterilmeli.';
+    if (!preg_match("/'finClose'\s*=>\s*\\\$this->finCloseData\(/", $sc) || !preg_match("/function finCloseData.*Auth::can\('finance_close'\).*plan_status.*kapali/s", $sc)) {
+        $errors[] = 'Kaydı kapat yalnız finance_close yetkisi ve açık v2 kaydında gösterilmeli.';
     }
     $cj = (string) @file_get_contents(APP_ROOT . '/assets/panel/js/finance-close.js');
     if (!str_contains($cj, 'iade_var') || !str_contains($cj, 'finConfirm')) $errors[] = 'finance-close.js iade seçimi ve onay içermeli.';
@@ -7131,7 +7131,7 @@ $runSection(62, 'Alınmayan yoklama: öğretmene 4 hatırlatma, yönetime bildir
             $errors[] = "{$f}: {$needle} eksik.";
         }
     }
-    $eq(substr_count($src('config/navigation.php'), "'/panel/yoklama/alinmayan'"), 4, 'Menü: admin, yönetici, muhasebe, özel idareci');
+    $eq(substr_count($src('config/navigation.php'), "'/panel/yoklama/alinmayan'"), 5, 'Menü: admin, yönetici, muhasebe, kurucu, özel idareci');
     if (!preg_match('/function warnTeacher.*?CSRF::verifyOrFail\(\);\s*SubmitGuard::once\(\);/s', $src('app/panel/controllers/AttendanceController.php'))) {
         $errors[] = 'warnTeacher CSRF + çift gönderim koruması olmalı.';
     }
@@ -8347,12 +8347,13 @@ $runSection(71, 'Roller & Yetkiler Tutarlılığı: Rota × Rol × Yetki × Men�
             $cache[$ctrl] ??= $methods(APP_ROOT . "/app/panel/controllers/{$ctrl}.php");
             $own   = $cache[$ctrl][$method] ?? '';
             $roles = array_values(array_intersect($families, Router::rolesFor($r['path'], $verb) ?: $families));
+            $roles = array_values(array_intersect($families, Auth::expandRoles($roles)));
             // PrintController rolleri `type`'a göre ayırır; alt sınıra girmez
             $branching = $ctrl === 'PrintController';
             if (!$branching && preg_match_all("/Auth::requireRole\((\[[^\]]*\]|'\w+')\)/s", $own, $q)) {
                 foreach ($q[1] as $list) {
                     preg_match_all("/'(\w+)'/", $list, $w);
-                    $roles = array_values(array_intersect($roles, $w[1]));
+                    $roles = array_values(array_intersect($roles, Auth::expandRoles($w[1])));
                 }
             }
             if (!$branching && preg_match_all("/(?:requirePermission|requireNew)\('([a-z_]+)'/", $own, $p)) {
@@ -8388,6 +8389,7 @@ $runSection(71, 'Roller & Yetkiler Tutarlılığı: Rota × Rol × Yetki × Men�
         if (!str_contains($src($file), "'{$slug}'")) $errors[] = "{$file} artık {$slug} okumuyor; EFFECTIVE listesini güncelleyin.";
     }
     foreach (PermissionCatalog::EFFECTIVE as $slug => $list) {
+        $list = Auth::expandRoles($list);
         foreach (array_diff(array_keys($min[$slug] ?? []), $list) as $role) {
             $errors[] = "PermissionCatalog::EFFECTIVE['{$slug}'] «{$role}» içermeli ({$min[$slug][$role]} bu yetkiyi istiyor).";
         }
@@ -8401,6 +8403,23 @@ $runSection(71, 'Roller & Yetkiler Tutarlılığı: Rota × Rol × Yetki × Men�
     foreach (PermissionCatalog::catalog() as [$mod, $act]) {
         if (!isset(PermissionCatalog::EFFECTIVE["{$mod}_{$act}"])) $errors[] = "PermissionCatalog::EFFECTIVE katalogdaki «{$mod}_{$act}» yetkisini içermiyor.";
         if (empty(PermissionCatalog::ACTION_LABELS[$act])) $errors[] = "ACTION_LABELS «{$act}» içermiyor.";
+    }
+
+    // 2b. Kurucu yöneticinin her kapısından geçer (v87): yöneticide çalışan her yetki kurucuda da çalışır
+    foreach (PermissionCatalog::EFFECTIVE as $slug => $list) {
+        if (in_array('yonetici', $list, true) && !PermissionCatalog::isEffective($slug, 'kurucu')) $errors[] = "«{$slug}» kurucuda da çalışmalı.";
+    }
+    $eq(Auth::expandRoles(['admin', 'yonetici']), ['admin', 'yonetici', 'kurucu'], 'Yönetici kapısı kurucuya açık');
+    $eq(Auth::expandRoles(['admin', 'rehberlik']), ['admin', 'rehberlik'], 'Rehberlik kapısı kurucuya açılmaz');
+    $eq(TeacherAccounts::shareDenyReason('kurucu', 'ogretmen', false, 'active'), null, 'Kurucu (yetkiliyse) şifre paylaşır');
+    if (TeacherAccounts::shareDenyReason('kurucu', 'yonetici', false, 'active') === null) $errors[] = 'Kurucu yönetici şifresi paylaşamamalı.';
+    if (preg_match('/data-idle|(?<!y)etkisiz/iu', $src('app/panel/views/admin/roles.php') . $src('app/panel/views/admin/users.php'))) {
+        $errors[] = 'Roller/Kullanıcılar ekranında «etkisiz» kutu olmamalı (ekranı olmayan yetki «—»).';
+    }
+    foreach ([['StudentController', 'contractPrint', 'finance_contract_print'], ['TermRolloverController', 'index', 'settings_rollover'],
+        ['TermRolloverController', 'copyClasses', 'settings_rollover'], ['TermRolloverController', 'carryStudents', 'settings_rollover'],
+        ['TermController', 'migrateStudents', 'settings_rollover']] as [$c, $fn, $slug]) {
+        if (!str_contains($cache[$c][$fn] ?? '', "requireNew('{$slug}')")) $errors[] = "{$c}@{$fn} {$slug} aramalı.";
     }
 
     // 3. Yetki aramayan rol kapılı uçlar: yalnız bilinçli istisnalar

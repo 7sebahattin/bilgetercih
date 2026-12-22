@@ -51,7 +51,7 @@ class FinanceCashController extends PanelController
             'accountId'  => $accountId,
         ];
         if ($ready) {
-            // v73 Kasa defteri: kart çalıştıysa rol bazlı görünüm (müdür tam, kurucu salt okunur, muhasebeci yalnız açık gün)
+            // v73 Kasa defteri: kart çalıştıysa rol bazlı görünüm (müdür tam, kurucu yetkisi kadar, muhasebeci yalnız açık gün)
             $ledger  = CashLedger::ready($db);
             $mode    = CashLedger::mode();
             $limited = $ledger && $mode === 'accountant';
@@ -80,7 +80,6 @@ class FinanceCashController extends PanelController
                 // Devir farkı kaydı yalnız müdür ve Süper Admin görür (kullanıcı kararı)
                 $moves = array_values(array_filter($moves, static fn(array $m): bool => (string) ($m['source_type'] ?? '') !== 'devir_farki'));
             }
-            $readOnly = $ledger && $mode === 'founder';
             $closing  = FinanceCash::closingFor($db, $date);
             $last     = ($until !== null && !$limited) ? FinanceCash::closingFor($db, $until) : null;
             $shown    = FinanceCashReport::annotate($db, $accountId > 0 ? array_values(array_filter($moves, static fn(array $m): bool => (int) $m['account_id'] === $accountId)) : $moves);
@@ -96,11 +95,11 @@ class FinanceCashController extends PanelController
                 'unclosed'    => FinanceCash::unclosedDays($db, $today),
                 'recent'      => $limited ? [] : FinanceCash::recentClosings($db, 8),
                 'categories'  => $this->expenseCategories($db),
-                'canCreate'   => !$readOnly && Auth::can('finance_create'),
-                'canVoid'     => !$readOnly && Auth::can('finance_payment_void'),
-                'canClose'    => !$readOnly && Auth::can('finance_cash_close'),
-                'canReopen'   => !$readOnly && Auth::can('finance_cash_reopen') && (!$ledger || $mode === 'manager'),
-                'canExpense'  => !$readOnly && Auth::can('expenses_create') && FinanceCash::linkReady($db, 'expenses'),
+                'canCreate'   => Auth::can('finance_create'),
+                'canVoid'     => Auth::can('finance_payment_void'),
+                'canClose'    => Auth::can('finance_cash_close'),
+                'canReopen'   => Auth::can('finance_cash_reopen') && !$limited,
+                'canExpense'  => Auth::can('expenses_create') && FinanceCash::linkReady($db, 'expenses'),
                 'ledger'      => $ledger,
                 'mode'        => $mode,
                 'limited'     => $limited,
@@ -278,8 +277,8 @@ class FinanceCashController extends PanelController
         $db     = $this->guardReady();
         $back   = $this->backDate();
         $reason = $this->reason($back, 'Günü yeniden açma gerekçesini yazın.');
-        if (CashLedger::ready($db) && !CashLedger::isManager()) {
-            $this->fail($back, 'Kapanan günü yalnız müdür (Yönetici) ve Süper Admin yeniden açabilir.');
+        if (CashLedger::ready($db) && CashLedger::mode() === 'accountant') {
+            $this->fail($back, 'Kapanan günü muhasebe yeniden açamaz.');
         }
         try {
             CashLedger::guardReopen($db, (int) ($params['id'] ?? 0));

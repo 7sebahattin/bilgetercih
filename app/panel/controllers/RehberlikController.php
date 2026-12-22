@@ -309,7 +309,7 @@ class RehberlikController extends PanelController
 
     public function editNote(array $params = []): void
     {
-        Auth::requireRole(['admin', 'rehberlik']);
+        Auth::requireRole(['admin', 'yonetici', 'rehberlik']);
         Auth::requirePermission('guidance_update');
         $noteId = (int) ($params['id'] ?? 0);
         $db     = Database::getInstance()->getConnection();
@@ -345,7 +345,7 @@ class RehberlikController extends PanelController
 
     public function updateNote(array $params = []): void
     {
-        Auth::requireRole(['admin', 'rehberlik']);
+        Auth::requireRole(['admin', 'yonetici', 'rehberlik']);
         Auth::requirePermission('guidance_update');
         CSRF::verifyOrFail();
 
@@ -401,7 +401,7 @@ class RehberlikController extends PanelController
 
     public function deleteNote(array $params = []): void
     {
-        Auth::requireRole(['admin', 'rehberlik']);
+        Auth::requireRole(['admin', 'yonetici', 'rehberlik']);
         Auth::requirePermission('guidance_delete');
         CSRF::verifyOrFail();
 

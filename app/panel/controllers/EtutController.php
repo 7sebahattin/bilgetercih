@@ -990,7 +990,7 @@ class EtutController extends PanelController
 
     private function renderManageView(\PDO $db, string $role, int $userId): void
     {
-        $canManage     = in_array($role, ['admin', 'yonetici', 'rehberlik', 'ogretmen'], true);
+        $canManage     = in_array($role, ['admin', 'yonetici', 'kurucu', 'rehberlik', 'ogretmen'], true);
         $isTeacherOnly = ($role === 'ogretmen');
 
         $filterTeacher = $isTeacherOnly ? $userId : (int) $this->query('ogretmen', 0);
@@ -1770,7 +1770,7 @@ class EtutController extends PanelController
         }
 
         $cfg = EtutTalep::settings($db);
-        $isAdminOrManager = in_array($role, ['admin', 'yonetici'], true);
+        $isAdminOrManager = in_array($role, ['admin', 'yonetici', 'kurucu'], true);
         $chk = EtutTalep::canCancel(
             (string) $req['etut_date'],
             (string) $req['start_time'],
@@ -1989,10 +1989,10 @@ class EtutController extends PanelController
     private function renderManageRequestView(\PDO $db, string $role, int $userId): void
     {
         $isTeacherOnly = ($role === 'ogretmen');
-        $canCreate     = Auth::can('etut_create') && $role !== 'kurucu';
-        $canUpdate     = Auth::can('etut_update') && $role !== 'kurucu';
-        $canSettings   = in_array($role, ['admin', 'yonetici'], true) && Auth::can('etut_settings');
-        $isAdminOrMgr  = in_array($role, ['admin', 'yonetici'], true);
+        $canCreate     = Auth::can('etut_create');
+        $canUpdate     = Auth::can('etut_update');
+        $canSettings   = in_array($role, ['admin', 'yonetici', 'kurucu'], true) && Auth::can('etut_settings');
+        $isAdminOrMgr  = in_array($role, ['admin', 'yonetici', 'kurucu'], true);
 
         $filterTeacher = $isTeacherOnly ? $userId : (int) ($_GET['ogretmen'] ?? 0);
         $filterStatus  = trim((string) ($_GET['durum'] ?? ''));
