@@ -343,3 +343,8 @@ Biçim:
 - Ne yapıldı: Ders Programı › Dersler penceresinden yerleşme biçimi bütün sınıf derslerine uygulanabiliyor (op `bicim_uygula`). Bursluluk dosyalarına dokunulmadı.
 - Açık işler: Migrasyon yok.
 - Ortak dosyalar: `scripts/test_all.php` (87. bölüm). Dokunma: Yok.
+
+### 2026-12-22 — Claude — claude/keen-sagan-ccyhql (v108 ders programı listelerinde kaydırma)
+- Ne yapıldı: Ders Programı pencerelerinde seçim yapınca listeler başa dönmüyor; seçilen satır görünür/ortada kalıyor. Bursluluk dosyalarına dokunulmadı.
+- Açık işler: Migrasyon yok.
+- Ortak dosyalar: `scripts/test_all.php` (89. bölüm). Dokunma: Yok.
