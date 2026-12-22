@@ -577,7 +577,7 @@ function get_navigation(string $role, ?string $portalType = null): array
         }
     }
     if ($extra = nav_extra_items($nav['yonetici'], $seen, $role)) {
-        $filtered[] = ['section' => 'Ek Yetkiler', 'items' => $extra];
+        $filtered = nav_merge_extra($filtered, $extra, $nav['yonetici']);
     }
     // Hiç yetkisi olmayan rolde menü boş kalmasın
     return $filtered ?: [['section' => 'Hesabım', 'items' => [
@@ -587,7 +587,7 @@ function get_navigation(string $role, ?string $portalType = null): array
 
 /**
  * Role sonradan verilen yetkilerin ekranları (v91): rolün kendi menüsünde olmayan, yetkisi işaretli yönetici ekranları.
- * Kasa Defteri'nde muhasebeciden bilerek gizlenen Kasa Raporu / Aylık Döküm geri gelmez.
+ * Yönetici menüsündeki bölüm adına göre gruplu döner. Kasa Defteri'nde muhasebeciden gizlenen Kasa Raporu / Aylık Döküm geri gelmez.
  */
 function nav_extra_items(array $source, array $seen, string $role): array
 {
@@ -603,10 +603,55 @@ function nav_extra_items(array $source, array $seen, string $role): array
                 continue;
             }
             $seen[$item['url']] = true;
-            $extra[] = $item;
+            $extra[$section['section']][] = $item;
         }
     }
     return $extra;
+}
+
+/**
+ * Sonradan verilen ekranları konusuna göre yerleştirir (v92): aynı konudaki başlık varsa onun içine, yoksa yöneticideki
+ * adıyla yeni başlığa. Ayrı bir «Ek Yetkiler» başlığı açılmaz (kullanıcı kararı). Rolün ilk başlığı en üstte kalır.
+ */
+function nav_merge_extra(array $own, array $extra, array $source): array
+{
+    $itemOrder = array_flip(array_column(array_merge(...array_column($source, 'items')), 'url'));
+    $names     = array_column($own, 'section');
+    foreach ($extra as $title => $items) {
+        $title = $title === 'Genel' ? 'Öğrenci & Öğretmen' : $title;
+        // Öğretmen/rehberlikte menü uzamasın: ders programı ekranları Akademik altında
+        if ($title === 'Ders Programı' && array_intersect(['Derslerim', 'Rehberlik'], $names)) {
+            $title = 'Akademik';
+        }
+        $at = array_search($title, $names, true);
+        if ($at === false && ($alias = ['Akademik' => 'Yoklama', 'Finans' => 'Analiz'][$title] ?? null) !== null) {
+            $at = array_search($alias, $names, true);
+            if ($at !== false && $alias === 'Yoklama') {
+                $own[$at]['section'] = $names[$at] = $title; // «Yoklama» başlığı yeni ekranlarla «Akademik» olur
+            }
+        }
+        if ($at === false) {
+            $at       = count($own);
+            $own[$at] = ['section' => $title, 'items' => []];
+            $names[]  = $title;
+        }
+        // Yöneticideki sıra; orada olmayan öğe (ör. Dashboard) önündeki öğenin yanında kalır
+        $rows = [];
+        $last = -1;
+        foreach ($own[$at]['items'] as $item) {
+            $last   = $itemOrder[$item['url']] ?? $last;
+            $rows[] = [$last, $item];
+        }
+        foreach ($items as $item) {
+            $rows[] = [$itemOrder[$item['url']], $item];
+        }
+        usort($rows, static fn(array $a, array $b): int => $a[0] <=> $b[0]);
+        $own[$at]['items'] = array_column($rows, 1);
+    }
+    $rank  = array_flip(['Öğrenci & Öğretmen', 'Ders Programı', 'Akademik', 'Finans', 'Bursluluk', 'İletişim', 'Ayarlar']);
+    $first = array_shift($own);
+    usort($own, static fn(array $a, array $b): int => ($rank[$a['section']] ?? -1) <=> ($rank[$b['section']] ?? -1));
+    return [$first, ...$own];
 }
 
 // ── Bottom Navigation (mobil) ────────────────────────────────────
