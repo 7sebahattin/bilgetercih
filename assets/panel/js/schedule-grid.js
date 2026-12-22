@@ -23,12 +23,6 @@
     m = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(raw);
     return m ? ('#' + m[1] + m[1] + m[2] + m[2] + m[3] + m[3]).toLowerCase() : DEFAULT_HEX;
   }
-  function shortName(name) {
-    var p = trim(name).split(/\s+/).filter(Boolean);
-    if (p.length < 2) return p[0] || '';
-    var last = p.pop();
-    return p.map(function (x) { return Array.from(x)[0] + '.'; }).join(' ') + ' ' + last;
-  }
   function norm(r) {
     return {
       id: parseInt(r.id, 10) || 0,
@@ -37,40 +31,61 @@
       course: trim(r.course_name) || 'Ders belirtilmemiş',
       cls: trim(r.class_name),
       teacher: trim(r.teacher_name),
+      short: trim(r.teacher_short),
       room: trim(r.classroom),
       color: hex(r.color_hex)
     };
+  }
+
+  // Hafta sonu saatleri hafta içinden farklıysa kendi saat başlığıyla ayrı blok (PHP ScheduleGrid::blocks)
+  function blocks(days) {
+    var out = [{ days: [], slots: {} }];
+    for (var d = 1; d <= 7; d++) {
+      var slots = {}, b = out[out.length - 1];
+      days[d].forEach(function (r) { slots[r.start + '–' + r.end] = [r.start, r.end]; });
+      var isNew = Object.keys(slots).some(function (k) { return !b.slots[k]; });
+      if (d >= 6 && isNew && Object.keys(b.slots).length) { b = { days: [], slots: {} }; out.push(b); }
+      b.days.push(d);
+      Object.keys(slots).forEach(function (k) { b.slots[k] = slots[k]; });
+    }
+    return out.map(function (b) { return { days: b.days, slots: Object.keys(b.slots).sort().map(function (k) { return b.slots[k]; }) }; });
   }
 
   function html(byDay, opt) {
     opt = opt || {};
     var teacher = opt.mode === 'teacher';
     var today = parseInt(opt.today, 10) || 0;
-    var slots = {}, days = {}, d;
-    for (d = 1; d <= 7; d++) {
-      days[d] = (byDay[d] || []).map(norm);
-      days[d].forEach(function (r) { slots[r.start + '–' + r.end] = [r.start, r.end]; });
+    var days = {}, d;
+    for (d = 1; d <= 7; d++) days[d] = (byDay[d] || []).map(norm);
+    var list = blocks(days);
+    var cols = Math.max.apply(null, list.map(function (b) { return b.slots.length; }));
+    if (!cols) return '';
+    function hours(slots) {
+      return '<th class="sg-corner">Gün</th>' + slots.map(function (h) {
+        return '<th class="sg-hour" data-start="' + esc(h[0]) + '" data-end="' + esc(h[1]) + '">' + esc(h[0]) + '<small>' + esc(h[1]) + '</small></th>';
+      }).join('') + '<th class="sg-none"></th>'.repeat(cols - slots.length);
     }
-    var keys = Object.keys(slots).sort();
-    if (!keys.length) return '';
 
     var out = '<div class="sch-desktop-grid"><div class="card sg-card"><table class="sg-table" data-no-scroll-wrap data-sch-grid' +
       ' data-title="' + esc(opt.title) + '" data-sub="' + esc(opt.sub) + '" data-inst="' + esc(opt.inst) + '"' +
-      ' style="min-width:' + (92 + keys.length * 78) + 'px"><thead><tr><th class="sg-corner">Gün</th>';
-    keys.forEach(function (k) {
-      out += '<th class="sg-hour" data-start="' + esc(slots[k][0]) + '" data-end="' + esc(slots[k][1]) + '">' + esc(slots[k][0]) + '<small>' + esc(slots[k][1]) + '</small></th>';
+      ' style="min-width:' + (92 + cols * 84) + 'px"><thead><tr>' + hours(list[0].slots) + '</tr></thead><tbody>';
+    list.forEach(function (b, bi) {
+      if (bi > 0) out += '<tr class="sg-hours sg-split">' + hours(b.slots) + '</tr>';
+      b.days.forEach(function (d, di) { out += dayRow(d, b.slots, d === 6 && di > 0); });
     });
-    out += '</tr></thead><tbody>';
-    for (d = 1; d <= 7; d++) {
-      out += '<tr' + (d === today ? ' class="is-today"' : '') + ' data-day="' + DAYS[d] + '"><th class="sg-day" scope="row">' +
+    return out + '</tbody></table></div></div>';
+
+    function dayRow(d, slots, split) {
+      var cls = ((d === today ? 'is-today' : '') + (split ? ' sg-split' : '')).trim();
+      var out = '<tr' + (cls ? ' class="' + cls + '"' : '') + ' data-day="' + DAYS[d] + '"><th class="sg-day" scope="row">' +
         DAYS[d] + (d === today ? '<small>Bugün</small>' : '') + '</th>';
-      for (var i = 0; i < keys.length; i++) {
-        var slot = slots[keys[i]];
+      for (var i = 0; i < slots.length; i++) {
+        var slot = slots[i];
         out += '<td>';
         days[d].forEach(function (r) {
           if (r.start !== slot[0] || r.end !== slot[1]) return;
           var top = teacher ? (r.cls || '—') : r.course;
-          var bottom = teacher ? r.course : shortName(r.teacher);
+          var bottom = teacher ? r.course : (r.short || r.teacher);
           var full = teacher ? r.course : r.teacher;
           out += '<div class="schedule-cell" data-top="' + esc(top) + '" data-bottom="' + esc(bottom) + '" data-room="' + esc(r.room) + '" data-color="' + esc(r.color) + '"' +
             ' title="' + esc(full ? top + ' · ' + full : top) + '" style="--sg-c:' + esc(r.color) + '">' +
@@ -82,12 +97,11 @@
         });
         out += '</td>';
       }
-      out += '</tr>';
+      return out + '<td class="sg-none"></td>'.repeat(cols - slots.length) + '</tr>';
     }
-    return out + '</tbody></table></div></div>';
   }
 
-  var api = { html: html, shortName: shortName };
+  var api = { html: html };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   root.btScheduleGrid = api;
 
@@ -104,18 +118,28 @@
       title: table.dataset.title || 'Ders Programı',
       sub: table.dataset.sub || '',
       inst: table.dataset.inst || '',
-      hours: Array.from(table.querySelectorAll('thead .sg-hour')).map(function (th) { return [th.dataset.start, th.dataset.end]; }),
-      days: Array.from(table.querySelectorAll('tbody tr')).map(function (tr) {
-        return {
-          name: tr.dataset.day,
-          cells: Array.from(tr.querySelectorAll('td')).map(function (td) {
-            return Array.from(td.querySelectorAll('.schedule-cell')).map(function (c) {
-              return { top: c.dataset.top, bottom: c.dataset.bottom, room: c.dataset.room, color: c.dataset.color };
-            });
-          })
-        };
-      })
+      blocks: blocksOf(table)
     };
+  }
+  function blocksOf(table) {
+    var out = [];
+    table.querySelectorAll('tr').forEach(function (tr) {
+      var hrs = tr.querySelectorAll('.sg-hour');
+      if (hrs.length) {
+        out.push({ days: [], hours: Array.from(hrs).map(function (th) { return [th.dataset.start, th.dataset.end]; }) });
+        return;
+      }
+      out[out.length - 1].days.push({
+        name: tr.dataset.day,
+        split: tr.classList.contains('sg-split'),
+        cells: Array.from(tr.querySelectorAll('td:not(.sg-none)')).map(function (td) {
+          return Array.from(td.querySelectorAll('.schedule-cell')).map(function (c) {
+            return { top: c.dataset.top, bottom: c.dataset.bottom, room: c.dataset.room, color: c.dataset.color };
+          });
+        })
+      });
+    });
+    return out;
   }
 
   function wrap(ctx, text, width, maxLines) {
@@ -144,8 +168,10 @@
     var ctx = canvas.getContext('2d');
     var innerW = COL_W - GAP * 2 - 18;
 
-    g.days.forEach(function (day) {
-      var h = 46;
+    var allDays = [], cols = 0;
+    g.blocks.forEach(function (b) { allDays = allDays.concat(b.days); cols = Math.max(cols, b.hours.length); });
+    allDays.forEach(function (day) {
+      var h = 64;
       day.cells.forEach(function (list) {
         var ch = GAP;
         list.forEach(function (c) {
@@ -159,10 +185,10 @@
       day.h = h;
     });
 
-    var W = PAD * 2 + DAY_W + COL_W * g.hours.length;
+    var W = PAD * 2 + DAY_W + COL_W * cols;
     W = Math.max(W, 720);
-    var colW = (W - PAD * 2 - DAY_W) / g.hours.length;
-    var gridH = HOUR_H + g.days.reduce(function (t, d) { return t + d.h; }, 0);
+    var colW = (W - PAD * 2 - DAY_W) / cols;
+    var gridH = HOUR_H * g.blocks.length + allDays.reduce(function (t, d) { return t + d.h; }, 0);
     var H = HEAD + gridH + 24 + PAD;
     canvas.width = W * S; canvas.height = H * S;
     ctx.scale(S, S);
@@ -183,21 +209,29 @@
     }
 
     var x0 = PAD, y0 = HEAD;
-    ctx.fillStyle = '#eef2f7'; ctx.fillRect(x0, y0, W - PAD * 2, HOUR_H);
-    ctx.textAlign = 'center';
-    g.hours.forEach(function (hr, i) {
-      var cx = x0 + DAY_W + colW * i + colW / 2;
-      ctx.fillStyle = '#0f172a'; ctx.font = '700 15px ' + FONT; ctx.fillText(hr[0], cx, y0 + 22);
-      ctx.fillStyle = '#64748b'; ctx.font = '500 12px ' + FONT; ctx.fillText(hr[1], cx, y0 + 39);
+    var y = y0, lines = [], vlines = [], thick = [];
+    g.blocks.forEach(function (b, bi) {
+      ctx.fillStyle = '#eef2f7'; ctx.fillRect(x0, y, W - PAD * 2, HOUR_H);
+      if (bi) thick.push(y);
+      ctx.textAlign = 'center';
+      b.hours.forEach(function (hr, i) {
+        var cx = x0 + DAY_W + colW * i + colW / 2;
+        ctx.fillStyle = '#0f172a'; ctx.font = '700 15px ' + FONT; ctx.fillText(hr[0], cx, y + 22);
+        ctx.fillStyle = '#64748b'; ctx.font = '500 12px ' + FONT; ctx.fillText(hr[1], cx, y + 39);
+      });
+      var top = y;
+      y += HOUR_H;
+      b.days.forEach(function (day, di) { if (day.split) thick.push(y); lines.push(y); drawDay(day, di); });
+      for (var i = 0; i <= (b.hours.length < cols ? b.hours.length : cols - 1); i++) vlines.push([Math.round(x0 + DAY_W + colW * i) + .5, top, y]);
     });
 
-    var y = y0 + HOUR_H;
-    g.days.forEach(function (day, di) {
+    function drawDay(day, di) {
       if (di % 2) { ctx.fillStyle = '#f8fafc'; ctx.fillRect(x0, y, W - PAD * 2, day.h); }
       ctx.textAlign = 'left'; ctx.fillStyle = '#0f172a'; ctx.font = '700 16px ' + FONT;
       ctx.fillText(day.name, x0 + 12, y + day.h / 2 + 5);
       day.cells.forEach(function (list, i) {
         var cy = y + GAP, cx = x0 + DAY_W + colW * i + GAP, cw = colW - GAP * 2;
+        if (list.length === 1) list[0].h = day.h - GAP * 2;
         list.forEach(function (c) {
           ctx.fillStyle = '#ffffff'; ctx.fillRect(cx, cy, cw, c.h);
           ctx.globalAlpha = .13; ctx.fillStyle = c.color; ctx.fillRect(cx, cy, cw, c.h); ctx.globalAlpha = 1;
@@ -212,15 +246,16 @@
         });
       });
       y += day.h;
-    });
+    }
 
     ctx.strokeStyle = '#d5dce6'; ctx.lineWidth = 1;
     ctx.strokeRect(x0 + .5, y0 + .5, W - PAD * 2 - 1, gridH - 1);
     ctx.beginPath();
-    var ly = y0 + HOUR_H;
-    g.days.forEach(function (day) { ctx.moveTo(x0, ly + .5); ctx.lineTo(W - PAD, ly + .5); ly += day.h; });
-    g.hours.forEach(function (_, i) { var lx = Math.round(x0 + DAY_W + colW * i) + .5; ctx.moveTo(lx, y0); ctx.lineTo(lx, y0 + gridH); });
+    lines.forEach(function (ly) { ctx.moveTo(x0, ly + .5); ctx.lineTo(W - PAD, ly + .5); });
+    vlines.forEach(function (v) { ctx.moveTo(v[0], v[1]); ctx.lineTo(v[0], v[2]); });
     ctx.stroke();
+    ctx.fillStyle = '#64748b';
+    thick.forEach(function (ty) { ctx.fillRect(x0, ty - 1, W - PAD * 2, 3); });
     return canvas;
   }
   /* tema-sabit-bitir */

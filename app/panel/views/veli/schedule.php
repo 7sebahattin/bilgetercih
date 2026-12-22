@@ -136,7 +136,7 @@ $safeHex = static function ($hex, string $fallback = '#2563eb'): string {
                     <?= htmlspecialchars($courseLabel) ?>
                 </div>
                 <?php if ($teacherName !== ''): ?>
-                <div class="text-xs text-muted"><?= htmlspecialchars(ScheduleGrid::shortName($teacherName)) ?></div>
+                <div class="text-xs text-muted"><?= htmlspecialchars(($s['teacher_short'] ?? '') !== '' ? $s['teacher_short'] : $teacherName) ?></div>
                 <?php endif; ?>
             </div>
             <?php endforeach; ?>

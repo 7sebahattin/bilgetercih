@@ -339,7 +339,7 @@ if (!in_array($todayDay, $activeDays, true)) {
                 $tStartDisp  = substr((string) ($s['time_start'] ?? ''), 0, 5);
                 $tEndDisp    = substr((string) ($s['time_end'] ?? ''), 0, 5);
                 [$cardTop, $cardSub] = ScheduleGrid::lines(
-                    ['class' => $className, 'course' => $courseLabel, 'teacher' => $teacherName], $gridMode);
+                    ['class' => $className, 'course' => $courseLabel, 'teacher' => $teacherName, 'short' => trim((string) ($s['teacher_short'] ?? ''))], $gridMode);
             ?>
             <div class="card sch-mobile-card mb-2" style="border-left:4px solid <?= htmlspecialchars($bg) ?>">
                 <div class="sch-mobile-card-inner">

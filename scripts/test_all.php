@@ -10559,12 +10559,9 @@ $runSection(91, 'Program Tablosu & Paylaş, Sade Yoklama, Dönemin Şubeleri, De
         if ($got !== $want) $errors[] = $what . ': beklenen ' . json_encode($want, JSON_UNESCAPED_UNICODE) . ', gelen ' . json_encode($got, JSON_UNESCAPED_UNICODE);
     };
 
-    // 1. Program tablosu: saat üstte, gün solda; öğretmende sınıf üstte; sınıfta öğretmen kısaltması
-    foreach (['BURAK KUTLU' => 'B. KUTLU', 'AYŞE NUR YILMAZ' => 'A. N. YILMAZ', 'İREM ŞAHİN' => 'İ. ŞAHİN', 'TEK' => 'TEK', '' => ''] as $full => $short) {
-        $eq(ScheduleGrid::shortName((string) $full), $short, "Kısaltma «{$full}»");
-    }
+    // 1. Program tablosu: saat üstte, gün solda; öğretmende sınıf üstte; sınıfta öğretmenin kısa adı (v111)
     $rows = [
-        1 => [['id' => 5, 'time_start' => '09:00:00', 'time_end' => '09:40:00', 'course_name' => 'MATEMATİK "1"', 'class_name' => '101', 'teacher_name' => 'BURAK KUTLU', 'classroom' => 'A<1', 'color_hex' => '#f0A']],
+        1 => [['id' => 5, 'time_start' => '09:00:00', 'time_end' => '09:40:00', 'course_name' => 'MATEMATİK "1"', 'class_name' => '101', 'teacher_name' => 'BURAK KUTLU', 'teacher_short' => 'BUR', 'classroom' => 'A<1', 'color_hex' => '#f0A']],
         3 => [['id' => 6, 'time_start' => '08:00:00', 'time_end' => '08:40:00', 'course_name' => 'FİZİK', 'class_name' => '102', 'teacher_name' => '', 'classroom' => null, 'color_hex' => null],
               ['id' => 7, 'time_start' => '09:00', 'time_end' => '09:40', 'course_name' => 'KİMYA', 'class_name' => '103', 'teacher_name' => 'AYŞE NUR YILMAZ', 'classroom' => '', 'color_hex' => 'bozuk']],
     ];
@@ -10573,7 +10570,7 @@ $runSection(91, 'Program Tablosu & Paylaş, Sade Yoklama, Dönemin Şubeleri, De
     $head = substr($cls, 0, (int) strpos($cls, '</thead>'));
     if (!str_contains($head, '08:00') || strpos($head, '08:00') > strpos($head, '09:00') || str_contains($head, 'Pazartesi')) $errors[] = 'Saatler üst satırda ve sıralı olmalı, günler olmamalı.';
     if (substr_count($cls, 'class="sg-day" scope="row"') !== 7) $errors[] = 'Yedi gün sol sütunda olmalı.';
-    if (!str_contains($cls, '>B. KUTLU<') || str_contains(strip_tags($cls), 'BURAK KUTLU')) $errors[] = 'Sınıf programında öğretmen adı kısaltılmalı.';
+    if (!str_contains($cls, '>BUR<') || str_contains(strip_tags($cls), 'BURAK KUTLU') || !str_contains($cls, '>AYŞE NUR YILMAZ<')) $errors[] = 'Sınıf programında kısa ad, kısa adı yoksa tam ad yazmalı.';
     if (!preg_match('~sg-top[^>]*>101</div><div class="sg-bottom">MATEMATİK~u', $tch)) $errors[] = 'Öğretmen programında sınıf üstte, ders altta olmalı.';
     $node = trim((string) shell_exec('command -v node 2>/dev/null'));
     if ($node !== '') {
@@ -10612,13 +10609,14 @@ $runSection(91, 'Program Tablosu & Paylaş, Sade Yoklama, Dönemin Şubeleri, De
     ];
     $eq(array_column(AttendanceNotify::forLesson($logs, 1, 'ALİ KAYA', '2026-12-22', '09:00:00', 'MATEMATİK'), 'id'), [4, 1], 'Derse giden SMS');
     $show = $src('app/panel/views/students/show.php');
+    $show .= $src('assets/panel/js/student-attendance.js');
     foreach (['Veliye giden SMS', 'data-att-sms', 'SMS gitmedi', 'Devamsızlık Gün Sayısı'] as $n) if (!str_contains($show, $n)) $errors[] = "students/show.php: «{$n}» yok.";
     if (!str_contains($src('app/panel/controllers/StudentController.php'), "COUNT(DISTINCT s.session_date) FROM attendance_records")) $errors[] = 'Devamsızlık gün sayısı farklı günleri saymalı.';
 
     require_once APP_ROOT . '/app/panel/controllers/StudentController.php';
     $eq(StudentController::absenceByCourse([['course_id' => 1, 'course_name' => 'MATEMATİK'], ['course_id' => 1, 'course_name' => 'MATEMATİK'], ['course_id' => 2, 'course_name' => 'FİZİK']],
         [['course_id' => 1, 'name' => 'MATEMATİK', 'n' => 2], ['course_id' => 9, 'name' => 'KİMYA', 'n' => 1]]),
-        [['name' => 'MATEMATİK', 'count' => 2], ['name' => 'KİMYA', 'count' => 1], ['name' => 'FİZİK', 'count' => 0]], 'Ders bazlı devamsızlık');
+        [['id' => 1, 'name' => 'MATEMATİK', 'count' => 2], ['id' => 9, 'name' => 'KİMYA', 'count' => 1], ['id' => 2, 'name' => 'FİZİK', 'count' => 0]], 'Ders bazlı devamsızlık');
 
     // 4. Kurum Şubesi: aynı adlı şube iki dönemde → liste dönemine göre
     $db = new \PDO('sqlite::memory:');
@@ -10643,6 +10641,71 @@ $runSection(91, 'Program Tablosu & Paylaş, Sade Yoklama, Dönemin Şubeleri, De
     }
     if (str_contains($src('app/panel/views/ogretmen/dashboard.php'), 'Puantaj')) $errors[] = 'Öğretmen ekranında puantaj kartı kalmamalı.';
     return ['errors' => $errors, 'note' => 'tablo (PHP = JS), kısaltma, paylaş, yoklama formu ve mesaj kuralları, dönem şubeleri, derse giden SMS denetlendi'];
+});
+
+// =========================================================================
+// 92. Program: Hafta Sonu Saatleri & Kısa Adlar; Devamsızlık Dökümü & Süzgeç (v111)
+// =========================================================================
+$runSection(92, 'Program: Hafta Sonu Saatleri & Kısa Adlar; Devamsızlık Dökümü & Süzgeç (v111)', function (): array {
+    $errors = [];
+    foreach (['ScheduleGrid', 'Phone', 'AttendanceNotify', 'SmsBatches', 'helpers'] as $c) require_once APP_ROOT . "/core/{$c}.php";
+    require_once APP_ROOT . '/app/panel/controllers/StudentController.php';
+    $eq  = static function (mixed $got, mixed $want, string $what) use (&$errors): void {
+        if ($got !== $want) $errors[] = $what . ': beklenen ' . json_encode($want, JSON_UNESCAPED_UNICODE) . ', gelen ' . json_encode($got, JSON_UNESCAPED_UNICODE);
+    };
+    $l   = static fn (string $s, string $e): array => ['time_start' => $s . ':00', 'time_end' => $e . ':00', 'course_name' => 'TARİH', 'class_name' => '301', 'teacher_name' => 'BAHAR KUTLU', 'teacher_short' => 'BAH'];
+    $wk  = [3 => [$l('16:20', '17:00'), $l('17:05', '17:45')], 5 => [$l('18:30', '19:10')]];
+    $cases = [
+        'akşamcı'     => $wk + [6 => [$l('13:30', '14:10'), $l('14:15', '14:55'), $l('15:00', '15:40'), $l('16:20', '17:00')]],
+        'aynı saat'   => $wk + [6 => [$l('16:20', '17:00')]],
+        'yalnız hs'   => [6 => [$l('09:00', '09:40')], 7 => [$l('10:00', '10:40')]],
+        'hs yok'      => $wk,
+    ];
+    $want = [
+        'akşamcı'   => [[[1, 2, 3, 4, 5], ['16:20', '17:05', '18:30']], [[6, 7], ['13:30', '14:15', '15:00', '16:20']]],
+        'aynı saat' => [[[1, 2, 3, 4, 5, 6, 7], ['16:20', '17:05', '18:30']]],
+        'yalnız hs' => [[[1, 2, 3, 4, 5, 6], ['09:00']], [[7], ['10:00']]],
+        'hs yok'    => [[[1, 2, 3, 4, 5, 6, 7], ['16:20', '17:05', '18:30']]],
+    ];
+    $node = trim((string) shell_exec('command -v node 2>/dev/null'));
+    foreach ($cases as $name => $sch) {
+        $days = [];
+        foreach ($sch as $d => $rs) $days[$d] = array_map([ScheduleGrid::class, 'row'], $rs);
+        $eq(array_map(static fn (array $b): array => [$b['days'], array_column($b['slots'], 0)], ScheduleGrid::blocks($days)), $want[$name], "Saat blokları ({$name})");
+        $php = ScheduleGrid::html($sch, ['mode' => 'class', 'today' => 6]);
+        $eq(substr_count($php, 'sg-split'), $name === 'yalnız hs' ? 2 : 1, "{$name}: hafta sonu kalın çizgisi");
+        preg_match_all('~<tr[^>]*>(.*?)</tr>~s', $php, $tr);
+        $eq(count(array_unique(array_map(static fn (string $x): int => preg_match_all('~<t[hd]~', $x), $tr[1]))), 1, "{$name}: satırların hücre sayısı eşit");
+        if ($node !== '') {
+            $code = 'process.stdout.write(require(' . json_encode(APP_ROOT . '/assets/panel/js/schedule-grid.js') . ').html(' . json_encode($sch) . ',{mode:"class",today:6}))';
+            if ((string) shell_exec(escapeshellarg($node) . ' -e ' . escapeshellarg($code) . ' 2>&1') !== $php) $errors[] = "schedule-grid.js ({$name}) PHP tablosuyla aynı değil.";
+        }
+    }
+
+    // Kısa ad: yayındaki programın kısa adı, yoksa en son programınki; tablo yoksa satırlar aynen döner
+    $db = new \PDO('sqlite::memory:');
+    $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+    $eq(ScheduleGrid::withShort($db, [['teacher_id' => 7]])[0]['teacher_short'] ?? '', '', 'dp_teachers yokken');
+
+    // Devamsızlık verisi: ders bilgisi programdan, kalkmış derste yoklama kaydından
+    $lesson = static fn (int $c, int $d, string $s, string $e): array => ['course_id' => $c, 'course_name' => 'TARİH', 'teacher_id' => 7, 'teacher_name' => 'BAHAR KUTLU', 'teacher_short' => 'BAH', 'day_of_week' => $d, 'time_start' => $s, 'time_end' => $e];
+    $rec    = static fn (int $c, string $dt, string $st, array $x = []): array => $x + ['course_id' => $c, 'course_name' => $c === 9 ? 'KİMYA' : 'TARİH', 'teacher_id' => $c === 9 ? 8 : 7, 'teacher_name' => $c === 9 ? 'ÖZLEM ÜNAL' : 'BAHAR KUTLU', 'session_date' => $dt, 'class_name' => '301', 'time_start' => '16:20:00', 'time_end' => '17:00:00', 'status' => $st, 'note' => null, 'late_minutes' => 0];
+    $data   = StudentController::attendanceData([
+        $rec(1, '2026-12-22', 'absent', ['sms' => [['message' => 'Sayın Veli', 'status' => 'sent', 'created_at' => '2026-12-22 16:30:00']]]),
+        $rec(1, '2026-12-22', 'present'), $rec(9, '2026-12-21', 'absent'), $rec(1, '2026-12-18', 'late', ['late_minutes' => 12]),
+    ], [$lesson(1, 5, '16:20:00', '17:00:00'), $lesson(1, 5, '17:05:00', '17:45:00')], [7 => '5321234567']);
+    $eq($data['courses'][1], ['name' => 'TARİH', 'teachers' => [['name' => 'BAHAR KUTLU', 'short' => 'BAH', 'phone' => '532 123 45 67', 'tel' => '+905321234567']], 'times' => [['day' => 'Cuma', 'hours' => ['16:20–17:00', '17:05–17:45']]]], 'Programdaki ders bilgisi');
+    $eq($data['courses'][9], ['name' => 'KİMYA', 'teachers' => [['name' => 'ÖZLEM ÜNAL', 'short' => '']], 'times' => []], 'Programdan kalkmış ders');
+    $eq($data['rows'][0]['sms'][0]['label'] ?? '', 'Gönderildi', 'Kayıttaki SMS');
+    if ($node !== '') {
+        $code = 'const a=require(' . json_encode(APP_ROOT . '/assets/panel/js/student-attendance.js') . '),r=' . json_encode($data['rows']) . ';'
+            . 'process.stdout.write(JSON.stringify([a.count(r),a.filter(r,"1","absent").length,a.filter(r,"","").length,a.dayName("2026-12-22")]))';
+        $eq(json_decode((string) shell_exec(escapeshellarg($node) . ' -e ' . escapeshellarg($code) . ' 2>&1'), true),
+            [['total' => 4, 'present' => 1, 'late' => 1, 'absent' => 2, 'excused' => 0, 'days' => 2, 'rate' => attendance_rate(1, 1, 4)], 1, 4, 'Salı'], 'Tarayıcı sayımı');
+    }
+    $show = (string) file_get_contents(APP_ROOT . '/app/panel/views/students/show.php');
+    foreach (['data-att-open="course"', 'id="attCourse"', 'id="attStatus"', 'JSON_HEX_TAG'] as $n) if (!str_contains($show, $n)) $errors[] = "students/show.php: «{$n}» yok.";
+    return ['errors' => $errors, 'note' => 'hafta sonu saat blokları (PHP = JS), kalın çizgi, kısa ad, ders bilgisi, döküm sayımı ve süzgeç denetlendi'];
 });
 
 // =========================================================================

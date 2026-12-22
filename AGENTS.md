@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-22 — Claude — claude/festive-carson-kdszgp (v111)
+- Ne yapıldı: Haftalık program tablosunda hafta sonu için ayrı saat başlığı, öğretmen kısa adı, daha yüksek satırlar; öğrenci kartı Devamsızlık sekmesinde tıklanır kartlar/dersler ve ders + durum süzgeci. `test_all.php` 92. bölüm. Bursluluk dosyalarına dokunulmadı.
+- Açık işler: yok.
+- Dokunma: yok.
+
 ### 2026-12-22 — Claude — claude/festive-carson-kdszgp (v110)
 - Ne yapıldı: Haftalık program tablosu (saat üstte, gün solda) + resimle paylaşma, sade yoklama formu ve mesaj kuralları, öğrenci kartında Ders Programı sekmesi, derse giden SMS ve ders bazlı devamsızlık, şube listelerinin döneme göre süzülmesi. `test_all.php` 91. bölüm.
 - Bursluluk alanı: `BurslulukController::convertForm` (Kesin Kayda Aktar) şube listesini `TermIsolation::classFormOptions` ile alır; başka bursluluk dosyasına dokunulmadı.

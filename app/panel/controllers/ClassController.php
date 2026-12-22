@@ -153,7 +153,7 @@ class ClassController extends PanelController
             ORDER BY cs.day_of_week, cs.time_start
         ");
         $schedule->execute([$id]);
-        $schedule = $schedule->fetchAll();
+        $schedule = ScheduleGrid::withShort($db, $schedule->fetchAll(\PDO::FETCH_ASSOC));
 
         // Sınıfa eklenmemiş aktif öğrenciler (enroll modali için; öğretmen kayıt yapamaz → liste çekilmez)
         $unassigned   = [];

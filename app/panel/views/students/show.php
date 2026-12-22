@@ -552,94 +552,69 @@ if (photoInput) {
 ═══════════════════════════════════════════════════════ -->
 <?php elseif ($tab === 'devamsizlik'): ?>
 
-<!-- Özet Kartlar -->
+<!-- Özet Kartlar: tıklanınca dökümü pencerede açılır (v111, student-attendance.js) -->
 <div class="stats-grid stats-grid-4" style="margin-bottom:1rem">
-    <div class="stat-card green"><div class="stat-card-label">Katıldı</div><div class="stat-card-value"><?= $attendanceSummary['present'] ?></div></div>
-    <div class="stat-card red"><div class="stat-card-label">Devamsızlık</div><div class="stat-card-value"><?= $attendanceSummary['absent'] ?></div><div class="stat-card-sub">Gelmediği toplam ders</div></div>
-    <div class="stat-card amber"><div class="stat-card-label">Devamsızlık Gün Sayısı</div><div class="stat-card-value"><?= $attendanceSummary['absent_days'] ?></div><div class="stat-card-sub">En az 1 dersten yok yazıldığı gün</div></div>
-    <div class="stat-card blue"><div class="stat-card-label">Geç Geldi</div><div class="stat-card-value"><?= $attendanceSummary['late'] ?></div></div>
+    <?php foreach ([
+        ['present', 'green', 'Katıldı', $attendanceSummary['present'], ''],
+        ['absent', 'red', 'Devamsızlık', $attendanceSummary['absent'], 'Gelmediği toplam ders'],
+        ['days', 'amber', 'Devamsızlık Gün Sayısı', $attendanceSummary['absent_days'], 'En az 1 dersten yok yazıldığı gün'],
+        ['late', 'blue', 'Geç Geldi', $attendanceSummary['late'], ''],
+    ] as [$cKey, $cColor, $cLabel, $cVal, $cSub]): ?>
+    <button type="button" class="stat-card <?= $cColor ?> fin-fee-card" data-att-open="<?= $cKey ?>" aria-haspopup="dialog" title="<?= $cLabel ?> dökümü">
+        <div class="stat-card-label"><?= $cLabel ?></div><div class="stat-card-value"><?= (int) $cVal ?></div>
+        <?php if ($cSub !== ''): ?><div class="stat-card-sub"><?= $cSub ?></div><?php endif; ?>
+    </button>
+    <?php endforeach; ?>
 </div>
 
 <?php if ($absenceByCourse): ?>
-<!-- Ders bazlı devamsızlık (v110) -->
+<!-- Ders bazlı devamsızlık (v110; tıklanınca ders bilgisi + döküm, v111) -->
 <div class="card card-head-color head-burgundy" style="margin-bottom:1rem">
     <div class="card-header"><h2 class="card-title">Derslere Göre Devamsızlık</h2><span class="text-sm text-muted">Gelmediği ders sayısı</span></div>
     <div class="att-courses">
         <?php foreach ($absenceByCourse as $c): ?>
-        <div class="att-course<?= $c['count'] > 0 ? ' has-absence' : '' ?>">
+        <button type="button" class="att-course<?= $c['count'] > 0 ? ' has-absence' : '' ?>" data-att-open="course" data-course="<?= (int) $c['id'] ?>" aria-haspopup="dialog">
             <span><?= htmlspecialchars($c['name']) ?></span>
             <strong><?= $c['count'] ?></strong>
-        </div>
+        </button>
         <?php endforeach; ?>
     </div>
 </div>
 <?php endif; ?>
 
+<?php
+$attCourses = array_filter($attendanceData['courses'], static fn (int $cid): bool => in_array($cid, array_column($attendanceData['rows'], 'course'), true), ARRAY_FILTER_USE_KEY);
+uasort($attCourses, static fn (array $a, array $b): int => strcoll($a['name'], $b['name']));
+$attStatuses = ['absent' => 'Gelmedi', 'late' => 'Geç Geldi', 'present' => 'Katıldı'] + ($attendanceSummary['excused'] > 0 ? ['excused' => 'Mazeretli'] : []);
+?>
 <div class="card card-head-color head-navy">
-    <div class="card-header"><h2 class="card-title">Yoklama Kayıtları</h2><span class="text-sm text-muted">Son 60 kayıt</span></div>
-    <?php if (empty($attendance)): ?>
-        <div class="empty-state"><p>Henüz yoklama kaydı yok.</p></div>
-    <?php else: ?>
-    <div class="table-wrap">
-        <table class="table">
-            <thead><tr><th>Tarih</th><th>Ders</th><th>Sınıf</th><th>Saat</th><th>Durum</th><th>Veliye giden SMS</th></tr></thead>
-            <tbody>
-            <?php
-            $attMap = [
-                'present' => ['Katıldı','green'],
-                'absent'  => ['Gelmedi','red'],
-                'excused' => ['Mazeretli','amber'],
-                'late'    => ['Geç Geldi','blue'],
-            ];
-            foreach ($attendance as $ri => $r):
-                $smsList = $r['sms'] ?? [];
-                $note    = trim((string) ($r['note'] ?? ''));
-                [$al, $ac] = $attMap[$r['status']] ?? ['—','gray'];
-            ?>
-                <tr>
-                    <td class="nowrap"><?= date('d.m.Y', strtotime($r['session_date'])) ?></td>
-                    <td><?= htmlspecialchars($r['course_name'] ?? '—') ?></td>
-                    <td><?= htmlspecialchars($r['class_name'] ?? '—') ?></td>
-                    <td class="nowrap text-sm text-muted"><?= !empty($r['time_start']) ? substr($r['time_start'], 0, 5) . '–' . substr((string) $r['time_end'], 0, 5) : '—' ?></td>
-                    <td><span class="badge badge-<?= $ac ?> no-dot"><?= $al ?><?= $r['status'] === 'late' && !empty($r['late_minutes']) ? ' (' . (int) $r['late_minutes'] . ' dk)' : '' ?></span></td>
-                    <td class="text-sm">
-                        <?php if ($smsList): [$sl, $sc] = SmsBatches::statusLabel($smsList[0]); ?>
-                        <button type="button" class="att-sms-btn" aria-expanded="false" aria-controls="attSms<?= $ri ?>" data-att-sms>
-                            <span class="badge badge-<?= $sc ?> no-dot"><?= $sl ?></span>
-                            <span class="nowrap"><?= dt_tr($smsList[0]['created_at']) ?></span>
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-                        </button>
-                        <?php elseif (in_array($r['status'], ['absent', 'late'], true)): ?>
-                        <span class="text-muted">SMS gitmedi</span>
-                        <?php endif; ?>
-                        <?php if ($note !== ''): ?><div class="text-xs text-muted">Not: <?= htmlspecialchars($note) ?></div><?php endif; ?>
-                    </td>
-                </tr>
-                <?php if ($smsList): ?>
-                <tr class="att-sms-row" id="attSms<?= $ri ?>" hidden>
-                    <td colspan="6">
-                        <?php foreach ($smsList as $m): [$sl] = SmsBatches::statusLabel($m); ?>
-                        <p><span class="text-xs text-muted"><?= dt_tr($m['created_at']) ?> · <?= $sl ?></span><br><?= htmlspecialchars((string) $m['message']) ?></p>
-                        <?php endforeach; ?>
-                    </td>
-                </tr>
-                <?php endif; ?>
-            <?php endforeach; ?>
-            </tbody>
-        </table>
+    <div class="card-header"><h2 class="card-title">Yoklama Kayıtları</h2><span class="text-sm text-muted" id="attCount" aria-live="polite"></span></div>
+    <div class="att-filter">
+        <label>Ders
+            <select class="form-control" id="attCourse">
+                <option value="">Tüm dersler</option>
+                <?php foreach ($attCourses as $cid => $c): ?><option value="<?= (int) $cid ?>"><?= htmlspecialchars($c['name']) ?></option><?php endforeach; ?>
+            </select>
+        </label>
+        <label>Durum
+            <select class="form-control" id="attStatus">
+                <option value="">Tüm durumlar</option>
+                <?php foreach ($attStatuses as $k => $l): ?><option value="<?= $k ?>"><?= $l ?></option><?php endforeach; ?>
+            </select>
+        </label>
     </div>
-    <?php endif; ?>
+    <div id="attList"></div>
 </div>
 
-<script>
-document.querySelectorAll('[data-att-sms]').forEach(function (b) {
-    b.addEventListener('click', function () {
-        var row = document.getElementById(b.getAttribute('aria-controls'));
-        row.hidden = !row.hidden;
-        b.setAttribute('aria-expanded', row.hidden ? 'false' : 'true');
-    });
-});
-</script>
+<div class="modal-backdrop" id="attDetailModal">
+    <div class="modal att-modal" role="dialog" aria-modal="true" aria-labelledby="attDetailTitle">
+        <div class="modal-header"><h3 class="modal-title" id="attDetailTitle"></h3>
+            <button type="button" class="modal-close" data-modal-close aria-label="Kapat">✕</button></div>
+        <div class="modal-body" id="attDetailBody"></div>
+    </div>
+</div>
+<script type="application/json" id="attData"><?= json_encode($attendanceData, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
+<script src="<?= $base ?>/assets/panel/js/student-attendance.js?v=<?= (int) @filemtime(APP_ROOT . '/assets/panel/js/student-attendance.js') ?>"></script>
 
 <!-- ═══════════════════════════════════════════════════════
      SEKME: DERS PROGRAMI (v110)

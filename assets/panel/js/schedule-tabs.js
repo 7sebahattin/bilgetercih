@@ -310,7 +310,7 @@
                     var bg = safeHex(s.color_hex);
                     var courseLabel = s.course_name || 'Ders belirtilmemiş';
                     var cardTop = isTeacher ? (s.class_name || '—') : courseLabel;
-                    var meta = isTeacher ? courseLabel : window.btScheduleGrid.shortName(s.teacher_name);
+                    var meta = isTeacher ? courseLabel : (s.teacher_short || s.teacher_name);
                     mobHtml.push(
                         '<div class="card sch-mobile-card mb-2" style="border-left:4px solid ' + esc(bg) + '">' +
                             '<div class="sch-mobile-card-inner">' +
