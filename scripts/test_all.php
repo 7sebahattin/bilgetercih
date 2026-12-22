@@ -10116,6 +10116,117 @@ $runSection(83, 'İlkSMS API Entegrasyonu (JSON protokolü, yanıt ayrıştırma
 });
 
 // =========================================================================
+// 84. Çoklu Öncelikli Veli SMS Kuralı, Ödeme İkazı Tiki & WhatsApp API Temizliği
+// =========================================================================
+$runSection(84, 'Çoklu Öncelikli Veli SMS, Ödeme İkazı Tiki & WhatsApp API Temizliği', function (): array {
+    $errors = [];
+    $read = static fn (string $rel): string => (string) file_get_contents(APP_ROOT . '/' . $rel);
+    $eq = static function ($got, $want, string $what) use (&$errors): void {
+        if ($got !== $want) {
+            $errors[] = "{$what}: beklenen " . json_encode($want, JSON_UNESCAPED_UNICODE) . ', gelen ' . json_encode($got, JSON_UNESCAPED_UNICODE);
+        }
+    };
+
+    require_once APP_ROOT . '/core/AttendanceNotify.php';
+    require_once APP_ROOT . '/core/SmsAudience.php';
+    require_once APP_ROOT . '/core/FinanceReminders.php';
+    require_once APP_ROOT . '/core/SmsService.php';
+
+    // 84.1 AttendanceNotify::smsGuardians(): çoklu öncelikli destekler, önceliksize sızmaz
+    $g1 = ['id' => 1, 'first_name' => 'ANNE', 'last_name' => 'TEST', 'phone' => '5321112233', 'is_primary' => 1];
+    $g2 = ['id' => 2, 'first_name' => 'BABA', 'last_name' => 'TEST', 'phone' => '5441112233', 'is_primary' => 0];
+    $g3 = ['id' => 3, 'first_name' => 'BABA2', 'last_name' => 'TEST', 'phone' => '5551112233', 'is_primary' => 1];
+    $gNoPhone = ['id' => 4, 'first_name' => 'BOS', 'last_name' => 'TEST', 'phone' => '', 'is_primary' => 1];
+
+    $eq(array_column(AttendanceNotify::smsGuardians([$g1, $g2]), 'id'), [1], 'Tek öncelikli varsa yalnız ona gider');
+    $eq(array_column(AttendanceNotify::smsGuardians([$g1, $g2, $g3]), 'id'), [1, 3], 'İki öncelikli varsa ikisine birden gider, önceliksize gitmez');
+    $eq(array_column(AttendanceNotify::smsGuardians([$gNoPhone, $g2]), 'id'), [], 'Öncelikli velinin telefonu boşsa önceliksiz veliye sızmaz');
+
+    // 84.2 SmsAudience::fromStudents(..., true): çoklu öncelikli veliye gider
+    $stu = [['id' => 10, 'name' => 'ÖĞRENCİ', 'phone' => '', 'class_name' => '10-A']];
+    $aud1 = SmsAudience::fromStudents($stu, [10 => [$g1, $g2]], ['veli'], true);
+    $eq(array_column($aud1['rows'], 'user_id'), [1], 'SmsAudience tek öncelikli');
+    $aud2 = SmsAudience::fromStudents($stu, [10 => [$g1, $g2, $g3]], ['veli'], true);
+    $eq(array_column($aud2['rows'], 'user_id'), [1, 3], 'SmsAudience çift öncelikli');
+
+    // 84.3 FinanceReminders::pickGuardians() & plan(): no_payment_reminder önceliksiz veliye ASLA sızmaz
+    $fgPriOff = ['name' => 'ANNE', 'phone' => '5321112233', 'is_primary' => 1, 'no_payment_reminder' => 1];
+    $fgPriOn  = ['name' => 'BABA', 'phone' => '5441112233', 'is_primary' => 1, 'no_payment_reminder' => 0];
+    $fgSecOn  = ['name' => 'AMCA', 'phone' => '5551112233', 'is_primary' => 0, 'no_payment_reminder' => 0];
+
+    $p1 = FinanceReminders::pickGuardians([$fgPriOff, $fgSecOn], false);
+    $eq([$p1['phones'], $p1['opted_out']], [[], true], 'Önceliklide ikaz kapalıysa önceliksiz veliye sızmamalı');
+
+    $p2 = FinanceReminders::pickGuardians([$fgPriOff, $fgPriOn, $fgSecOn], false);
+    $eq([array_keys($p2['phones']), $p2['opted_out']], [['05441112233'], false], 'İki öncelikliden biri ikaz kapalıysa yalnız açık olana gider');
+
+    $p3 = FinanceReminders::pickGuardians([
+        ['name' => 'ANNE', 'phone' => '5321112233', 'is_primary' => 1, 'no_payment_reminder' => 0],
+        $fgPriOn,
+        $fgSecOn,
+    ], false);
+    $eq(array_keys($p3['phones']), ['05321112233', '05441112233'], 'İki öncelikli de açıkken ikisine de gider, önceliksize gitmez');
+
+    $rule = ['id' => 1, 'trigger_type' => 'once', 'days' => 3, 'template' => 'Sayın {veli}, {ogrenci} {tutar}'];
+    $cand = [[
+        'installment_id' => 1, 'contract_id' => 1, 'student_id' => 1, 'student_name' => 'ALİ',
+        'due_date' => '2027-01-10', 'remaining' => 1000, 'kind' => 'taksit', 'installment_no' => 1,
+        'contract_remaining' => 1000, 'guardians' => [$fgPriOff, $fgSecOn], 'rules' => [$rule],
+    ]];
+    $plOpt = FinanceReminders::plan($cand, FinanceReminders::DEFAULTS, '2027-01-07');
+    $eq([count($plOpt['messages']), $plOpt['skipped'][0]['reason'] ?? ''], [0, 'ödeme ikazı kapalı'], 'İkaz kapalı öğrenci «ödeme ikazı kapalı» nedeniyle atlanmalı');
+
+    // 84.4 Veli kartı çoklu öncelikli toggle (eski tekil temizleme yok)
+    $form = $read('app/panel/views/students/form.php');
+    $win  = $read('app/panel/views/students/_new_student_window.php');
+    if (str_contains($form, 'Tüm kartlardan önceliği kaldır') || !str_contains($form, 'unmarkPrimary(')) {
+        $errors[] = 'students/form.php birden fazla veliyi öncelikli işaretlemeye izin vermeli.';
+    }
+    if (!str_contains($win, 'setGPrimaryState(')) {
+        $errors[] = 'students/_new_student_window.php birden fazla veliyi öncelikli işaretlemeye izin vermeli.';
+    }
+
+    // 84.5 WhatsApp API sistemi kaldırılmış, manuel WhatsApp köprüleri korunmuş olmalı
+    if (method_exists(SmsService::class, 'sendWhatsApp') || method_exists(SmsService::class, 'isWpEnabled')) {
+        $errors[] = 'SmsService içinde sendWhatsApp / isWpEnabled kaldırılmış olmalı.';
+    }
+    $setView = $read('app/panel/views/sms/settings.php');
+    foreach (['whatsapp_enabled', 'sms_default_channel', 'WhatsApp Test'] as $gone) {
+        if (str_contains($setView, $gone)) {
+            $errors[] = "sms/settings.php içinde API WhatsApp öğesi kalmamalı: {$gone}";
+        }
+    }
+    $cmpView = $read('app/panel/views/sms/compose.php');
+    if (str_contains($cmpView, 'value="whatsapp"') || !str_contains($cmpView, 'name="primary_only" value="1"')) {
+        $errors[] = 'sms/compose.php WhatsApp kanal seçicisini içermemeli ve primary_only=1 göndermeli.';
+    }
+    if (str_contains($read('app/panel/views/sms/templates.php'), 'name="wp_body"')) {
+        $errors[] = 'sms/templates.php wp_body kutusunu göstermemeli.';
+    }
+    foreach (['core/SmsBatches.php', 'core/AttendanceNotify.php', 'app/panel/controllers/PaymentController.php'] as $f) {
+        if (str_contains($read($f), 'sendWhatsApp')) {
+            $errors[] = "{$f} sendWhatsApp çağırmamalı.";
+        }
+    }
+    if (!str_contains($read('app/panel/controllers/PaymentController.php'), 'FinanceReminders::pickGuardians')) {
+        $errors[] = 'PaymentController::reminder() öncelikli veli ve no_payment_reminder denetimi yapmalı.';
+    }
+    // Manuel WhatsApp köprü linklerine dokunulmadı
+    foreach ([
+        ['core/TeacherAccounts.php', 'wa.me/'],
+        ['core/EtutTalep.php', 'wa.me/'],
+        ['app/panel/views/students/_finance_payments.php', 'WhatsApp Web'],
+        ['app/panel/views/on_kayit/state.php', '$waUrl'],
+    ] as [$f, $needle]) {
+        if (!str_contains($read($f), $needle)) {
+            $errors[] = "Manuel WhatsApp köprüsü korunmalı: {$f} ({$needle})";
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'Çoklu öncelikli veli SMS, ödeme ikazı tiki izolasyonu, WhatsApp API temizliği ve manuel WhatsApp köprü koruması doğrulandı'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

@@ -88,9 +88,10 @@ $sourceLabels = ['cron' => 'Zamanlanmış', 'yedek' => 'Yedek yol', 'elle' => 'E
             <div class="form-group">
                 <label class="form-label" for="smsRec">Alıcılar</label>
                 <select id="smsRec" name="recipients" class="form-select">
-                    <option value="birincil" <?= $settings['recipients'] === 'birincil' ? 'selected' : '' ?>>Yalnız birincil veli</option>
+                    <option value="birincil" <?= $settings['recipients'] === 'birincil' ? 'selected' : '' ?>>Yalnız öncelikli işaretli veliler (önerilen)</option>
                     <option value="tum" <?= $settings['recipients'] === 'tum' ? 'selected' : '' ?>>Telefonu olan tüm veliler</option>
                 </select>
+                <div class="text-sm text-muted">«Veli Ödeme ikazı gönderilmesin» işaretli veliler her durumda atlanır.</div>
             </div>
             <div class="form-group">
                 <label class="form-label" for="smsKurum">{kurum} adı</label>

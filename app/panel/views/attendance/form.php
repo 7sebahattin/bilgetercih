@@ -182,7 +182,7 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
             <input type="checkbox" name="send_parent_sms" value="1" <?= !empty($autoSmsDefault) ? 'checked' : '' ?>
                    style="width:18px;height:18px;accent-color:var(--primary);flex-shrink:0">
             <span>
-                <span class="fw-600 text-sm">Devamsız / geç kalan öğrencilerin velilerine SMS/WhatsApp gönder</span>
+                <span class="fw-600 text-sm">Devamsız / geç kalan öğrencilerin öncelikli velilerine SMS gönder</span>
                 <span class="text-xs text-muted" style="display:block;margin-top:.125rem">
                     Aynı ders için aynı SMS ikinci kez gitmez. Uygulama içi veli bildirimi kutudan bağımsız, durum değiştiğinde gider.
                 </span>

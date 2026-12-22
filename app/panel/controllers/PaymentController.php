@@ -452,8 +452,8 @@ class PaymentController extends PanelController
 
         $installmentId = (int)   ($_POST['installment_id'] ?? 0);
         $contractId    = (int)   ($_POST['contract_id'] ?? 0);
-        $channel       = in_array($_POST['channel'] ?? '', ['whatsapp','sms','email','manual'])
-                         ? $_POST['channel'] : 'whatsapp';
+        $channel       = in_array($_POST['channel'] ?? '', ['sms', 'email', 'manual'], true)
+                         ? $_POST['channel'] : 'sms';
         $messageText   = trim($_POST['message_text'] ?? '');
 
         $redirectUrl = $contractId > 0 ? "/panel/sozlesme/{$contractId}" : '/panel/taksitler';
@@ -479,40 +479,52 @@ class PaymentController extends PanelController
             // Tablo yoksa devam et
         }
 
-        // SMS / WhatsApp gönderimi
-        if (in_array($channel, ['sms', 'whatsapp'], true)) {
+        // SMS gönderimi (yalnız öncelikli veliler; no_payment_reminder=1 olanlar hariç)
+        if ($channel === 'sms') {
             if ($messageText === '') {
                 $this->flash('warning', 'Hatırlatma logu kaydedildi, ancak mesaj metni boş olduğu için gönderim yapılmadı.');
                 $this->redirect($redirectUrl);
             }
 
-            $sms = SmsService::getInstance();
-            // Velinin telefon numarasını bul (öncelik birincil veli)
+            $sms      = SmsService::getInstance();
+            $hasNoRem = SchemaCache::columnExists($db, 'student_guardian_links', 'no_payment_reminder');
+            $noRemSql = $hasNoRem ? ', COALESCE(sgl.no_payment_reminder, 0) AS no_payment_reminder' : ', 0 AS no_payment_reminder';
             $phoneStmt = $db->prepare("
-                SELECT u.phone FROM student_guardian_links sgl
+                SELECT u.id, CONCAT(u.first_name, ' ', u.last_name) AS name, u.phone,
+                       COALESCE(sgl.is_primary, 0) AS is_primary{$noRemSql}
+                FROM student_guardian_links sgl
                 JOIN users u ON u.id = sgl.guardian_id
-                WHERE sgl.student_id = ? AND u.phone IS NOT NULL AND u.phone != ''
+                WHERE sgl.student_id = ? AND u.status = 'active' AND u.phone IS NOT NULL AND u.phone != ''
                 ORDER BY sgl.is_primary DESC, sgl.id ASC
-                LIMIT 1
             ");
             $phoneStmt->execute([$installment['student_id']]);
-            $phone = $phoneStmt->fetchColumn();
+            $picked = FinanceReminders::pickGuardians($phoneStmt->fetchAll(\PDO::FETCH_ASSOC), false);
 
-            if (!$phone) {
-                $this->flash('warning', 'Hatırlatma logu kaydedildi, ancak velinin kayıtlı telefon numarası bulunamadığı için mesaj gönderilemedi.');
+            if (!$picked['phones']) {
+                $why = $picked['opted_out']
+                    ? 'öğrencinin öncelikli velisinde «Ödeme ikazı gönderilmesin» işaretli olduğu için'
+                    : 'öncelikli velinin kayıtlı cep telefonu bulunamadığı için';
+                $this->flash('warning', "Hatırlatma logu kaydedildi, ancak {$why} SMS gönderilemedi.");
                 $this->redirect($redirectUrl);
             }
 
-            $sendRes = $channel === 'whatsapp'
-                ? $sms->sendWhatsApp((string) $phone, $messageText, ['student_id' => (int) $installment['student_id']])
-                : $sms->send((string) $phone, $messageText, null, ['student_id' => (int) $installment['student_id']]);
+            $sentCount = 0;
+            $lastErr   = '';
+            foreach (array_keys($picked['phones']) as $phone) {
+                $sendRes = $sms->send((string) $phone, $messageText, null, ['student_id' => (int) $installment['student_id']]);
+                if (!empty($sendRes['success'])) {
+                    $sentCount++;
+                } elseif ($lastErr === '') {
+                    $lastErr = trim((string) ($sendRes['message'] ?? 'Gönderim başarısız.'));
+                }
+            }
 
-            if (!empty($sendRes['success'])) {
-                $channelLabel = $channel === 'whatsapp' ? 'WhatsApp' : 'SMS';
-                $this->flash('success', "Hatırlatma kaydedildi ve {$channelLabel} ile gönderildi.");
+            if ($sentCount > 0) {
+                $this->flash('success', $sentCount > 1
+                    ? "Hatırlatma kaydedildi ve {$sentCount} öncelikli veliye SMS ile gönderildi."
+                    : 'Hatırlatma kaydedildi ve SMS ile gönderildi.');
             } else {
-                $reason = trim((string) ($sendRes['message'] ?? 'Gönderim başarısız.'));
-                $this->flash('warning', "Hatırlatma logu kaydedildi, ancak mesaj gönderilemedi: {$reason}");
+                $this->flash('warning', 'Hatırlatma logu kaydedildi, ancak SMS gönderilemedi: ' . ($lastErr ?: 'Gönderim başarısız.'));
             }
             $this->redirect($redirectUrl);
         }
