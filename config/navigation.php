@@ -11,6 +11,13 @@ if (!class_exists('Portal', false) && file_exists(__DIR__ . '/../core/Portal.php
     require_once __DIR__ . '/../core/Portal.php';
 }
 
+/** Önbüro «Anasayfa»: başlıksız, menünün en üstünde tek düğme (v95, kullanıcı kararı). Sayfadaki her kutu kendi yetkisini arar. */
+const NAV_FRONT_HOME = [
+    'section' => 'Anasayfa',
+    'single'  => true,
+    'items'   => [['label' => 'Anasayfa', 'url' => '/panel/muhasebe', 'icon' => 'dashboard']],
+];
+
 // ── SVG İkon tanımları ──────────────────────────────────────────
 function nav_icon(string $name): string {
     $icons = [
@@ -19,6 +26,7 @@ function nav_icon(string $name): string {
         'user'        => '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
         'globe'       => '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
         'settings'    => '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+        'clipboard'   => '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M9 14l2 2 4-4"/>',
         'log'         => '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/>',
         'class'       => '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>',
         'calendar'    => '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
@@ -65,6 +73,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'Öğrenci & Akademik',
                 'items'   => [
                     ['label' => 'Öğrenciler',    'url' => '/panel/ogrenciler',          'icon' => 'users'],
+                    ['label' => 'Ön Kayıt',      'url' => '/panel/on-kayit',            'icon' => 'clipboard'],
                     ['label' => 'Öğretmenler',   'url' => '/panel/ogretmenler',         'icon' => 'user'],
                     ['label' => 'Şubeler',       'url' => '/panel/siniflar',            'icon' => 'class'],
                     ['label' => 'Birebir / Etüt','url' => '/panel/etut',                'icon' => 'calendar'],
@@ -118,7 +127,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Mesajlar',      'url' => '/panel/mesajlar',    'icon' => 'message', 'perm' => 'messages_read'],
                     ['label' => 'SMS / WhatsApp','url' => '/panel/sms/gonder',  'icon' => 'message'],
                     ['label' => 'SMS Şablonlar', 'url' => '/panel/sms/sablonlar','icon' => 'log'],
-                    ['label' => 'SMS Loglar',    'url' => '/panel/sms/loglar',  'icon' => 'report'],
+                    ['label' => 'Gönderim Geçmişi', 'url' => '/panel/sms/loglar',  'icon' => 'report'],
                 ],
             ],
             [
@@ -157,6 +166,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'items'   => [
                     ['label' => 'Dashboard',    'url' => '/panel/yonetici',        'icon' => 'dashboard'],
                     ['label' => 'Öğrenciler',   'url' => '/panel/ogrenciler',      'icon' => 'users',    'perm' => 'students_read'],
+                    ['label' => 'Ön Kayıt',     'url' => '/panel/on-kayit',        'icon' => 'clipboard','perm' => 'on_kayit_read'],
                     ['label' => 'Öğretmenler',  'url' => '/panel/ogretmenler',     'icon' => 'user',     'perm' => 'teachers_read'],
                     ['label' => 'Şubeler',      'url' => '/panel/siniflar',        'icon' => 'class',    'perm' => 'classes_read'],
                 ],
@@ -213,10 +223,9 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'İletişim',
                 'items'   => [
                     ['label' => 'Duyurular',   'url' => '/panel/duyurular',     'icon' => 'bell',    'perm' => 'announcements_read'],
-                    ['label' => 'Mesajlar',    'url' => '/panel/mesajlar',      'icon' => 'message', 'perm' => 'messages_read'],
                     ['label' => 'SMS / WhatsApp','url' => '/panel/sms/gonder',  'icon' => 'message', 'perm' => 'sms_send'],
                     ['label' => 'SMS Şablonlar','url' => '/panel/sms/sablonlar','icon' => 'log',     'perm' => 'sms_templates'],
-                    ['label' => 'SMS Loglar',  'url' => '/panel/sms/loglar',    'icon' => 'report',  'perm' => 'sms_read'],
+                    ['label' => 'Gönderim Geçmişi', 'url' => '/panel/sms/loglar',    'icon' => 'report',  'perm' => 'sms_read'],
                 ],
             ],
             [
@@ -230,12 +239,12 @@ function get_navigation(string $role, ?string $portalType = null): array
             ],
         ],
 
-        // ── MUHASEBE ─────────────────────────────────────────────
+        // ── ÖNBÜRO (rol kodu: muhasebe) ─────────────────────────────────────────────
         'muhasebe' => [
+            NAV_FRONT_HOME,
             [
                 'section' => 'Finans',
                 'items'   => [
-                    ['label' => 'Dashboard',       'url' => '/panel/muhasebe',       'icon' => 'dashboard', 'perm' => 'finance_read'],
                     ['label' => 'Kasa',            'url' => '/panel/kasa',              'icon' => 'finance',     'perm' => 'finance_read', 'fin' => 'v2', 'exact' => true],
                     ['label' => 'Tahsilatlar',     'url' => '/panel/finans/tahsilatlar', 'icon' => 'report',      'perm' => 'finance_read', 'fin' => 'v2'],
                     ['label' => 'Kasa Raporu',     'url' => '/panel/kasa/rapor', 'icon' => 'chart',       'perm' => 'finance_read', 'fin' => 'v2', 'ledger_hide' => true],
@@ -268,7 +277,6 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'İletişim',
                 'items'   => [
                     ['label' => 'Duyurular',   'url' => '/panel/duyurular',   'icon' => 'bell',    'perm' => 'announcements_read'],
-                    ['label' => 'Mesajlar',    'url' => '/panel/mesajlar',    'icon' => 'message', 'perm' => 'messages_read'],
                 ],
             ],
         ],
@@ -280,6 +288,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'Akademik',
                 'items'   => [
                     ['label' => 'Öğrenciler',   'url' => '/panel/ogrenciler',      'icon' => 'users',    'perm' => 'students_read'],
+                    ['label' => 'Ön Kayıt',     'url' => '/panel/on-kayit',        'icon' => 'clipboard','perm' => 'on_kayit_read'],
                     ['label' => 'Öğretmenler',  'url' => '/panel/ogretmenler',     'icon' => 'user',     'perm' => 'teachers_read'],
                     ['label' => 'Şubeler',      'url' => '/panel/siniflar',        'icon' => 'class',    'perm' => 'classes_read'],
                     ['label' => 'Devamsızlık',  'url' => '/panel/devamsizlik',     'icon' => 'attendance', 'perm' => 'attendance_read'],
@@ -331,10 +340,9 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'İletişim',
                 'items'   => [
                     ['label' => 'Duyurular',   'url' => '/panel/duyurular',     'icon' => 'bell',    'perm' => 'announcements_read'],
-                    ['label' => 'Mesajlar',    'url' => '/panel/mesajlar',      'icon' => 'message', 'perm' => 'messages_read'],
                     ['label' => 'SMS / WhatsApp','url' => '/panel/sms/gonder',  'icon' => 'message', 'perm' => 'sms_send'],
                     ['label' => 'SMS Şablonlar','url' => '/panel/sms/sablonlar','icon' => 'log',     'perm' => 'sms_templates'],
-                    ['label' => 'SMS Loglar',  'url' => '/panel/sms/loglar',    'icon' => 'report',  'perm' => 'sms_read'],
+                    ['label' => 'Gönderim Geçmişi', 'url' => '/panel/sms/loglar',    'icon' => 'report',  'perm' => 'sms_read'],
                 ],
             ],
             [
@@ -374,7 +382,6 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'İletişim',
                 'items'   => [
                     ['label' => 'Duyurular',   'url' => '/panel/duyurular',   'icon' => 'bell',    'perm' => 'announcements_read'],
-                    ['label' => 'Mesajlar',    'url' => '/panel/mesajlar',    'icon' => 'message', 'perm' => 'messages_read'],
                 ],
             ],
         ],
@@ -406,7 +413,6 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'İletişim',
                 'items'   => [
                     ['label' => 'Duyurular',   'url' => '/panel/duyurular',   'icon' => 'bell',    'perm' => 'announcements_read'],
-                    ['label' => 'Mesajlar',    'url' => '/panel/mesajlar',    'icon' => 'message', 'perm' => 'messages_read'],
                 ],
             ],
         ],
@@ -430,7 +436,6 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'İletişim',
                 'items'   => [
                     ['label' => 'Duyurular',   'url' => '/panel/duyurular',   'icon' => 'bell',    'perm' => 'announcements_read'],
-                    ['label' => 'Mesajlar',    'url' => '/panel/mesajlar',    'icon' => 'message', 'perm' => 'messages_read'],
                 ],
             ],
         ],
@@ -453,7 +458,6 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'İletişim',
                 'items'   => [
                     ['label' => 'Duyurular',   'url' => '/panel/duyurular',   'icon' => 'bell',    'perm' => 'announcements_read'],
-                    ['label' => 'Mesajlar',    'url' => '/panel/mesajlar',    'icon' => 'message', 'perm' => 'messages_read'],
                 ],
             ],
         ],
@@ -472,8 +476,9 @@ function get_navigation(string $role, ?string $portalType = null): array
                 [
                     'section' => 'Genel',
                     'items'   => [
-                        ['label' => 'Dashboard',         'url' => $home, 'icon' => 'dashboard', 'perm' => nav_home_perm($home)],
+                        ...($home === '/panel/muhasebe' ? [] : [['label' => 'Dashboard', 'url' => $home, 'icon' => 'dashboard', 'perm' => nav_home_perm($home)]]),
                         ['label' => 'Öğrenciler',        'url' => '/panel/ogrenciler',         'icon' => 'users',    'perm' => 'students_read'],
+                        ['label' => 'Ön Kayıt',          'url' => '/panel/on-kayit',           'icon' => 'clipboard','perm' => 'on_kayit_read'],
                         ['label' => 'Öğretmenler',       'url' => '/panel/ogretmenler',        'icon' => 'user',     'perm' => 'teachers_read'],
                         ['label' => 'Şubeler',           'url' => '/panel/siniflar',           'icon' => 'class',    'perm' => 'classes_read'],
                     ],
@@ -533,9 +538,8 @@ function get_navigation(string $role, ?string $portalType = null): array
                     'items'   => [
                         ['label' => 'Duyurular',      'url' => '/panel/duyurular',     'icon' => 'bell',     'perm' => 'announcements_read'],
                         ['label' => 'SMS / WhatsApp', 'url' => '/panel/sms/gonder',    'icon' => 'message',  'perm' => 'sms_send'],
-                        ['label' => 'Mesajlar',       'url' => '/panel/mesajlar',      'icon' => 'message',  'perm' => 'messages_read'],
                         ['label' => 'SMS Şablonlar',  'url' => '/panel/sms/sablonlar', 'icon' => 'log',      'perm' => 'sms_templates'],
-                        ['label' => 'SMS Loglar',     'url' => '/panel/sms/loglar',    'icon' => 'report',   'perm' => 'sms_read'],
+                        ['label' => 'Gönderim Geçmişi', 'url' => '/panel/sms/loglar',    'icon' => 'report',   'perm' => 'sms_read'],
                     ],
                 ],
                 [
@@ -549,6 +553,9 @@ function get_navigation(string $role, ?string $portalType = null): array
                 ],
             ],
         };
+        if ($home === '/panel/muhasebe') {
+            array_unshift($sections, NAV_FRONT_HOME);
+        }
     }
 
     // Finans v2 (5c): kasa kartı çalıştıysa Kasa/Tahsilatlar/Borçlular görünür, eski Sözleşmeler/Taksitler gizlenir
@@ -562,6 +569,7 @@ function get_navigation(string $role, ?string $portalType = null): array
     // Diğer roller: 'perm' anahtarı varsa Auth::can() ile filtrele
     $filtered = [];
     $seen     = [];
+    $home     = [];
     foreach ($sections as $section) {
         $items = [];
         foreach ($section['items'] as $item) {
@@ -571,7 +579,9 @@ function get_navigation(string $role, ?string $portalType = null): array
                 $items[] = $item;
             }
         }
-        if (!empty($items)) {
+        if (!empty($items) && !empty($section['single'])) {
+            $home[] = ['section' => $section['section'], 'single' => true, 'items' => $items];
+        } elseif (!empty($items)) {
             $filtered[] = ['section' => $section['section'], 'items' => $items];
         }
     }
@@ -579,7 +589,7 @@ function get_navigation(string $role, ?string $portalType = null): array
         $filtered = nav_merge_extra($filtered, $extra, $nav['yonetici']);
     }
     // Hiç yetkisi olmayan rolde menü boş kalmasın
-    return $filtered ?: [['section' => 'Hesabım', 'items' => [
+    return array_merge($home, $filtered) ?: [['section' => 'Hesabım', 'items' => [
         ['label' => 'Profilim', 'url' => '/panel/profil', 'icon' => 'profile'],
     ]]];
 }
@@ -678,7 +688,7 @@ function get_bottom_nav(string $role, ?string $portalType = null): array
             ['label' => 'Bildirim',    'url' => '/panel/bildirimler', 'icon' => 'bell',       'badge' => true],
         ],
         'muhasebe'  => [
-            ['label' => 'Ana',      'url' => '/panel/muhasebe',    'icon' => 'dashboard',   'exact' => true, 'perm' => 'finance_read'],
+            ['label' => 'Ana',      'url' => '/panel/muhasebe',    'icon' => 'dashboard',   'exact' => true],
             ['label' => 'Kasa',     'url' => '/panel/kasa',              'icon' => 'finance',     'perm' => 'finance_read', 'fin' => 'v2', 'exact' => true],
             ['label' => 'Borçlu',   'url' => '/panel/finans/borclular',  'icon' => 'installment', 'perm' => 'finance_read', 'fin' => 'v2'],
             ['label' => 'Sözleşme', 'url' => '/panel/sozlesmeler', 'icon' => 'contract',    'perm' => 'finance_read', 'fin' => 'legacy'],
@@ -784,9 +794,9 @@ function nav_role_home(string $role, ?string $portalType): string
 function nav_home_perm(string $home): ?string
 {
     return match ($home) {
-        '/panel/muhasebe', '/panel/kurucu' => 'finance_read',
-        '/panel/rehberlik'                 => 'guidance_read',
-        default                            => null,
+        '/panel/kurucu'    => 'finance_read',
+        '/panel/rehberlik' => 'guidance_read',
+        default            => null,
     };
 }
 

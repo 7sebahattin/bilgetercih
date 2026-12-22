@@ -29,7 +29,6 @@ $todayTs = strtotime('today');
         <p>Rehber öğretmeniniz tarafından paylaşılan görüşme notları, hedefler ve takip tarihleri</p>
     </div>
     <div class="page-header-right">
-        <a href="<?= $base ?>/panel/mesaj/yeni" class="btn btn-primary btn-sm">Danışmana Mesaj Yaz</a>
         <a href="<?= $base ?>/panel/ogrenci-panel" class="btn btn-secondary btn-sm">← Panele Dön</a>
     </div>
 </div>

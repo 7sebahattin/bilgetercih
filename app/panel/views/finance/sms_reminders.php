@@ -46,11 +46,8 @@ $sourceLabels = ['cron' => 'Zamanlanmış', 'yedek' => 'Yedek yol', 'elle' => 'E
 
         <details class="fin-details" <?= empty($settings['cron_seen_at']) ? 'open' : '' ?>>
             <summary>Zamanlanmış görev (cron) kurulumu</summary>
-            <p class="text-sm" style="margin:.5rem 0">Hosting panelinde (cPanel → Cron Jobs) <strong>saatte bir</strong> çalışacak şekilde şu komutu ekleyin. Betik gönderim saati gelmeden ya da o gün zaten çalıştıysa hiçbir şey yapmaz; şifre ya da anahtar gerekmez.</p>
-            <div class="fin-sms-cron">
-                <code id="finSmsCron"><?= $h($cronCommand) ?></code>
-                <button type="button" class="btn btn-secondary btn-sm" data-copy="#finSmsCron">Kopyala</button>
-            </div>
+            <p class="text-sm" style="margin:.5rem 0">Hosting panelinde (cPanel → Cron Jobs) <strong>saatte bir</strong> çalışacak bir görev ekleyin. Betik gönderim saati gelmeden ya da o gün zaten çalıştıysa hiçbir şey yapmaz; şifre ya da anahtar gerekmez.</p>
+            <?php $cronBox = $cronBox ?? FinanceReminders::cronBox(); require APP_ROOT . '/app/panel/views/partials/_cron_box.php'; ?>
             <p class="text-sm text-muted" style="margin:.5rem 0 0">Cron kurulmazsa ya da bir gün çalışmazsa, gönderim saatinden bir saat sonra finans ekibinden birinin panele ilk girişinde gönderim arka planda bir kez yapılır.</p>
         </details>
 
@@ -164,11 +161,13 @@ $sourceLabels = ['cron' => 'Zamanlanmış', 'yedek' => 'Yedek yol', 'elle' => 'E
                                 <textarea name="template" class="form-control" rows="4" maxlength="<?= FinanceReminders::MAX_TEMPLATE ?>" required aria-label="SMS metni" data-sms-count><?= $h($r['template']) ?></textarea>
                                 <button type="submit" class="btn btn-primary btn-sm">Kaydet</button>
                             </form>
+                            <?php if (Auth::can('finance_delete')): ?>
                             <form method="POST" action="<?= $base ?>/panel/finans/sms-hatirlatma/kural/<?= (int) $r['id'] ?>/sil"
                                   onsubmit="return confirm('Bu kural silinsin mi? Gönderim geçmişi kalır.')">
                                 <?= CSRF::field() ?>
                                 <button type="submit" class="btn btn-danger btn-sm">Sil</button>
                             </form>
+                            <?php endif; ?>
                         </details>
                     </td>
                 </tr>

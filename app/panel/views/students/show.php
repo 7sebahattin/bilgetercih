@@ -157,6 +157,7 @@ $spTabIcons = [
     'odevler'     => '<rect x="5" y="3.5" width="14" height="18" rx="2"/><path d="M9 3.5h6v3H9zM8.5 12l2 2 4.5-4.5M8.5 17.5h7"/>',
     'sinavlar'    => '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
     'rehberlik'   => '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+    'mesajlar'    => '<path d="M20.5 4h-17A1.5 1.5 0 0 0 2 5.5v11A1.5 1.5 0 0 0 3.5 18H7v3.5L11.5 18h9a1.5 1.5 0 0 0 1.5-1.5v-11A1.5 1.5 0 0 0 20.5 4z"/><path d="M7 9h10M7 13h6"/>',
     'finans'      => '<rect x="2.5" y="6" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M16 15h2.5M6 6l9-3 1.5 3"/>',
     'sozlesme'    => '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M8.5 13h7M8.5 17c1.2-1.5 2-1.5 2.6 0s1.4 1.5 2.6 0 1.6-1 2.3.5"/>',
     'gecmis'      => '<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 3.5V8h4.5M12 7.5V12l3 2"/>',
@@ -378,6 +379,9 @@ if (photoInput) {
 
 <div class="grid-2" style="gap:1rem;align-items:start">
 
+    <!-- Kişisel Bilgiler + İdareci Notları -->
+    <div style="display:flex;flex-direction:column;gap:1rem">
+
     <!-- Kişisel Bilgiler -->
     <div class="card card-head-color head-navy">
         <div class="card-header">
@@ -437,6 +441,12 @@ if (photoInput) {
         <?php if ($shown === 0): ?>
         <div class="sp-empty">Kişisel bilgi girilmemiş.</div>
         <?php endif; ?>
+    </div>
+
+    <?php if (!empty($canViewAdminNotes)): ?>
+        <?php include __DIR__ . '/_admin_notes.php'; ?>
+    <?php endif; ?>
+
     </div>
 
     <!-- Okul + Veli -->
@@ -659,6 +669,9 @@ if (photoInput) {
     </div>
     <?php endif; ?>
 </div>
+
+<?php elseif ($tab === 'mesajlar'): ?>
+<?php include __DIR__ . '/_messages.php'; ?>
 
 <!-- ═══════════════════════════════════════════════════════
      SEKME: REHBERLİK

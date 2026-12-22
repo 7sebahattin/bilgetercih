@@ -337,12 +337,12 @@ class VeliController extends PanelController
         // Okunmamış bildirimler
         $notifStmt = $db->prepare("
             SELECT * FROM notifications
-            WHERE user_id = ? AND is_read = 0
+            WHERE user_id = ? AND is_read = 0 AND COALESCE(type, '') <> 'message'
             ORDER BY created_at DESC LIMIT 5
         ");
         $notifStmt->execute([$guardianId]);
         $notifications = $notifStmt->fetchAll();
-        $unreadStmt = $db->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0");
+        $unreadStmt = $db->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0 AND COALESCE(type, '') <> 'message'");
         $unreadStmt->execute([$guardianId]);
         $unreadTotal = (int) $unreadStmt->fetchColumn();
 

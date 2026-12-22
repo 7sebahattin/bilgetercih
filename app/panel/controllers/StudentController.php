@@ -349,9 +349,24 @@ class StudentController extends PanelController
     }
 
     /**
+     * Ön Kayıt «Resmi Kayıt Aç»: aynı form, aynı doğrulama ve kayıt. Yetki (on_kayit_convert), CSRF ve çift
+     * gönderim denetimi çağıran OnKayitController'dadır.
+     *
+     * @param array{error_redirect?:string, photo_source?:?string, before_commit?:callable, after_commit?:callable, success_url?:callable} $opt
+     */
+    public function storeFromOnKayit(array $opt): void
+    {
+        // Şema eksikse DDL burada çalışsın: transaction içinde çalışırsa MySQL kaydı yarıda kesinleştirir
+        StudentDefinitions::ensureSchema(Database::getInstance()->getConnection());
+        $this->createStudentFromPost($opt + ['source' => 'on_kayit']);
+    }
+
+    /**
      * Yeni öğrenci kaydının ortak gövdesi (form POST'u).
      * $opt: error_redirect (hata dönüşü, AJAX dışı), after_commit fn(int $userId, string $studentNo, \PDO $db),
-     * success_url fn(int $userId): string (tam adres, APP_BASE dahil), source (geçmiş kaydı kaynağı).
+     * success_url fn(int $userId): string (tam adres, APP_BASE dahil), source (geçmiş kaydı kaynağı),
+     * before_commit fn(int $userId, string $studentNo, \PDO $db) (aynı transaction; hata kaydı geri alır, DomainException
+     * mesajı kullanıcıya gösterilir), photo_source (yeni fotoğraf seçilmediyse kopyalanacak dosyanın tam yolu).
      */
     private function createStudentFromPost(array $opt = []): void
     {
@@ -441,6 +456,13 @@ class StudentController extends PanelController
                 $fileName  = 'stu_' . time() . '_' . random_int(1000, 9999) . '.' . $ext;
                 move_uploaded_file($_FILES['photo']['tmp_name'], $uploadDir . '/' . $fileName);
                 $photoPath = 'uploads/students/' . $fileName;
+            } elseif (is_file((string) ($opt['photo_source'] ?? ''))) {
+                $uploadDir = APP_ROOT . '/uploads/students';
+                if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
+                $fileName  = 'stu_' . time() . '_' . random_int(1000, 9999) . '.' . pathinfo((string) $opt['photo_source'], PATHINFO_EXTENSION);
+                if (copy((string) $opt['photo_source'], $uploadDir . '/' . $fileName)) {
+                    $photoPath = 'uploads/students/' . $fileName;
+                }
             }
 
             $stmt = $db->prepare("
@@ -511,6 +533,9 @@ class StudentController extends PanelController
 
             $this->handleGuardians($db, $userId, false);
 
+            if (isset($opt['before_commit']) && is_callable($opt['before_commit'])) {
+                ($opt['before_commit'])($userId, $studentNo, $db);
+            }
             $db->commit();
             StudentHistory::logCreate($userId, StudentHistory::snapshot($db, $userId), (string) ($opt['source'] ?? 'form'));
             $successMsg = "Öğrenci $firstName $lastName başarıyla eklendi. (No: $studentNo)";
@@ -523,7 +548,9 @@ class StudentController extends PanelController
                     }
                 } catch (\Throwable $e) {
                     error_log('[StudentController after_commit] ' . get_class($e) . ': ' . $e->getMessage());
-                    $successMsg .= ' Ancak bursluluk kaydı işaretlenemedi; bursluluk ekranından kontrol edin.';
+                    $successMsg .= ($opt['source'] ?? '') === 'on_kayit'
+                        ? ' Ancak ön kayıt adımı tamamlanamadı; Ön Kayıt ekranından kontrol edin.'
+                        : ' Ancak bursluluk kaydı işaretlenemedi; bursluluk ekranından kontrol edin.';
                 }
             }
             $this->flash('success', $successMsg);
@@ -542,12 +569,25 @@ class StudentController extends PanelController
             header('Location: ' . $target, true, 302);
             exit;
 
-        } catch (\Exception $e) {
-            $db->rollBack();
-            if ($isAjax) {
-                $this->json(['success' => false, 'errors' => ['general' => 'Kayıt sırasında hata oluştu: ' . $e->getMessage()]], 500);
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+                if ($photoPath !== null) {
+                    @unlink(APP_ROOT . '/' . $photoPath);
+                }
             }
-            $_SESSION['form_errors'] = ['general' => 'Kayıt sırasında hata oluştu: ' . $e->getMessage()];
+            $detail = match (true) {
+                $e instanceof \DomainException => $e->getMessage(),
+                ($opt['source'] ?? '') === 'on_kayit' && $e instanceof \PDOException && (string) $e->getCode() === '23000'
+                    => 'Kayıt açılamadı: TC, telefon ya da veli telefonu başka bir hesapta kullanılıyor.' . $this->errorDetail($e, 'createStudentFromPost'),
+                ($opt['source'] ?? '') === 'on_kayit' || !$e instanceof \Exception
+                    => 'Kayıt açılamadı.' . $this->errorDetail($e, 'createStudentFromPost'),
+                default => 'Kayıt sırasında hata oluştu: ' . $e->getMessage(),
+            };
+            if ($isAjax) {
+                $this->json(['success' => false, 'errors' => ['general' => $detail]], $e instanceof \DomainException ? 409 : 500);
+            }
+            $_SESSION['form_errors'] = ['general' => $detail];
             $_SESSION['form_old']    = $_POST;
             $this->redirect($errorRedirect);
         }
@@ -588,7 +628,7 @@ class StudentController extends PanelController
             $this->redirect('/panel/ogrenciler');
         }
 
-        if (!in_array($tab, ['devamsizlik', 'odevler', 'sinavlar', 'rehberlik'], true)) {
+        if (!in_array($tab, ['devamsizlik', 'odevler', 'sinavlar', 'rehberlik', 'mesajlar'], true)) {
             $tab = 'genel';
         }
         // v82: kartta gösterilmeyen sekme adres yazılarak da açılamaz (muhasebe/kurucu rehberlik notunu görüyordu)
@@ -601,6 +641,7 @@ class StudentController extends PanelController
             'odevler'     => $this->fetchAssignments($db, $id),
             'sinavlar'    => $this->fetchExamResults($db, $id),
             'rehberlik'   => $this->fetchGuidanceNotes($db, $id),
+            'mesajlar'    => ['messages' => SmsBatches::forStudent($db, $id), 'canSendSms' => Auth::can('sms_send')],
             default       => $this->fetchGeneralData($db, $id),
         };
 
@@ -786,6 +827,9 @@ class StudentController extends PanelController
                 }
             }
         }
+        if (isset($tabs['genel']) && Auth::can('sms_read')) {
+            $tabs['mesajlar'] = ['Mesajlar', '?sekme=mesajlar'];
+        }
         if ($this->canSeeFinance()) {
             $tabs['finans']   = ['Finans', '/finans'];
             $tabs['sozlesme'] = ['Sözleşme', '/sozlesme'];
@@ -843,6 +887,232 @@ class StudentController extends PanelController
             'cardTabs'   => $this->cardTabs(),
             'history'    => StudentHistory::entries($db, $id),
         ], $this->editWindow($db, $id, $student, 'gecmis')));
+    }
+
+    // ----------------------------------------------------------------
+    // ÖĞRENCİ KARTI İDARECİ NOTLARI (ekle / düzenle / sil)
+    // ----------------------------------------------------------------
+
+    private function isJsonRequest(): bool
+    {
+        return strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest'
+            || str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json');
+    }
+
+    /** @return ?array{id:int,first_name:string,last_name:string} */
+    private function findStudentBrief(\PDO $db, int $id): ?array
+    {
+        if ($id <= 0) {
+            return null;
+        }
+        $st = $db->prepare("SELECT id, first_name, last_name FROM users WHERE id = ? AND role_id = " . Roles::student() . " LIMIT 1");
+        $st->execute([$id]);
+        $row = $st->fetch(\PDO::FETCH_ASSOC);
+        return $row ? [
+            'id'         => (int) $row['id'],
+            'first_name' => (string) ($row['first_name'] ?? ''),
+            'last_name'  => (string) ($row['last_name'] ?? ''),
+        ] : null;
+    }
+
+    /** POST /panel/ogrenci/{id}/not/ekle — Öğrenci kartında doğrudan idareci notu ekler. */
+    public function storeAdminNote(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'kurucu', 'muhasebe']);
+        StudentNotes::requireManager();
+        Auth::requirePermission('students_update');
+        CSRF::verifyOrFail();
+        $id = (int) ($params['id'] ?? 0);
+        SubmitGuard::once("/panel/ogrenci/{$id}");
+
+        $isAjax = $this->isJsonRequest();
+        $db     = Database::getInstance()->getConnection();
+
+        if (!StudentNotes::ready($db)) {
+            $msg = 'İdareci notları tablosu henüz kurulmamış (Migrasyon Merkezi › Öğrenci Kartı — İdareci Notları).';
+            if ($isAjax) {
+                $this->json(['success' => false, 'error' => $msg, 'submit_id' => SubmitGuard::newId()], 422);
+            }
+            $this->flash('error', $msg);
+            $this->redirect("/panel/ogrenci/{$id}");
+        }
+
+        $stu = $this->findStudentBrief($db, $id);
+        if (!$stu) {
+            if ($isAjax) {
+                $this->json(['success' => false, 'error' => 'Öğrenci bulunamadı.', 'submit_id' => SubmitGuard::newId()], 404);
+            }
+            $this->flash('error', 'Öğrenci bulunamadı.');
+            $this->redirect('/panel/ogrenciler');
+        }
+
+        $note = StudentNotes::normalize((string) ($_POST['note'] ?? ''));
+        $err  = StudentNotes::validate($note);
+        if ($err !== null) {
+            if ($isAjax) {
+                $this->json(['success' => false, 'error' => $err, 'submit_id' => SubmitGuard::newId()], 422);
+            }
+            $this->flash('error', $err);
+            $this->redirect("/panel/ogrenci/{$id}");
+        }
+
+        $row = StudentNotes::create($db, $id, $note, (int) Auth::id());
+        AuditService::log('STUDENT_ADMIN_NOTE_CREATE', 'students', 'user', $id, null, [
+            'note_id' => $row['id'],
+            'note'    => $row['note'],
+        ]);
+
+        if ($isAjax) {
+            $this->json([
+                'success'   => true,
+                'message'   => 'Not eklendi.',
+                'note'      => $row,
+                'submit_id' => SubmitGuard::newId(),
+            ]);
+        }
+        $this->flash('success', 'Not eklendi.');
+        $this->redirect("/panel/ogrenci/{$id}");
+    }
+
+    /** POST /panel/ogrenci/{id}/not/{nid}/guncelle — İdareci notunu düzenler. */
+    public function updateAdminNote(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'kurucu', 'muhasebe']);
+        StudentNotes::requireManager();
+        Auth::requirePermission('students_update');
+        CSRF::verifyOrFail();
+
+        $id     = (int) ($params['id'] ?? 0);
+        $nid    = (int) ($params['nid'] ?? 0);
+        $isAjax = $this->isJsonRequest();
+        $db     = Database::getInstance()->getConnection();
+
+        if (!StudentNotes::ready($db)) {
+            $msg = 'İdareci notları tablosu henüz kurulmamış.';
+            if ($isAjax) {
+                $this->json(['success' => false, 'error' => $msg], 422);
+            }
+            $this->flash('error', $msg);
+            $this->redirect("/panel/ogrenci/{$id}");
+        }
+
+        if (!$this->findStudentBrief($db, $id)) {
+            if ($isAjax) {
+                $this->json(['success' => false, 'error' => 'Öğrenci bulunamadı.'], 404);
+            }
+            $this->flash('error', 'Öğrenci bulunamadı.');
+            $this->redirect('/panel/ogrenciler');
+        }
+
+        $note = StudentNotes::normalize((string) ($_POST['note'] ?? ''));
+        $err  = StudentNotes::validate($note);
+        if ($err !== null) {
+            if ($isAjax) {
+                $this->json(['success' => false, 'error' => $err], 422);
+            }
+            $this->flash('error', $err);
+            $this->redirect("/panel/ogrenci/{$id}");
+        }
+
+        $before = StudentNotes::findForStudent($db, $id, $nid);
+        if (!$before) {
+            if ($isAjax) {
+                $this->json(['success' => false, 'error' => 'Not bulunamadı.'], 404);
+            }
+            $this->flash('error', 'Not bulunamadı.');
+            $this->redirect("/panel/ogrenci/{$id}");
+        }
+
+        if ($before['note'] === $note) {
+            if ($isAjax) {
+                $this->json(['success' => true, 'message' => 'Değişiklik yapılmadı.', 'note' => $before, 'unchanged' => true]);
+            }
+            $this->redirect("/panel/ogrenci/{$id}");
+        }
+
+        $updated = StudentNotes::update($db, $id, $nid, $note, (int) Auth::id());
+        if (!$updated) {
+            if ($isAjax) {
+                $this->json(['success' => false, 'error' => 'Not güncellenemedi.'], 500);
+            }
+            $this->flash('error', 'Not güncellenemedi.');
+            $this->redirect("/panel/ogrenci/{$id}");
+        }
+
+        AuditService::log('STUDENT_ADMIN_NOTE_UPDATE', 'students', 'user', $id, [
+            'note_id' => $nid,
+            'note'    => $before['note'],
+        ], [
+            'note_id' => $nid,
+            'note'    => $updated['note'],
+        ]);
+
+        if ($isAjax) {
+            $this->json([
+                'success' => true,
+                'message' => 'Not güncellendi.',
+                'note'    => $updated,
+            ]);
+        }
+        $this->flash('success', 'Not güncellendi.');
+        $this->redirect("/panel/ogrenci/{$id}");
+    }
+
+    /** POST /panel/ogrenci/{id}/not/{nid}/sil — İdareci notunu Çöp Kutusu'na taşıyarak siler. */
+    public function deleteAdminNote(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'kurucu', 'muhasebe']);
+        StudentNotes::requireManager();
+        Auth::requirePermission('students_delete');
+        CSRF::verifyOrFail();
+
+        $id     = (int) ($params['id'] ?? 0);
+        $nid    = (int) ($params['nid'] ?? 0);
+        $isAjax = $this->isJsonRequest();
+        $db     = Database::getInstance()->getConnection();
+
+        if (!StudentNotes::ready($db)) {
+            $msg = 'İdareci notları tablosu henüz kurulmamış.';
+            if ($isAjax) {
+                $this->json(['success' => false, 'error' => $msg], 422);
+            }
+            $this->flash('error', $msg);
+            $this->redirect("/panel/ogrenci/{$id}");
+        }
+
+        $stu = $this->findStudentBrief($db, $id);
+        if (!$stu) {
+            if ($isAjax) {
+                $this->json(['success' => false, 'error' => 'Öğrenci bulunamadı.'], 404);
+            }
+            $this->flash('error', 'Öğrenci bulunamadı.');
+            $this->redirect('/panel/ogrenciler');
+        }
+
+        $studentName = trim($stu['first_name'] . ' ' . $stu['last_name']);
+        $deleted     = StudentNotes::delete($db, $id, $nid, $studentName, (int) Auth::id());
+        if (!$deleted) {
+            if ($isAjax) {
+                $this->json(['success' => false, 'error' => 'Not bulunamadı.'], 404);
+            }
+            $this->flash('error', 'Not bulunamadı.');
+            $this->redirect("/panel/ogrenci/{$id}");
+        }
+
+        AuditService::log('STUDENT_ADMIN_NOTE_DELETE', 'students', 'user', $id, [
+            'note_id' => $nid,
+            'note'    => $deleted['note'],
+        ], null);
+
+        if ($isAjax) {
+            $this->json([
+                'success'    => true,
+                'message'    => 'Not silindi.',
+                'deleted_id' => $nid,
+            ]);
+        }
+        $this->flash('success', 'Not silindi.');
+        $this->redirect("/panel/ogrenci/{$id}");
     }
 
     /** Finans v2 verisi: bu dönemin ücret planı, satırlar, özet, geçmiş, dosyalar. */
@@ -990,7 +1260,7 @@ class StudentController extends PanelController
     }
 
     /** Pencere açılan sekmeler (v49): «Düzenle» penceresinden kayıt sonrası / hata halinde aynı sekmeye dönülür. */
-    public const EDIT_WINDOW_TABS = ['genel', 'devamsizlik', 'odevler', 'sinavlar', 'rehberlik', 'finans', 'sozlesme', 'gecmis'];
+    public const EDIT_WINDOW_TABS = ['genel', 'devamsizlik', 'odevler', 'sinavlar', 'rehberlik', 'mesajlar', 'finans', 'sozlesme', 'gecmis'];
 
     /** Öğrenci kartında bir sekmenin adresi (ör. genel → /panel/ogrenci/12, finans → /panel/ogrenci/12/finans). */
     public static function cardTabPath(int $id, string $tab, bool $openEdit = false): string
@@ -2431,7 +2701,16 @@ class StudentController extends PanelController
             ORDER BY sgl.is_primary DESC
         ");
         $stmt->execute([$id]);
-        return ['guardians' => $stmt->fetchAll()];
+        $canViewNotes = StudentNotes::canView();
+        $notesReady   = $canViewNotes && StudentNotes::ready($db);
+        return [
+            'guardians'           => $stmt->fetchAll(),
+            'canViewAdminNotes'   => $canViewNotes,
+            'canEditAdminNotes'   => $canViewNotes && StudentNotes::canCreate(),
+            'canDeleteAdminNotes' => $canViewNotes && StudentNotes::canDelete(),
+            'adminNotesReady'     => $notesReady,
+            'adminNotes'          => $notesReady ? StudentNotes::listForStudent($db, $id) : [],
+        ];
     }
 
     private function fetchAttendance(\PDO $db, int $id): array

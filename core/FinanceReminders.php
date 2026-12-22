@@ -875,12 +875,17 @@ class FinanceReminders
         }
     }
 
-    /** cPanel → Cron Jobs'a yazılacak komut (bu kurulumun gerçek yoluyla) */
+    /** Tek satır «zaman + komut» (eski biçim; ekranda cronBox() kullanılır) */
     public static function cronCommand(): string
     {
-        $script = APP_ROOT . '/scripts/finance_reminders_cron.php';
-        $real = realpath($script);
-        return '0 * * * * php ' . ($real ?: $script) . ' >/dev/null 2>&1';
+        return self::cronBox()['line'];
+    }
+
+    /** cPanel formuna uygun ayrı zaman + komut (v99, CronLine). */
+    public static function cronBox(): array
+    {
+        require_once __DIR__ . '/CronLine.php';
+        return \CronLine::build('finance_reminders_cron.php', 'hour');
     }
 
     /**
@@ -919,7 +924,7 @@ class FinanceReminders
                 $warn = 'Zamanlanmış görev ' . (int) floor($age / 3600) . ' saattir çalışmadı. Hosting panelindeki cron ayarını kontrol edin; bu arada yedek yol devrede.';
             }
         } elseif (($s['auto_enabled'] ?? '0') === '1') {
-            $warn = 'Zamanlanmış görevin çalıştığına dair kayıt yok. Aşağıdaki komutu hosting panelinde Cron Jobs bölümüne ekleyin; eklenene kadar gönderim yedek yolla yapılır.';
+            $warn = 'Zamanlanmış görevin çalıştığına dair kayıt yok. Aşağıdaki zaman ve komutla hosting panelinde Cron Jobs bölümüne bir görev ekleyin; eklenene kadar gönderim yedek yolla yapılır.';
         }
         return ['last' => $last, 'cron' => $cron, 'warn' => $warn];
     }
@@ -1000,6 +1005,7 @@ class FinanceReminders
             $out['messages'][] = [
                 'phone'    => $phone,
                 'students' => array_keys($names),
+                'student_id' => count(array_unique(array_column($g['rows'], 'student_id'))) === 1 ? (int) $g['rows'][0]['student_id'] : null,
                 'message'  => self::render($template, [
                     'veli'        => $g['veli'] !== '' ? $g['veli'] : 'Veli',
                     'ogrenci'     => implode(', ', array_keys($names)),

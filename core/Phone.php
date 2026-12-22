@@ -37,6 +37,7 @@ final class Phone
     /** Normalleştirilir ama geçersiz değer reddedilmez: bu ekranlar kendi satır/alan hatasını gösterir. */
     public const NO_REJECT_PATHS = [
         '#^/panel/kayit$#',
+        '#^/panel/on-kayit#', // ön kayıt penceresi ve halka açık form alan hatasını kendisi gösterir
         '#^/panel/ogretmenler#',
         '#^/panel/bursluluk/kurum-ogrencileri#',
         '#^/panel/ogrenci/\d+/finans/paylas-kayit$#',

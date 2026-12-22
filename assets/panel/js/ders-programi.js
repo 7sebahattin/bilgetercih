@@ -2846,7 +2846,7 @@
     const list = Y.versions || [];
     if (u.sel !== null && !list.some((v) => v.id === u.sel)) u.sel = null;
     const cur = list.find((v) => v.id === u.sel) || null;
-    const canDel = cur && Y.can_publish && cur.status !== 'yayinda' && cur.status !== 'bekliyor';
+    const canDel = cur && Y.can_delete && cur.status !== 'yayinda' && cur.status !== 'bekliyor';
     b.innerHTML = `
       <div class="modal-body dp-yy dp-yy-backup">
         ${readOnlyNote()}
@@ -2945,8 +2945,8 @@
       <div class="dp-remind-cron ${r.cron_ok ? 'is-ok' : 'is-off'}">
         <strong>${r.cron_ok ? 'Zamanlayıcı çalışıyor.' : (r.cron_seen ? 'Zamanlayıcı bir süredir çalışmıyor.' : 'Zamanlayıcı henüz kurulmadı.')}</strong>
         ${r.cron_seen ? `<span class="dp-muted">Son çalışma: ${esc(r.cron_seen)}</span>` : ''}
-        ${r.cron_ok ? '' : '<span>Bildirimlerin zamanında gitmesi için hosting panelinde (cPanel › Cron Jobs) aşağıdaki satırı «her dakika» olarak ekleyin.</span>'}
-        <div class="dp-remind-cmd"><code>${esc(r.cron_cmd || '')}</code><button type="button" class="btn btn-secondary btn-sm" data-a="cron-copy">${icon(I.copy)} Kopyala</button></div>
+        ${r.cron_ok ? '' : '<span>Bildirimlerin zamanında gitmesi için hosting panelinde (cPanel › Cron Jobs) «her dakika» çalışan bir görev ekleyin.</span>'}
+        ${cronBoxHtml(r.cron)}
       </div>`;
     box.querySelector('[data-a="remind-save"]')?.addEventListener('click', async () => {
       await surumPost('hatirlatma', {
@@ -2954,10 +2954,22 @@
         dakika: box.querySelector('[name="remind_min"]').value,
       });
     });
-    box.querySelector('[data-a="cron-copy"]')?.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(r.cron_cmd || ''); toast('Komut kopyalandı.', 'success'); }
-      catch (e) { toast('Kopyalanamadı; satırı seçip kopyalayın.', 'error'); }
-    });
+  }
+
+  /* cPanel › Cron Jobs kutusu (v99): partials/_cron_box.php ile AYNI görünüm; kopyalama panel.js [data-cron-copy]. */
+  function cronBoxHtml(c) {
+    if (!c || !c.command) return '';
+    const fields = Object.keys(c.fields || {}).map((k) => {
+      const lbl = (c.field_labels && c.field_labels[k]) || [k, k];
+      const v = c.fields[k];
+      return `<div class="cron-field"><span class="cron-field-label">${esc(lbl[0])} <small>${esc(lbl[1])}</small></span><code class="cron-field-val">${esc(v)}</code><button type="button" class="btn btn-secondary btn-xs" data-cron-copy="${esc(v)}" aria-label="${esc(lbl[1])} değerini kopyala">Kopyala</button></div>`;
+    }).join('');
+    return `<div class="cron-box" data-cron-box="${esc(c.every || '')}">
+        <div class="cron-box-step"><span class="cron-box-num">1</span><div><strong>Zaman (${esc(c.label || '')})</strong><span class="cron-box-text">cPanel › Cron Jobs › <em>Add New Cron Job</em> bölümünde <em>Common Settings</em> listesinden <strong class="cron-box-preset">${esc(c.preset || '')}</strong> seçin. Alttaki kutular kendiliğinden böyle dolar; listede yoksa kutulara elle yazın.</span></div></div>
+        <div class="cron-box-fields">${fields}</div>
+        <div class="cron-box-step"><span class="cron-box-num">2</span><div><strong>Komut</strong><span class="cron-box-text"><em>Command</em> kutusuna yalnız şunu yapıştırın. Başına yıldız (<code>*</code>) eklemeyin, sonra <em>Add New Cron Job</em> düğmesine basın.</span></div></div>
+        <div class="cron-box-cmd"><code>${esc(c.command)}</code><button type="button" class="btn btn-secondary btn-sm" data-cron-copy="${esc(c.command)}">Kopyala</button></div>
+      </div>`;
   }
 
   refreshTools();

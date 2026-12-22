@@ -48,7 +48,8 @@ $flash = PanelController::getFlash();
 $unreadNotif = 0;
 try {
     $db   = Database::getInstance()->getConnection();
-    $stmt = $db->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0");
+    $stmt = $db->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0"
+        . ($role === 'admin' ? '' : " AND COALESCE(type, '') <> 'message'"));
     $stmt->execute([$user['id']]);
     $unreadNotif = (int) $stmt->fetchColumn();
 } catch (Exception $e) {}
@@ -183,6 +184,19 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
                 return false;
             }
             foreach ($navSections as $si => $section):
+                // Başlıksız tek düğme (v95: Önbüro «Anasayfa»)
+                if (!empty($section['single'])):
+                    foreach ($section['items'] as $item):
+                        $isActive = navItemIsActive($currentPath, $item['url'], $base, true, $navAliases);
+            ?>
+                <a href="<?= htmlspecialchars($base . $item['url']) ?>" class="nav-item nav-home <?= $isActive ? 'active' : '' ?>" data-has-active="<?= $isActive ? '1' : '0' ?>">
+                    <?= nav_icon($item['icon']) ?>
+                    <span class="sb-label"><?= htmlspecialchars($item['label']) ?></span>
+                </a>
+            <?php
+                    endforeach;
+                    continue;
+                endif;
                 // Section içindeki herhangi bir item aktif mi?
                 $sectionHasActive = false;
                 foreach ($section['items'] as $item) {

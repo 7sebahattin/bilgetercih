@@ -678,3 +678,43 @@ document.querySelectorAll('[data-confirm]').forEach(el => {
     requestAnimationFrame(() => { queued = false; wrapTables(root); });
   }).observe(root, { childList: true, subtree: true });
 })();
+
+/* =====================================================================
+ * Cron kurulum kutusu (v99): [data-cron-copy] düğmesi kendi değerini panoya kopyalar.
+ * Kutu PHP'de (partials/_cron_box.php) ya da JS ile (ders-programi.js) çizilir.
+ * ===================================================================== */
+(function () {
+  if (window.__btCronCopy) return;
+  window.__btCronCopy = true;
+  function fallback(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+  function mark(btn, ok) {
+    if (!btn.dataset.cronLabel) btn.dataset.cronLabel = btn.textContent;
+    btn.textContent = ok ? 'Kopyalandı ✓' : 'Kopyalanamadı';
+    btn.classList.toggle('is-copied', ok);
+    clearTimeout(btn._cronT);
+    btn._cronT = setTimeout(() => { btn.textContent = btn.dataset.cronLabel; btn.classList.remove('is-copied'); }, 1600);
+  }
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-cron-copy]');
+    if (!btn) return;
+    e.preventDefault();
+    const text = btn.getAttribute('data-cron-copy') || '';
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(() => mark(btn, true), () => mark(btn, fallback(text)));
+    } else {
+      mark(btn, fallback(text));
+    }
+  });
+})();

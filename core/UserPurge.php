@@ -62,7 +62,7 @@ final class UserPurge
         'cash_handovers' => 'Kasa devirleri', 'cash_month_reports' => 'Aylık kasa dökümleri',
         'expenses' => 'Giderler', 'staff_salaries' => 'Maaşlar', 'receipt_sequences' => 'Makbuz numaraları',
         'finance_share_logs' => 'Makbuz paylaşımları', 'finance_reminder_log' => 'Ödeme hatırlatma SMS kayıtları',
-        'payment_reminders' => 'Ödeme hatırlatmaları', 'sms_logs' => 'SMS kayıtları',
+        'payment_reminders' => 'Ödeme hatırlatmaları', 'sms_logs' => 'SMS kayıtları', 'sms_batches' => 'SMS gönderimleri',
         'class_enrollments' => 'Şube kayıtları', 'classes' => 'Şubeler', 'class_schedules' => 'Ders programı satırları',
         'attendance_sessions' => 'Yoklamalar', 'attendance_records' => 'Yoklama kayıtları',
         'attendance_warnings' => 'Yoklama uyarıları', 'assignments' => 'Ödevler',
@@ -77,7 +77,8 @@ final class UserPurge
         'dp_changes' => 'Ders programı işlem geçmişi', 'dp_versions' => 'Ders programı sürümleri',
         'users' => 'Başka kullanıcı kayıtları', 'user_permissions' => 'Verdiği yetkiler',
         'terms' => 'Dönemler', 'courses' => 'Dersler', 'gallery' => 'Galeri', 'schools' => 'Okul listesi',
-        'student_profiles' => 'Öğrenci profilleri (danışman)', 'bursluluk_applications' => 'Bursluluk başvuruları',
+        'student_profiles' => 'Öğrenci profilleri (danışman)', 'student_admin_notes' => 'Öğrenci idareci notları',
+        'bursluluk_applications' => 'Bursluluk başvuruları',
         'interviews' => 'Görüşmeler',
     ];
 

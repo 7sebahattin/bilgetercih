@@ -211,7 +211,7 @@ final class SystemSettings
             'attendance_reminders' => [
                 'group' => 'yoklama', 'type' => 'toggle', 'label' => 'Alınmayan yoklama bildirimleri',
                 'default' => '1',
-                'help' => 'Yoklama alınmadıkça öğretmene 4 hatırlatma, sonra yönetici ve muhasebeye bildirim gider. Tatil günlerinde kapatın.',
+                'help' => 'Yoklama alınmadıkça öğretmene 4 hatırlatma, sonra yönetici ve Önbüroya bildirim gider. Tatil günlerinde kapatın.',
             ],
         ];
     }

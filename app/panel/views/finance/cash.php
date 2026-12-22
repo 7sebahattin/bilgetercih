@@ -50,7 +50,7 @@ $handovers    = $handovers ?? [];
         <form method="POST" action="<?= $base ?>/panel/kasa/kor-sayim" style="display:inline">
             <?= CSRF::field() ?>
             <input type="hidden" name="blind" value="<?= $blindSetting ? '0' : '1' ?>">
-            <button type="submit" class="btn btn-secondary btn-sm" title="Kör sayım açıkken muhasebeci beklenen kasayı görmez">Kör sayım: <?= $blindSetting ? 'Açık' : 'Kapalı' ?></button>
+            <button type="submit" class="btn btn-secondary btn-sm" title="Kör sayım açıkken Önbüro beklenen kasayı görmez">Kör sayım: <?= $blindSetting ? 'Açık' : 'Kapalı' ?></button>
         </form>
         <?php endif; ?>
     </div>
@@ -563,7 +563,7 @@ $accOptions = static function (string $empty = '— Seçin —') use ($allAccoun
             </div>
             <div class="modal-body">
                 <p class="text-sm text-muted" style="margin-top:0">
-                    Muhasebeci kapanışta <strong><?= $h($money($pending['cash_total'])) ?></strong> nakit saydı.
+                    Önbüro kapanışta <strong><?= $h($money($pending['cash_total'])) ?></strong> nakit saydı.
                     Teslim aldığınız tutar MÜDÜR KASASI'na aktarılır; ertesi gün için bırakılan bozukluk nakit kasada kalır.
                 </p>
                 <div class="form-row cols-2">

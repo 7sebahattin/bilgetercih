@@ -71,6 +71,9 @@ class StudentHistory
         'STUDENT_UPDATE'          => 'Öğrenci bilgileri düzenlendi',
         'STUDENT_PHOTO'           => 'Fotoğraf değişti',
         'STUDENT_RENEW'           => 'Kayıt yenilendi',
+        'STUDENT_ADMIN_NOTE_CREATE' => 'İdareci notu eklendi',
+        'STUDENT_ADMIN_NOTE_UPDATE' => 'İdareci notu düzenlendi',
+        'STUDENT_ADMIN_NOTE_DELETE' => 'İdareci notu silindi',
         'USER_CREATE'             => 'Kullanıcı hesabı oluşturuldu',
         'USER_UPDATE'             => 'Kullanıcı hesabı düzenlendi',
         'USER_ACTIVATE'           => 'Hesap aktif yapıldı',
@@ -97,6 +100,7 @@ class StudentHistory
     /** Renk sınıfı: düzenleme / para girişi / iptal-iade / bilgi. */
     private const TONES = [
         'STUDENT_CREATE' => 'new', 'STUDENT_UPDATE' => 'edit', 'STUDENT_PHOTO' => 'edit', 'STUDENT_RENEW' => 'new',
+        'STUDENT_ADMIN_NOTE_CREATE' => 'new', 'STUDENT_ADMIN_NOTE_UPDATE' => 'edit', 'STUDENT_ADMIN_NOTE_DELETE' => 'danger',
         'USER_UPDATE' => 'edit', 'USER_ACTIVATE' => 'edit', 'USER_DEACTIVATE' => 'warn',
         'FINANCE_PAYMENT' => 'money', 'FINANCE_PRICE_SET' => 'money', 'FINANCE_PRICE_CHANGE' => 'warn',
         'FINANCE_PAYMENT_VOID' => 'danger', 'FINANCE_REFUND' => 'warn', 'FINANCE_REFUND_VOID' => 'danger',
@@ -550,9 +554,13 @@ class StudentHistory
             return [];
         }
 
+        $canSeeAdminNotes = !class_exists('StudentNotes', false) || StudentNotes::isManagerFamily();
         $out = [];
         foreach ($rows as $r) {
             if (in_array($r['action'], self::HIDE_ACTIONS, true)) {
+                continue;
+            }
+            if (!$canSeeAdminNotes && str_starts_with((string) ($r['action'] ?? ''), 'STUDENT_ADMIN_NOTE_')) {
                 continue;
             }
             $out[] = self::describe($r);
@@ -568,7 +576,17 @@ class StudentHistory
         $new    = self::decode($r['new_values'] ?? null);
         $lines  = [];
 
-        if ($action === 'STUDENT_RENEW') {
+        if ($action === 'STUDENT_ADMIN_NOTE_CREATE') {
+            if (isset($new['note']) && (string) $new['note'] !== '') {
+                $lines[] = 'Not: ' . (string) $new['note'];
+            }
+        } elseif ($action === 'STUDENT_ADMIN_NOTE_UPDATE') {
+            $lines[] = 'Not: ' . self::display('notes', $old['note'] ?? null) . ' → ' . self::display('notes', $new['note'] ?? null);
+        } elseif ($action === 'STUDENT_ADMIN_NOTE_DELETE') {
+            if (isset($old['note']) && (string) $old['note'] !== '') {
+                $lines[] = 'Silinen not: ' . (string) $old['note'];
+            }
+        } elseif ($action === 'STUDENT_RENEW') {
             if (!empty($new['term_name'])) $lines[] = 'Dönem: ' . $new['term_name'];
             if (!empty($new['class_name'])) $lines[] = 'Kurum Şubesi: ' . $new['class_name'];
             if (isset($new['old_grade']) && $new['old_grade'] !== null && $new['old_grade'] !== '') {
@@ -823,7 +841,7 @@ class StudentHistory
     private static function roleLabel(string $r): string
     {
         return [
-            'admin' => 'Süper Admin', 'yonetici' => 'Yönetici', 'muhasebe' => 'Muhasebe', 'kurucu' => 'Kurucu',
+            'admin' => 'Süper Admin', 'yonetici' => 'Yönetici', 'muhasebe' => 'Önbüro', 'kurucu' => 'Kurucu',
             'ogretmen' => 'Öğretmen', 'rehberlik' => 'Rehberlik', 'ogrenci' => 'Öğrenci', 'veli' => 'Veli',
         ][$r] ?? $r;
     }

@@ -26,7 +26,7 @@ final class TrUpper
 {
     /** Tek satırlık serbest metin POST alanları (boşluklar teklenir). */
     public const LINE_KEYS = [
-        'name', 'label', 'first_name', 'last_name', 'guardian_first_name', 'guardian_last_name',
+        'olumsuz_neden', 'name', 'label', 'first_name', 'last_name', 'guardian_first_name', 'guardian_last_name',
         'guardian_name', 'veli_first_name', 'veli_last_name', 'ad_soyad', 'veli_ad_soyad',
         'course_name', 'code', 'title', 'address', 'city', 'district', 'school_name', 'okul_adi',
         'sube', 'classroom', 'floor', 'vendor', 'receipt_no', 'bank_name', 'iban', 'yeni_ad',
@@ -62,9 +62,13 @@ final class TrUpper
      */
     public const DB_TARGETS = [
         'users'                  => ['first_name' => false, 'last_name' => false],
+        'pre_registrations'      => ['first_name' => false, 'last_name' => false, 'school_name' => false,
+                                     'guardian_name' => false, 'lost_reason' => false],
+        'pre_registration_notes' => ['note' => true],
         'student_profiles'       => ['school_name' => false, 'sube' => false, 'city' => false, 'district' => false,
                                      'address' => true, 'health_notes' => true, 'notes' => true,
                                      'anne_adi' => false, 'baba_adi' => false],
+        'student_admin_notes'    => ['note' => true],
         'classes'                => ['name' => false],
         'class_schedules'        => ['classroom' => false],
         'courses'                => ['name' => false, 'code' => false, 'group_name' => false],

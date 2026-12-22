@@ -168,6 +168,7 @@ class StudentDefinitionController extends PanelController
     public function delete(array $params = []): void
     {
         $this->guard();
+        Auth::requirePermission('students_delete'); // v95: silme yalnız müdürde
         CSRF::verifyOrFail();
 
         $id = (int) ($params['id'] ?? 0);
