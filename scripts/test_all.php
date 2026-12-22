@@ -10806,12 +10806,12 @@ $runSection(94, 'Günlük SMS Takibi, Akşam Saati Tonu, Derssiz Öğretmen Sond
     $ctl = $src('app/panel/controllers/SmsController.php');
     if (!preg_match('/function daily\(.*?TeacherScope::applies\(\).*?monthDays\(\$db, \$ay, \$by\).*?dayLogs\(\$db, \$day, \$by\)/s', $ctl)) $errors[] = 'Günlük takip öğretmeni kendi gönderdikleriyle sınırlamalı.';
 
-    // 4. Öğretmen programında üst satırda 16:20 ve sonrası farklı tonda (v114), JS aynı
+    // 4. Üst satırda 16:20 ve sonrası farklı tonda (v115: sınıf programında da), JS aynı
     $l   = static fn (string $s, string $e): array => ['time_start' => $s . ':00', 'time_end' => $e . ':00', 'course_name' => 'KİMYA2', 'class_name' => '511', 'teacher_name' => 'BAHAR KUTLU'];
     $sch = [3 => [$l('10:30', '11:10'), $l('16:20', '17:00')], 4 => [$l('17:05', '17:45')], 6 => [$l('12:00', '12:40'), $l('16:20', '17:00')]];
     $php = ScheduleGrid::html($sch, ['mode' => 'teacher']);
     $eq(substr_count($php, 'sg-eve'), 2, 'Üst satırda 16:20 ve 17:05 kutusu');
-    $eq(substr_count(ScheduleGrid::html($sch, ['mode' => 'class']), 'sg-eve'), 0, 'Sınıf programında ton farkı yok');
+    $eq(substr_count(ScheduleGrid::html($sch, ['mode' => 'class']), 'sg-eve'), 2, 'Sınıf programında da aynı ton');
     $node = trim((string) shell_exec('command -v node 2>/dev/null'));
     if ($node !== '') {
         $code = 'process.stdout.write(require(' . json_encode(APP_ROOT . '/assets/panel/js/schedule-grid.js') . ').html(' . json_encode($sch) . ',{mode:"teacher"}))';
@@ -10868,6 +10868,9 @@ $runSection(95, 'Saat Başlığı, Bilgi Panosu Sayfası & Ders Programı Menüs
     $sorted = $pos;
     sort($sorted);
     if (in_array(false, $pos, true) || $pos !== $sorted) $errors[] = 'Araçlar «Kaydet ve yayınla» ile «Ayarlar» arasında olmalı ve aşağıda yeniden çizilmemeli.';
+
+    // Bilgi kutusu panelin ölçeğini (--ui-zoom) hesaba katar; yoksa dersten uzakta çıkar (v115)
+    if (!str_contains($src('assets/panel/js/schedule-grid.js'), 'k = t.left / 100')) $errors[] = 'Ders bilgi kutusu konumu ölçeğe bölünmeli.';
 
     // 4. Ders Programı penceresinde ders kutusu 3B; bloğun saatleri birlikte yükselir
     if (!str_contains($src('assets/panel/css/ders-programi.css'), '.dp-cell.is-placed.is-up {') || !str_contains($src('assets/panel/js/ders-programi.js'), "classList.toggle('is-up'")) $errors[] = 'Ders Programı penceresinde ders kutusu üzerine gelince yükselmeli.';
