@@ -94,7 +94,7 @@ final class SmsAudience
             if (in_array('veli', $roles, true)) {
                 $list = $guardians[$sid] ?? [];
                 if ($primaryOnly) {
-                    $list = array_filter([AttendanceNotify::smsGuardian($list)]);
+                    $list = AttendanceNotify::smsGuardians($list);
                 }
                 $found = false;
                 foreach ($list as $g) {

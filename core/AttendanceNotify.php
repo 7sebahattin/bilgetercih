@@ -88,15 +88,38 @@ final class AttendanceNotify
         return $out;
     }
 
-    /** SMS alacak veli: geçerli cep telefonu olan ilk veli (sabit hat / hatalı numara atlanır); yoksa null. */
-    public static function smsGuardian(array $guardians): ?array
+    /**
+     * SMS alacak veliler: öğrenci kartında «★ Öncelikli» (is_primary=1) işaretli geçerli cep telefonlu tüm veliler.
+     * Hiçbir velide is_primary=1 yoksa (eski veri) geçerli cep telefonu olan ilk veliye düşer.
+     * Aynı numara tekrar etmez.
+     *
+     * @return array<int,array>
+     */
+    public static function smsGuardians(array $guardians): array
     {
-        foreach ($guardians as $g) {
-            if (Phone::normalize((string) ($g['phone'] ?? '')) !== null) {
-                return $g;
+        $primaries = array_values(array_filter($guardians, static fn (array $g): bool => !empty($g['is_primary'])));
+        $pool      = $primaries !== [] ? $primaries : $guardians;
+        $single    = $primaries === [];
+        $out       = [];
+        $seen      = [];
+        foreach ($pool as $g) {
+            $norm = Phone::normalize((string) ($g['phone'] ?? ''));
+            if ($norm === null || isset($seen[$norm])) {
+                continue;
+            }
+            $seen[$norm] = true;
+            $out[]       = $g;
+            if ($single) {
+                break;
             }
         }
-        return null;
+        return $out;
+    }
+
+    /** SMS alacak ilk öncelikli veli: geçerli cep telefonu olan ilk öncelikli veli; yoksa null. */
+    public static function smsGuardian(array $guardians): ?array
+    {
+        return self::smsGuardians($guardians)[0] ?? null;
     }
 
     /**
@@ -170,7 +193,7 @@ final class AttendanceNotify
     }
 
     /**
-     * SMS (kapalıysa WhatsApp). SMS'ler tek API çağrısında gider: sağlayıcı yavaşken kayıt ekranı
+     * Toplu SMS: tek API çağrısında gider; sağlayıcı yavaşken kayıt ekranı
      * öğrenci başına değil bir kez bekler.
      * @param array<int,array{phone:string,message:string}> $items
      * @return array{sent:int,reason:string}
@@ -182,32 +205,19 @@ final class AttendanceNotify
         }
         try {
             $sms = SmsService::getInstance();
-            if ($sms->isEnabled()) {
-                if (!$sms->isReady()) {
-                    return ['sent' => 0, 'reason' => 'SMS API bilgileri eksik.'];
-                }
-                $res = $sms->sendBulk($items);
-                $err = is_string($res['message'] ?? null) && trim($res['message']) !== ''
-                    ? $res['message']
-                    : (is_array($res['raw'] ?? null) && is_string($res['raw']['description'] ?? ($res['raw']['message'] ?? null))
-                        ? (string) ($res['raw']['description'] ?? $res['raw']['message'])
-                        : 'Gönderim başarısız ya da telefon geçersiz.');
-                return ['sent' => (int) $res['sent'], 'reason' => !empty($res['success']) ? '' : $err];
+            if (!$sms->isEnabled()) {
+                return ['sent' => 0, 'reason' => 'SMS servisi devre dışı.'];
             }
-            if (!$sms->isWpEnabled()) {
-                return ['sent' => 0, 'reason' => 'SMS ve WhatsApp servisleri devre dışı.'];
+            if (!$sms->isReady()) {
+                return ['sent' => 0, 'reason' => 'SMS API bilgileri veya gönderici başlığı eksik.'];
             }
-            $sent   = 0;
-            $reason = '';
-            foreach ($items as $i) {
-                $res = $sms->sendWhatsApp($i['phone'], $i['message'], $i);
-                if (!empty($res['success'])) {
-                    $sent++;
-                } elseif ($reason === '') {
-                    $reason = (string) ($res['message'] ?? '');
-                }
-            }
-            return ['sent' => $sent, 'reason' => $reason];
+            $res = $sms->sendBulk($items);
+            $err = is_string($res['message'] ?? null) && trim($res['message']) !== ''
+                ? $res['message']
+                : (is_array($res['raw'] ?? null) && is_string($res['raw']['description'] ?? ($res['raw']['message'] ?? null))
+                    ? (string) ($res['raw']['description'] ?? $res['raw']['message'])
+                    : 'Gönderim başarısız ya da telefon geçersiz.');
+            return ['sent' => (int) $res['sent'], 'reason' => !empty($res['success']) ? '' : $err];
         } catch (\Throwable $e) {
             error_log('[yoklama_sms] ' . get_class($e) . ': ' . $e->getMessage());
             return ['sent' => 0, 'reason' => 'SMS gönderimi sırasında hata oluştu.'];
@@ -235,12 +245,17 @@ final class AttendanceNotify
         foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $u) {
             $names[(int) $u['id']] = trim($u['first_name'] . ' ' . $u['last_name']);
         }
-        $guardians = self::guardians($db, $ids);
-        $phones    = [];
+        $guardians   = self::guardians($db, $ids);
+        $smsTargets  = [];
+        $allPhones   = [];
         foreach ($guardians as $sid => $list) {
-            $phones[$sid] = (string) (self::smsGuardian($list)['phone'] ?? '');
+            $picked = self::smsGuardians($list);
+            $smsTargets[$sid] = $picked;
+            foreach ($picked as $pg) {
+                $allPhones[] = (string) ($pg['phone'] ?? '');
+            }
         }
-        $log   = $sendSms ? self::sentLog($db, $phones, $date) : [];
+        $log   = $sendSms ? self::sentLog($db, $allPhones, $date) : [];
         $items = [];
         foreach ($ids as $sid) {
             $status  = $new[$sid]['status'];
@@ -258,14 +273,22 @@ final class AttendanceNotify
             if (!$sendSms) {
                 continue;
             }
-            $phone = $phones[$sid] ?? '';
-            if ($phone === '') {
+            $targets = $smsTargets[$sid] ?? [];
+            if (!$targets) {
                 $out['no_phone'] += self::alert($status) ? 1 : 0;
                 continue;
             }
-            $last = self::lastSent($log, $phone, $subject);
-            if (self::needsSms($last ? self::kindOf($last['message']) : null, $status)) {
-                $items[] = ['phone' => $phone, 'message' => self::smsText($msg['body']), 'student_id' => $sid];
+            foreach ($targets as $tg) {
+                $phone = (string) ($tg['phone'] ?? '');
+                $last  = self::lastSent($log, $phone, $subject);
+                if (self::needsSms($last ? self::kindOf($last['message']) : null, $status)) {
+                    $items[] = [
+                        'phone'      => $phone,
+                        'message'    => self::smsText($msg['body']),
+                        'student_id' => $sid,
+                        'user_id'    => isset($tg['id']) ? (int) $tg['id'] : null,
+                    ];
+                }
             }
         }
         $out['sms_wanted'] = count($items);

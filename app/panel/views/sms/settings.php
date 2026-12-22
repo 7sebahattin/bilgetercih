@@ -1,11 +1,11 @@
-<?php /* SMS & WhatsApp Ayarları */ ?>
+<?php /* SMS Ayarları */ ?>
 
 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1.5rem">
-    <h1 style="font-size:1.375rem;font-weight:700;margin:0">SMS & WhatsApp Ayarları</h1>
+    <h1 style="font-size:1.375rem;font-weight:700;margin:0">SMS Ayarları</h1>
     <div style="display:flex;gap:.5rem">
         <a href="<?= $base ?>/panel/sms/loglar" class="btn btn-secondary btn-sm">Gönderim Geçmişi</a>
         <a href="<?= $base ?>/panel/sms/sablonlar" class="btn btn-secondary btn-sm">Şablonlar</a>
-        <a href="<?= $base ?>/panel/sms/gonder" class="btn btn-primary btn-sm">Mesaj Gönder</a>
+        <a href="<?= $base ?>/panel/sms/gonder" class="btn btn-primary btn-sm">SMS Gönder</a>
     </div>
 </div>
 
@@ -44,7 +44,7 @@
             </div>
         </div>
 
-        <!-- Aktiflik & Kanal -->
+        <!-- Aktiflik & Test -->
         <div class="card">
             <div class="card-header"><h3 class="card-title">Gönderim Ayarları</h3></div>
             <div class="card-body">
@@ -54,24 +54,7 @@
                             <?= ($settings['sms_enabled']['setting_value'] ?? '0') === '1' ? 'checked' : '' ?>>
                         <strong>SMS Gönderimi Aktif</strong>
                     </label>
-                    <small class="text-muted">Kapalıyken hiçbir SMS gönderilmez</small>
-                </div>
-
-                <div class="form-group" style="margin-bottom:1.25rem">
-                    <label style="display:flex;align-items:center;gap:.5rem;cursor:pointer">
-                        <input type="checkbox" name="whatsapp_enabled" value="1"
-                            <?= ($settings['whatsapp_enabled']['setting_value'] ?? '0') === '1' ? 'checked' : '' ?>>
-                        <strong>WhatsApp Gönderimi Aktif</strong>
-                    </label>
-                    <small class="text-muted">Kapalıyken otomatik WhatsApp mesajları gönderilmez. Not: İlkSMS API dokümanında yalnızca SMS uç noktaları yer alır; elle WhatsApp paylaşımı (makbuz, şifre) bundan bağımsız çalışır.</small>
-                </div>
-
-                <div class="form-group" style="margin-bottom:1rem">
-                    <label class="form-label">Varsayılan Kanal</label>
-                    <select name="sms_default_channel" class="form-control">
-                        <option value="sms" <?= ($settings['sms_default_channel']['setting_value'] ?? 'sms') === 'sms' ? 'selected' : '' ?>>SMS</option>
-                        <option value="whatsapp" <?= ($settings['sms_default_channel']['setting_value'] ?? '') === 'whatsapp' ? 'selected' : '' ?>>WhatsApp</option>
-                    </select>
+                    <small class="text-muted">Kapalıyken hiçbir SMS gönderilmez. Veli mesajları yalnızca öğrenci kartında ★ Öncelikli işaretli velilere gider.</small>
                 </div>
 
                 <hr style="margin:1.5rem 0">
@@ -83,8 +66,7 @@
                     <input type="text" id="testMsg" class="form-control" placeholder="Test mesajı..." value="Bilge Tercih SMS test mesajıdır.">
                 </div>
                 <div style="display:flex;gap:.5rem">
-                    <button type="button" class="btn btn-sm" style="background:#25D366;color:var(--on-accent)" onclick="sendTest('whatsapp')">WhatsApp Test</button>
-                    <button type="button" class="btn btn-primary btn-sm" onclick="sendTest('sms')">SMS Test</button>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="sendTest()">SMS Test</button>
                 </div>
                 <div id="testResult" style="margin-top:.5rem;font-size:.875rem"></div>
             </div>
@@ -119,7 +101,6 @@ async function checkBalance() {
         const d = await r.json().catch(() => ({ success: false, message: 'Sunucu geçerli yanıt dönmedi (HTTP ' + r.status + ').' }));
         if (d.success) {
             const parts = ['SMS: ' + d.sms_credit + ' kredi'];
-            if (d.wp_credit_known) parts.push('WP: ' + d.wp_credit + ' kredi');
             if (Array.isArray(d.titles) && d.titles.length) parts.push('Başlıklar: ' + d.titles.join(', '));
             setStatusText(el, parts.join(' | '), 'var(--success)', true);
         } else {
@@ -130,7 +111,7 @@ async function checkBalance() {
     }
 }
 
-async function sendTest(channel) {
+async function sendTest() {
     const el = document.getElementById('testResult');
     const phone = document.getElementById('testPhone').value.trim();
     const msg   = document.getElementById('testMsg').value.trim();
@@ -149,7 +130,7 @@ async function sendTest(channel) {
                 'Accept': 'application/json'
             },
             credentials: 'same-origin',
-            body: `phone=${encodeURIComponent(phone)}&message=${encodeURIComponent(msg)}&channel=${encodeURIComponent(channel)}&_csrf_token=${encodeURIComponent(CSRF)}`
+            body: `phone=${encodeURIComponent(phone)}&message=${encodeURIComponent(msg)}&_csrf_token=${encodeURIComponent(CSRF)}`
         });
         const d = await r.json().catch(() => ({ success: false, message: 'Sunucu geçerli yanıt dönmedi (HTTP ' + r.status + ').' }));
         setStatusText(

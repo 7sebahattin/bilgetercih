@@ -1373,37 +1373,61 @@ final class EtutTalep
         $startTime   = (string) ($req['start_time'] ?? '');
         $endTime     = (string) ($req['end_time'] ?? '');
 
-        $phone = '';
+        $targets = [];
         if ($studentId > 0 && self::tableFresh($db, 'student_guardian_links')) {
             try {
                 $st = $db->prepare("
-                    SELECT u.phone
+                    SELECT u.id, u.phone, sgl.is_primary
                     FROM student_guardian_links sgl
                     JOIN users u ON u.id = sgl.guardian_id
                     WHERE sgl.student_id = ? AND u.status = 'active' AND u.phone IS NOT NULL AND TRIM(u.phone) <> ''
                     ORDER BY sgl.is_primary DESC, sgl.id ASC
-                    LIMIT 1
                 ");
                 $st->execute([$studentId]);
-                $phone = trim((string) ($st->fetchColumn() ?: ''));
+                $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
+                $primaries = array_values(array_filter($rows, static fn (array $r): bool => !empty($r['is_primary'])));
+                $pool = $primaries !== [] ? $primaries : array_slice($rows, 0, 1);
+                $seen = [];
+                foreach ($pool as $g) {
+                    $norm = Phone::normalize((string) ($g['phone'] ?? ''));
+                    if ($norm === null || isset($seen[$norm])) {
+                        continue;
+                    }
+                    $seen[$norm] = true;
+                    $targets[]   = ['phone' => $norm, 'user_id' => (int) ($g['id'] ?? 0)];
+                }
             } catch (\Throwable $e) {
-                $phone = '';
+                $targets = [];
             }
         }
 
-        if ($phone === '') {
-            $statusMsg = 'Veli telefon numarası bulunamadı.';
+        if (!$targets) {
+            $statusMsg = 'Öncelikli velinin geçerli telefon numarası bulunamadı.';
             self::recordAbsentSmsResult($db, $requestId, false, $statusMsg);
             return ['ok' => false, 'skipped' => false, 'message' => $statusMsg, 'phone' => ''];
         }
 
-        $text = self::absentSmsText($studentName, $date, $startTime, $endTime, $teacherName);
-        $res  = SmsService::getInstance()->send($phone, $text, null, ['student_id' => $studentId]);
-        $ok   = !empty($res['success']);
-        $msg  = (string) ($res['message'] ?? ($ok ? 'SMS gönderildi.' : 'SMS gönderilemedi.'));
+        $text   = self::absentSmsText($studentName, $date, $startTime, $endTime, $teacherName);
+        $sms    = SmsService::getInstance();
+        $sent   = 0;
+        $lastMsg = '';
+        $phones = [];
+        foreach ($targets as $t) {
+            $res = $sms->send($t['phone'], $text, null, ['student_id' => $studentId, 'user_id' => $t['user_id'] ?: null]);
+            if (!empty($res['success'])) {
+                $sent++;
+                $phones[] = $t['phone'];
+            } elseif ($lastMsg === '') {
+                $lastMsg = (string) ($res['message'] ?? 'SMS gönderilemedi.');
+            }
+        }
+        $ok  = $sent > 0;
+        $msg = $ok
+            ? ($sent > 1 ? "{$sent} öncelikli veliye SMS gönderildi." : 'SMS gönderildi.')
+            : ($lastMsg !== '' ? $lastMsg : 'SMS gönderilemedi.');
         self::recordAbsentSmsResult($db, $requestId, $ok, $msg);
 
-        return ['ok' => $ok, 'skipped' => false, 'message' => $msg, 'phone' => $phone];
+        return ['ok' => $ok, 'skipped' => false, 'message' => $msg, 'phone' => implode(', ', $phones ?: array_column($targets, 'phone'))];
     }
 
     private static function recordAbsentSmsResult(\PDO $db, int $requestId, bool $ok, string $statusMsg): void

@@ -33,8 +33,7 @@ class SmsController extends PanelController
             SELECT * FROM system_settings
             WHERE setting_group = 'sms'
                OR setting_key IN (
-                   'sms_api_username','sms_api_password','sms_sender_title',
-                   'sms_enabled','whatsapp_enabled','sms_default_channel'
+                   'sms_api_username','sms_api_password','sms_sender_title','sms_enabled'
                )
             ORDER BY setting_key
         ");
@@ -44,7 +43,7 @@ class SmsController extends PanelController
         }
 
         $this->view('sms/settings', [
-            'page_title' => 'SMS & WhatsApp Ayarları',
+            'page_title' => 'SMS Ayarları',
             'settings'   => $settings,
         ]);
     }
@@ -55,23 +54,18 @@ class SmsController extends PanelController
         CSRF::verifyOrFail();
 
         $db     = Database::getInstance()->getConnection();
-        $fields = ['sms_api_username', 'sms_api_password', 'sms_sender_title',
-                    'sms_enabled', 'whatsapp_enabled', 'sms_default_channel'];
+        $fields = ['sms_api_username', 'sms_api_password', 'sms_sender_title', 'sms_enabled'];
 
         $saved       = [];
         $passChanged = false;
         foreach ($fields as $key) {
             $val = $_POST[$key] ?? '';
-            // checkbox → '1' veya '0'
-            if (in_array($key, ['sms_enabled', 'whatsapp_enabled'], true)) {
+            if ($key === 'sms_enabled') {
                 $val = isset($_POST[$key]) ? '1' : '0';
             } elseif (is_string($val)) {
                 $val = trim($val);
             } else {
                 $val = '';
-            }
-            if ($key === 'sms_default_channel' && !in_array($val, ['sms', 'whatsapp'], true)) {
-                $val = 'sms';
             }
             // v97: kayıtlı şifre ekrana basılmaz; kutu boşsa eskisi kalır
             if ($key === 'sms_api_password' && (!is_string($val) || $val === '')) {
@@ -89,9 +83,15 @@ class SmsController extends PanelController
             ")->execute([$key, $val, $key]);
         }
 
+        // Eski WhatsApp API ayarları varsa kapalı/sms olarak sabitlenir (İlkSMS WhatsApp API yok)
+        foreach (['whatsapp_enabled' => '0', 'sms_default_channel' => 'sms'] as $legacyKey => $legacyVal) {
+            $db->prepare("
+                UPDATE system_settings SET setting_value = ? WHERE setting_key = ?
+            ")->execute([$legacyVal, $legacyKey]);
+        }
+
         AuditService::log('SMS_SETTINGS_UPDATE', 'sms', null, null, null, [
             'sms_enabled'      => $saved['sms_enabled'] ?? '0',
-            'whatsapp_enabled' => $saved['whatsapp_enabled'] ?? '0',
             'has_username'     => ($saved['sms_api_username'] ?? '') !== '',
             'has_title'        => ($saved['sms_sender_title'] ?? '') !== '',
             'password_changed' => $passChanged,
@@ -134,7 +134,6 @@ class SmsController extends PanelController
 
         $phone   = trim((string) ($_POST['phone'] ?? ''));
         $message = trim((string) ($_POST['message'] ?? ''));
-        $channel = ($_POST['channel'] ?? 'sms') === 'whatsapp' ? 'whatsapp' : 'sms';
 
         if (!$phone || !$message) {
             echo json_encode(['success' => false, 'message' => 'Telefon ve mesaj zorunludur.'], JSON_UNESCAPED_UNICODE);
@@ -142,10 +141,8 @@ class SmsController extends PanelController
         }
 
         session_write_close();
-        $sms = SmsService::getInstance();
-        $result = ($channel === 'whatsapp')
-            ? $sms->sendWhatsApp($phone, $message)
-            : $sms->send($phone, $message);
+        $sms    = SmsService::getInstance();
+        $result = $sms->send($phone, $message);
 
         echo json_encode($result, JSON_UNESCAPED_UNICODE);
         exit;
@@ -333,12 +330,13 @@ class SmsController extends PanelController
                 $sel['students'] = [(int) $one];
             }
         }
+        $sel['primary'] = true;
         $sel['who'] = $sel['who'] ?: 'classes';
         $picked = $sel['students'] ? SmsAudience::students($db, 's.id IN (' . implode(',', $sel['students']) . ')') : [];
 
         $templates = $db->query("SELECT * FROM sms_templates WHERE is_active = 1 ORDER BY label")->fetchAll();
         $this->view('sms/compose', [
-            'page_title' => 'SMS / WhatsApp Gönder',
+            'page_title' => 'SMS Gönder',
             'classes'    => AnnouncementTargets::classes($db),
             'ownClasses' => TeacherScope::applies(),
             'templates'  => array_values(array_filter($templates, static fn (array $t): bool => !isset(SmsTemplates::SYSTEM[$t['slug']]))),
@@ -370,11 +368,11 @@ class SmsController extends PanelController
     }
 
     /** Kanal kullanılamıyorsa nedeni; kullanılabiliyorsa ''. */
-    private static function closedReason(string $channel): string
+    private static function closedReason(string $channel = 'sms'): string
     {
         $sms = SmsService::getInstance();
-        return ($channel === 'whatsapp' ? $sms->isWpEnabled() : $sms->isReady()) ? ''
-            : ($channel === 'whatsapp' ? 'WhatsApp' : 'SMS') . ' servisi kapalı ya da API bilgileri eksik; hiçbir mesaj gönderilmedi (SMS Ayarları).';
+        return $sms->isReady() ? ''
+            : 'SMS servisi kapalı ya da API/başlık bilgileri eksik; hiçbir mesaj gönderilmedi (SMS Ayarları).';
     }
 
     private static function resultText(array $r): string
@@ -399,9 +397,10 @@ class SmsController extends PanelController
      */
     private static function plan(\PDO $db): array
     {
-        $sel     = SmsAudience::parse($_POST);
-        $message = is_string($_POST['message'] ?? null) ? trim(str_replace("\r", '', $_POST['message'])) : '';
-        $channel = ($_POST['channel'] ?? 'sms') === 'whatsapp' ? 'whatsapp' : 'sms';
+        $sel            = SmsAudience::parse($_POST);
+        $sel['primary'] = true; // Veli mesajları daima yalnızca ★ Öncelikli işaretli velilere gider
+        $message        = is_string($_POST['message'] ?? null) ? trim(str_replace("\r", '', $_POST['message'])) : '';
+        $channel        = 'sms';
         $problem = SmsAudience::problem($sel) ?? ($message === '' ? 'Mesajı yazın.' : (mb_strlen($message) > 900 ? 'Mesaj en çok 900 karakter olabilir.' : null));
         if ($problem !== null) {
             return ['error' => $problem];
@@ -453,8 +452,8 @@ class SmsController extends PanelController
             'channel'  => $p['channel'],
             'audience' => $p['target']['text'],
             'count'    => count($p['built']['messages']),
-            'parts'    => $p['channel'] === 'sms' ? $parts : count($p['built']['messages']),
-            'long'     => $p['channel'] === 'sms' ? $long : 1,
+            'parts'    => $parts,
+            'long'     => $long,
             'no_phone' => $p['target']['no_phone'],
             'skipped'  => $p['built']['skipped_names'],
             'blank'    => array_map([SmsTemplates::class, 'label'], $p['built']['blank']),
@@ -473,7 +472,7 @@ class SmsController extends PanelController
 
         $db   = Database::getInstance()->getConnection();
         $fail = function (string $why): void {
-            $_SESSION['sms_old'] = array_intersect_key($_POST, array_flip(['channel', 'message', 'who', 'roles', 'classes', 'students', 'primary_only', 'manual_phones', 'vars']));
+            $_SESSION['sms_old'] = array_intersect_key($_POST, array_flip(['message', 'who', 'roles', 'classes', 'students', 'primary_only', 'manual_phones', 'vars']));
             $this->flash('error', $why);
             $this->redirect('/panel/sms/gonder');
         };
@@ -533,7 +532,6 @@ class SmsController extends PanelController
         $id      = (int) ($_POST['id'] ?? 0);
         $label   = mb_substr($text('label'), 0, 100);
         $smsBody = $text('sms_body');
-        $wpBody  = $text('wp_body') ?: null;
         $active  = isset($_POST['is_active']) ? 1 : 0;
         $db      = Database::getInstance()->getConnection();
 
@@ -556,13 +554,13 @@ class SmsController extends PanelController
         }
 
         if ($id > 0) {
-            $db->prepare('UPDATE sms_templates SET label = ?, sms_body = ?, wp_body = ?, is_active = ? WHERE id = ?')
-                ->execute([$label, $smsBody, $wpBody, $active, $id]);
+            $db->prepare('UPDATE sms_templates SET label = ?, sms_body = ?, is_active = ? WHERE id = ?')
+                ->execute([$label, $smsBody, $active, $id]);
         } else {
-            $id = SmsTemplates::insert($db, 'ozel_' . bin2hex(random_bytes(6)), $label, $smsBody, $wpBody, 1);
+            $id = SmsTemplates::insert($db, 'ozel_' . bin2hex(random_bytes(6)), $label, $smsBody, null, 1);
         }
 
-        $unknown = SmsTemplates::unknown($smsBody . ' ' . (string) $wpBody, $slug);
+        $unknown = SmsTemplates::unknown($smsBody, $slug);
         $this->flash($unknown ? 'warning' : 'success', "«{$label}» kaydedildi." . ($unknown
             ? ' {' . implode('}, {', $unknown) . '} tanınan bir alan değil; gönderirken kutusuna sizin yazmanız istenir.' : ''));
         $this->redirect('/panel/sms/sablonlar#s' . $id);

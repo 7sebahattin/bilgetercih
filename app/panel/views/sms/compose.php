@@ -1,12 +1,12 @@
 <?php
-/* SMS / WhatsApp Gönder (v97): solda kime, sağda mesaj; göndermeden önce özet penceresi */
+/* SMS Gönder (v97+): solda kime, sağda mesaj; göndermeden önce özet penceresi */
 $h       = static fn ($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $oldText = static fn (string $k): string => is_string($old[$k] ?? null) ? $old[$k] : '';
 $whoList = ['classes' => 'Sınıflar', 'students' => 'Öğrenci seç', 'all' => 'Herkes', 'manual' => 'Numara yaz'];
 if ($ownClasses) { unset($whoList['all']); }
 ?>
 <div class="d-flex align-center justify-between mb-4">
-    <h1 style="font-size:1.375rem;font-weight:700;margin:0">SMS / WhatsApp Gönder</h1>
+    <h1 style="font-size:1.375rem;font-weight:700;margin:0">SMS Gönder</h1>
     <?php if (Auth::can('sms_read')): ?><a href="<?= $base ?>/panel/sms/loglar" class="btn btn-secondary btn-sm">Gönderim Geçmişi</a><?php endif; ?>
 </div>
 
@@ -15,6 +15,7 @@ if ($ownClasses) { unset($whoList['all']); }
     <input type="hidden" name="preview_key" value="">
     <input type="hidden" name="template_label" value="">
     <input type="hidden" name="students" value="">
+    <input type="hidden" name="primary_only" value="1">
 
     <div class="card">
         <div class="card-header"><h3 class="card-title">Kime gidecek?</h3></div>
@@ -30,7 +31,7 @@ if ($ownClasses) { unset($whoList['all']); }
                 <?php foreach (AnnouncementTargets::ROLES as $rk => $rl): ?>
                 <label class="ann-check" <?= $rk === 'ogretmen' ? 'data-who="classes all"' : '' ?>><input type="checkbox" name="roles[]" value="<?= $rk ?>" <?= in_array($rk, $sel['roles'], true) ? 'checked' : '' ?>> <?= $rl ?></label>
                 <?php endforeach; ?>
-                <label class="ann-check" id="smsPrimary"><input type="checkbox" name="primary_only" value="1" <?= $sel['primary'] ? 'checked' : '' ?>> Öğrenci başına yalnız öncelikli veli</label>
+                <small class="text-muted" id="smsPrimary" style="display:block;margin-top:.35rem">Veli mesajları yalnızca öğrenci kartında ★ Öncelikli işaretli velilere gider.</small>
             </fieldset>
 
             <fieldset class="ann-set" data-who="classes">
@@ -76,11 +77,6 @@ if ($ownClasses) { unset($whoList['all']); }
     <div class="card">
         <div class="card-header"><h3 class="card-title">Mesaj</h3></div>
         <div class="card-body">
-            <div class="sms-who sms-channel" role="radiogroup" aria-label="Kanal">
-                <label><input type="radio" name="channel" value="sms" <?= $oldText('channel') === 'whatsapp' ? '' : 'checked' ?>><span>SMS</span></label>
-                <label><input type="radio" name="channel" value="whatsapp" <?= $oldText('channel') === 'whatsapp' ? 'checked' : '' ?>><span>WhatsApp</span></label>
-            </div>
-
             <?php if ($templates): ?>
             <div class="form-group mb-3">
                 <label class="form-label" for="templateSelect">Hazır şablon</label>

@@ -379,7 +379,7 @@ $nsOpt = ($nsOpt ?? []) + [
                                 <div id="nsGuardianContainer"></div>
                                 <div class="form-error" data-err-for="guardians"><?= htmlspecialchars((string) ($mErr['guardians'] ?? '')) ?></div>
                                 <p class="text-muted" style="font-size:.72rem;margin:.35rem 0 0">
-                                    En fazla 3 veli. ★ Öncelikli veli SMS ve bildirimler için kullanılır.
+                                    En fazla 3 veli. SMS ve bildirimler yalnızca ★ Öncelikli işaretli velilere gönderilir (birden fazla veli öncelikli işaretlenebilir).
                                 </p>
                             </div>
                         </div>
@@ -692,15 +692,23 @@ $nsOpt = ($nsOpt ?? []) + [
         });
     }
 
+    function setGPrimaryState(btn, on) {
+        btn.textContent = on ? '★ Öncelikli' : '☆ Öncelikli';
+        btn.style.color = on ? 'var(--warning, #d97706)' : '';
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        btn.title = on ? 'Öncelikli veli (SMS gider). Kaldırmak için tıklayın' : 'Öncelikli veli olarak işaretle (SMS bu veliye gider)';
+        btn.closest('.guardian-card').querySelector('.is-primary-input').value = on ? '1' : '0';
+    }
+
     function markGPrimary(btn) {
-        gContainer.querySelectorAll('.priority-btn').forEach(b => {
-            b.innerHTML = '☆ Öncelikli';
-            b.style.color = '';
-            b.closest('.guardian-card').querySelector('.is-primary-input').value = '0';
-        });
-        btn.innerHTML = '★ Öncelikli';
-        btn.style.color = 'var(--warning, #d97706)';
-        btn.closest('.guardian-card').querySelector('.is-primary-input').value = '1';
+        const input = btn.closest('.guardian-card').querySelector('.is-primary-input');
+        if (input.value === '1') {
+            const activeCount = gContainer.querySelectorAll('.is-primary-input[value="1"]').length;
+            if (activeCount <= 1) return;
+            setGPrimaryState(btn, false);
+        } else {
+            setGPrimaryState(btn, true);
+        }
     }
 
     async function lookupG(phoneInput) {
@@ -739,13 +747,12 @@ $nsOpt = ($nsOpt ?? []) + [
 
         priBtn.addEventListener('click', () => markGPrimary(priBtn));
         remBtn.addEventListener('click', () => {
-            const wasPri = card.querySelector('.is-primary-input').value === '1';
             card.remove();
             gCount--;
             updateGControls();
-            if (wasPri) {
+            if (!gContainer.querySelector('.is-primary-input[value="1"]')) {
                 const first = gContainer.querySelector('.guardian-card .priority-btn');
-                if (first) markGPrimary(first);
+                if (first) setGPrimaryState(first, true);
             }
         });
         phoneIn.addEventListener('blur', () => lookupG(phoneIn));
@@ -773,7 +780,7 @@ $nsOpt = ($nsOpt ?? []) + [
 
         gContainer.appendChild(card);
         if ((data && data.is_primary == 1) || (!data && idx === 0)) {
-            markGPrimary(priBtn);
+            setGPrimaryState(priBtn, true);
         }
         updateGControls();
     }

@@ -336,7 +336,7 @@ $sdRenderOpts = static function (array $list, string $selected): string {
                 <div id="guardianContainer"><!-- Veli kartları JS ile oluşturulur --></div>
                 <?= $err('guardians') ?>
                 <p class="text-muted" style="font-size:.72rem;margin:.35rem 0 0">
-                    En fazla 3 veli. ★ Öncelikli veli SMS ve bildirimler için kullanılır. Telefon girilince kayıtlı veli bilgisi doldurulur.
+                    En fazla 3 veli. SMS ve bildirimler yalnızca ★ Öncelikli işaretli velilere gönderilir (birden fazla veli öncelikli işaretlenebilir). Telefon girilince kayıtlı veli bilgisi doldurulur.
                 </p>
             </div>
         </div>
@@ -559,32 +559,46 @@ function addGuardianCard(data = null) {
 
 function removeGuardianCard(btn) {
     const card = btn.closest('.guardian-card');
-    const wasPrimary = card.querySelector('.is-primary-input').value === '1';
     card.remove();
     guardianCount--;
     updateAddBtn();
     updateGuardianLabels();
-    // Silinen kart öncelikli ise ilk kalana öncelik ver
-    if (wasPrimary) {
+    // Hiç öncelikli veli kalmadıysa ilk kalana öncelik ver
+    const anyPrimary = document.querySelector('#guardianContainer .is-primary-input[value="1"]');
+    if (!anyPrimary) {
         const first = document.querySelector('#guardianContainer .guardian-card');
         if (first) markPrimary(first.querySelector('.priority-btn'));
     }
 }
 
 function setPrimary(btn) {
-    // Tüm kartlardan önceliği kaldır
-    document.querySelectorAll('#guardianContainer .priority-btn').forEach(b => {
-        b.innerHTML = '☆ Öncelikli';
-        b.style.color = '';
-        b.closest('.guardian-card').querySelector('.is-primary-input').value = '0';
-    });
-    markPrimary(btn);
+    // Birden fazla veli öncelikli işaretlenebilir; en az bir veli öncelikli kalır.
+    const input = btn.closest('.guardian-card').querySelector('.is-primary-input');
+    if (input.value === '1') {
+        const activeCount = document.querySelectorAll('#guardianContainer .is-primary-input[value="1"]').length;
+        if (activeCount <= 1) {
+            return;
+        }
+        unmarkPrimary(btn);
+    } else {
+        markPrimary(btn);
+    }
 }
 
 function markPrimary(btn) {
-    btn.innerHTML  = '★ Öncelikli';
+    btn.textContent = '★ Öncelikli';
     btn.style.color = 'var(--warning, #f59e0b)';
+    btn.setAttribute('aria-pressed', 'true');
+    btn.title = 'Öncelikli veli (SMS gider). Kaldırmak için tıklayın';
     btn.closest('.guardian-card').querySelector('.is-primary-input').value = '1';
+}
+
+function unmarkPrimary(btn) {
+    btn.textContent = '☆ Öncelikli';
+    btn.style.color = '';
+    btn.setAttribute('aria-pressed', 'false');
+    btn.title = 'Öncelikli veli olarak işaretle (SMS bu veliye gider)';
+    btn.closest('.guardian-card').querySelector('.is-primary-input').value = '0';
 }
 
 function updateAddBtn() {

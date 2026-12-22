@@ -220,6 +220,7 @@ class FinanceReminderController extends PanelController
             'recipients' => count($plan['messages']),
             'sms_parts'  => $parts,
             'no_phone'   => $plan['no_phone'],
+            'opted_out'  => $plan['opted_out'] ?? [],
             'sample'     => $first ? ['to' => FinanceReminders::maskPhone($first['phone']), 'students' => $first['students'], 'message' => $first['message']] : null,
             'sms_ready'  => SmsService::getInstance()->isReady(),
         ]);
@@ -239,10 +240,14 @@ class FinanceReminderController extends PanelController
             $this->jsonError('Alıcı sayısı önizlemeden sonra değişti. Lütfen yeniden önizleyin.', 409);
         }
         if (!$plan['messages']) {
-            $this->jsonError('Gönderilecek veli telefonu bulunamadı.', 422);
+            $msg = !empty($plan['opted_out'])
+                ? 'Seçili öğrencilerin öncelikli velilerinde «Ödeme ikazı gönderilmesin» işaretli olduğu için SMS gönderilmedi.'
+                : 'Gönderilecek öncelikli veli telefonu bulunamadı.';
+            $this->jsonError($msg, 422);
         }
         @set_time_limit(300);
-        $res = SmsBatches::run($db, ['source' => 'taksit', 'title' => 'Ödeme SMS\'i', 'body' => $text, 'audience' => 'Veli · ' . count($ids) . ' seçili öğrenci', 'skipped' => count($plan['no_phone'])],
+        $skipped = count($plan['no_phone']) + count($plan['opted_out'] ?? []);
+        $res = SmsBatches::run($db, ['source' => 'taksit', 'title' => 'Ödeme SMS\'i', 'body' => $text, 'audience' => 'Veli · ' . count($ids) . ' seçili öğrenci', 'skipped' => $skipped],
             array_map(static fn(array $m): array => ['phone' => $m['phone'], 'message' => $m['message'], 'student_id' => $m['student_id'] ?? null], $plan['messages']));
         AuditService::log('FINANCE_SMS_MANUAL', 'finance', 'contract', count($ids) === 1 ? $ids[0] : null, null,
             ['contracts' => count($ids), 'recipients' => count($plan['messages']), 'sent' => (int) ($res['sent'] ?? 0), 'failed' => (int) ($res['failed'] ?? 0)]);

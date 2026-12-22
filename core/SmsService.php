@@ -25,7 +25,6 @@ class SmsService
     private string $apiPassword = '';
     private string $senderTitle = '';
     private bool   $smsEnabled  = false;
-    private bool   $wpEnabled   = false;
     private string $baseUrl     = 'https://app.ilksms.com/api/';
 
     /** Toplu gönderimde tek API çağrısındaki en fazla alıcı (Aşama 4). */
@@ -63,8 +62,7 @@ class SmsService
                 SELECT setting_key, setting_value
                 FROM system_settings
                 WHERE setting_key IN (
-                    'sms_api_username','sms_api_password','sms_sender_title',
-                    'sms_enabled','whatsapp_enabled'
+                    'sms_api_username','sms_api_password','sms_sender_title','sms_enabled'
                 )
             ");
             $settings = [];
@@ -76,7 +74,6 @@ class SmsService
             $this->apiPassword = trim((string) ($settings['sms_api_password'] ?? ''));
             $this->senderTitle = trim((string) ($settings['sms_sender_title'] ?? ''));
             $this->smsEnabled  = ($settings['sms_enabled']      ?? '0') === '1';
-            $this->wpEnabled   = ($settings['whatsapp_enabled'] ?? '0') === '1';
 
         } catch (\Exception $e) {
             error_log('SmsService::loadSettings error: ' . $e->getMessage());
@@ -333,60 +330,11 @@ class SmsService
     }
 
     // ----------------------------------------------------------------
-    // WHATSAPP MESAJI GÖNDER
-    // ----------------------------------------------------------------
-
-    /**
-     * WhatsApp mesajı gönder.
-     * Not: İlkSMS'in güncel genel API dokümantasyonunda yalnız SMS servisleri yer alır;
-     * /api/whatsapp uç noktası HTTP 404 döndüğünde kullanıcıya açık bir uyarı verilir.
-     *
-     * @param string $phone   5xxxxxxxxx veya 05xxxxxxxxx formatında
-     * @param string $message Mesaj metni
-     * @return array
-     */
-    public function sendWhatsApp(string $phone, string $message, array $who = []): array
-    {
-        if (!$this->wpEnabled) {
-            return ['success' => false, 'message' => 'WhatsApp servisi devre dışı.', 'raw' => null];
-        }
-
-        if (!$this->hasCredentials()) {
-            return ['success' => false, 'message' => 'API bilgileri eksik.', 'raw' => null];
-        }
-
-        $phone = $this->normalizePhone($phone);
-        if (!$phone) {
-            return ['success' => false, 'message' => 'Geçersiz telefon numarası.', 'raw' => null];
-        }
-
-        $result = $this->apiCall('whatsapp', [
-            'apiUsername' => $this->apiUsername,
-            'apiPassword' => $this->apiPassword,
-            'telefon'     => $phone,
-            'mesaj'       => $message,
-        ]);
-
-        if (($result['http_code'] ?? 0) === 404) {
-            $result['message'] = 'İlkSMS API\'sinde WhatsApp uç noktası (/api/whatsapp) bulunamadı (HTTP 404). İlkSMS API dokümantasyonu yalnızca SMS servislerini destekler.';
-        }
-
-        $success = self::isApiSuccess($result);
-        $this->log($phone, $message, 'whatsapp', $success, $result, $who);
-
-        return [
-            'success' => $success,
-            'message' => $success ? 'WhatsApp mesajı gönderildi.' : self::extractMessage($result, 'Gönderim başarısız.'),
-            'raw'     => $result,
-        ];
-    }
-
-    // ----------------------------------------------------------------
     // BAKİYE SORGULA (/api/kullanicibilgi)
     // ----------------------------------------------------------------
 
     /**
-     * @return array ['success' => bool, 'sms_credit' => int, 'wp_credit' => int, 'wp_credit_known' => bool, 'titles' => string[], 'message' => string, 'raw' => mixed]
+     * @return array ['success' => bool, 'sms_credit' => int, 'sms_credit_known' => bool, 'titles' => string[], 'message' => string, 'raw' => mixed]
      */
     public function getBalance(): array
     {
@@ -403,15 +351,13 @@ class SmsService
         $success = self::isApiSuccess($result, $bal['sms_credit_known'] || $bal['titles'] !== [] || $bal['account_name'] !== '');
 
         return [
-            'success'         => $success,
-            'sms_credit'      => $bal['sms_credit'],
-            'sms_credit_known'=> $bal['sms_credit_known'],
-            'wp_credit'       => $bal['wp_credit'],
-            'wp_credit_known' => $bal['wp_credit_known'],
-            'titles'          => $bal['titles'],
-            'account_name'    => $bal['account_name'],
-            'message'         => $success ? 'Hesap bilgisi alındı.' : self::extractMessage($result, 'Bakiye sorgulanamadı.'),
-            'raw'             => $result,
+            'success'          => $success,
+            'sms_credit'       => $bal['sms_credit'],
+            'sms_credit_known' => $bal['sms_credit_known'],
+            'titles'           => $bal['titles'],
+            'account_name'     => $bal['account_name'],
+            'message'          => $success ? 'Hesap bilgisi alındı.' : self::extractMessage($result, 'Bakiye sorgulanamadı.'),
+            'raw'              => $result,
         ];
     }
 
@@ -909,7 +855,6 @@ class SmsService
     public function isEnabled(): bool     { return $this->smsEnabled; }
     /** SMS açık, API bilgileri ve onaylı gönderici başlığı tam mı? */
     public function isReady(): bool       { return $this->smsEnabled && $this->hasCredentials() && $this->senderTitle !== ''; }
-    public function isWpEnabled(): bool   { return $this->wpEnabled; }
     public function getSenderTitle(): string { return $this->senderTitle; }
 
     /**

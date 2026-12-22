@@ -45,10 +45,6 @@
             <?php $fieldTarget = 'tpl' . $tid; $fieldVars = SmsTemplates::vars($t['slug']); include __DIR__ . '/_fields.php'; ?>
             <textarea id="tpl<?= $tid ?>" name="sms_body" class="form-control" rows="4" required><?= htmlspecialchars($t['sms_body']) ?></textarea>
         </div>
-        <details class="mb-3" <?= !empty($t['wp_body']) ? 'open' : '' ?>>
-            <summary class="text-sm" style="cursor:pointer">WhatsApp için farklı metin</summary>
-            <textarea name="wp_body" class="form-control" rows="3" style="margin-top:.5rem" aria-label="WhatsApp metni"><?= htmlspecialchars($t['wp_body'] ?? '') ?></textarea>
-        </details>
         <label class="ann-check" style="padding-left:0"><input type="checkbox" name="is_active" value="1" <?= $t['is_active'] ? 'checked' : '' ?>> Kullanımda</label>
         <div class="d-flex" style="gap:.5rem;margin-top:.5rem">
             <button type="submit" class="btn btn-primary btn-sm">Kaydet</button>

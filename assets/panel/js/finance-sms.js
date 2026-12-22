@@ -154,8 +154,11 @@
             busy = false;
             if (!d.success) { info.innerHTML = '<div class="alert alert-danger text-sm">' + esc(d.error || 'Hazırlanamadı.') + '</div>'; return; }
             var h = '<p class="text-sm" style="margin-top:0"><strong>' + d.recipients + '</strong> veliye yaklaşık <strong>' + d.sms_parts + '</strong> SMS gidecek.</p>';
+            if (d.opted_out && d.opted_out.length) {
+                h += '<p class="text-sm text-muted">Ödeme ikazı kapalı olduğu için gönderilmeyecek: ' + esc(d.opted_out.slice(0, 10).join(', ')) + (d.opted_out.length > 10 ? ' ve ' + (d.opted_out.length - 10) + ' öğrenci daha' : '') + '</p>';
+            }
             if (d.no_phone && d.no_phone.length) {
-                h += '<p class="text-sm text-muted">Veli telefonu olmadığı için gönderilmeyecek: ' + esc(d.no_phone.slice(0, 10).join(', ')) + (d.no_phone.length > 10 ? ' ve ' + (d.no_phone.length - 10) + ' öğrenci daha' : '') + '</p>';
+                h += '<p class="text-sm text-muted">Öncelikli veli telefonu olmadığı için gönderilmeyecek: ' + esc(d.no_phone.slice(0, 10).join(', ')) + (d.no_phone.length > 10 ? ' ve ' + (d.no_phone.length - 10) + ' öğrenci daha' : '') + '</p>';
             }
             if (d.sample) {
                 h += '<div class="text-sm text-muted" style="margin-bottom:.25rem">Örnek (' + esc(d.sample.to) + ' · ' + esc(d.sample.students.join(', ')) + '):</div>'

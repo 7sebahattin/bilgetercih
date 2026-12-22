@@ -99,7 +99,7 @@ final class SmsBatches
      */
     public static function run(\PDO $db, array $info, array $messages): array
     {
-        $channel = ($info['channel'] ?? 'sms') === 'whatsapp' ? 'whatsapp' : 'sms';
+        $channel = 'sms';
         $id      = null;
         if (self::ready($db)) {
             $db->prepare('INSERT INTO sms_batches (source, channel, title, body, audience, total, skipped, parent_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -110,15 +110,7 @@ final class SmsBatches
         }
         ignore_user_abort(true); // sayfa kapatılsa da başlayan gönderim yarıda kalmasın
         $sms  = SmsService::getInstance();
-        $sent = 0;
-        if ($channel === 'whatsapp') {
-            foreach ($messages as $m) {
-                @set_time_limit(60);
-                $sent += $sms->sendWhatsApp($m['phone'], $m['message'], $m)['success'] ? 1 : 0;
-            }
-        } else {
-            $sent = (int) $sms->sendBulk($messages)['sent'];
-        }
+        $sent = (int) $sms->sendBulk($messages)['sent'];
         $failed = count($messages) - $sent;
         if ($id !== null) {
             $db->prepare('UPDATE sms_batches SET sent = ?, failed = ?, finished_at = ? WHERE id = ?')->execute([$sent, $failed, date('Y-m-d H:i:s'), $id]);
