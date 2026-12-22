@@ -3443,3 +3443,27 @@ button.rg-type:focus-visible { outline: 3px solid rgba(255,255,255,.7) /*sabit*/
   justify-content: flex-end;
   gap: .4rem;
 }
+
+/* ================================================================
+   v99 — Cron kurulum kutusu (partials/_cron_box.php, ders-programi.js)
+   cPanel › Cron Jobs formuna uygun: zaman kutuları + yalnız komut
+   ================================================================ */
+.cron-box { display: flex; flex-direction: column; gap: .6rem; margin: .5rem 0; padding: .75rem; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2); color: var(--text-primary); min-width: 0; }
+.cron-box-step { display: flex; gap: .55rem; align-items: flex-start; font-size: .8125rem; line-height: 1.45; min-width: 0; }
+.cron-box-step > div { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+.cron-box-text { color: var(--text-secondary); }
+.cron-box-text code { padding: 0 .25rem; border-radius: 4px; background: var(--input-bg); border: 1px solid var(--border); color: var(--text-primary); }
+.cron-box-num { flex: 0 0 auto; width: 1.45rem; height: 1.45rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: .75rem; font-weight: 700; background: var(--t-blue-bg); color: var(--t-blue-fg); border: 1px solid var(--t-blue-bd); }
+.cron-box-preset { color: var(--text-primary); white-space: nowrap; }
+.cron-box-fields { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .4rem; }
+.cron-field { display: flex; flex-direction: column; align-items: stretch; gap: .25rem; padding: .4rem; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--card-bg); min-width: 0; }
+.cron-field-label { font-size: .72rem; font-weight: 600; color: var(--text-secondary); line-height: 1.2; }
+.cron-field-label small { display: block; font-weight: 400; color: var(--text-muted); }
+.cron-field-val { font-size: .95rem; font-weight: 700; text-align: center; padding: .2rem; border-radius: 4px; background: var(--input-bg); border: 1px solid var(--border); color: var(--text-primary); }
+.cron-box-cmd { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; min-width: 0; }
+.cron-box-cmd code { flex: 1 1 260px; min-width: 0; overflow-x: auto; white-space: nowrap; padding: .45rem .6rem; border-radius: var(--r-sm); background: var(--input-bg); border: 1px solid var(--border); color: var(--text-primary); font-size: .78rem; }
+[data-cron-copy].is-copied { border-color: var(--t-green-bd); background: var(--t-green-bg); color: var(--t-green-fg); }
+@media (max-width: 640px) {
+    .cron-box-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .cron-box-preset { white-space: normal; }
+}

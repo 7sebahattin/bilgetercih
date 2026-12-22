@@ -1150,9 +1150,14 @@ final class DersProgramiYayin
 
     public static function cronCommand(): string
     {
-        $script = (defined('APP_ROOT') ? APP_ROOT : dirname(__DIR__)) . '/scripts/dp_reminders_cron.php';
-        $real = realpath($script);
-        return '* * * * * php ' . ($real ?: $script) . ' >/dev/null 2>&1';
+        return self::cronBox()['line'];
+    }
+
+    /** cPanel formuna uygun ayrı zaman + komut (v99, CronLine). */
+    public static function cronBox(): array
+    {
+        require_once __DIR__ . '/CronLine.php';
+        return \CronLine::build('dp_reminders_cron.php', 'minute');
     }
 
     /** Ayarlar ekranı için hatırlatma durumu. */
@@ -1162,7 +1167,8 @@ final class DersProgramiYayin
         $ts = $seen ? strtotime($seen) : false;
         return [
             'settings'  => self::decodeRemind((string) ($table['remind_settings'] ?? '')),
-            'cron_cmd'  => self::cronCommand(),
+            'cron'      => self::cronBox(),
+            'cron_cmd'  => self::cronBox()['command'],
             'cron_seen' => $ts ? (function_exists('dt_tr') ? dt_tr($seen) : $seen) : '',
             'cron_ok'   => $ts !== false && $ts >= time() - self::CRON_STALE,
         ];

@@ -56,6 +56,7 @@ class FinanceReminderController extends PanelController
                 'smsEnabled'  => $sms->isEnabled(),
                 'status'      => FinanceReminders::statusLines($s, time()),
                 'cronCommand' => FinanceReminders::cronCommand(),
+                'cronBox'     => FinanceReminders::cronBox(),
                 'preview'     => $preview,
                 'previewDay'  => $day,
                 'previewDate' => $date,
