@@ -291,6 +291,7 @@
 .dp-win-foot { justify-content: space-between; flex-wrap: wrap; padding: .75rem 1.1rem; }
 .dp-foot-left, .dp-foot-right { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .dp-win-foot .btn { display: inline-flex; align-items: center; gap: .4rem; }
+.dp-win .btn:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 .dp-kbd {
     display: inline-block;
     padding: 0 .3rem;
@@ -511,6 +512,11 @@
 .dp-w-dur { width: 4.5rem; text-align: center; }
 .dp-fill { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .5rem; font-size: .8125rem; }
 .dp-fill-label { font-weight: 600; color: var(--text-secondary); }
+.dp-fill .dp-muted + .dp-fill-label { margin-left: .5rem; }
+.dp-fill .btn { display: inline-flex; align-items: center; gap: .35rem; }
+.dp-saat-hint { margin: 0 0 .5rem; }
+.dp-table-compact tr.is-cur td { background: var(--t-blue-bg); }
+.dp-table-compact tr.is-cur .dp-c-no { color: var(--t-blue-fg); font-weight: 700; }
 
 /* İşlem geçmişi */
 .dp-hist-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .75rem; font-size: .8125rem; }
@@ -597,6 +603,29 @@
 .dp-row.is-branch:not(.is-sel) td:first-child,
 .dp-row.is-branch:not(.is-sel) td:nth-child(2) { font-weight: 700; color: var(--t-green-fg); }
 .dp-row.is-empty:not(.is-sel) td:last-child { color: var(--t-amber-fg); }
+/* Seçili öğretmenin branşı dışındaki dersler */
+.dp-row.is-off:not(.is-sel) td { color: var(--text-faint); }
+.dp-tag-off { background: var(--t-amber-bg); color: var(--t-amber-fg); border: 1px solid var(--t-amber-bd); }
+/* Sürükle-bırak: uygun hedef kesik çizgili, üstündeyken dolu */
+.dp-row.is-dragsrc td { opacity: .45; }
+.dp-pane.is-drop-ok { outline: 2px dashed var(--primary); outline-offset: -2px; }
+.dp-pane.is-drop { outline-style: solid; background: var(--t-blue-bg); }
+.dp-row.is-drop-ok td { background: var(--t-green-bg); color: var(--t-green-fg); }
+.dp-row.is-drop-no td { opacity: .4; }
+.dp-row.is-drop td { background: var(--primary); color: var(--on-accent); }
+.dp-drag-chip {
+    position: fixed;
+    top: -200px;
+    left: 0;
+    z-index: 9999;
+    padding: .4rem .75rem;
+    border-radius: 999px;
+    background: var(--primary);
+    color: var(--on-accent);
+    font-size: .8125rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
 .dp-num-full { color: var(--t-green-fg); font-weight: 700; }
 .dp-num-over { color: var(--t-red-fg) !important; font-weight: 800; }
 .dp-tag-ortak { background: var(--t-purple-bg); color: var(--t-purple-fg); border: 1px solid var(--t-purple-bd); }
