@@ -507,8 +507,9 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
         </svg>
         <span>Menü</span>
     </button>
-    <?php foreach (array_slice($bottomNav, 0, 4) as $bnItem):
+    <?php foreach (array_slice($bottomNav, 0, 5) as $bnItem):
         $bnUrl    = $base . $bnItem['url'];
+        $bnTitle  = (string) ($bnItem['title'] ?? $bnItem['label']);
         $isExact  = ($bnItem['icon'] === 'dashboard') || !empty($bnItem['exact']);
         if ($isExact) {
             $isActive = ($currentPath === $bnUrl || $currentPath === $bnUrl . '/');
@@ -518,6 +519,7 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
         }
     ?>
     <a href="<?= htmlspecialchars($bnUrl) ?>"
+       title="<?= htmlspecialchars($bnTitle) ?>"
        class="bn-item <?= $isActive ? 'active' : '' ?>"<?= $isActive ? ' aria-current="page"' : '' ?>>
         <?= nav_icon($bnItem['icon']) ?>
         <span><?= htmlspecialchars($bnItem['label']) ?></span>
