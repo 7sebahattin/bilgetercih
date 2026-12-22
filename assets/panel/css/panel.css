@@ -3042,3 +3042,134 @@ button.rg-type:focus-visible { outline: 3px solid rgba(255,255,255,.7) /*sabit*/
   .rg-actions { width: 100%; align-items: stretch; }
   .rg-types { display: grid; grid-template-columns: 1fr 1fr; }
 }
+
+/* ── v92: ÜST BAR — sayfa başlığı + alt bilgi solda, arama ortada, sayfa düğmeleri sağda ──
+   Sayfanın kendi başlığı (h1 ve altındaki «513 kayıt» gibi bilgi) page-heading.js ile
+   üst bara taşınır; sağdaki düğmeleri (#topbarPageActions) de oraya alınır. */
+.tb-left {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  min-width: 0;
+}
+.tb-heading {
+  display: flex;
+  align-items: baseline;
+  gap: .55rem;
+  min-width: 0;
+}
+.topbar-title { flex: 0 1 auto; min-width: 0; }
+.topbar-sub {
+  font-size: .8125rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.topbar-sub[hidden] { display: none; }
+.topbar-sub strong, .topbar-sub b { color: var(--text-secondary); }
+.tb-title-badge { flex-shrink: 0; align-self: center; }
+.tb-crumb {
+  font-size: .8125rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.tb-crumb::after { content: '›'; margin-left: .4rem; color: var(--text-faint); }
+.tb-lead { flex-shrink: 0; display: flex; align-items: center; gap: .4rem; }
+.tb-lead .btn { padding: .3rem .6rem; font-size: .8125rem; }
+.tb-center { display: flex; justify-content: center; min-width: 0; }
+.tb-center:empty { display: none; }
+
+/* Sağ: sayfanın düğmeleri */
+.topbar-actions { margin-left: 0; gap: .5rem; min-width: 0; }
+.topbar-actions:empty { display: none; }
+.topbar-actions > * { flex-shrink: 0; }
+.topbar-actions .btn { white-space: nowrap; }
+.topbar-actions .btn:not(.btn-sm):not(.btn-icon) { padding: .45rem .85rem; font-size: .8125rem; }
+.topbar-actions form { display: inline-flex; margin: 0; }
+.topbar-actions .page-header-right,
+.topbar-actions .d-flex { flex-wrap: nowrap; }
+
+@media (min-width: 768px) {
+  .topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
+    column-gap: 1rem;
+  }
+  .tb-left { grid-column: 1; }
+  .tb-center { grid-column: 2; }
+  .topbar-actions { grid-column: 3; justify-self: end; }
+  .tb-center:empty { display: flex; }
+}
+@media (min-width: 768px) and (max-width: 1199px) {
+  .tb-search-box { width: clamp(200px, 26vw, 300px); }
+  .topbar-sub { max-width: 14rem; }
+}
+
+/* Telefonda başlık solda geniş, arama büyüteci ve sayfa düğmeleri içerikte */
+@media (max-width: 767px) {
+  .tb-left { flex: 1 1 auto; }
+  .tb-center { flex: 0 0 auto; }
+  .topbar-actions { flex: 0 0 auto; }
+  .tb-heading {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: .5rem;
+    align-items: center;
+    line-height: 1.2;
+  }
+  .tb-heading > * { grid-column: 2; justify-self: start; }
+  .tb-heading > .tb-lead { grid-column: 1; grid-row: 1 / span 3; }
+  .tb-title-badge { font-size: .6875rem; }
+  .topbar-title { max-width: 100%; }
+  .topbar-sub { font-size: .75rem; max-width: 100%; }
+  .tb-crumb { display: none; }
+}
+/* Telefonda düğmeler başlığın eski yerinde, sağa yaslı */
+.page-actions-m {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-bottom: 1rem;
+}
+.page-actions-m:empty { display: none; }
+.page-actions-m > * { max-width: 100%; }
+.page-actions-m .page-header-right,
+.page-actions-m .d-flex { flex-wrap: wrap; justify-content: flex-end; }
+
+/* Tema düğmesi: sol menüde logonun sağında */
+.sb-theme {
+  margin-left: auto;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border: 1px solid var(--sb-border);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--sb-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background var(--tr-fast), color var(--tr-fast);
+}
+.sb-theme:hover { background: var(--sb-hover); color: var(--sb-text-active); }
+.sb-theme:focus-visible { outline: 2px solid var(--sb-active-pill); outline-offset: 2px; }
+.sb-theme .tb-theme-sun { display: none; }
+[data-theme="dark"] .sb-theme .tb-theme-sun { display: block; }
+[data-theme="dark"] .sb-theme .tb-theme-moon { display: none; }
+.sidebar.collapsed .sb-brand { flex-direction: column; gap: .45rem; padding: .6rem 0; }
+.sidebar.collapsed .sb-theme { margin-left: 0; width: 30px; height: 30px; }
+@media (max-width: 1023px) {
+  .sb-theme { width: 40px; height: 40px; }
+}
+
+/* v94: yazdırmada üst barda yalnız başlık kalsın */
+@media print {
+    .tb-center, .topbar-actions, .page-actions-m, .sb-theme, .menu-toggle { display: none !important; }
+}

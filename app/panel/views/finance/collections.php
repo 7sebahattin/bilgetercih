@@ -24,7 +24,7 @@ $limited = !empty($limited);
 <div class="alert alert-warning">Tahsilatlar listesi, Süper Admin → Migrasyon Merkezi'nde «Finans v2» kartı yeniden çalıştırıldıktan sonra açılır.</div>
 <?php else: ?>
 
-<form method="GET" action="<?= $base ?>/panel/finans/tahsilatlar" class="card mb-4" style="padding:1rem">
+<form data-anlik-filtre method="GET" action="<?= $base ?>/panel/finans/tahsilatlar" class="card mb-4" style="padding:1rem">
     <div class="d-flex" style="gap:.75rem;flex-wrap:wrap;align-items:flex-end">
         <?php if (!$limited): ?>
         <div style="min-width:150px">
@@ -46,7 +46,6 @@ $limited = !empty($limited);
             </select>
         </div>
         <div>
-            <button type="submit" class="btn btn-primary">Göster</button>
             <?php if (!$limited): ?>
             <a href="<?= $base ?>/panel/finans/tahsilatlar" class="btn btn-secondary">Bu ay</a>
             <?php endif; ?>

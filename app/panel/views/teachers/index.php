@@ -136,14 +136,12 @@ $sourceText = [
 
 <!-- ÖĞRETMEN LİSTESİ -->
 <div class="card mb-4">
-    <form method="GET" action="<?= $base ?>/panel/ogretmenler" class="card-body d-flex" style="gap:.5rem;flex-wrap:wrap;align-items:flex-end">
+    <form data-anlik-filtre method="GET" action="<?= $base ?>/panel/ogretmenler" class="card-body d-flex" style="gap:.5rem;flex-wrap:wrap;align-items:flex-end">
         <?php if ($passive): ?><input type="hidden" name="durum" value="pasif"><?php endif; ?>
         <div style="flex:1;min-width:200px">
             <label class="form-label" for="tSearch">Ad, telefon veya kullanıcı adı</label>
             <input type="text" id="tSearch" name="ara" value="<?= $h($search) ?>" class="form-control" placeholder="Öğretmen ara...">
         </div>
-        <button type="submit" class="btn btn-primary btn-sm">Ara</button>
-        <?php if ($search !== ''): ?><a href="<?= $base ?>/panel/ogretmenler<?= $passive ? '?durum=pasif' : '' ?>" class="btn btn-secondary btn-sm">Temizle</a><?php endif; ?>
     </form>
     <?php if (!$teachers): ?>
     <div class="empty-state">

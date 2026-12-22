@@ -147,6 +147,11 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
                 <strong>Bilge Tercih</strong>
                 <span>Eğitim Kurumu</span>
             </div>
+            <!-- Açık / koyu tema (v22; v92: logonun sağında) -->
+            <button type="button" class="sb-theme" id="themeToggle" aria-label="Koyu temaya geç" title="Tema">
+                <svg class="tb-theme-moon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                <svg class="tb-theme-sun" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></svg>
+            </button>
         </div>
 
         <!-- Navigasyon -->
@@ -380,6 +385,7 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
 
         <!-- TOPBAR -->
         <header class="topbar">
+            <div class="tb-left">
             <!-- Hamburger -->
             <button class="topbar-hamburger" id="hamburgerBtn" aria-label="Menüyü aç/kapat">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -390,10 +396,15 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
                 </svg>
             </button>
 
-            <!-- Sayfa Başlığı -->
-            <span class="topbar-title"><?= htmlspecialchars($pageTitle) ?></span>
+            <!-- Sayfa Başlığı (v92): sayfanın kendi başlığı yerine bu kullanılır,
+                 başlığın alt bilgisi (ör. «513 kayıt») yanına yazılır -->
+            <div class="tb-heading">
+                <span class="topbar-title" id="topbarTitle"><?= htmlspecialchars($pageTitle) ?></span>
+                <span class="topbar-sub" id="topbarSub" hidden></span>
+            </div>
+            </div>
 
-            <div class="topbar-actions">
+            <div class="tb-center">
                 <?php if ($showQuickSearch): ?>
                 <!-- Hızlı öğrenci arama (v22): "/" kısayolu, en az 2 harf, en fazla 8 öneri -->
                 <div class="tb-search" id="tbSearch" data-endpoint="<?= $base ?>/panel/ogrenciler/hizli-ara"
@@ -414,13 +425,10 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
                     </div>
                 </div>
                 <?php endif; ?>
-
-                <!-- Açık / koyu tema (v22) -->
-                <button type="button" class="tb-btn tb-theme" id="themeToggle" aria-label="Koyu temaya geç" title="Tema">
-                    <svg class="tb-theme-moon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-                    <svg class="tb-theme-sun" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></svg>
-                </button>
             </div>
+
+            <!-- Sayfanın düğmeleri (v92): sayfa başlığının yanındaki düğmeler buraya taşınır -->
+            <div class="topbar-actions" id="topbarPageActions"></div>
         </header>
 
         <!-- İÇERİK ALANI -->
@@ -463,6 +471,9 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
 
             <!-- Sayfa İçeriği -->
             <?php include $content_view; ?>
+
+            <!-- v92: sayfanın tekrar eden başlığını üst bara taşır (içerik çizilir çizilmez) -->
+            <script src="<?= $base ?>/assets/panel/js/page-heading.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/page-heading.js') ?>"></script>
 
         </main>
 
@@ -576,6 +587,7 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
 <script src="<?= $base ?>/assets/panel/js/phone-input.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/phone-input.js') ?>"></script>
 <script src="<?= $base ?>/assets/panel/js/school-picker.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/school-picker.js') ?>"></script>
 <script src="<?= $base ?>/assets/panel/js/panel.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/panel.js') ?>"></script>
+<script src="<?= $base ?>/assets/panel/js/auto-filter.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/auto-filter.js') ?>"></script>
 <script src="<?= $base ?>/assets/panel/js/pwa-install.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/pwa-install.js') ?>"></script>
 <script src="<?= $base ?>/assets/panel/js/push.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/push.js') ?>"></script>
 <script>

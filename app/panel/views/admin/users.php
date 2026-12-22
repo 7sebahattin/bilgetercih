@@ -8,7 +8,7 @@
 </div>
 
 <!-- Filtre Barı -->
-<form method="GET" action="<?= $base ?>/panel/super-admin/kullanicilar" class="card mb-3" style="padding:.875rem 1rem">
+<form data-anlik-filtre method="GET" action="<?= $base ?>/panel/super-admin/kullanicilar" class="card mb-3" style="padding:.875rem 1rem">
     <div class="d-flex" style="gap:.625rem;flex-wrap:wrap;align-items:flex-end">
 
         <!-- Arama -->
@@ -43,13 +43,6 @@
             </select>
         </div>
 
-        <!-- Butonlar -->
-        <div class="d-flex" style="gap:.375rem;align-items:flex-end;flex-wrap:wrap">
-            <button type="submit" class="btn btn-primary btn-sm">Filtrele</button>
-            <?php if ($search !== '' || $roleId > 0 || $statusFilter !== 'active'): ?>
-            <a href="<?= $base ?>/panel/super-admin/kullanicilar" class="btn btn-secondary btn-sm">Temizle</a>
-            <?php endif; ?>
-        </div>
     </div>
 
     <!-- Sonuç özeti -->

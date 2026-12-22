@@ -13,7 +13,7 @@
 <!-- Filtreler -->
 <div class="card mb-4">
     <div class="card-body">
-        <form method="GET" action="<?= $base ?>/panel/duyurular" class="d-flex" style="gap:.625rem;flex-wrap:wrap;align-items:flex-end">
+        <form data-anlik-filtre method="GET" action="<?= $base ?>/panel/duyurular" class="d-flex" style="gap:.625rem;flex-wrap:wrap;align-items:flex-end">
             <div class="form-group" style="flex:1;min-width:200px;margin:0">
                 <label class="form-label" style="font-size:.75rem">Ara</label>
                 <input type="text" name="ara" class="form-control" placeholder="Başlık veya içerik..."
@@ -25,12 +25,6 @@
                     <option value="">Tümü</option>
                     <option value="1" <?= $pinned==='1'?'selected':'' ?>>Sadece Sabitlenmiş</option>
                 </select>
-            </div>
-            <div style="margin:0;display:flex;gap:.375rem">
-                <button type="submit" class="btn btn-primary btn-sm">Ara</button>
-                <?php if ($search || $pinned): ?>
-                <a href="<?= $base ?>/panel/duyurular" class="btn btn-secondary btn-sm">Temizle</a>
-                <?php endif; ?>
             </div>
         </form>
     </div>

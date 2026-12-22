@@ -16,7 +16,7 @@ $typeLabels = ['bireysel'=>'Bireysel','grup'=>'Grup','veli_gorusmesi'=>'Veli Gö
 <!-- Filtreler -->
 <div class="card mb-4">
     <div class="card-body">
-        <form method="GET" action="<?= $base ?>/panel/rehberlik/notlar" class="d-flex" style="gap:.625rem;flex-wrap:wrap;align-items:flex-end">
+        <form data-anlik-filtre method="GET" action="<?= $base ?>/panel/rehberlik/notlar" class="d-flex" style="gap:.625rem;flex-wrap:wrap;align-items:flex-end">
 
             <div class="form-group" style="flex:1;min-width:180px;margin:0">
                 <label class="form-label" style="font-size:.75rem">Ara</label>
@@ -67,12 +67,6 @@ $typeLabels = ['bireysel'=>'Bireysel','grup'=>'Grup','veli_gorusmesi'=>'Veli Gö
             </div>
             <?php endif; ?>
 
-            <div style="margin:0;display:flex;gap:.375rem">
-                <button type="submit" class="btn btn-primary btn-sm">Filtrele</button>
-                <?php if ($search || $category || $sessionType || $followUp || $classId): ?>
-                <a href="<?= $base ?>/panel/rehberlik/notlar" class="btn btn-secondary btn-sm">Temizle</a>
-                <?php endif; ?>
-            </div>
         </form>
     </div>
 </div>

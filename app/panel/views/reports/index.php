@@ -116,7 +116,7 @@ $reportPager  = static function () use ($report_page, $report_pages, $report_tot
 <!-- ══════════════════════════════════════════════════════════ -->
 <?php if ($tab === 'kasa'): ?>
 
-<form method="GET" class="card" style="padding:1rem;margin-bottom:1.25rem">
+<form data-anlik-filtre method="GET" class="card" style="padding:1rem;margin-bottom:1.25rem">
     <input type="hidden" name="tab" value="kasa">
     <div class="d-flex align-center" style="gap:.75rem;flex-wrap:wrap">
         <div class="form-group" style="margin:0;min-width:150px">
@@ -128,9 +128,6 @@ $reportPager  = static function () use ($report_page, $report_pages, $report_tot
             <label class="form-label" style="font-size:.75rem">Bitiş</label>
             <input type="date" name="bitis" class="form-control form-control-sm"
                    value="<?= htmlspecialchars($bitis) ?>">
-        </div>
-        <div style="margin-top:auto">
-            <button type="submit" class="btn btn-primary btn-sm">Filtrele</button>
         </div>
     </div>
 </form>
@@ -339,7 +336,7 @@ $reportPager  = static function () use ($report_page, $report_pages, $report_tot
 <!-- ══════════════════════════════════════════════════════════ -->
 <?php if ($tab === 'ogrenciler'): ?>
 
-<form method="GET" class="card" style="padding:1rem;margin-bottom:1.25rem">
+<form data-anlik-filtre method="GET" class="card" style="padding:1rem;margin-bottom:1.25rem">
     <input type="hidden" name="tab" value="ogrenciler">
     <div class="d-flex align-center" style="gap:.75rem;flex-wrap:wrap">
         <div class="form-group" style="margin:0;min-width:180px">
@@ -360,9 +357,6 @@ $reportPager  = static function () use ($report_page, $report_pages, $report_tot
                 <option value="active"  <?= ($filterStatus ?? '') === 'active'  ? 'selected' : '' ?>>Aktif</option>
                 <option value="passive" <?= ($filterStatus ?? '') === 'passive' ? 'selected' : '' ?>>Pasif</option>
             </select>
-        </div>
-        <div style="margin-top:auto">
-            <button type="submit" class="btn btn-primary btn-sm">Filtrele</button>
         </div>
     </div>
 </form>
@@ -461,7 +455,7 @@ $reportPager  = static function () use ($report_page, $report_pages, $report_tot
 <!-- ══════════════════════════════════════════════════════════ -->
 <?php if ($tab === 'devamsizlik'): ?>
 
-<form method="GET" class="card" style="padding:1rem;margin-bottom:1.25rem">
+<form data-anlik-filtre method="GET" class="card" style="padding:1rem;margin-bottom:1.25rem">
     <input type="hidden" name="tab" value="devamsizlik">
     <div class="d-flex align-center" style="gap:.75rem;flex-wrap:wrap">
         <div class="form-group" style="margin:0;min-width:180px">
@@ -489,9 +483,6 @@ $reportPager  = static function () use ($report_page, $report_pages, $report_tot
             <label class="form-label" style="font-size:.75rem">Min. Devamsızlık %</label>
             <input type="number" name="min_yuzde" class="form-control form-control-sm"
                    min="0" max="100" value="<?= (int)($filterMinYuzde ?? 0) ?>" placeholder="0">
-        </div>
-        <div style="margin-top:auto">
-            <button type="submit" class="btn btn-primary btn-sm">Filtrele</button>
         </div>
     </div>
 </form>

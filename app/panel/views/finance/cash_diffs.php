@@ -29,7 +29,7 @@ $signed = static fn(float $d): string => ($d > 0 ? '+' : ($d < 0 ? '−' : '')) 
 <div class="alert alert-warning">Açık / fazla geçmişi, Süper Admin → Migrasyon Merkezi'nde «Finans v2» kartı yeniden çalıştırıldıktan sonra açılır.</div>
 <?php else: ?>
 
-<form method="GET" action="<?= $base ?>/panel/kasa/farklar" class="card mb-4" style="padding:1rem">
+<form data-anlik-filtre method="GET" action="<?= $base ?>/panel/kasa/farklar" class="card mb-4" style="padding:1rem">
     <div class="kasa-filters">
         <div>
             <label class="form-label" for="kfBas">Başlangıç</label>
@@ -49,7 +49,6 @@ $signed = static fn(float $d): string => ($d > 0 ? '+' : ($d < 0 ? '−' : '')) 
             </select>
         </div>
         <div class="kasa-filters-btns">
-            <button type="submit" class="btn btn-primary">Göster</button>
             <a href="<?= $base ?>/panel/kasa/farklar" class="btn btn-secondary">Son 90 gün</a>
         </div>
     </div>

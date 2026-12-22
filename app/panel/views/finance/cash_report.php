@@ -40,7 +40,7 @@ $sel = static fn($a, $b): string => (string) $a === (string) $b ? ' selected' : 
 <div class="alert alert-warning">Kasa raporu, Süper Admin → Migrasyon Merkezi'nde «Finans v2» kartı yeniden çalıştırıldıktan sonra açılır.</div>
 <?php else: ?>
 
-<form method="GET" action="<?= $base ?>/panel/kasa/rapor" class="card mb-4" style="padding:1rem">
+<form data-anlik-filtre method="GET" action="<?= $base ?>/panel/kasa/rapor" class="card mb-4" style="padding:1rem">
     <div class="kasa-filters">
         <div>
             <label class="form-label" for="krBas">Başlangıç</label>
@@ -93,10 +93,6 @@ $sel = static fn($a, $b): string => (string) $a === (string) $b ? ' selected' : 
                 <option value="haric"<?= $sel($filters['iptal'], 'haric') ?>>Gizle</option>
                 <option value="yalniz"<?= $sel($filters['iptal'], 'yalniz') ?>>Yalnız iptaller</option>
             </select>
-        </div>
-        <div class="kasa-filters-btns">
-            <button type="submit" class="btn btn-primary">Göster</button>
-            <a href="<?= $base ?>/panel/kasa/rapor" class="btn btn-secondary">Temizle</a>
         </div>
     </div>
     <div class="text-sm text-muted mt-2">Ödeme yöntemi süzgeci tahsilat ve geri ödemeleri, gider kategorisi süzgeci giderleri gösterir.</div>

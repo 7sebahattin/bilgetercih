@@ -27,7 +27,7 @@ $qs   = static function (array $extra = []) use ($filters, $tab): string {
     </div>
 
 <?php if ($tab === 'audit'): ?>
-    <form data-buyuk-harf="hayir" method="GET" action="<?= $e($base) ?>/panel/super-admin/loglar" class="card" style="padding:.875rem 1rem">
+    <form data-anlik-filtre data-buyuk-harf="hayir" method="GET" action="<?= $e($base) ?>/panel/super-admin/loglar" class="card" style="padding:.875rem 1rem">
         <input type="hidden" name="sekme" value="audit">
         <div class="d-flex" style="gap:.625rem;flex-wrap:wrap;align-items:flex-end">
             <div style="min-width:170px"><label class="text-xs text-muted">Kullanıcı</label>
@@ -40,8 +40,6 @@ $qs   = static function (array $extra = []) use ($filters, $tab): string {
                 <?php foreach ($modules as $m): ?><option value="<?= $e($m) ?>" <?= $filters['modul'] === $m ? 'selected' : '' ?>><?= $e($m) ?></option><?php endforeach; ?></select></div>
             <div><label class="text-xs text-muted">Başlangıç</label><input type="date" name="bas" class="form-control" value="<?= $e($filters['bas']) ?>"></div>
             <div><label class="text-xs text-muted">Bitiş</label><input type="date" name="bit" class="form-control" value="<?= $e($filters['bit']) ?>"></div>
-            <button type="submit" class="btn btn-primary btn-sm">Filtrele</button>
-            <a href="<?= $e($base) ?>/panel/super-admin/loglar" class="btn btn-secondary btn-sm">Temizle</a>
             <a href="<?= $e($base) ?>/panel/super-admin/loglar<?= $e($qs(['export' => 'csv'])) ?>" class="btn btn-secondary btn-sm">CSV İndir</a>
         </div>
         <div class="text-xs text-muted" style="margin-top:.5rem"><strong><?= number_format((int) $total) ?></strong> kayıt</div>

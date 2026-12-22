@@ -796,6 +796,8 @@ $runSection(7, 'JS Sözdizimi Kontrolü (Node)', function (): array {
         'assets/panel/js/bursluluk-print.js',
         'assets/panel/js/pin-lock.js',
         'assets/panel/js/finance-sms.js',
+        'assets/panel/js/auto-filter.js',
+        'assets/panel/js/page-heading.js',
     ];
 
     foreach ($jsFiles as $rel) {
@@ -8909,6 +8911,81 @@ $runSection(74, 'Bursluluk Silmeleri — Çöp Kutusu Bağlantısı', function (
     }
 
     return ['errors' => $errors, 'note' => 'deleteApplication, deleteRoom, internalDelete TrashBin::remove çağrıları, TC koruması ve bursluluk DB izolasyonu denetlendi'];
+});
+
+// =========================================================================
+// 75. Anlık Filtre & Üst Bar Başlığı (v92, kullanıcı kararı)
+// =========================================================================
+$runSection(75, 'Anlık Filtre & Üst Bar Başlığı', function (): array {
+    $errors = [];
+    $views = APP_ROOT . '/app/panel/views';
+    $forms = 0;
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($views, FilesystemIterator::SKIP_DOTS));
+    foreach ($it as $f) {
+        if ($f->getExtension() !== 'php') continue;
+        $rel = substr($f->getPathname(), strlen(APP_ROOT) + 1);
+        if (strpos($rel, '/bursluluk/') !== false) continue; // Antigravity'nin alanı
+        $src = file_get_contents($f->getPathname());
+        // Filtre formlarında «Filtrele» / «Temizle» düğmesi kalmamalı
+        if (preg_match('/>\s*(?:<[^>]+>\s*)*(Filtrele|Temizle)\s*</u', $src, $m)) {
+            $errors[] = "{$rel}: «{$m[1]}» düğmesi kaldırılmalı (filtre yazarken/seçince çalışır).";
+        }
+        $forms += preg_match_all('/<form\b[^>]*\bdata-anlik-filtre\b/', $src);
+    }
+    if ($forms < 25) {
+        $errors[] = "data-anlik-filtre taşıyan filtre formu sayısı az: {$forms} (en az 25 beklenir).";
+    }
+
+    $layout = file_get_contents($views . '/layouts/main.php');
+    foreach (['auto-filter.js', 'page-heading.js', 'id="topbarPageActions"', 'id="topbarSub"', 'class="tb-center"', 'class="tb-heading"'] as $needle) {
+        if (strpos($layout, $needle) === false) {
+            $errors[] = "layouts/main.php «{$needle}» içermeli.";
+        }
+    }
+    // Tema düğmesi sol menüde logonun satırında, üst barda değil
+    $brandPos = strpos($layout, 'class="sb-brand"');
+    $themePos = strpos($layout, 'id="themeToggle"');
+    $navPos   = strpos($layout, '<nav', (int) $brandPos);
+    if ($brandPos === false || $themePos === false || $themePos < $brandPos || ($navPos !== false && $themePos > $navPos)) {
+        $errors[] = 'Tema düğmesi (#themeToggle) sol menüde .sb-brand içinde olmalı.';
+    }
+    $topbarPos = strpos($layout, 'class="topbar"');
+    if ($topbarPos !== false && strpos($layout, 'themeToggle', (int) $topbarPos) !== false) {
+        $errors[] = 'Üst barda ikinci bir tema düğmesi kalmamalı.';
+    }
+    // Arama kutusu ortadaki bölümde
+    $center = strpos($layout, 'class="tb-center"');
+    $search = strpos($layout, 'id="tbSearch"');
+    if ($center === false || $search === false || $search < $center) {
+        $errors[] = 'Hızlı arama (#tbSearch) .tb-center içinde olmalı.';
+    }
+    // page-heading.js içerik yazıldıktan sonra yüklenmeli (h1'i görebilsin)
+    $incPos = strpos($layout, 'include $content_view');
+    $phPos  = strpos($layout, 'page-heading.js');
+    if ($incPos === false || $phPos === false || $phPos < $incPos) {
+        $errors[] = 'page-heading.js sayfa içeriğinden sonra yüklenmeli.';
+    }
+
+    $af = file_get_contents(APP_ROOT . '/assets/panel/js/auto-filter.js');
+    foreach (['data-anlik-filtre', 'location.replace', 'sessionStorage', '_submit_id', 'compositionstart'] as $needle) {
+        if (strpos($af, $needle) === false) {
+            $errors[] = "auto-filter.js «{$needle}» içermeli (gecikmeli arama, adres, imleç koruma).";
+        }
+    }
+    $ph = file_get_contents(APP_ROOT . '/assets/panel/js/page-heading.js');
+    foreach (['data-baslik-koru', '.burs-wrap', 'topbarPageActions', 'pageActionsMobile', 'scrollWidth'] as $needle) {
+        if (strpos($ph, $needle) === false) {
+            $errors[] = "page-heading.js «{$needle}» içermeli.";
+        }
+    }
+    $css = file_get_contents(APP_ROOT . '/assets/panel/css/panel.css');
+    foreach (['.sb-theme', '.tb-center', '.page-actions-m', '.topbar-sub'] as $needle) {
+        if (strpos($css, $needle) === false) {
+            $errors[] = "panel.css «{$needle}» kuralını içermeli.";
+        }
+    }
+
+    return ['errors' => $errors, 'note' => "{$forms} anlık filtre formu; üst bar başlık/düğme/arama/tema yerleşimi denetlendi"];
 });
 
 // =========================================================================

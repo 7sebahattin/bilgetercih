@@ -406,7 +406,7 @@
 <?php endif; ?>
 
 <!-- Filtre Formu -->
-<form method="GET" action="<?= $base ?>/panel/ogrenciler" class="card mb-4" style="padding:1rem">
+<form data-anlik-filtre method="GET" action="<?= $base ?>/panel/ogrenciler" class="card mb-4" style="padding:1rem">
     <div class="d-flex" style="gap:.75rem;flex-wrap:wrap;align-items:flex-end">
         <div style="flex:2;min-width:180px">
             <label class="form-label">Ara</label>
@@ -443,10 +443,6 @@
                 </option>
                 <?php endforeach; ?>
             </select>
-        </div>
-        <div>
-            <button type="submit" class="btn btn-primary">Filtrele</button>
-            <a href="<?= $base ?>/panel/ogrenciler" class="btn btn-secondary">Temizle</a>
         </div>
     </div>
 </form>
