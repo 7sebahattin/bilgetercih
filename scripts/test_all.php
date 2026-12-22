@@ -7595,6 +7595,187 @@ $runSection(65, 'Öğrenci & Veli Ders Programı: dönem/şube çözümü, kapsa
 });
 
 // =========================================================================
+// 66. Haftalık Ders Programı: Admin/Yönetici Sınıf & Öğretmen Sekmeleri
+// =========================================================================
+$runSection(66, 'Haftalık Ders Programı: Sınıf/Öğretmen sekmeleri, sol liste, mobil seçici ve dönem kapsamı', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/app/panel/controllers/ScheduleController.php';
+
+    $db = new \PDO('sqlite::memory:');
+    $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+    if (method_exists($db, 'sqliteCreateFunction')) {
+        $db->sqliteCreateFunction('CONCAT', static fn (...$a): string => implode('', $a));
+    }
+    $db->exec("
+        CREATE TABLE roles (id INT, name TEXT);
+        CREATE TABLE users (id INT, role_id INT, first_name TEXT, last_name TEXT, status TEXT);
+        CREATE TABLE classes (id INT, name TEXT, academic_year TEXT, is_active INT);
+        CREATE TABLE courses (id INT, name TEXT, color_hex TEXT);
+        CREATE TABLE class_schedules (id INTEGER PRIMARY KEY, class_id INT, course_id INT, teacher_id INT, day_of_week INT, time_start TEXT, time_end TEXT, classroom TEXT, academic_year TEXT, is_active INT);
+
+        INSERT INTO roles VALUES (1,'admin'),(3,'ogretmen'),(5,'ogrenci');
+        INSERT INTO users VALUES
+            (10,3,'ZEYNEP','KAYA','active'),
+            (11,3,'AHMET','DEMİR','active'),
+            (12,3,'PASİF','HOCA','inactive'),
+            (13,5,'ALİ','ÖĞRENCİ','active');
+        INSERT INTO classes VALUES
+            (1,'10-A','2025-2026',1),
+            (2,'9-A','2025-2026',1),
+            (3,'11-BOŞ','2025-2026',1),
+            (4,'12-ESKİ','2024-2025',1),
+            (5,'9-PASİF','2025-2026',0);
+        INSERT INTO courses VALUES (1,'MATEMATİK','#2563EB'),(2,'FİZİK','#f0a');
+        INSERT INTO class_schedules (class_id,course_id,teacher_id,day_of_week,time_start,time_end,classroom,academic_year,is_active) VALUES
+            (2,1,10,1,'09:00:00','09:40:00','A-101','2025-2026',1),
+            (1,2,10,2,'10:00','10:40','','2025-2026',1),
+            (4,1,11,1,'09:00','09:40','B-1','2024-2025',1),
+            (2,1,11,3,'11:00','11:40','','2025-2026',0),
+            (5,1,11,4,'12:00','12:40','','2025-2026',1);
+    ");
+
+    // 1. adminClasses: yalnız aktif ve dönem içi şubeler, doğal sıralı (9-A < 10-A < 11-BOŞ)
+    $cls = ScheduleController::adminClasses($db, null, '2025-2026');
+    if (array_column($cls, 'name') !== ['9-A', '10-A', '11-BOŞ']) {
+        $errors[] = 'adminClasses yalnız çalışılan dönemdeki aktif şubeleri doğal sırada vermeli.';
+    }
+
+    // 2. adminTeachers: yalnız aktif ogretmen rolü
+    $tchs = ScheduleController::adminTeachers($db);
+    if (array_column($tchs, 'id') !== [11, 10]) {
+        $errors[] = 'adminTeachers yalnız aktif öğretmenleri ad sırasıyla vermeli.';
+    }
+
+    // 3. adminRows & buildAdminCatalog
+    $rows = ScheduleController::adminRows($db, null, '2025-2026');
+    if (count($rows) !== 2) {
+        $errors[] = 'adminRows yalnız çalışılan dönemdeki aktif ve aktif şubeli 2 dersi döndürmeli.';
+    }
+    $cat = ScheduleController::buildAdminCatalog($cls, $tchs, $rows);
+    $clsById = [];
+    foreach ($cat['classes'] as $c) {
+        $clsById[$c['id']] = $c;
+    }
+    if (($clsById[2]['lesson_count'] ?? -1) !== 1 || empty($clsById[2]['has_schedule'])) {
+        $errors[] = 'buildAdminCatalog 9-A için lesson_count=1 ve has_schedule=true vermeli.';
+    }
+    if (($clsById[3]['lesson_count'] ?? -1) !== 0 || !empty($clsById[3]['has_schedule'])) {
+        $errors[] = 'buildAdminCatalog 11-BOŞ için lesson_count=0 ve has_schedule=false vermeli.';
+    }
+    $tById = [];
+    foreach ($cat['teachers'] as $t) {
+        $tById[$t['id']] = $t;
+    }
+    if (($tById[10]['lesson_count'] ?? -1) !== 2 || ($tById[11]['lesson_count'] ?? -1) !== 0 || !empty($tById[11]['has_schedule'])) {
+        $errors[] = 'buildAdminCatalog öğretmen ders sayılarını (Zeynep=2, Ahmet=0) doğru hesaplamalı.';
+    }
+    if (($cat['rows'][1]['color_hex'] ?? '') !== '#ff00aa' || ($cat['rows'][0]['time_start'] ?? '') !== '09:00') {
+        $errors[] = 'buildAdminCatalog renk hex (#rgb -> #rrggbb) ve saat (HH:MM) biçimini standartlaştırmalı.';
+    }
+
+    // 4. resolveAdminSelection
+    $defSel = ScheduleController::resolveAdminSelection($cat['classes'], $cat['teachers'], 0, 0);
+    if ($defSel !== ['tab' => 'class', 'classId' => 2, 'teacherId' => 0, 'explicit' => false]) {
+        $errors[] = 'Parametresiz açılışta Sınıf sekmesi ve ilk şube (9-A, id=2) seçilmeli.';
+    }
+    $tSel = ScheduleController::resolveAdminSelection($cat['classes'], $cat['teachers'], 0, 10);
+    if ($tSel !== ['tab' => 'teacher', 'classId' => 0, 'teacherId' => 10, 'explicit' => true]) {
+        $errors[] = '?ogretmen=10 parametresi Öğretmen sekmesini açık seçimle açmalı.';
+    }
+    $invSel = ScheduleController::resolveAdminSelection($cat['classes'], $cat['teachers'], 999, 0);
+    if ($invSel['tab'] !== 'class' || $invSel['classId'] !== 2 || $invSel['explicit'] !== false) {
+        $errors[] = 'Geçersiz ?sinif=999 parametresi ilk şubeye düşmeli.';
+    }
+
+    // 5. Görünüm render (admin dolu, şube boş, öğretmen boş) + PHP uyarısı yok
+    $phpWarns = [];
+    set_error_handler(static function (int $no, string $str) use (&$phpWarns): bool {
+        $phpWarns[] = "{$no}: {$str}";
+        return true;
+    });
+    try {
+        $dayNames = [1=>'Pazartesi',2=>'Salı',3=>'Çarşamba',4=>'Perşembe',5=>'Cuma',6=>'Cumartesi',7=>'Pazar'];
+        $render = static function (string $file, array $vars): string {
+            extract($vars, EXTR_SKIP);
+            $base = '';
+            ob_start();
+            include $file;
+            return (string) ob_get_clean();
+        };
+
+        $admHtml = $render(APP_ROOT . '/app/panel/views/schedule/index.php', [
+            'ownView' => false, 'studentView' => false, 'studentClassName' => '', 'pendingVersion' => null,
+            'classes' => $cat['classes'], 'teachers' => $cat['teachers'], 'courses' => [],
+            'schedule' => [1 => [$cat['rows'][0]]], 'dayNames' => $dayNames,
+            'classId' => 2, 'teacherId' => 0, 'academicYear' => '2025-2026', 'workingTermId' => 1,
+            'activeTab' => 'class', 'hasExplicitQuery' => false, 'adminCatalog' => $cat,
+            'conflicts' => 0, 'canManage' => false, 'canCreate' => false, 'canDelete' => false,
+            'dpLocked' => true, 'dpCanOpen' => true,
+        ]);
+        if (!str_contains($admHtml, 'data-sch-tab="class"') || !str_contains($admHtml, 'data-sch-tab="teacher"')) {
+            $errors[] = 'Admin görünümünde Sınıf ve Öğretmen sekmeleri olmalı.';
+        }
+        if (!str_contains($admHtml, 'id="schSidebarList"') || !str_contains($admHtml, 'id="schMobilePicker"') || !str_contains($admHtml, 'is-empty')) {
+            $errors[] = 'Admin görünümünde sol liste, mobil açılır kutu ve programsız kayıt için is-empty sınıfı olmalı.';
+        }
+        if (str_contains($admHtml, '— Sınıf Seçin —') || str_contains($admHtml, 'name="yil"') || str_contains($admHtml, '>Göster</button>')) {
+            $errors[] = 'Admin görünümünde eski açılır kutular, Akademik Yıl girişi ve Göster düğmesi kaldırılmış olmalı.';
+        }
+        if (!str_contains($admHtml, 'Ders Programı</strong> modülünden') || !str_contains($admHtml, 'id="schAdminData"') || !str_contains($admHtml, 'schedule-tabs.js')) {
+            $errors[] = 'Admin görünümünde bilgi bandı, JSON veri bloğu ve schedule-tabs.js olmalı.';
+        }
+
+        $emptyClsHtml = $render(APP_ROOT . '/app/panel/views/schedule/index.php', [
+            'ownView' => false, 'studentView' => false, 'studentClassName' => '', 'pendingVersion' => null,
+            'classes' => $cat['classes'], 'teachers' => $cat['teachers'], 'courses' => [],
+            'schedule' => [], 'dayNames' => $dayNames,
+            'classId' => 3, 'teacherId' => 0, 'academicYear' => '2025-2026', 'workingTermId' => 1,
+            'activeTab' => 'class', 'hasExplicitQuery' => true, 'adminCatalog' => $cat,
+            'conflicts' => 0, 'canManage' => false, 'canCreate' => false, 'canDelete' => false,
+            'dpLocked' => true, 'dpCanOpen' => true,
+        ]);
+        if (!str_contains($emptyClsHtml, 'Bu şubenin yayında programı yok')) {
+            $errors[] = 'Programı olmayan şubede «Bu şubenin yayında programı yok» mesajı görünmeli.';
+        }
+
+        $emptyTchHtml = $render(APP_ROOT . '/app/panel/views/schedule/index.php', [
+            'ownView' => false, 'studentView' => false, 'studentClassName' => '', 'pendingVersion' => null,
+            'classes' => $cat['classes'], 'teachers' => $cat['teachers'], 'courses' => [],
+            'schedule' => [], 'dayNames' => $dayNames,
+            'classId' => 0, 'teacherId' => 11, 'academicYear' => '2025-2026', 'workingTermId' => 1,
+            'activeTab' => 'teacher', 'hasExplicitQuery' => true, 'adminCatalog' => $cat,
+            'conflicts' => 0, 'canManage' => false, 'canCreate' => false, 'canDelete' => false,
+            'dpLocked' => true, 'dpCanOpen' => true,
+        ]);
+        if (!str_contains($emptyTchHtml, 'Bu öğretmenin yayında programı yok')) {
+            $errors[] = 'Programı olmayan öğretmende «Bu öğretmenin yayında programı yok» mesajı görünmeli.';
+        }
+    } finally {
+        restore_error_handler();
+    }
+    if ($phpWarns) {
+        $errors[] = 'Admin görünümü render sırasında PHP uyarısı: ' . implode(' | ', $phpWarns);
+    }
+
+    // 6. JS/CSS statik kontrolleri
+    $jsFile  = APP_ROOT . '/assets/panel/js/schedule-tabs.js';
+    $cssFile = APP_ROOT . '/assets/panel/css/schedule-tabs.css';
+    if (!is_file($jsFile) || !is_file($cssFile)) {
+        $errors[] = 'assets/panel/js/schedule-tabs.js veya schedule-tabs.css eksik.';
+    } else {
+        $jsSrc = (string) file_get_contents($jsFile);
+        if (str_contains($jsSrc, '.toUpperCase(')) {
+            $errors[] = 'schedule-tabs.js Türkçe büyük harf kuralı gereği ham .toUpperCase() kullanmamalı.';
+        }
+        if (!str_contains($jsSrc, 'btTrUpper') || !str_contains($jsSrc, 'bt_schedule_admin_sel') || !str_contains($jsSrc, 'pushState')) {
+            $errors[] = 'schedule-tabs.js btTrUpper, localStorage hatırlama ve URL senkronu (pushState) içermeli.';
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'Admin Sınıf/Öğretmen sekmeleri, dönem kapsamlı katalog, sol/mobil liste, boş durum, URL ve localStorage denetlendi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";
