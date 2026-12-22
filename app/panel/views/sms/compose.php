@@ -1,5 +1,5 @@
 <?php
-/* SMS / WhatsApp Gönder (v96): solda kime, sağda mesaj; göndermeden önce özet penceresi */
+/* SMS / WhatsApp Gönder (v97): solda kime, sağda mesaj; göndermeden önce özet penceresi */
 $h       = static fn ($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $oldText = static fn (string $k): string => is_string($old[$k] ?? null) ? $old[$k] : '';
 $whoList = ['classes' => 'Sınıflar', 'students' => 'Öğrenci seç', 'all' => 'Herkes', 'manual' => 'Numara yaz'];

@@ -1,4 +1,4 @@
-/** SMS / WhatsApp gönderim ekranı (v96): alıcı seçimi, hazır listeler, gönderim öncesi özet penceresi. */
+/** SMS / WhatsApp gönderim ekranı (v97): alıcı seçimi, hazır listeler, gönderim öncesi özet penceresi. */
 (function () {
   'use strict';
   const form = document.getElementById('smsForm');

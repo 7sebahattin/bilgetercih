@@ -370,7 +370,7 @@ class SmsService
 
         if ($error) {
             error_log("SmsService API error ($endpoint): $error");
-            // Bağlantı hiç kurulamadıysa mesaj kesin gitmedi; yanıt beklenirken koptuysa gitmiş olabilir (v96)
+            // Bağlantı hiç kurulamadıysa mesaj kesin gitmedi; yanıt beklenirken koptuysa gitmiş olabilir (v97)
             return ['status' => false, 'message' => 'API bağlantı hatası: ' . $error] + (in_array($errno, self::NOT_SENT_ERRNO, true) ? [] : ['uncertain' => true]);
         }
 

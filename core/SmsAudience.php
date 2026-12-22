@@ -1,6 +1,6 @@
 <?php
 /**
- * SmsAudience — elle SMS / WhatsApp gönderiminde alıcı seçimi (v96, docs/SMS_WHATSAPP_PLAN.md Aşama 1).
+ * SmsAudience — elle SMS / WhatsApp gönderiminde alıcı seçimi (v97, docs/SMS_WHATSAPP_PLAN.md Aşama 1).
  *
  * Seçim biçimi: classes (işaretli sınıflar) | all (aktif öğrencilerin tümü) | students (tek tek / hazır liste) | manual (yazılan numaralar).
  * Öğretmen (TeacherScope) yalnız kendi şubelerini ve öğrencilerini seçebilir. Yalnız okur.

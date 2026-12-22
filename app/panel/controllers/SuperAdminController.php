@@ -466,7 +466,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin', 'onburo', 'sms_batches'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin', 'onburo', 'on_kayit', 'sms_batches'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -484,6 +484,7 @@ class SuperAdminController extends PanelController
                 'attendance_sms_setting' => $this->applyAttendanceSmsSettingMigration($db),
                 'etut_system'            => $this->applyEtutSystemMigration($db),
                 'etut_talep'             => EtutTalep::apply($db),
+                'on_kayit'               => OnKayit::apply($db),
                 'bursluluk_applications' => $this->applyBurslulukApplicationsMigration($db),
                 'bursluluk_rooms'        => $this->applyBurslulukRoomsMigration($db),
                 'term_isolation'         => $this->applyTermIsolationMigration($db),
@@ -1915,6 +1916,7 @@ class SuperAdminController extends PanelController
             $this->attendanceRemindersCard($db),
             $this->cashLedgerCard($db),
             $this->etutTalepCard($db),
+            $this->onKayitCard($db),
             $this->trashBinCard($db),
             $this->onburoCard($db),
             $this->smsBatchesCard($db),
@@ -2091,6 +2093,19 @@ class SuperAdminController extends PanelController
         ];
     }
 
+    /** Ön Kayıt modülü kartı (core/OnKayit.php). */
+    private function onKayitCard(PDO $db): array
+    {
+        $missing = OnKayit::missing($db);
+        return [
+            'key'         => 'on_kayit',
+            'title'       => 'Ön Kayıt — Kayıt Görüşmeleri & Tek Kullanımlık Form Linki',
+            'description' => 'Ön kayıt, görüşme notu ve form linki tablolarını (pre_registrations, pre_registration_notes, pre_registration_links) ve «Ön Kayıt» yetkilerini ekler. Yetkiler ilk kurulumda yönetici ve Önbüro rollerine verilir (silme yalnız yöneticide); öteki rollere Roller & Yetkiler ekranından açılır. Kayıt görüşmesi yapılan öğrenciler listelenir, süreli ve bir kez kullanılabilen form linki WhatsApp\'tan gönderilir, gelen formlar kontrol edilip tek tıkla resmi kayda çevrilir. Mevcut veriye dokunmaz, tekrar çalıştırılabilir. Kart çalışana kadar Ön Kayıt sayfası kurulum notu gösterir.',
+            'applied'     => $missing === [],
+            'detail'      => $missing === [] ? 'Ön kayıt tabloları ve yetkileri hazır.' : 'Eksik: ' . implode(', ', $missing) . '.',
+        ];
+    }
+
     /** Önbüro rolü, çok hedefli duyuru ve hazır SMS şablonları kartı (v95, core/OnburoSetup.php). */
     private function onburoCard(PDO $db): array
     {
@@ -2104,13 +2119,13 @@ class SuperAdminController extends PanelController
         ];
     }
 
-    /** SMS / WhatsApp gönderim geçmişi kartı (v96, core/SmsBatches.php). */
+    /** SMS / WhatsApp gönderim geçmişi kartı (v97, core/SmsBatches.php). */
     private function smsBatchesCard(PDO $db): array
     {
         $missing = SmsBatches::missing($db);
         return [
             'key'         => 'sms_batches',
-            'title'       => 'SMS / WhatsApp Gönderim Geçmişi (v96)',
+            'title'       => 'SMS / WhatsApp Gönderim Geçmişi (v97)',
             'description' => 'Her toplu gönderimi tek satır olarak tutar (kim, ne zaman, kaç kişiye, sonuç), alıcı listesini gösterir ve «Başarısızlara tekrar gönder» düğmesini açar. Mesajları öğrenci kartına bağlar. Kayıt silmez; bugüne kadar gönderilen mesajlar «Tüm mesajlar» listesinde kalır.',
             'applied'     => $missing === [],
             'detail'      => $missing ? 'Eksik: ' . implode(', ', $missing) . '.' : 'Hazır.',

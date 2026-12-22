@@ -9110,8 +9110,112 @@ $runSection(76, 'Önbüro: Anasayfa, silme yetkisi müdürde, işaretlemeli duyu
     return ['errors' => $errors, 'note' => 'Yetki dağıtımı, tutar içermeyen Anasayfa kutuları, duyuru hedefleri, kişiye özel SMS, mesaj kapatma, bildirim silme ve tek satır düğmeler denetlendi'];
 });
 
-// 77. SMS Aşama 1-2 (v96)
-$runSection(77, 'SMS gönderim özeti, alıcı seçimi, gönderim geçmişi ve başarısızlara tekrar gönderme', function (): array {
+
+// =========================================================================
+// 77. Ön Kayıt (v96, kullanıcı kararı)
+// =========================================================================
+$runSection(77, 'Ön Kayıt: tek kullanımlık link, form doğrulama, resmi kayda çevirme (v96)', function (): array {
+    $errors = [];
+    $eq = static function (string $what, mixed $got, mixed $want) use (&$errors): void {
+        if ($got !== $want) {
+            $errors[] = $what . ': beklenen ' . json_encode($want, JSON_UNESCAPED_UNICODE) . ', gelen ' . json_encode($got, JSON_UNESCAPED_UNICODE);
+        }
+    };
+    $read = static fn (string $p): string => (string) file_get_contents(APP_ROOT . '/' . $p);
+    foreach (['Phone', 'TrUpper', 'IlIlce', 'SchemaCache', 'helpers', 'OnKayit'] as $c) {
+        require_once APP_ROOT . "/core/{$c}.php";
+    }
+
+    // ── Link ────────────────────────────────────────────────────
+    $token = OnKayit::newToken();
+    $eq('jeton biçimi', OnKayit::isToken($token), true);
+    $eq('jetonlar farklı', $token !== OnKayit::newToken(), true);
+    $eq('bozuk jeton', OnKayit::isToken($token . "\n") || OnKayit::isToken('../x'), false);
+    $now  = strtotime('2026-12-22 12:00:00');
+    $link = ['used_at' => null, 'revoked_at' => null, 'expires_at' => '2026-12-22 12:30:00'];
+    $eq('açık link', OnKayit::linkState($link, $now), 'ok');
+    $eq('olmayan link', OnKayit::linkState(null, $now), 'yok');
+    $eq('kullanılmış link', OnKayit::linkState(['used_at' => '2026-12-22 11:00:00'] + $link, $now), 'kullanildi');
+    $eq('iptal link', OnKayit::linkState(['revoked_at' => '2026-12-22 11:00:00'] + $link, $now), 'iptal');
+    $eq('süresi dolan link açılmaz', OnKayit::linkState($link, $now + 3000), 'suresi_doldu');
+    $eq('açık formu gönderme toleransı', OnKayit::linkState($link, $now + 3000, true), 'ok');
+    $eq('tolerans da biter', OnKayit::linkState($link, $now + 7200, true), 'suresi_doldu');
+    $eq('geçersiz süre varsayılana düşer', OnKayit::normHours('9999'), OnKayit::DEFAULT_LINK_HOURS);
+    $msg = OnKayit::shareMessage('KURUM', '{link}', '25 Aralık');
+    $eq('mesajda link yeri', substr_count($msg, '{link}'), 1);
+
+    // ── Form ────────────────────────────────────────────────────
+    $post = [
+        'first_name' => 'ışıl nida', 'last_name' => 'çiçek', 'tc_no' => '10000000146', 'phone' => '0532 111 22 33',
+        'birth_date' => '2009-05-12', 'school_grade' => '11. Sınıf', 'city' => 'ANTALYA', 'district' => 'MANAVGAT',
+        'veli_relationship' => ['anne', 'baba'], 'veli_first_name' => ['ayşe', ''], 'veli_last_name' => ['çiçek', ''],
+        'veli_phone' => ['544 111 22 33', ''], 'kvkk_onay' => '1',
+        'class_id' => '7', 'notes' => 'gizli', 'advisor_teacher_id' => '3', 'status' => 'resmi',
+    ];
+    $data = OnKayit::collect($post, true);
+    $eq('BÜYÜK HARF', $data['first_name'] . ' ' . $data['last_name'], 'IŞIL NİDA ÇİÇEK');
+    $eq('telefon', $data['phone'], '5321112233');
+    $eq('boş veli kartı atılır', $data['veli_phone'], ['5441112233']);
+    $eq('personel alanı halka açık formdan alınmaz', array_intersect(['class_id', 'notes', 'advisor_teacher_id', 'status'], array_keys($data)), []);
+    $eq('geçerli form', OnKayit::validate($data, true, $post, []), []);
+    foreach (['first_name', 'last_name', 'tc_no', 'phone', 'birth_date'] as $k) {
+        $eq("{$k} zorunlu", array_keys(OnKayit::validate(OnKayit::collect([$k => ''] + $post, true), true, $post, [])), [$k]);
+    }
+    foreach (['veli_first_name', 'veli_last_name', 'veli_phone'] as $k) {
+        $eq("{$k} zorunlu", array_keys(OnKayit::validate(OnKayit::collect([$k => ['']] + $post, false), false, $post)), ['guardians']);
+    }
+    $eq('KVKK onayı', array_keys(OnKayit::validate($data, true, ['kvkk_onay' => ''] + $post, [])), ['kvkk_onay']);
+    $eq('sağlık notu ayrı onay ister', array_keys(OnKayit::validate(['health_notes' => 'ALERJİ'] + $data, true, $post, [])), ['saglik_onay']);
+    $eq('dizi gönderilen alan', OnKayit::collect(['first_name' => ['x']], true)['first_name'], '');
+    $eq('takip bugün', OnKayit::followUpState('2026-12-22', '2026-12-22'), 'bugun');
+    $eq('takip gecikti', OnKayit::followUpState('2026-12-21', '2026-12-22'), 'gecikti');
+    [$where] = OnKayit::whereFor(['ara' => '', 'durum' => 'hepsi', 'sinif' => '', 'donem' => 0, 'takip' => '']);
+    $eq('taslak listeye karışmaz', $where, "p.status <> 'taslak'");
+
+    // ── Uçlar ───────────────────────────────────────────────────
+    $routes = $read('config/routes.php');
+    $ctl    = $read('app/panel/controllers/OnKayitController.php');
+    foreach (['store' => 'create', 'update' => 'update', 'convert' => 'convert', 'delete' => 'delete',
+              'createLink' => 'create', 'linkDuration' => 'create', 'linkShared' => 'create', 'linkRevoke' => 'create'] as $m => $perm) {
+        if (!preg_match('/function ' . $m . '\(.*?\n    \}/s', $ctl, $b)
+            || !str_contains($b[0], "requirePermission('on_kayit_{$perm}')") || !str_contains($b[0], 'CSRF::verifyOrFail()')) {
+            $errors[] = "OnKayitController::{$m} CSRF ve on_kayit_{$perm} yetkisi aramalı.";
+        }
+        if (!str_contains($routes, "'OnKayitController@{$m}'")) {
+            $errors[] = "OnKayitController@{$m} rotası yok.";
+        }
+    }
+    $form = $read('app/panel/controllers/OnKayitFormController.php');
+    if (!preg_match('/function show\(.*?\n    \}/s', $form, $b) || str_contains($b[0], 'consumeLink')) {
+        $errors[] = 'Linkin açılması (GET) linki tüketmemeli: WhatsApp önizlemesi de sayfayı açar.';
+    }
+    if (!(strpos($form, 'beginTransaction') < strpos($form, 'consumeLink(') && strpos($form, 'consumeLink(') < strpos($form, 'OnKayit::insert'))) {
+        $errors[] = 'Link, kayıtla aynı transaction içinde ve kayıttan önce tüketilmeli.';
+    }
+    foreach (['no-store', 'no-referrer', 'noindex'] as $n) {
+        if (!str_contains($form, $n)) {
+            $errors[] = "Halka açık form «{$n}» başlığını göndermeli.";
+        }
+    }
+    if (str_contains($read('core/OnKayit.php'), 'token VARCHAR') || !str_contains($read('core/OnKayit.php'), 'token_hash CHAR(64)')) {
+        $errors[] = 'Link jetonu veritabanında yalnız özet olarak saklanmalı.';
+    }
+    if (!str_contains($read('panel/index.php'), 'on-kayit(?:-formu)?')) {
+        $errors[] = 'Hata günlüğünde link jetonu gizlenmeli.';
+    }
+    $student = $read('app/panel/controllers/StudentController.php');
+    if (!(strpos($student, "(\$opt['before_commit'])(") < strpos($student, "StudentHistory::logCreate(\$userId, StudentHistory::snapshot(\$db, \$userId), (string)"))) {
+        $errors[] = 'Ön kayıt, öğrenci kaydıyla aynı transaction içinde «resmi» yapılmalı (before_commit).';
+    }
+    if (!str_contains($read('index.php'), "'on-kayit-formu'") || !is_file(APP_ROOT . '/assets/on-kayit/og.png')) {
+        $errors[] = '/on-kayit/{jeton} yönlendirmesi ve önizleme görseli olmalı.';
+    }
+
+    return ['errors' => $errors, 'note' => 'link durumları, zorunlu alanlar, KVKK, yetki/CSRF ve transaction sırası denetlendi'];
+});
+
+// 78. SMS Aşama 1-2 (v97)
+$runSection(78, 'SMS gönderim özeti, alıcı seçimi, gönderim geçmişi ve başarısızlara tekrar gönderme', function (): array {
     $errors = [];
     $src = static fn (string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
     $eq  = static function ($got, $want, string $what) use (&$errors): void {

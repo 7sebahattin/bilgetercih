@@ -5,14 +5,14 @@
  * Routes:
  *   GET  /panel/sms/ayarlar         → settings()
  *   POST /panel/sms/ayarlar         → saveSettings()
- *   GET  /panel/sms/loglar          → logs()       (gönderimler / tüm mesajlar, v96)
- *   GET  /panel/sms/loglar/{id}     → batch()      (bir gönderimin alıcıları, v96)
- *   POST /panel/sms/loglar/{id}/tekrar → retry()   (başarısızlara tekrar gönder, v96)
+ *   GET  /panel/sms/loglar          → logs()       (gönderimler / tüm mesajlar, v97)
+ *   GET  /panel/sms/loglar/{id}     → batch()      (bir gönderimin alıcıları, v97)
+ *   POST /panel/sms/loglar/{id}/tekrar → retry()   (başarısızlara tekrar gönder, v97)
  *   POST /panel/sms/test            → testSend()
  *   GET  /panel/sms/bakiye          → balance() (AJAX)
  *   GET  /panel/sms/gonder          → compose()
- *   POST /panel/sms/gonder/onizle   → preview()    (AJAX: gönderim öncesi özet, v96)
- *   GET  /panel/sms/gonder/liste    → studentList() (AJAX: hazır öğrenci listeleri, v96)
+ *   POST /panel/sms/gonder/onizle   → preview()    (AJAX: gönderim öncesi özet, v97)
+ *   GET  /panel/sms/gonder/liste    → studentList() (AJAX: hazır öğrenci listeleri, v97)
  *   POST /panel/sms/gonder          → send()
  *   GET  /panel/sms/sablonlar       → templates()
  *   POST /panel/sms/sablon/kaydet   → saveTemplate()   (id boşsa yeni şablon, v95)
@@ -56,7 +56,7 @@ class SmsController extends PanelController
             if (in_array($key, ['sms_enabled', 'whatsapp_enabled'])) {
                 $val = isset($_POST[$key]) ? '1' : '0';
             }
-            // v96: kayıtlı şifre ekrana basılmaz; kutu boşsa eskisi kalır
+            // v97: kayıtlı şifre ekrana basılmaz; kutu boşsa eskisi kalır
             if ($key === 'sms_api_password' && (!is_string($val) || $val === '')) {
                 continue;
             }
@@ -119,7 +119,7 @@ class SmsController extends PanelController
     }
 
     // ────────────────────────────────────────────────────────────────
-    // GÖNDERİM GEÇMİŞİ (v96)
+    // GÖNDERİM GEÇMİŞİ (v97)
     // ────────────────────────────────────────────────────────────────
 
     private const EXCEL_MAX = 20000;
@@ -281,7 +281,7 @@ class SmsController extends PanelController
     }
 
     // ────────────────────────────────────────────────────────────────
-    // MESAJ GÖNDER (v96: alıcı seçimi + gönderim öncesi özet)
+    // MESAJ GÖNDER (v97: alıcı seçimi + gönderim öncesi özet)
     // ────────────────────────────────────────────────────────────────
 
     public function compose(): void

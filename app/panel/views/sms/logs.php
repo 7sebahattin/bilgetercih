@@ -1,5 +1,5 @@
 <?php
-/* Gönderim Geçmişi (v96): toplu gönderimler + tek tek mesajlar */
+/* Gönderim Geçmişi (v97): toplu gönderimler + tek tek mesajlar */
 $h    = static fn ($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $link = static fn (array $over): string => '?' . $h(http_build_query(array_filter($over + $f + ['gorunum' => $tab === 'mesajlar' ? 'mesajlar' : ''], static fn ($v): bool => $v !== '')));
 $wa   = static fn (array $r): string => $r['channel'] === 'whatsapp' ? '<span class="badge badge-green no-dot">WhatsApp</span>' : '<span class="badge badge-blue no-dot">SMS</span>';

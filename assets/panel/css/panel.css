@@ -3242,7 +3242,7 @@ button.rg-type:focus-visible { outline: 3px solid rgba(255,255,255,.7) /*sabit*/
 .sms-tpl[open] > summary { border-bottom: 1px solid var(--border); }
 @media (max-width: 640px) { .sms-tpl > summary { flex-wrap: wrap; } .sms-tpl-text { flex-basis: 100%; } }
 
-/* ── v96: SMS gönderim ekranı, özet penceresi ve gönderim geçmişi ── */
+/* ── v97: SMS gönderim ekranı, özet penceresi ve gönderim geçmişi ── */
 .sms-layout { grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); }
 .sms-layout [data-who][hidden], #smsPrimary[hidden], .sms-error[hidden] { display: none; }
 .sms-who { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .375rem; margin-bottom: 1rem; }

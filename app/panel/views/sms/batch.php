@@ -1,5 +1,5 @@
 <?php
-/* Bir gönderimin ayrıntısı (v96): özet, alıcı listesi, başarısızlara tekrar gönder */
+/* Bir gönderimin ayrıntısı (v97): özet, alıcı listesi, başarısızlara tekrar gönder */
 $h = static fn ($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 [$bl, $bc] = SmsBatches::batchLabel($batch);
 $sure  = count($retry['sure']);

@@ -1,6 +1,6 @@
 <?php
 /**
- * SmsBatches — SMS / WhatsApp gönderim geçmişi (v96, docs/SMS_WHATSAPP_PLAN.md Aşama 2).
+ * SmsBatches — SMS / WhatsApp gönderim geçmişi (v97, docs/SMS_WHATSAPP_PLAN.md Aşama 2).
  *
  * Elle, duyuru ve Borçlular ekranından yapılan her toplu gönderim `sms_batches`'te tek satırdır; alıcıları `sms_logs.batch_id` ile bağlıdır.
  * Başarısızlar bir kez yeniden gönderilir (`sms_logs.retried_at`); yanıtı belirsiz (bağlantı koptu) olanlar çift mesaj olmasın diye

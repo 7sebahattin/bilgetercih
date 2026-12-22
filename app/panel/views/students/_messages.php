@@ -1,4 +1,4 @@
-<?php /* Öğrenci kartı › Mesajlar (v96): bu öğrenci için veliye / öğrenciye giden SMS ve WhatsApp mesajları */ ?>
+<?php /* Öğrenci kartı › Mesajlar (v97): bu öğrenci için veliye / öğrenciye giden SMS ve WhatsApp mesajları */ ?>
 <div class="d-flex align-center justify-between mb-3">
     <h2 style="font-size:1rem;font-weight:600;margin:0">Gönderilen Mesajlar</h2>
     <?php if ($canSendSms): ?>
