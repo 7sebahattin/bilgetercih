@@ -1063,7 +1063,7 @@ class StudentController extends PanelController
     {
         Auth::requireRole(['admin', 'yonetici', 'kurucu', 'muhasebe']);
         StudentNotes::requireManager();
-        Auth::requirePermission('students_delete');
+        Auth::requirePermission('students_update'); // kullanıcı kararı: not ekleyip düzenleyebilen herkes silebilir
         CSRF::verifyOrFail();
 
         $id     = (int) ($params['id'] ?? 0);
