@@ -182,18 +182,25 @@ require __DIR__ . '/_child_switcher.php';
             <?php else: ?>
             <div class="card-body" style="padding:.5rem">
                 <?php foreach ($todaySchedule as $cs):
-                    $bg = $cs['color_hex'] ?? '#2563eb';
+                    $bg          = class_exists('ScheduleController') ? ScheduleController::normalizeHex(is_string($cs['color_hex'] ?? null) ? $cs['color_hex'] : null, '#2563eb') : '#2563eb';
+                    $courseName  = trim((string) ($cs['course_name'] ?? ''));
+                    $courseLabel = $courseName !== '' ? $courseName : 'Ders belirtilmemiş';
+                    $teacherName = trim((string) ($cs['teacher_name'] ?? ''));
+                    $classroom   = trim((string) ($cs['classroom'] ?? ''));
+                    $meta        = array_filter([$teacherName, $classroom], static fn (string $v): bool => $v !== '');
                 ?>
                 <div style="display:flex;align-items:center;gap:.625rem;padding:.5rem .625rem;
                             border-left:3px solid <?= htmlspecialchars($bg) ?>;
                             background:<?= htmlspecialchars($bg) ?>10;
                             border-radius:.375rem;margin-bottom:.375rem">
                     <div style="font-size:.7rem;color:var(--text-muted);white-space:nowrap;min-width:72px">
-                        <?= substr($cs['time_start'],0,5) ?> – <?= substr($cs['time_end'],0,5) ?>
+                        <?= htmlspecialchars(substr((string) ($cs['time_start'] ?? ''), 0, 5)) ?> – <?= htmlspecialchars(substr((string) ($cs['time_end'] ?? ''), 0, 5)) ?>
                     </div>
                     <div>
-                        <div style="font-weight:600;font-size:.875rem;color:<?= htmlspecialchars($bg) ?>"><?= htmlspecialchars($cs['course_name']) ?></div>
-                        <div class="text-xs text-muted"><?= htmlspecialchars(trim($cs['teacher_name'])) ?><?= !empty($cs['classroom']) ? ' · ' . htmlspecialchars($cs['classroom']) : '' ?></div>
+                        <div class="veli-today-course" style="font-weight:600;font-size:.875rem;color:<?= htmlspecialchars($bg) ?>"><?= htmlspecialchars($courseLabel) ?></div>
+                        <?php if ($meta): ?>
+                        <div class="text-xs text-muted"><?= htmlspecialchars(implode(' · ', $meta)) ?></div>
+                        <?php endif; ?>
                     </div>
                 </div>
                 <?php endforeach; ?>
@@ -257,4 +264,5 @@ require __DIR__ . '/_child_switcher.php';
 }
 @media(min-width:641px){:where(.stats-grid-4){grid-template-columns:repeat(4,1fr)}}
 @media(max-width:768px){.two-col-grid{grid-template-columns:1fr!important}}
+[data-theme="dark"] .veli-today-course { color: var(--text-primary) !important; }
 </style>

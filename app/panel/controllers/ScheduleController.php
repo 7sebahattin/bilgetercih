@@ -44,31 +44,17 @@ class ScheduleController extends PanelController
         $yearInput    = $this->query('yil', '');
         $academicYear = (is_string($yearInput) ? trim($yearInput) : '') ?: $defaultYear;
 
-        // Sınıf listesi
-        $classes = $db->query("
-            SELECT id, name, academic_year FROM classes
-            WHERE is_active=1 ORDER BY name
-        ")->fetchAll();
-
-        // Öğretmen listesi (rol=ogretmen + admin için)
-        $teachers = $db->query("
-            SELECT u.id, CONCAT(u.first_name,' ',u.last_name) AS name
-            FROM users u
-            JOIN roles r ON r.id = u.role_id
-            WHERE r.name = 'ogretmen' AND u.status = 'active'
-            ORDER BY u.first_name, u.last_name
-        ")->fetchAll();
-
-        // Ders listesi
-        $courses = $db->query("
-            SELECT id, name, color_hex FROM courses
-            WHERE is_active=1 ORDER BY name
-        ")->fetchAll();
-
         // Öğretmen yalnız çalışılan dönemin programında dersine girdiği şubeleri ve kendi derslerini görür;
         // adresteki ogretmen/yil değerleri yok sayılır, dersi olmayan şube seçilirse tüm dersleri açılır.
         $ownView = TeacherScope::applies();
-        $ownRows = [];
+        $studentView = !$ownView && Auth::hasRole(['ogrenci']);
+        $ownRows     = [];
+        $classes     = [];
+        $teachers    = [];
+        $courses     = [];
+        $studentClassName = '';
+        $pendingVersion   = null;
+
         if ($ownView) {
             $teacherId    = (int) Auth::id();
             $academicYear = $defaultYear;
@@ -77,17 +63,44 @@ class ScheduleController extends PanelController
             if (!in_array($classId, array_column($classes, 'id'), true)) {
                 $classId = 0;
             }
-        }
+        } elseif ($studentView) {
+            // Öğrenci yalnız kendi aktif şubesinin programını görür; adres satırındaki sinif/ogretmen/yil yok sayılır.
+            $classId   = 0;
+            $teacherId = 0;
+            $preferredTermId = TermController::realActiveTermId() ?? TermController::activeTermId();
+            $enrollment      = self::resolveStudentClass($db, (int) Auth::id(), $preferredTermId);
+            $studentTermId   = $preferredTermId;
+            if ($enrollment) {
+                $classId          = (int) $enrollment['class_id'];
+                $studentClassName = (string) $enrollment['class_name'];
+                $studentTermId    = $enrollment['term_id'] ?: $preferredTermId;
+                $termYear         = $studentTermId ? TermController::academicYear($studentTermId) : null;
+                $academicYear     = $termYear ?: ($enrollment['academic_year'] !== '' ? $enrollment['academic_year'] : $defaultYear);
+            } else {
+                $academicYear = ($preferredTermId ? TermController::academicYear($preferredTermId) : null) ?: $defaultYear;
+            }
+            $pendingVersion = DersProgramiYayin::pendingForTerm($db, $studentTermId);
+        } else {
+            // Sınıf listesi
+            $classes = $db->query("
+                SELECT id, name, academic_year FROM classes
+                WHERE is_active=1 ORDER BY name
+            ")->fetchAll();
 
-        // Öğrenci ise kayıtlı olduğu sınıfı otomatik seç
-        if (Auth::hasRole(['ogrenci']) && !$classId) {
-            $enroll = $db->prepare("
-                SELECT class_id FROM class_enrollments
-                WHERE student_id = ? AND left_at IS NULL
-                ORDER BY enrolled_at DESC LIMIT 1
-            ");
-            $enroll->execute([Auth::id()]);
-            $classId = (int)($enroll->fetchColumn() ?: 0);
+            // Öğretmen listesi (rol=ogretmen + admin için)
+            $teachers = $db->query("
+                SELECT u.id, CONCAT(u.first_name,' ',u.last_name) AS name
+                FROM users u
+                JOIN roles r ON r.id = u.role_id
+                WHERE r.name = 'ogretmen' AND u.status = 'active'
+                ORDER BY u.first_name, u.last_name
+            ")->fetchAll();
+
+            // Ders listesi
+            $courses = $db->query("
+                SELECT id, name, color_hex FROM courses
+                WHERE is_active=1 ORDER BY name
+            ")->fetchAll();
         }
 
         // Program verisi
@@ -97,6 +110,16 @@ class ScheduleController extends PanelController
             foreach ($ownRows as $row) {
                 if (!$classId || (int) $row['class_id'] === $classId) {
                     $schedule[(int) $row['day_of_week']][] = $row;
+                }
+            }
+        } elseif ($studentView) {
+            if ($classId > 0) {
+                $rows = self::studentRows($db, $classId, $studentTermId ?? null, $academicYear);
+                foreach ($rows as $row) {
+                    $day = (int) $row['day_of_week'];
+                    if ($day >= 1 && $day <= 7) {
+                        $schedule[$day][] = $row;
+                    }
                 }
             }
         } elseif ($classId || $teacherId) {
@@ -161,22 +184,25 @@ class ScheduleController extends PanelController
         $canManage = $canCreate || $canDelete;
 
         $this->view('schedule/index', [
-            'page_title'   => $ownView ? 'Ders Programım' : 'Ders Programı',
-            'ownView'      => $ownView,
-            'classes'      => $classes,
-            'teachers'     => $teachers,
-            'courses'      => $courses,
-            'schedule'     => $schedule,
-            'dayNames'     => $this->dayNames,
-            'classId'      => $classId,
-            'teacherId'    => $teacherId,
-            'academicYear' => $academicYear,
-            'conflicts'    => $conflicts,
-            'canManage'    => $canManage,
-            'canCreate'    => $canCreate,
-            'canDelete'    => $canDelete,
-            'dpLocked'     => $dpLocked,
-            'dpCanOpen'    => Auth::hasRole(['admin', 'yonetici']) && Auth::can('dp_read'),
+            'page_title'       => ($ownView || $studentView) ? 'Ders Programım' : 'Ders Programı',
+            'ownView'          => $ownView,
+            'studentView'      => $studentView,
+            'studentClassName' => $studentClassName,
+            'pendingVersion'   => $pendingVersion,
+            'classes'          => $classes,
+            'teachers'         => $teachers,
+            'courses'          => $courses,
+            'schedule'         => $schedule,
+            'dayNames'         => $this->dayNames,
+            'classId'          => $classId,
+            'teacherId'        => $teacherId,
+            'academicYear'     => $academicYear,
+            'conflicts'        => $conflicts,
+            'canManage'        => $canManage,
+            'canCreate'        => $canCreate,
+            'canDelete'        => $canDelete,
+            'dpLocked'         => $dpLocked,
+            'dpCanOpen'        => Auth::hasRole(['admin', 'yonetici']) && Auth::can('dp_read'),
         ]);
     }
 
@@ -215,6 +241,102 @@ class ScheduleController extends PanelController
         }
         usort($out, static fn (array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));
         return $out;
+    }
+
+    /**
+     * Öğrencinin aktif şube kaydını çözer. Birden çok dönemde aktif kayıt (erken kayıt) varsa
+     * önce tercih edilen dönemi (aktif dönem), yoksa en son aktif kaydı seçer; pasif şubeler atlanır.
+     * @return array{class_id:int,class_name:string,term_id:?int,academic_year:string}|null
+     */
+    public static function resolveStudentClass(\PDO $db, int $studentId, ?int $preferredTermId = null): ?array
+    {
+        if ($studentId < 1) {
+            return null;
+        }
+        $hasClassTerm = class_exists('TermIsolation') && TermIsolation::has($db, 'classes');
+        $termSelect   = $hasClassTerm ? ', cl.term_id AS class_term_id' : '';
+        $binds        = [':sid' => $studentId];
+        $orderPref    = '';
+        if ($preferredTermId !== null && $preferredTermId > 0) {
+            $matchExpr = $hasClassTerm
+                ? '(ce.term_id = :pref_t1 OR (ce.term_id IS NULL AND cl.term_id = :pref_t2))'
+                : 'ce.term_id = :pref_t1';
+            $orderPref = "CASE WHEN {$matchExpr} THEN 0 ELSE 1 END, ";
+            $binds[':pref_t1'] = $preferredTermId;
+            if ($hasClassTerm) {
+                $binds[':pref_t2'] = $preferredTermId;
+            }
+        }
+        $stmt = $db->prepare("
+            SELECT ce.class_id, cl.name AS class_name, cl.academic_year, ce.term_id AS enrollment_term_id{$termSelect}
+            FROM class_enrollments ce
+            JOIN classes cl ON cl.id = ce.class_id
+            WHERE ce.student_id = :sid AND ce.left_at IS NULL AND cl.is_active = 1
+            ORDER BY {$orderPref}ce.enrolled_at DESC, ce.id DESC
+            LIMIT 1
+        ");
+        $stmt->execute($binds);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if (!$row) {
+            return null;
+        }
+        $enrTerm   = isset($row['enrollment_term_id']) && (int) $row['enrollment_term_id'] > 0 ? (int) $row['enrollment_term_id'] : null;
+        $classTerm = isset($row['class_term_id']) && (int) $row['class_term_id'] > 0 ? (int) $row['class_term_id'] : null;
+        return [
+            'class_id'      => (int) $row['class_id'],
+            'class_name'    => (string) ($row['class_name'] ?? ''),
+            'term_id'       => $enrTerm ?? $classTerm,
+            'academic_year' => trim((string) ($row['academic_year'] ?? '')),
+        ];
+    }
+
+    /**
+     * Bir şubenin ilgili dönemdeki aktif ders programı satırları (öğrenci & veli ortak okuma kaynağı).
+     * LEFT JOIN + COALESCE ile öğretmen/ders kaydı eksik olsa bile satır kaybolmaz ve NULL üretilmez.
+     * @return array<int,array<string,mixed>>
+     */
+    public static function studentRows(\PDO $db, int $classId, ?int $termId, ?string $academicYear, ?int $dayOfWeek = null): array
+    {
+        if ($classId < 1) {
+            return [];
+        }
+        [$frag, $binds] = TermIsolation::classScope($db, 'class_schedules', 'cs', $termId, $academicYear);
+        $dayFrag = '';
+        if ($dayOfWeek !== null && $dayOfWeek >= 1 && $dayOfWeek <= 7) {
+            $dayFrag        = ' AND cs.day_of_week = :dow';
+            $binds[':dow']  = $dayOfWeek;
+        }
+        $stmt = $db->prepare("
+            SELECT cs.*,
+                   TRIM(COALESCE(co.name, '')) AS course_name,
+                   co.color_hex,
+                   TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))) AS teacher_name,
+                   cl.name AS class_name
+            FROM class_schedules cs
+            JOIN classes cl ON cl.id = cs.class_id AND cl.is_active = 1
+            LEFT JOIN courses co ON co.id = cs.course_id
+            LEFT JOIN users u ON u.id = cs.teacher_id
+            WHERE cs.class_id = :cid AND cs.is_active = 1{$dayFrag}{$frag}
+            ORDER BY cs.day_of_week ASC, SUBSTR(cs.time_start, 1, 5) ASC, cs.id ASC
+        ");
+        $stmt->execute([':cid' => $classId] + $binds);
+        return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Ders rengi için güvenli 6 haneli hex (#rrggbb). Boş/geçersiz değerde varsayılanı döner,
+     * 3 haneli (#rgb) değeri 6 haneye genişletir (#rrggbb18 saydamlığı geçerli kalsın diye).
+     */
+    public static function normalizeHex(?string $hex, string $fallback = '#2563eb'): string
+    {
+        $raw = trim((string) ($hex ?? ''));
+        if (preg_match('/^#([0-9a-fA-F]{6})$/', $raw)) {
+            return strtolower($raw);
+        }
+        if (preg_match('/^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/', $raw, $m)) {
+            return strtolower('#' . $m[1] . $m[1] . $m[2] . $m[2] . $m[3] . $m[3]);
+        }
+        return $fallback;
     }
 
     // ────────────────────────────────────────────────────────────────

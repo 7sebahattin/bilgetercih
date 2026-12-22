@@ -399,21 +399,30 @@ class VeliController extends PanelController
         $absStmt->execute([$studentId]);
         $attendance = $absStmt->fetch();
 
-        // Bugünkü ders programı
-        $schedStmt = $db->prepare("
-            SELECT cs.time_start, cs.time_end, cs.classroom,
-                   co.name AS course_name, co.color_hex,
-                   CONCAT(COALESCE(t.first_name, ''), ' ', COALESCE(t.last_name, '')) AS teacher_name
-            FROM class_schedules cs
-            JOIN courses co ON co.id = cs.course_id
-            LEFT JOIN users t ON t.id = cs.teacher_id
-            WHERE cs.class_id = ?
-              AND cs.day_of_week = ?
-              AND cs.is_active = 1
-            ORDER BY cs.time_start
-        ");
-        $schedStmt->execute([(int) ($student['class_id'] ?? 0), (int) date('N')]);
-        $todaySchedule = $schedStmt->fetchAll();
+        // Bugünkü ders programı (aktif dönem ve şube ile uyumlu)
+        if (!class_exists('ScheduleController', false)) {
+            require_once __DIR__ . '/ScheduleController.php';
+        }
+        try {
+            if (class_exists('DersProgramiYayin') && DersProgramiYayin::ready($db)) {
+                DersProgramiYayin::activateDue($db);
+            }
+        } catch (\Throwable $e) {
+            error_log('[veli_dp_activate] ' . $e->getMessage());
+        }
+        $prefTermId  = TermController::realActiveTermId() ?? TermController::activeTermId();
+        $enrInfo     = ScheduleController::resolveStudentClass($db, $studentId, $prefTermId);
+        $schedClass  = $enrInfo ? (int) $enrInfo['class_id'] : (int) ($student['class_id'] ?? 0);
+        $schedTerm   = $enrInfo ? ($enrInfo['term_id'] ?: $prefTermId) : $prefTermId;
+        $schedYear   = ($schedTerm ? TermController::academicYear($schedTerm) : null)
+            ?: ($enrInfo && $enrInfo['academic_year'] !== '' ? $enrInfo['academic_year'] : null);
+        if ($enrInfo) {
+            $student['class_id']   = $enrInfo['class_id'];
+            $student['class_name'] = $enrInfo['class_name'];
+        }
+        $todaySchedule = $schedClass > 0
+            ? ScheduleController::studentRows($db, $schedClass, $schedTerm, $schedYear, (int) date('N'))
+            : [];
 
         // Son sınav sonuçları (3 adet — LEFT JOIN ile manuel sonuçlar dahil)
         $resStmt = $db->prepare("
@@ -467,25 +476,41 @@ class VeliController extends PanelController
         $db  = Database::getInstance()->getConnection();
         $ctx = $this->resolveAuthorizedChild($db, (int) ($params['id'] ?? 0), '/program');
 
-        $student = $ctx['student'];
-        $classId = (int) ($student['class_id'] ?? 0);
+        if (!class_exists('ScheduleController', false)) {
+            require_once __DIR__ . '/ScheduleController.php';
+        }
+        try {
+            if (class_exists('DersProgramiYayin') && DersProgramiYayin::ready($db)) {
+                DersProgramiYayin::activateDue($db);
+            }
+        } catch (\Throwable $e) {
+            error_log('[veli_dp_activate] ' . $e->getMessage());
+        }
+
+        $student    = $ctx['student'];
+        $prefTermId = TermController::realActiveTermId() ?? TermController::activeTermId();
+        $enrInfo    = ScheduleController::resolveStudentClass($db, (int) $student['id'], $prefTermId);
+        if ($enrInfo) {
+            $student['class_id']   = $enrInfo['class_id'];
+            $student['class_name'] = $enrInfo['class_name'];
+            $classId               = (int) $enrInfo['class_id'];
+            $termId                = $enrInfo['term_id'] ?: $prefTermId;
+            $academicYear          = ($termId ? TermController::academicYear($termId) : null)
+                ?: ($enrInfo['academic_year'] !== '' ? $enrInfo['academic_year'] : null);
+        } else {
+            $classId      = 0;
+            $termId       = $prefTermId;
+            $academicYear = $termId ? TermController::academicYear($termId) : null;
+        }
+        $pendingVersion = class_exists('DersProgramiYayin')
+            ? DersProgramiYayin::pendingForTerm($db, $termId)
+            : null;
 
         $schedule     = [];
         $totalLessons = 0;
 
         if ($classId > 0) {
-            $stmt = $db->prepare("
-                SELECT cs.id, cs.day_of_week, cs.time_start, cs.time_end, cs.classroom, cs.academic_year,
-                       co.name AS course_name, co.color_hex,
-                       TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))) AS teacher_name
-                FROM class_schedules cs
-                JOIN courses co ON co.id = cs.course_id
-                LEFT JOIN users u ON u.id = cs.teacher_id
-                WHERE cs.class_id = ? AND cs.is_active = 1
-                ORDER BY cs.day_of_week ASC, cs.time_start ASC
-            ");
-            $stmt->execute([$classId]);
-            $rows = $stmt->fetchAll();
+            $rows = ScheduleController::studentRows($db, $classId, $termId, $academicYear);
             $totalLessons = count($rows);
 
             foreach ($rows as $row) {
@@ -505,6 +530,8 @@ class VeliController extends PanelController
             'schedule'       => $schedule,
             'dayNames'       => $this->dayNames,
             'totalLessons'   => $totalLessons,
+            'academicYear'   => $academicYear ?? '',
+            'pendingVersion' => $pendingVersion,
         ]);
     }
 
