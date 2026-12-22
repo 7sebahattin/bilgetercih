@@ -8775,6 +8775,116 @@ $runSection(73, 'Çöp Kutusu: silinen kayıtlar 30 gün tutulur, geri alınır,
 });
 
 // =========================================================================
+// 74. Bursluluk Silmeleri — Çöp Kutusu Bağlantısı
+// =========================================================================
+$runSection(74, 'Bursluluk Silmeleri — Çöp Kutusu Bağlantısı', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/core/TrashBin.php';
+
+    foreach (['bursluluk_basvuru', 'bursluluk_salon', 'bursluluk_kurum'] as $mod) {
+        if (!isset(TrashBin::MODULES[$mod])) {
+            $errors[] = "TrashBin::MODULES içinde «{$mod}» tanımlı olmalı.";
+        }
+    }
+
+    $bursSrc = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/BurslulukController.php');
+    $extractMethod = static function (string $src, string $name): string {
+        if (!preg_match('/public function ' . preg_quote($name, '/') . '\b.*?(?=\n    (?:public|private|protected)\s+function\s|\z)/s', $src, $m)) {
+            return '';
+        }
+        return $m[0];
+    };
+
+    $mApp  = $extractMethod($bursSrc, 'deleteApplication');
+    $mRoom = $extractMethod($bursSrc, 'deleteRoom');
+    $mInt  = $extractMethod($bursSrc, 'internalDelete');
+
+    if ($mApp === '') {
+        $errors[] = 'BurslulukController::deleteApplication() bulunamadı.';
+    } else {
+        if (!str_contains($mApp, "TrashBin::remove(\$mainDb, 'bursluluk_basvuru', \$baslik, [['bursluluk_applications', 'id = ?', [\$id]]], [], Auth::id());")) {
+            $errors[] = 'deleteApplication() TrashBin::remove(..., \'bursluluk_basvuru\', ...) çağırmalı.';
+        }
+        if (str_contains($mApp, 'DELETE FROM bursluluk_applications')) {
+            $errors[] = 'deleteApplication() doğrudan DELETE FROM bursluluk_applications çalıştırmamalı.';
+        }
+        if (str_contains($mApp, 'tc_no')) {
+            $errors[] = 'deleteApplication() çöp başlığına TC kimlik no yazmamalı.';
+        }
+    }
+
+    if ($mRoom === '') {
+        $errors[] = 'BurslulukController::deleteRoom() bulunamadı.';
+    } else {
+        if (!str_contains($mRoom, 'SELECT * FROM bursluluk_rooms WHERE id = ?')) {
+            $errors[] = 'deleteRoom() silmeden önce bursluluk_rooms kaydını okumalı.';
+        }
+        if (!str_contains($mRoom, "TrashBin::remove(\$mainDb, 'bursluluk_salon', \$baslik, [['bursluluk_rooms', 'id = ?', [\$id]]], [], Auth::id());")) {
+            $errors[] = 'deleteRoom() TrashBin::remove(..., \'bursluluk_salon\', ...) çağırmalı.';
+        }
+        if (str_contains($mRoom, 'DELETE FROM bursluluk_rooms')) {
+            $errors[] = 'deleteRoom() doğrudan DELETE FROM bursluluk_rooms çalıştırmamalı.';
+        }
+    }
+
+    if ($mInt === '') {
+        $errors[] = 'BurslulukController::internalDelete() bulunamadı.';
+    } else {
+        if (!str_contains($mInt, "TrashBin::remove(\$mainDb, 'bursluluk_kurum', \$baslik, [['bursluluk_applications', 'id = ? AND is_internal = 1', [\$id]]], [], Auth::id());")) {
+            $errors[] = 'internalDelete() TrashBin::remove(..., \'bursluluk_kurum\', ...) çağırmalı.';
+        }
+        if (str_contains($mInt, 'DELETE FROM bursluluk_applications')) {
+            $errors[] = 'internalDelete() doğrudan DELETE FROM bursluluk_applications çalıştırmamalı.';
+        }
+        if (str_contains($mInt, 'tc_no')) {
+            $errors[] = 'internalDelete() çöp başlığına TC kimlik no yazmamalı.';
+        }
+    }
+
+    // Bursluluk veritabanı tabloları (students, interviews) TrashBin'e bağlanmamalı
+    if (preg_match("/TrashBin::(?:remove|stash)\([^;]*['\"](?:students|interviews)['\"]/", $bursSrc)) {
+        $errors[] = 'Bursluluk DB tabloları (students, interviews) TrashBin\'e bağlanmamalı.';
+    }
+
+    // SQLite bellek veritabanında 3 modülün çöpe taşıma + geri alma döngüsü
+    if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+        $db = new PDO('sqlite::memory:');
+        $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $db->exec("CREATE TABLE trash_items (id INTEGER PRIMARY KEY AUTOINCREMENT, module TEXT, title TEXT, main_table TEXT, main_id INT,
+                   payload TEXT, meta TEXT, deleted_by INT, deleted_at TEXT, expires_at TEXT)");
+        $db->exec("CREATE TABLE users (id INTEGER PRIMARY KEY, first_name TEXT, last_name TEXT)");
+        $db->exec("INSERT INTO users VALUES (1, 'ADMİN', 'TEST')");
+        $db->exec("CREATE TABLE bursluluk_applications (id INTEGER PRIMARY KEY, application_no TEXT, ad_soyad TEXT, tc_no TEXT, is_internal INT)");
+        $db->exec("CREATE TABLE bursluluk_rooms (id INTEGER PRIMARY KEY, floor TEXT, name TEXT)");
+        $db->exec("INSERT INTO bursluluk_applications VALUES (10, 'B-101', 'ALİ YILMAZ', '12345678901', 0), (11, 'K-202', 'AYŞE DEMİR', '10987654321', 1)");
+        $db->exec("INSERT INTO bursluluk_rooms VALUES (3, '1. KAT', 'SALON A')");
+
+        $t1 = TrashBin::remove($db, 'bursluluk_basvuru', 'ALİ YILMAZ — BAŞVURU NO B-101', [['bursluluk_applications', 'id = ?', [10]]], [], 1);
+        $t2 = TrashBin::remove($db, 'bursluluk_salon', '1. KAT — SALON A', [['bursluluk_rooms', 'id = ?', [3]]], [], 1);
+        $t3 = TrashBin::remove($db, 'bursluluk_kurum', 'AYŞE DEMİR — BAŞVURU NO K-202', [['bursluluk_applications', 'id = ? AND is_internal = 1', [11]]], [], 1);
+
+        if (!$t1 || !$t2 || !$t3 || TrashBin::count($db) !== 3) {
+            $errors[] = 'Bursluluk başvuru, salon ve kurum içi öğrenci kayıtları çöpe taşınmalı.';
+        }
+        foreach (TrashBin::items($db) as $it) {
+            if (preg_match('/\b\d{11}\b/', (string) $it['title'])) {
+                $errors[] = 'Çöp kutusu başlığı 11 haneli TC içermemeli: ' . $it['title'];
+            }
+        }
+        TrashBin::restore($db, (int) $t1);
+        TrashBin::restore($db, (int) $t2);
+        TrashBin::restore($db, (int) $t3);
+        if ((int) $db->query('SELECT COUNT(*) FROM bursluluk_applications')->fetchColumn() !== 2
+            || (int) $db->query('SELECT COUNT(*) FROM bursluluk_rooms')->fetchColumn() !== 1
+            || TrashBin::count($db) !== 0) {
+            $errors[] = 'Bursluluk çöp kayıtları aynı id ile geri alınabilmeli.';
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'deleteApplication, deleteRoom, internalDelete TrashBin::remove çağrıları, TC koruması ve bursluluk DB izolasyonu denetlendi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";
