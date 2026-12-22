@@ -1,5 +1,5 @@
 /**
- * Sayfa başlığını üst bara taşır (v92, kullanıcı kararı).
+ * Sayfa başlığını üst bara taşır (v94, kullanıcı kararı).
  *
  * Üst bar zaten sayfanın adını yazıyor; sayfanın en üstündeki tekrar eden
  * başlık (h1) kaldırılır:

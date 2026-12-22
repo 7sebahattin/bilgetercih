@@ -3043,7 +3043,7 @@ button.rg-type:focus-visible { outline: 3px solid rgba(255,255,255,.7) /*sabit*/
   .rg-types { display: grid; grid-template-columns: 1fr 1fr; }
 }
 
-/* ── v92: ÜST BAR — sayfa başlığı + alt bilgi solda, arama ortada, sayfa düğmeleri sağda ──
+/* ── v94: ÜST BAR — sayfa başlığı + alt bilgi solda, arama ortada, sayfa düğmeleri sağda ──
    Sayfanın kendi başlığı (h1 ve altındaki «513 kayıt» gibi bilgi) page-heading.js ile
    üst bara taşınır; sağdaki düğmeleri (#topbarPageActions) de oraya alınır. */
 .tb-left {
@@ -3171,5 +3171,5 @@ button.rg-type:focus-visible { outline: 3px solid rgba(255,255,255,.7) /*sabit*/
 
 /* v94: yazdırmada üst barda yalnız başlık kalsın */
 @media print {
-    .tb-center, .topbar-actions, .page-actions-m, .sb-theme, .menu-toggle { display: none !important; }
+    .tb-center, .topbar-actions, .page-actions-m, .sb-theme, .topbar-hamburger { display: none !important; }
 }

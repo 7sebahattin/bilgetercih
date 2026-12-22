@@ -268,3 +268,8 @@ Biçim:
 - Ne yapıldı: Birebir / Etüt oluşturma formunda Öğretmen kutusu da yazılabilir (`data-aranabilir`). `test_all.php` 70. bölüm güncellendi. Bursluluk dosyalarına dokunulmadı.
 - Açık işler: Migrasyon yok.
 - Dokunma: Yok.
+
+### 2026-12-22 — Claude — claude/project-thread-fw04ak (v94 anlık filtre & üst bar başlığı)
+- Ne yapıldı: Panel genelinde Filtrele/Temizle düğmeleri kalktı, filtre formları `data-anlik-filtre` ile yazarken/seçince uygulanır (`assets/panel/js/auto-filter.js`). Sayfa başlığı üst bara taşınır (`assets/panel/js/page-heading.js`, `.burs-wrap` atlanır), arama üst barda ortada, tema düğmesi logonun yanında. Bursluluk dosyalarına dokunulmadı. `scripts/test_all.php` 75. bölüm.
+- Açık işler (Antigravity için): Bursluluk ekranlarında Filtrele/Temizle hâlâ var: `app/panel/views/bursluluk/students.php`, `applications.php`, `kurum_ogrencileri.php`. Aynı davranış için filtre `<form method="get">` etiketine `data-anlik-filtre` ekleyip Filtrele ve Temizle düğmelerini kaldırmanız yeterli (betik layout'ta yüklü; yazılan kutu 600 ms bekler, seçim hemen uygular). Bursluluk sayfa başlıkları `.burs-wrap` içinde olduğu için üst bara taşınmaz; isterseniz aynı yaklaşım için ayrıca konuşalım. 75. bölüm bursluluk görünümlerini denetimden muaf tutar.
+- Dokunma: `auto-filter.js`, `page-heading.js`, `layouts/main.php` üst bar bölümü (Claude).

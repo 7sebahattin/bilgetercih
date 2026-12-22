@@ -8926,7 +8926,7 @@ $runSection(74, 'Bursluluk Silmeleri — Çöp Kutusu Bağlantısı', function (
 });
 
 // =========================================================================
-// 75. Anlık Filtre & Üst Bar Başlığı (v92, kullanıcı kararı)
+// 75. Anlık Filtre & Üst Bar Başlığı (v94, kullanıcı kararı)
 // =========================================================================
 $runSection(75, 'Anlık Filtre & Üst Bar Başlığı', function (): array {
     $errors = [];

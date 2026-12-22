@@ -147,7 +147,7 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
                 <strong>Bilge Tercih</strong>
                 <span>Eğitim Kurumu</span>
             </div>
-            <!-- Açık / koyu tema (v22; v92: logonun sağında) -->
+            <!-- Açık / koyu tema (v22; v94: logonun sağında) -->
             <button type="button" class="sb-theme" id="themeToggle" aria-label="Koyu temaya geç" title="Tema">
                 <svg class="tb-theme-moon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
                 <svg class="tb-theme-sun" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></svg>
@@ -396,7 +396,7 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
                 </svg>
             </button>
 
-            <!-- Sayfa Başlığı (v92): sayfanın kendi başlığı yerine bu kullanılır,
+            <!-- Sayfa Başlığı (v94): sayfanın kendi başlığı yerine bu kullanılır,
                  başlığın alt bilgisi (ör. «513 kayıt») yanına yazılır -->
             <div class="tb-heading">
                 <span class="topbar-title" id="topbarTitle"><?= htmlspecialchars($pageTitle) ?></span>
@@ -427,7 +427,7 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
                 <?php endif; ?>
             </div>
 
-            <!-- Sayfanın düğmeleri (v92): sayfa başlığının yanındaki düğmeler buraya taşınır -->
+            <!-- Sayfanın düğmeleri (v94): sayfa başlığının yanındaki düğmeler buraya taşınır -->
             <div class="topbar-actions" id="topbarPageActions"></div>
         </header>
 
@@ -472,7 +472,7 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
             <!-- Sayfa İçeriği -->
             <?php include $content_view; ?>
 
-            <!-- v92: sayfanın tekrar eden başlığını üst bara taşır (içerik çizilir çizilmez) -->
+            <!-- v94: sayfanın tekrar eden başlığını üst bara taşır (içerik çizilir çizilmez) -->
             <script src="<?= $base ?>/assets/panel/js/page-heading.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/page-heading.js') ?>"></script>
 
         </main>

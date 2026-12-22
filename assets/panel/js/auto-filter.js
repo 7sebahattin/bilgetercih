@@ -1,5 +1,5 @@
 /**
- * Anlık filtre (v92, kullanıcı kararı)
+ * Anlık filtre (v94, kullanıcı kararı)
  *
  * <form method="get" data-anlik-filtre> olan filtre formlarında «Filtrele» /
  * «Temizle» düğmesi yoktur: seçim kutusu ya da işaret kutusu değişince hemen,
