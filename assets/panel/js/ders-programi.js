@@ -2022,7 +2022,8 @@
         <strong>${esc(unitClasses(sel).join(', '))} · ${esc(crsMap.get(sel.course)?.name || '')}</strong>
         <span class="dp-muted">${t ? esc(tName(t)) : ''}</span>
         ${!sel.teacher ? '<span class="dp-pg-warn">Bu derse öğretmen atanmamış; yerleştirmek için önce Öğretmenlere Ders Atanması\'ndan öğretmen verin.</span>'
-          : rest.length ? `<span class="dp-pg-rest">Yerleşecek blok: <b class="dp-mono">${rest.join(' + ')}</b> saat</span>` : '<span class="dp-pg-rest is-done">Tüm saatleri yerleşti</span>'}`;
+          : rest.length ? `<span class="dp-pg-rest">Yerleşecek blok: <b class="dp-mono">${rest.join(' + ')}</b> saat</span>` : '<span class="dp-pg-rest is-done">Tüm saatleri yerleşti</span>'}
+        ${CAN && sel.teacher && rest.length && rest[0] > 1 ? '<span class="dp-muted dp-pg-shift"><kbd>Shift</kbd> ile tıklayın ya da bırakın: tek saat (1+1)</span>' : ''}`;
     } else {
       barText = `<span class="dp-muted">${ownerId ? 'Listeden bir ders seçin; uygun kutular renklenir. Tıkla: yerleştir · sürükle: taşı · çift tık: kaldır.' : (isT ? 'Öğretmen yok.' : 'Şube yok.')}</span>`;
     }
@@ -2100,7 +2101,16 @@
     b.querySelector('[data-a="print"]')?.addEventListener('click', () => CK.openBaski(isT ? 'ogretmen' : 'sinif', ownerId));
     // Liste satırını ızgaraya sürükleyerek yerleştirme
     b.querySelectorAll('[data-col="pl"] .dp-row[draggable="true"]').forEach((tr) => {
-      tr.addEventListener('dragstart', (e) => { startDrag(e, +tr.dataset.id, null); });
+      // Shift basılıyken tarayıcı satırdan ya da yazının üstünden sürükleme başlatmaz:
+      // sürüklenen hücre olur, yazısı fareye görünmez bir kapta durur.
+      tr.querySelectorAll('td').forEach((td) => {
+        const txt = document.createElement('span');
+        txt.className = 'dp-drag-txt';
+        txt.append(...td.childNodes);
+        td.append(txt);
+        td.draggable = true;
+      });
+      tr.addEventListener('dragstart', (e) => { startDrag(e, +tr.dataset.id, null); e.dataTransfer.setDragImage?.(tr, 12, 12); });
       tr.addEventListener('dragend', endDrag);
     });
     bindGrid(b);
@@ -2166,7 +2176,7 @@
       }
       u.clickKey = k;
       u.clickPlaced = !!td.dataset.lesson;
-      cellAct(d, p);
+      cellAct(d, p, e.shiftKey);
     });
     g.addEventListener('dragstart', (e) => {
       const td = e.target.closest('td.dp-cell.is-placed');
@@ -2194,7 +2204,7 @@
       const p = +td.dataset.p;
       u.cur = { d, p };
       if (dr.block != null) post('tasi', { lesson_id: dr.lesson, block: dr.block, day: d, period: p }).then((j) => { if (j) { u.block = dr.block; render('program'); } else paintGrid(b); });
-      else placeAt(dr.lesson, d, p);
+      else placeAt(dr.lesson, d, p, e.shiftKey); // Shift: bloğu bölüp tek saat koyar
     });
   }
 
@@ -2218,8 +2228,8 @@
     if (b) render('program');
   }
 
-  /** Kutuya tıklama / Enter: dolu kutu → bloğu seç; boş kutu → seçili dersi yerleştir. */
-  function cellAct(d, p) {
+  /** Kutuya tıklama / Enter: dolu kutu → bloğu seç; boş kutu → seçili dersi yerleştir (Shift: tek saat). */
+  function cellAct(d, p, single) {
     const u = ui.program;
     const b = body('program');
     u.cur = { d, p };
@@ -2241,12 +2251,12 @@
       toast('Bu dersin tüm saatleri yerleşti. Yerini değiştirmek için bloğu sürükleyin.', 'info');
       return;
     }
-    placeAt(u.lesson, d, p);
+    placeAt(u.lesson, d, p, single);
   }
 
-  async function placeAt(lid, d, p) {
+  async function placeAt(lid, d, p, single) {
     const u = ui.program;
-    const j = await post('yerlestir', { lesson_id: lid, day: d, period: p });
+    const j = await post('yerlestir', Object.assign({ lesson_id: lid, day: d, period: p }, single ? { tek: 1 } : {}));
     u.block = null;
     render('program');
     focusGrid();
@@ -2334,7 +2344,7 @@
       if (b) { paintGrid(b); b.querySelector('td.is-cur')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
       return true;
     }
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cellAct(u.cur.d, u.cur.p); return true; }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cellAct(u.cur.d, u.cur.p, e.shiftKey); return true; }
     return false;
   }
 

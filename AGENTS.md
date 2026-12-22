@@ -348,3 +348,8 @@ Biçim:
 - Ne yapıldı: Ders Programı pencerelerinde seçim yapınca listeler başa dönmüyor; seçilen satır görünür/ortada kalıyor. Bursluluk dosyalarına dokunulmadı.
 - Açık işler: Migrasyon yok.
 - Ortak dosyalar: `scripts/test_all.php` (89. bölüm). Dokunma: Yok.
+
+### 2026-12-22 — Claude — claude/keen-sagan-ccyhql (v109 Shift ile tek saat)
+- Ne yapıldı: Ders Programı ızgarasında Shift ile ekleme bloğu bölüp tek saat koyuyor. Bursluluk dosyalarına dokunulmadı.
+- Açık işler: Migrasyon yok.
+- Ortak dosyalar: `scripts/test_all.php` (90. bölüm). Dokunma: Yok.

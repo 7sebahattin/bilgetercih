@@ -758,6 +758,11 @@ tbody .dp-pg-day { top: auto; }
     transition: transform .08s ease, box-shadow .12s ease;
     user-select: none;
 }
+.dp-pg-shift kbd { font: inherit; font-weight: 700; border: 1px solid var(--border); border-radius: 5px; padding: 0 .3rem; background: var(--surface-2); }
+@media (pointer: coarse) { .dp-pg-shift { display: none; } }
+.dp-row[draggable="true"] td { user-select: none; }
+.dp-drag-txt { pointer-events: none; }
+.dp-drag-txt .dp-tag { pointer-events: auto; }
 .dp-cell:hover { box-shadow: 0 0 0 2px var(--border-focus); }
 .dp-cell[data-state="ok"] { background: var(--dp-ok-bg); border-color: var(--dp-ok-bd); }
 .dp-cell[data-state="one"] {
