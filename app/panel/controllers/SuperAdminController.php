@@ -19,6 +19,9 @@ if (!class_exists('Portal', false) && file_exists(APP_ROOT . '/core/Portal.php')
 if (!class_exists('PermissionCatalog', false) && file_exists(APP_ROOT . '/core/PermissionCatalog.php')) {
     require_once APP_ROOT . '/core/PermissionCatalog.php';
 }
+if (!class_exists('EtutTalep', false) && file_exists(APP_ROOT . '/core/EtutTalep.php')) {
+    require_once APP_ROOT . '/core/EtutTalep.php';
+}
 
 class SuperAdminController extends PanelController
 {
@@ -501,7 +504,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -518,6 +521,7 @@ class SuperAdminController extends PanelController
                 'soft_delete'            => $this->applySoftDeleteMigration($db),
                 'attendance_sms_setting' => $this->applyAttendanceSmsSettingMigration($db),
                 'etut_system'            => $this->applyEtutSystemMigration($db),
+                'etut_talep'             => EtutTalep::apply($db),
                 'bursluluk_applications' => $this->applyBurslulukApplicationsMigration($db),
                 'bursluluk_rooms'        => $this->applyBurslulukRoomsMigration($db),
                 'term_isolation'         => $this->applyTermIsolationMigration($db),
@@ -1671,6 +1675,7 @@ class SuperAdminController extends PanelController
             $this->studentContractCard($db),
             $this->attendanceRemindersCard($db),
             $this->cashLedgerCard($db),
+            $this->etutTalepCard($db),
         ];
     }
 
@@ -1828,6 +1833,20 @@ class SuperAdminController extends PanelController
             'description' => 'cash_handovers, cash_month_reports, cash_ledger_settings tablolarını, cash_accounts.role_key kolonunu ve MÜDÜR KASASI hesabını ekler. Çalıştırıldığında muhasebe için günlük defter görünümü, müdür teslim alma/bozukluk akışı, kör sayım ayarı ve kuruculara aylık döküm etkinleşir. Kart çalışana kadar kasa bugünkü gibi çalışır; veriye dokunmaz.',
             'applied'     => $ready,
             'detail'      => $ready ? 'Kasa defteri tabloları ve MÜDÜR KASASI hazır.' : 'Eksik: ' . implode(', ', $missing ?: ['Finans v2 kasa tabloları']) . '.',
+        ];
+    }
+
+    /** Birebir / Etüt 20 dakikalık talep sistemi kartı (core/EtutTalep.php). */
+    private function etutTalepCard(PDO $db): array
+    {
+        $missing = EtutTalep::missing($db);
+        $ready   = $missing === [];
+        return [
+            'key'         => 'etut_talep',
+            'title'       => 'Birebir / Etüt — 20 Dakikalık Talep & Randevu Sistemi',
+            'description' => 'etut_requests ve etut_settings tablolarını ve «Birebir / Etüt — Ayarlar» (etut_settings) yetkisini ekler. Ders programındaki açık saatlere göre 20 dakikalık öğrenci talebi, öğretmen onayı/doğrudan randevu, etüt öncesi hatırlatma cron\'u (scripts/etut_reminders_cron.php) ve gelmeyen öğrenci için tek tıkla veliye SMS akışı etkinleşir. Eski etut_slots/etut_bookings kayıtları silinmez, geçmişte salt okunur görünür. Kart çalışana kadar mevcut slot ekranı çalışmaya devam eder.',
+            'applied'     => $ready,
+            'detail'      => $ready ? 'etut_requests, etut_settings tabloları ve yetkisi hazır.' : 'Eksik: ' . implode(', ', $missing) . '.',
         ];
     }
 
