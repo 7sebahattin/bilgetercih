@@ -25,8 +25,10 @@ class RehberlikController extends PanelController
 
         $canSeeConfidential = Auth::can('guidance_confidential');
         $confCond           = '(gn.is_confidential = 0 OR gn.is_confidential IS NULL)';
-        $confAnd            = $canSeeConfidential ? '' : " AND {$confCond}";
-        $confWhere          = $canSeeConfidential ? '' : "WHERE {$confCond}";
+        // Yetki verilen öğretmen yalnız kendi öğrencilerinin notlarını görür (v91)
+        $confAnd            = ($canSeeConfidential ? '' : " AND {$confCond}") . TeacherScope::andStudents($db, 'gn.student_id', 'tg');
+        $confWhere          = 'WHERE 1=1' . $confAnd;
+        $riskAnd            = TeacherScope::andStudents($db, 'ar.student_id', 'tr');
 
         // Bugün takip planı (follow_up_date = bugün)
         $todayFollowups = $db->query("
@@ -72,7 +74,7 @@ class RehberlikController extends PanelController
             JOIN users u ON u.id = ar.student_id
             JOIN attendance_sessions s ON s.id = ar.session_id
             WHERE ar.status = 'absent'
-              AND s.session_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+              AND s.session_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY){$riskAnd}
             GROUP BY ar.student_id
             HAVING absent_days >= 3
             ORDER BY absent_days DESC, absent_count DESC
@@ -134,6 +136,9 @@ class RehberlikController extends PanelController
         $student = $stStmt->fetch();
         if (!$student) {
             $this->redirect('/panel/ogrenciler');
+        }
+        if (TeacherScope::applies() && !TeacherScope::canSeeStudent($db, (int) Auth::id(), $studentId)) {
+            Auth::denyAccess();
         }
 
         $confAnd = Auth::can('guidance_confidential')
@@ -450,6 +455,9 @@ class RehberlikController extends PanelController
         $where = [];
         $binds = [];
 
+        if (($scope = TeacherScope::andStudents($db, 'gn.student_id', 'tg')) !== '') {
+            $where[] = '1=1' . $scope;
+        }
         // Gizli notları yalnızca guidance_confidential yetkisi olanlar görebilir
         if (!Auth::can('guidance_confidential')) {
             $where[] = '(gn.is_confidential = 0 OR gn.is_confidential IS NULL)';
@@ -513,7 +521,7 @@ class RehberlikController extends PanelController
         $stmt->execute();
         $notes = $stmt->fetchAll();
 
-        $classes    = $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll();
+        $classes    = $db->query("SELECT id, name FROM classes WHERE is_active=1" . TeacherScope::andClasses('classes.id') . " ORDER BY name")->fetchAll();
         $totalPages = (int) ceil($total / $pag['limit']);
 
         $this->view('rehberlik/notes_list', [

@@ -999,7 +999,7 @@ class EtutController extends PanelController
 
     private function renderManageView(\PDO $db, string $role, int $userId): void
     {
-        $canManage     = in_array($role, ['admin', 'yonetici', 'kurucu', 'rehberlik', 'ogretmen'], true);
+        $canManage     = in_array($role, ['admin', ...Auth::STAFF_FAMILIES], true);
         $isTeacherOnly = ($role === 'ogretmen');
 
         $filterTeacher = $isTeacherOnly ? $userId : (int) $this->query('ogretmen', 0);
@@ -2000,7 +2000,7 @@ class EtutController extends PanelController
         $isTeacherOnly = ($role === 'ogretmen');
         $canCreate     = Auth::can('etut_create');
         $canUpdate     = Auth::can('etut_update');
-        $canSettings   = in_array($role, ['admin', 'yonetici', 'kurucu'], true) && Auth::can('etut_settings');
+        $canSettings   = Auth::roleGate(['admin', 'yonetici']) && Auth::can('etut_settings');
         $isAdminOrMgr  = in_array($role, ['admin', 'yonetici', 'kurucu'], true);
 
         $filterTeacher = $isTeacherOnly ? $userId : (int) ($_GET['ogretmen'] ?? 0);

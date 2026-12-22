@@ -143,7 +143,7 @@ class ScheduleController extends PanelController
 
         // Çakışma sayısı (sadece admin/yönetici için bilgi amaçlı)
         $conflicts = 0;
-        if (!$ownView && !$studentView && Auth::hasRole(['admin', 'yonetici'])) {
+        if (!$ownView && !$studentView && Auth::roleGate(['admin', 'yonetici'])) {
             $cStmt = $db->prepare("
                 SELECT COUNT(*) FROM class_schedules cs1
                 JOIN class_schedules cs2
@@ -161,8 +161,8 @@ class ScheduleController extends PanelController
         }
 
         $dpLocked  = DersProgramiYayin::legacyLocked($db);
-        $canCreate = Auth::hasRole(['admin', 'yonetici']) && Auth::can('schedule_create') && !$dpLocked;
-        $canDelete = Auth::hasRole(['admin', 'yonetici']) && Auth::can('schedule_delete') && !$dpLocked;
+        $canCreate = Auth::roleGate(['admin', 'yonetici']) && Auth::can('schedule_create') && !$dpLocked;
+        $canDelete = Auth::roleGate(['admin', 'yonetici']) && Auth::can('schedule_delete') && !$dpLocked;
         $canManage = $canCreate || $canDelete;
 
         $this->view('schedule/index', [
@@ -188,7 +188,7 @@ class ScheduleController extends PanelController
             'canCreate'        => $canCreate,
             'canDelete'        => $canDelete,
             'dpLocked'         => $dpLocked,
-            'dpCanOpen'        => Auth::hasRole(['admin', 'yonetici']) && Auth::can('dp_read'),
+            'dpCanOpen'        => Auth::roleGate(['admin', 'yonetici']) && Auth::can('dp_read'),
         ]);
     }
 

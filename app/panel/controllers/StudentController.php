@@ -40,7 +40,7 @@ class StudentController extends PanelController
     {
         Auth::requireRole(self::CARD_ROLES);
         // Öğrenci kartı (students_read) ya da yalnızca Finans sekmesi (finance_read) açabilenler arar
-        $studentAccess = Auth::hasRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']) && Auth::can('students_read');
+        $studentAccess = Auth::roleGate(self::CARD_ROLES) && Auth::can('students_read');
         if (!$studentAccess && !$this->canSeeFinance()) {
             $this->jsonError('Bu işlem için yetkiniz bulunmuyor.', 403);
         }
@@ -629,7 +629,7 @@ class StudentController extends PanelController
             (string) (Auth::role() ?? ''),
             $user['base_role'] ?? ($_SESSION['auth']['base_role'] ?? null)
         );
-        return in_array($family, ['admin', 'yonetici', 'kurucu'], true);
+        return $family === 'admin' || in_array($family, Auth::STAFF_FAMILIES, true);
     }
 
     /** GET /panel/ogrenci/{id}/finans — Finans sekmesi (v2: anlaşılan fiyat + peşinat/taksit planı) */
@@ -762,14 +762,14 @@ class StudentController extends PanelController
 
     private function canSeeFinance(): bool
     {
-        return Auth::hasRole(self::FINANCE_ROLES) && Auth::can('finance_read');
+        return Auth::roleGate(self::FINANCE_ROLES) && Auth::can('finance_read');
     }
 
     /** Kullanıcının görebileceği sekmeler: anahtar => [etiket, adres eki] */
     private function cardTabs(): array
     {
         $tabs = [];
-        if (Auth::hasRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']) && Auth::can('students_read')) {
+        if (Auth::roleGate(self::CARD_ROLES) && Auth::can('students_read')) {
             $tabs = [
                 'genel'       => ['Genel Bilgiler', '?sekme=genel'],
                 'devamsizlik' => ['Devamsızlık', '?sekme=devamsizlik'],
@@ -777,6 +777,14 @@ class StudentController extends PanelController
                 'sinavlar'    => ['Sınav Sonuçları', '?sekme=sinavlar'],
                 'rehberlik'   => ['Rehberlik', '?sekme=rehberlik'],
             ];
+            // Muhasebe ve kurucuda bu sekmeler ayrıca kendi modülünün «Gör» yetkisini ister (v91)
+            if (in_array(Auth::family(), ['muhasebe', 'kurucu'], true)) {
+                foreach (['devamsizlik' => 'attendance_read', 'odevler' => 'assignments_read', 'sinavlar' => 'reports_read', 'rehberlik' => 'guidance_read'] as $key => $perm) {
+                    if (!Auth::can($perm)) {
+                        unset($tabs[$key]);
+                    }
+                }
+            }
         }
         if ($this->canSeeFinance()) {
             $tabs['finans']   = ['Finans', '/finans'];
@@ -793,7 +801,7 @@ class StudentController extends PanelController
 
     private function canEditStudents(): bool
     {
-        return Auth::hasRole(self::EDIT_ROLES) && Auth::can('students_update');
+        return Auth::roleGate(self::EDIT_ROLES) && Auth::can('students_update');
     }
 
     /** Düzenleme uçlarında hedef gerçekten öğrenci mi (başka kullanıcı hesabı bu formla değiştirilemez). */
@@ -804,6 +812,10 @@ class StudentController extends PanelController
         if (!$st->fetchColumn()) {
             $this->flash('error', 'Öğrenci bulunamadı.');
             $this->redirect('/panel/ogrenciler');
+        }
+        // Yetki verilen öğretmen de yalnız kendi öğrencisinde işlem yapar (v91)
+        if (TeacherScope::applies() && !TeacherScope::canSeeStudent($db, (int) Auth::id(), $id)) {
+            Auth::denyAccess();
         }
     }
 
@@ -817,6 +829,7 @@ class StudentController extends PanelController
         }
         $id = (int) ($params['id'] ?? 0);
         $db = Database::getInstance()->getConnection();
+        $this->requireStudent($db, $id);
         $student = $this->fetchStudentFull($db, $id);
         if (!$student) {
             $this->redirect(Auth::can('students_read') ? '/panel/ogrenciler' : '/panel');
@@ -845,7 +858,7 @@ class StudentController extends PanelController
         $contract = FinanceV2::contractFor($db, $id, $termId);
         $closed   = $contract && ($contract['plan_status'] ?? '') === 'kapali';
         $rows     = $contract ? FinanceV2::rowsFor($db, (int) $contract['id'], $closed) : [];
-        $staff    = Auth::hasRole(['admin', 'yonetici', 'muhasebe']);
+        $staff    = Auth::roleGate(['admin', 'yonetici', 'muhasebe']);
 
         // Ödemeler (5b): şema hazırsa
         $pay = ['ready' => false];
@@ -882,8 +895,8 @@ class StudentController extends PanelController
                     ? StudentContract::load($db, $id, $this->fetchStudentFull($db, $id) ?: [], $termId, $termName, $contract, $rows)
                     : null,
                 'can'         => [
-                    'create'     => Auth::hasRole(['admin', 'yonetici', 'muhasebe']) && Auth::can('finance_create'),
-                    'update'     => Auth::hasRole(['admin', 'yonetici', 'muhasebe']) && Auth::can('finance_update'),
+                    'create'     => Auth::roleGate(['admin', 'yonetici', 'muhasebe']) && Auth::can('finance_create'),
+                    'update'     => Auth::roleGate(['admin', 'yonetici', 'muhasebe']) && Auth::can('finance_update'),
                     'price_edit' => $staff && Auth::can('finance_price_edit'),
                     'pay'        => $staff && Auth::can('finance_create'),
                     'void'       => $staff && Auth::can('finance_payment_void'),
@@ -908,6 +921,7 @@ class StudentController extends PanelController
         $id = (int) ($params['id'] ?? 0);
         $db = Database::getInstance()->getConnection();
 
+        $this->requireStudent($db, $id);
         $student = $this->fetchStudentFull($db, $id);
         if (!$student) $this->redirect('/panel/ogrenciler');
 
@@ -1018,7 +1032,7 @@ class StudentController extends PanelController
     private function finCloseData(\PDO $db, int $id): ?array
     {
         try {
-            if (!Auth::hasRole(['admin', 'yonetici', 'muhasebe']) || !Auth::can('finance_close')) return null; // uç da finance_close arar
+            if (!Auth::roleGate(['admin', 'yonetici', 'muhasebe']) || !Auth::can('finance_close')) return null; // uç da finance_close arar
             if (!FinanceV2::ready($db) || !FinancePayments::ready($db)) return null;
             $contract = FinanceV2::contractFor($db, $id, TermController::activeTermId());
             if (!$contract || ($contract['plan_status'] ?? '') === 'kapali') return null;
@@ -1283,8 +1297,9 @@ class StudentController extends PanelController
     public function lookupGuardian(array $params = []): void
     {
         Auth::requireRole(self::EDIT_ROLES);
-        if (!Auth::can('students_read') && !Auth::can('students_update')) {
-            Auth::requirePermission('students_read');
+        // Kayıt/düzenleme formunun yardımcısı: yalnız görme yetkisi yetmez (v91)
+        if (!Auth::can('students_create') && !Auth::can('students_update')) {
+            Auth::requirePermission('students_update');
         }
         header('Content-Type: application/json; charset=utf-8');
 
@@ -1324,8 +1339,9 @@ class StudentController extends PanelController
     public function lookupByTc(array $params = []): void
     {
         Auth::requireRole(self::EDIT_ROLES);
-        if (!Auth::can('students_read') && !Auth::can('students_update')) {
-            Auth::requirePermission('students_read');
+        // Kayıt/düzenleme formunun yardımcısı: yalnız görme yetkisi yetmez (v91)
+        if (!Auth::can('students_create') && !Auth::can('students_update')) {
+            Auth::requirePermission('students_update');
         }
         header('Content-Type: application/json; charset=utf-8');
 
@@ -1389,6 +1405,7 @@ class StudentController extends PanelController
 
         $id = (int) ($params['id'] ?? 0);
         $db = Database::getInstance()->getConnection();
+        $this->requireStudent($db, $id);
 
         $stmt = $db->prepare("
             SELECT u.id, u.first_name, u.last_name, u.status, sp.school_grade
@@ -1618,7 +1635,7 @@ class StudentController extends PanelController
             LEFT JOIN student_profiles sp ON sp.user_id = u.id
             LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
             LEFT JOIN classes cl ON cl.id = ce.class_id
-            WHERE u.role_id = " . Roles::student() . " AND u.status = 'active'
+            WHERE u.role_id = " . Roles::student() . " AND u.status = 'active'" . TeacherScope::andStudents($db, 'u.id') . "
             ORDER BY u.last_name, u.first_name
         ")->fetchAll();
 
@@ -1816,7 +1833,7 @@ class StudentController extends PanelController
             LEFT JOIN student_profiles sp ON sp.user_id = u.id
             LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
             LEFT JOIN classes cl ON cl.id = ce.class_id
-            WHERE u.role_id = " . Roles::student() . " AND u.status = 'active'
+            WHERE u.role_id = " . Roles::student() . " AND u.status = 'active'" . TeacherScope::andStudents($db, 'u.id') . "
             ORDER BY u.last_name, u.first_name
         ")->fetchAll();
 

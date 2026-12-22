@@ -4,8 +4,8 @@ class YoneticiController extends PanelController
     public function index(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
-        if (Auth::family() === 'kurucu') {
-            $this->redirect('/panel'); // kurucunun panosu ayrı
+        if (Auth::role() !== 'admin' && Auth::family() !== 'yonetici') {
+            $this->redirect('/panel'); // öteki rollerin panosu ayrı
         }
         $db = Database::getInstance()->getConnection();
 

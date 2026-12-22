@@ -596,6 +596,9 @@ class FinanceCashController extends PanelController
         Auth::requireRole(['admin', 'yonetici', 'kurucu']);
         Auth::requirePermission('finance_read');
         $db     = Database::getInstance()->getConnection();
+        if (CashLedger::limited($db)) {
+            Auth::denyAccess(); // muhasebeci geçmiş kasa toplamını görmez (v78)
+        }
         $ready  = CashLedger::ready($db);
         $isMgr  = CashLedger::isManager();
         $until  = $ready ? FinanceCash::lockedUntil($db) : null;
@@ -637,6 +640,9 @@ class FinanceCashController extends PanelController
         Auth::requireRole(['admin', 'yonetici', 'kurucu']);
         Auth::requirePermission('finance_read');
         $db    = Database::getInstance()->getConnection();
+        if (CashLedger::limited($db)) {
+            Auth::denyAccess(); // muhasebeci geçmiş kasa toplamını görmez (v78)
+        }
         $ready = CashLedger::ready($db);
         $ym    = (string) ($params['ym'] ?? '');
         if (!$ready) {
@@ -738,6 +744,9 @@ class FinanceCashController extends PanelController
         Auth::requireRole(['admin', 'yonetici', 'kurucu']);
         Auth::requirePermission('finance_read');
         $db = $this->guardReady();
+        if (CashLedger::limited($db)) {
+            Auth::denyAccess(); // muhasebeci geçmiş kasa toplamını görmez (v78)
+        }
         $ym = (string) ($params['ym'] ?? '');
         if (!CashLedger::ready($db) || CashLedger::monthRange($ym) === null) {
             $this->fail('/panel/kasa/aylik', 'Geçersiz ay.');

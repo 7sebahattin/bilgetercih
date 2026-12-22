@@ -177,10 +177,9 @@ class PermissionCatalog
     private const BURS5 = ['yonetici', 'muhasebe', 'rehberlik', 'ogretmen', 'kurucu'];
 
     /**
-     * Yetki hangi rol ailesinde GERÇEKTEN bir şey açar? (v85) Ekranların rol kapısı yetkiden önce gelir: ör.
-     * rehberliğe `classes_read` vermek hiçbir ekran açmaz. Boş liste = kodda hiçbir ekran bu yetkiyi okumaz.
+     * Yetki hangi rol ailesinde GERÇEKTEN bir şey açar? (v85) Boş liste = kodda hiçbir ekran bu yetkiyi okumaz.
      * Roller ekranı ve kullanıcı istisnaları ekranı olmayan yetkiyi buradan bilip göstermez. «yonetici» yazan her satır
-     * kurucuyu da kapsar (Auth::expandRoles). Listede olmayan yetki
+     * bütün personel rollerini kapsar (Auth::gateRoles, v91). Listede olmayan yetki
      * (bilinmeyen) etkili sayılır. test_all.php 71. bölüm listeyi route'lar + denetleyicilerle karşılaştırır.
      */
     public const EFFECTIVE = [
@@ -206,7 +205,7 @@ class PermissionCatalog
         'etut_delete' => ['yonetici', 'rehberlik', 'ogretmen', 'ogrenci'],
         'etut_settings' => ['yonetici'],
         'attendance_read' => ['yonetici', 'rehberlik', 'ogretmen', 'ogrenci', 'veli'],
-        'attendance_create' => ['ogretmen'],
+        'attendance_create' => ['yonetici', 'ogretmen'],
         'attendance_update' => [], 'attendance_delete' => [],
         'attendance_sms' => ['yonetici', 'rehberlik'],
         'attendance_missing' => ['yonetici', 'muhasebe'],
@@ -259,7 +258,7 @@ class PermissionCatalog
 
     public static function isEffective(string $slug, string $family): bool
     {
-        return !isset(self::EFFECTIVE[$slug]) || in_array($family, Auth::expandRoles(self::EFFECTIVE[$slug]), true);
+        return !isset(self::EFFECTIVE[$slug]) || in_array($family, Auth::gateRoles(self::EFFECTIVE[$slug]), true);
     }
 
     /** Sonradan ayrılan yetki (SPLIT_FROM) var mı / kullanıcıda açık mı? Satır yokken eski kural geçerlidir. */

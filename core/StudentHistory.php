@@ -445,7 +445,7 @@ class StudentHistory
         if (Auth::role() === 'admin') {
             return true;
         }
-        if (!Auth::hasRole(['yonetici', 'kurucu', 'muhasebe'])) {
+        if (!Auth::roleGate(self::VIEW_ROLES)) {
             return false;
         }
         if (Auth::can(self::PERM)) {

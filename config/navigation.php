@@ -171,6 +171,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'Akademik',
                 'items'   => [
                     ['label' => 'Devamsızlık',  'url' => '/panel/devamsizlik',     'icon' => 'attendance', 'perm' => 'attendance_read'],
+                    ['label' => 'Yoklama Al',   'url' => '/panel/yoklama',         'icon' => 'attendance', 'exact' => true, 'perm' => 'attendance_create'],
                     ['label' => 'Alınmayan Yoklamalar', 'url' => '/panel/yoklama/alinmayan', 'icon' => 'attendance', 'perm' => 'attendance_missing'],
                     ['label' => 'Ödevler',      'url' => '/panel/odevler',         'icon' => 'assignment', 'perm' => 'assignments_read'],
                     ['label' => 'Birebir / Etüt','url' => '/panel/etut',           'icon' => 'calendar',   'perm' => 'etut_read'],
@@ -575,10 +576,37 @@ function get_navigation(string $role, ?string $portalType = null): array
             $filtered[] = ['section' => $section['section'], 'items' => $items];
         }
     }
+    if ($extra = nav_extra_items($nav['yonetici'], $seen, $role)) {
+        $filtered[] = ['section' => 'Ek Yetkiler', 'items' => $extra];
+    }
     // Hiç yetkisi olmayan rolde menü boş kalmasın
     return $filtered ?: [['section' => 'Hesabım', 'items' => [
         ['label' => 'Profilim', 'url' => '/panel/profil', 'icon' => 'profile'],
     ]]];
+}
+
+/**
+ * Role sonradan verilen yetkilerin ekranları (v91): rolün kendi menüsünde olmayan, yetkisi işaretli yönetici ekranları.
+ * Kasa Defteri'nde muhasebeciden bilerek gizlenen Kasa Raporu / Aylık Döküm geri gelmez.
+ */
+function nav_extra_items(array $source, array $seen, string $role): array
+{
+    if (!class_exists('Auth', false) || !Auth::check() || Auth::role() !== $role || !in_array(Auth::family(), Auth::STAFF_FAMILIES, true)) {
+        return [];
+    }
+    $limited = nav_ledger_ready() && CashLedger::mode() === 'accountant';
+    $extra   = [];
+    foreach (nav_fin_filter($source) as $section) {
+        foreach ($section['items'] as $item) {
+            if (empty($item['perm']) || isset($seen[$item['url']]) || !nav_allowed($item, $role)
+                || ($limited && in_array($item['url'], ['/panel/kasa/rapor', '/panel/kasa/aylik'], true))) {
+                continue;
+            }
+            $seen[$item['url']] = true;
+            $extra[] = $item;
+        }
+    }
+    return $extra;
 }
 
 // ── Bottom Navigation (mobil) ────────────────────────────────────

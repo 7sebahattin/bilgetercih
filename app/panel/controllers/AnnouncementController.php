@@ -27,7 +27,7 @@ class AnnouncementController extends PanelController
 
         $userId   = Auth::id();
         $roleId   = Auth::user()['role_id'] ?? 0;
-        $isAdmin  = Auth::hasRole(['admin', 'yonetici']);
+        $isAdmin  = self::managesAll();
         $search   = trim($this->query('ara', ''));
         $pinned   = $this->query('sabitlenen', '');
 
@@ -90,7 +90,7 @@ class AnnouncementController extends PanelController
             'search'        => $search,
             'pinned'        => $pinned,
             'isAdmin'       => $isAdmin,
-            'canCreate'     => Auth::hasRole(['admin', 'yonetici', 'ogretmen']) && Auth::can('announcements_create'),
+            'canCreate'     => Auth::roleGate(['admin', 'yonetici', 'ogretmen']) && Auth::can('announcements_create'),
         ]);
     }
 
@@ -173,19 +173,19 @@ class AnnouncementController extends PanelController
         $id = (int) ($params['id'] ?? 0);
         $announcement = $this->fetchAnnouncement($id);
         // v64 (IDOR): yönetici dışındakiler yalnız kendilerine yayınlanmış duyuruyu açar
-        if (!Auth::hasRole(['admin', 'yonetici']) && !self::canView(Database::getInstance()->getConnection(), $id)) {
+        if (!self::managesAll() && !self::canView(Database::getInstance()->getConnection(), $id)) {
             $this->flash('error', 'Bu duyuruyu görüntüleme yetkiniz yok.');
             $this->redirect('/panel/duyurular');
         }
-        $isAdmin = Auth::hasRole(['admin', 'yonetici', 'ogretmen']);
-        $isOwnerOrMgr = ((int) $announcement['author_id'] === Auth::id() || Auth::hasRole(['admin', 'yonetici']));
+        $isAdmin = Auth::roleGate(['admin', 'yonetici', 'ogretmen']);
+        $isOwnerOrMgr = ((int) $announcement['author_id'] === Auth::id() || self::managesAll());
 
         $this->view('announcements/show', [
             'page_title'   => $announcement['title'],
             'announcement' => $announcement,
             'isAdmin'      => $isAdmin,
             'canEdit'      => $isAdmin && $isOwnerOrMgr && Auth::can('announcements_update'),
-            'canDelete'    => Auth::hasRole(['admin', 'yonetici']) && Auth::can('announcements_delete'),
+            'canDelete'    => $isOwnerOrMgr && Auth::roleGate(['admin', 'yonetici']) && Auth::can('announcements_delete'),
         ]);
     }
 
@@ -201,7 +201,7 @@ class AnnouncementController extends PanelController
         $announcement = $this->fetchAnnouncement($id);
         $db           = Database::getInstance()->getConnection();
 
-        if (!Auth::hasRole(['admin', 'yonetici']) && $announcement['author_id'] !== Auth::id()) {
+        if (!self::managesAll() && $announcement['author_id'] !== Auth::id()) {
             $this->redirect('/panel/yetkisiz');
         }
 
@@ -223,7 +223,7 @@ class AnnouncementController extends PanelController
         $id           = (int) ($params['id'] ?? 0);
         $announcement = $this->fetchAnnouncement($id);
 
-        if (!Auth::hasRole(['admin', 'yonetici']) && $announcement['author_id'] !== Auth::id()) {
+        if (!self::managesAll() && $announcement['author_id'] !== Auth::id()) {
             $this->redirect('/panel/yetkisiz');
         }
 
@@ -269,6 +269,9 @@ class AnnouncementController extends PanelController
         CSRF::verifyOrFail();
         $id = (int) ($params['id'] ?? 0);
         $ann = $this->fetchAnnouncement($id); // 404 check
+        if (!self::managesAll() && (int) ($ann['author_id'] ?? 0) !== (int) Auth::id()) {
+            Auth::denyAccess();
+        }
 
         $db = Database::getInstance()->getConnection();
         TrashBin::remove($db, 'duyuru', (string) ($ann['title'] ?? 'Duyuru'),
@@ -281,6 +284,13 @@ class AnnouncementController extends PanelController
     // ────────────────────────────────────────────────────────────────
     // PRIVATE HELPERS
     // ────────────────────────────────────────────────────────────────
+
+    /** Bütün duyuruları yönetir mi? Yönetici/kurucu; düzenleme ya da silme yetkisi verilen idari personel (v91). Öğretmen yalnız kendininkini. */
+    private static function managesAll(): bool
+    {
+        return Auth::hasRole(['admin', 'yonetici'])
+            || (Auth::isOffice() && (Auth::can('announcements_update') || Auth::can('announcements_delete')));
+    }
 
     /**
      * Yönetici olmayan bir kullanıcının görebileceği duyuru koşulu (v64). Yazar kendi duyurusunu her zaman

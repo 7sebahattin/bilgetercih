@@ -1,9 +1,9 @@
 <?php /* Şube Detayı */ ?>
 
 <?php
-$canClassUpdate   = Auth::hasRole(['admin', 'yonetici']) && Auth::can('classes_update');
-$canScheduleAdd   = empty($dpLocked) && Auth::hasRole(['admin', 'yonetici']) && Auth::can('schedule_create');
-$canScheduleDel   = empty($dpLocked) && Auth::hasRole(['admin', 'yonetici']) && Auth::can('schedule_delete');
+$canClassUpdate   = Auth::roleGate(['admin', 'yonetici']) && Auth::can('classes_update');
+$canScheduleAdd   = empty($dpLocked) && Auth::roleGate(['admin', 'yonetici']) && Auth::can('schedule_create');
+$canScheduleDel   = empty($dpLocked) && Auth::roleGate(['admin', 'yonetici']) && Auth::can('schedule_delete');
 ?>
 
 <!-- Başlık -->

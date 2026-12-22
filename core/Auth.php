@@ -391,6 +391,28 @@ class Auth
         return in_array('yonetici', $roles, true) && !in_array('kurucu', $roles, true) ? [...$roles, 'kurucu'] : $roles;
     }
 
+    /** Personel rol aileleri (v91): birinde çalışan yetki hepsinde çalışır. Öğrenci/veli kendi portalındadır. */
+    public const STAFF_FAMILIES = ['yonetici', 'muhasebe', 'kurucu', 'rehberlik', 'ogretmen'];
+
+    /**
+     * Rol KAPISI listesi (v91, kullanıcı kararı): yöneticiye açık her kapı bütün personel rollerine açıktır; ekranı ve
+     * işlemi yalnız Roller ekranında işaretlenen yetki açar. `hasRole` kimlik sorusudur («bu kişi öğretmen mi?») ve
+     * genişlemez; erişim kararı için `roleGate` / `requireRole` + `can` kullanın.
+     */
+    public static function gateRoles(array $roles): array
+    {
+        return in_array('yonetici', $roles, true) ? array_values(array_unique([...$roles, ...self::STAFF_FAMILIES])) : $roles;
+    }
+
+    /**
+     * Öğretmen dışındaki personel ya da Süper Admin mi? (v91) Yetkisi olan idari personel bütün kayıtlarda, öğretmen yalnız
+     * kendi kaydında (ödevi, duyurusu, dersi) işlem yapar.
+     */
+    public static function isOffice(): bool
+    {
+        return self::roleGate(['yonetici']) && self::family() !== 'ogretmen';
+    }
+
     /** Tek veya birden fazla rolü kontrol eder */
     public static function hasRole(string|array $roles): bool
     {
@@ -419,7 +441,7 @@ class Auth
         if (($_SESSION['auth']['role_name'] ?? '') === 'admin' && array_diff($roles, ['ogrenci', 'veli']) !== []) {
             return true;
         }
-        return self::hasRole($roles);
+        return self::hasRole(self::gateRoles($roles));
     }
 
     /** Oturumdaki rol sistem rolü değil (Süper Admin'in oluşturduğu özel rol) mü? */
