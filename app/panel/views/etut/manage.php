@@ -77,7 +77,7 @@ $fmtTime = static fn(?string $s, ?string $end): string =>
 <!-- Filtre Çubuğu -->
 <div class="card mb-4">
     <div class="card-body">
-        <form method="GET" action="<?= $e($base) ?>/panel/etut" class="d-flex" style="gap:.625rem;flex-wrap:wrap;align-items:flex-end">
+        <form data-anlik-filtre method="GET" action="<?= $e($base) ?>/panel/etut" class="d-flex" style="gap:.625rem;flex-wrap:wrap;align-items:flex-end">
             <?php if (empty($isTeacherOnly)): ?>
             <div class="form-group mb-0" style="min-width:170px;flex:1">
                 <label class="form-label text-xs">Öğretmen</label>
@@ -121,10 +121,6 @@ $fmtTime = static fn(?string $s, ?string $end): string =>
                     <option value="week"     <?= ($filterRange ?? '') === 'week' ? 'selected' : '' ?>>Gelecek 7 Gün</option>
                     <option value="all"      <?= ($filterRange ?? '') === 'all' ? 'selected' : '' ?>>Tümü (Geçmiş Dahil)</option>
                 </select>
-            </div>
-            <div class="d-flex gap-2">
-                <button type="submit" class="btn btn-primary btn-sm">Uygula</button>
-                <a href="<?= $e($base) ?>/panel/etut" class="btn btn-secondary btn-sm">Sıfırla</a>
             </div>
         </form>
     </div>

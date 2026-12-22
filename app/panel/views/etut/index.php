@@ -104,7 +104,7 @@ $quotaFull  = $quotaUsed >= $quotaMax;
 <!-- Filtreler -->
 <div class="card mb-4">
     <div class="card-body">
-        <form method="GET" action="<?= $e($base) ?>/panel/etut" class="d-flex align-center" style="gap:.625rem;flex-wrap:wrap;align-items:flex-end">
+        <form data-anlik-filtre method="GET" action="<?= $e($base) ?>/panel/etut" class="d-flex align-center" style="gap:.625rem;flex-wrap:wrap;align-items:flex-end">
             <div class="form-group mb-0" style="min-width:180px;flex:1">
                 <label class="form-label text-xs">Ders</label>
                 <select name="ders" class="form-control">
@@ -126,12 +126,6 @@ $quotaFull  = $quotaUsed >= $quotaMax;
                     </option>
                     <?php endforeach; ?>
                 </select>
-            </div>
-            <div class="d-flex gap-2">
-                <button type="submit" class="btn btn-primary btn-sm">Filtrele</button>
-                <?php if (!empty($filterCourse) || !empty($filterTeacher)): ?>
-                <a href="<?= $e($base) ?>/panel/etut" class="btn btn-secondary btn-sm">Temizle</a>
-                <?php endif; ?>
             </div>
         </form>
     </div>

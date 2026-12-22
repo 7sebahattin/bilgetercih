@@ -36,7 +36,7 @@ $payModal = $cashReady && $activeAcc;
 </div>
 
 <!-- Ay Seçici -->
-<form method="GET" action="<?= $base ?>/panel/maaslar" class="card mb-4" style="padding:1rem">
+<form data-anlik-filtre method="GET" action="<?= $base ?>/panel/maaslar" class="card mb-4" style="padding:1rem">
     <div class="d-flex" style="gap:.75rem;flex-wrap:wrap;align-items:flex-end">
         <div style="flex:1;min-width:140px">
             <label class="form-label">Dönem</label>
@@ -46,9 +46,6 @@ $payModal = $cashReady && $activeAcc;
             <label class="form-label">Personel Ara</label>
             <input type="text" name="ara" value="<?= htmlspecialchars($search) ?>"
                    class="form-control" placeholder="Ad soyad...">
-        </div>
-        <div>
-            <button type="submit" class="btn btn-primary">Göster</button>
         </div>
     </div>
 </form>

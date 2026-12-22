@@ -30,10 +30,10 @@ $periodLabel    = $selectedMonth === 'tumu'
 <!-- Dönem / Ay Filtresi -->
 <div class="card mb-4">
     <div class="card-body">
-        <form method="GET" action="<?= $base ?>/panel/ogrenci-devamsizlik" class="d-flex" style="gap:.75rem;flex-wrap:wrap;align-items:flex-end">
+        <form data-anlik-filtre method="GET" action="<?= $base ?>/panel/ogrenci-devamsizlik" class="d-flex" style="gap:.75rem;flex-wrap:wrap;align-items:flex-end">
             <div class="form-group" style="min-width:200px;flex:1;max-width:300px;margin:0">
                 <label class="form-label" for="attMonthSelect" style="font-size:.75rem">Dönem / Ay</label>
-                <select id="attMonthSelect" name="ay" class="form-control" onchange="this.form.submit()">
+                <select id="attMonthSelect" name="ay" class="form-control">
                     <option value="tumu" <?= $selectedMonth === 'tumu' ? 'selected' : '' ?>>Tüm Dönem</option>
                     <?php foreach ($monthOptions as $ym): ?>
                     <option value="<?= htmlspecialchars($ym) ?>" <?= $selectedMonth === $ym ? 'selected' : '' ?>>
@@ -43,7 +43,6 @@ $periodLabel    = $selectedMonth === 'tumu'
                 </select>
             </div>
             <div class="d-flex" style="gap:.5rem;flex-wrap:wrap">
-                <button type="submit" class="btn btn-primary btn-sm">Göster</button>
                 <?php if ($selectedMonth !== date('Y-m')): ?>
                 <a href="<?= $base ?>/panel/ogrenci-devamsizlik?ay=<?= htmlspecialchars(date('Y-m')) ?>" class="btn btn-secondary btn-sm">Bu Ay</a>
                 <?php endif; ?>

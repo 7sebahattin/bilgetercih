@@ -23,15 +23,13 @@
                 <?= count($dailyAbsences ?? []) ?> kayıt · <?= date('d.m.Y', strtotime($selectedDay ?? date('Y-m-d'))) ?>
             </span>
         </div>
-        <form method="GET" action="<?= $base ?>/panel/devamsizlik" class="d-flex align-center" style="gap:.5rem;flex-wrap:wrap">
+        <form data-anlik-filtre method="GET" action="<?= $base ?>/panel/devamsizlik" class="d-flex align-center" style="gap:.5rem;flex-wrap:wrap">
             <input type="hidden" name="baslangic" value="<?= htmlspecialchars($startDate) ?>">
             <input type="hidden" name="bitis" value="<?= htmlspecialchars($endDate) ?>">
             <input type="hidden" name="sinif" value="<?= (int) $classId ?>">
             <input type="hidden" name="esik" value="<?= (int) $threshold ?>">
             <input type="date" name="gun" value="<?= htmlspecialchars($selectedDay ?? date('Y-m-d')) ?>"
-                   class="form-control" style="width:auto;min-height:34px;padding:.25rem .625rem"
-                   onchange="this.form.submit()">
-            <button type="submit" class="btn btn-secondary btn-sm">Göster</button>
+                   class="form-control" style="width:auto;min-height:34px;padding:.25rem .625rem">
         </form>
     </div>
     <?php if (empty($dailyAbsences)): ?>
@@ -136,7 +134,7 @@
 </div>
 
 <!-- Filtre -->
-<form method="GET" action="<?= $base ?>/panel/devamsizlik" class="card mb-4" style="padding:1rem">
+<form data-anlik-filtre method="GET" action="<?= $base ?>/panel/devamsizlik" class="card mb-4" style="padding:1rem">
     <input type="hidden" name="gun" value="<?= htmlspecialchars($selectedDay ?? date('Y-m-d')) ?>">
     <div class="d-flex" style="gap:.75rem;flex-wrap:wrap;align-items:flex-end">
         <div style="flex:1;min-width:140px">
@@ -162,9 +160,6 @@
             <label class="form-label">Risk Eşiği (gün)</label>
             <input type="number" name="esik" value="<?= $threshold ?>" class="form-control"
                    min="1" max="60" style="width:80px">
-        </div>
-        <div>
-            <button type="submit" class="btn btn-primary">Filtrele</button>
         </div>
     </div>
 </form>

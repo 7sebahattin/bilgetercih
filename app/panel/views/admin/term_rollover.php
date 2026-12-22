@@ -25,7 +25,7 @@ $debtCnt  = count(array_filter($students, static fn($s) => $s['debt'] > 0));
 </div>
 
 <!-- Kaynak dönem + seçenekler (GET: önizlemeyi yeniler) -->
-<form method="GET" action="<?= $base ?>/panel/admin/donem/<?= $tid ?>/devir" class="card mb-4" style="padding:1rem">
+<form data-anlik-filtre method="GET" action="<?= $base ?>/panel/admin/donem/<?= $tid ?>/devir" class="card mb-4" style="padding:1rem">
     <div class="d-flex" style="gap:.75rem;flex-wrap:wrap;align-items:flex-end">
         <div style="flex:1;min-width:200px">
             <label class="form-label">Kaynak (önceki) dönem</label>
@@ -56,7 +56,6 @@ $debtCnt  = count(array_filter($students, static fn($s) => $s['debt'] > 0));
                 <option value="0" <?= !$closeOld ? 'selected' : '' ?>>Açık bırak (dönem hâlâ sürüyor)</option>
             </select>
         </div>
-        <div><button type="submit" class="btn btn-secondary">Önizlemeyi Yenile</button></div>
     </div>
 </form>
 

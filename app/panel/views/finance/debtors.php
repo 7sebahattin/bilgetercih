@@ -33,7 +33,7 @@ $qs = http_build_query(array_filter([
     <div class="card warn"><span>Geciken (<?= (int) $totals['overdue_count'] ?> öğrenci)</span><b><?= $h($money($totals['overdue'])) ?></b></div>
 </div>
 
-<form method="GET" action="<?= $base ?>/panel/finans/borclular" class="card mb-4" style="padding:1rem">
+<form data-anlik-filtre method="GET" action="<?= $base ?>/panel/finans/borclular" class="card mb-4" style="padding:1rem">
     <div class="d-flex" style="gap:.75rem;flex-wrap:wrap;align-items:flex-end">
         <div style="flex:2;min-width:160px">
             <label class="form-label" for="dbAra">Ara</label>
@@ -51,10 +51,6 @@ $qs = http_build_query(array_filter([
         <label class="d-flex align-center" style="gap:.4rem;cursor:pointer;padding-bottom:.55rem">
             <input type="checkbox" name="gecikmis" value="1" <?= $filters['only_overdue'] ? 'checked' : '' ?>> Yalnız gecikenler
         </label>
-        <div>
-            <button type="submit" class="btn btn-primary">Filtrele</button>
-            <a href="<?= $base ?>/panel/finans/borclular" class="btn btn-secondary">Temizle</a>
-        </div>
     </div>
 </form>
 

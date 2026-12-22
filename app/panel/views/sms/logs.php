@@ -8,7 +8,7 @@
 <!-- Filtre -->
 <div class="card" style="margin-bottom:1rem">
     <div class="card-body" style="display:flex;gap:.75rem;flex-wrap:wrap;align-items:end">
-        <form data-buyuk-harf="hayir" method="get" style="display:flex;gap:.75rem;flex-wrap:wrap;align-items:end">
+        <form data-anlik-filtre data-buyuk-harf="hayir" method="get" style="display:flex;gap:.75rem;flex-wrap:wrap;align-items:end">
             <div>
                 <label class="form-label" style="font-size:.8rem">Kanal</label>
                 <select name="kanal" class="form-control" style="width:auto">
@@ -25,7 +25,6 @@
                     <option value="failed" <?= $status === 'failed' ? 'selected' : '' ?>>Başarısız</option>
                 </select>
             </div>
-            <button type="submit" class="btn btn-primary btn-sm">Filtrele</button>
         </form>
     </div>
 </div>

@@ -347,7 +347,7 @@ $cronPath   = (defined('APP_ROOT') ? APP_ROOT : '') . '/scripts/etut_reminders_c
 <!-- Filtreler -->
 <div class="card mb-4">
     <div class="card-body">
-        <form method="GET" action="<?= $e($base) ?>/panel/etut" class="etut-form-grid" style="align-items:flex-end">
+        <form data-anlik-filtre method="GET" action="<?= $e($base) ?>/panel/etut" class="etut-form-grid" style="align-items:flex-end">
             <div class="form-group mb-0">
                 <label class="form-label text-xs">Tarih Aralığı</label>
                 <select name="aralik" class="form-control">
@@ -379,10 +379,6 @@ $cronPath   = (defined('APP_ROOT') ? APP_ROOT : '') . '/scripts/etut_reminders_c
                 </select>
             </div>
             <?php endif; ?>
-            <div class="form-group mb-0">
-                <button type="submit" class="btn btn-primary">Filtrele</button>
-                <a href="<?= $e($base) ?>/panel/etut" class="btn btn-secondary">Temizle</a>
-            </div>
         </form>
     </div>
 </div>

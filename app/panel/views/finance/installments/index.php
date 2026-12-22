@@ -30,7 +30,7 @@
 </div>
 
 <!-- Filtreler -->
-<form method="GET" action="<?= $base ?>/panel/taksitler" class="card mb-4" style="padding:1rem">
+<form data-anlik-filtre method="GET" action="<?= $base ?>/panel/taksitler" class="card mb-4" style="padding:1rem">
     <div class="d-flex" style="gap:.75rem;flex-wrap:wrap;align-items:flex-end">
         <div style="flex:2;min-width:160px">
             <label class="form-label">Öğrenci Ara</label>
@@ -50,10 +50,6 @@
         <div style="flex:1;min-width:120px">
             <label class="form-label">Ay</label>
             <input type="month" name="ay" value="<?= htmlspecialchars($month) ?>" class="form-control">
-        </div>
-        <div>
-            <button type="submit" class="btn btn-primary">Filtrele</button>
-            <a href="<?= $base ?>/panel/taksitler" class="btn btn-secondary">Temizle</a>
         </div>
     </div>
 </form>
