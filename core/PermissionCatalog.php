@@ -113,6 +113,7 @@ class PermissionCatalog
         ['sms',        'send',           'SMS / WhatsApp — Mesaj Gönder'],
         ['sms',        'templates',      'SMS / WhatsApp — Şablon Yönetimi'],
         ['sms',        'settings',       'SMS / WhatsApp — Sağlayıcı Ayarları'],
+        ['etut',       'settings',       'Birebir / Etüt — Ayarlar'],
     ];
 
     /**
@@ -131,6 +132,7 @@ class PermissionCatalog
         'sms_send'                => ['yonetici'],
         'sms_templates'           => ['yonetici'],
         'sms_settings'            => ['yonetici'],
+        'etut_settings'           => ['yonetici'],
         'bursluluk_export'        => ['yonetici', 'kurucu', 'rehberlik'],
         'finance_receipt'         => ['yonetici', 'muhasebe'],
         'finance_close'           => ['yonetici', 'muhasebe'],

@@ -14,6 +14,9 @@
 if (!class_exists('AuditService', false) && file_exists(APP_ROOT . '/core/AuditService.php')) {
     require_once APP_ROOT . '/core/AuditService.php';
 }
+if (!class_exists('EtutTalep', false) && file_exists(APP_ROOT . '/core/EtutTalep.php')) {
+    require_once APP_ROOT . '/core/EtutTalep.php';
+}
 
 class EtutController extends PanelController
 {
@@ -36,7 +39,25 @@ class EtutController extends PanelController
         Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen', 'ogrenci', 'veli', 'kurucu']);
         Auth::requirePermission('etut_read');
 
-        $db = Database::getInstance()->getConnection();
+        $db     = Database::getInstance()->getConnection();
+        $role   = (string) Auth::role();
+        $userId = (int) Auth::id();
+
+        // Yeni 20 dakikalık talep sistemi aktifse (migrasyon kartı «etut_talep» uygulandıysa)
+        if (class_exists('EtutTalep') && EtutTalep::ready($db)) {
+            EtutTalep::expireOverduePending($db);
+
+            if ($role === 'ogrenci') {
+                $this->renderStudentRequestView($db, $userId);
+                return;
+            }
+            if ($role === 'veli') {
+                $this->renderParentRequestView($db, $userId);
+                return;
+            }
+            $this->renderManageRequestView($db, $role, $userId);
+            return;
+        }
 
         if (!$this->tablesReady($db)) {
             $this->view('etut/index', [
@@ -48,9 +69,6 @@ class EtutController extends PanelController
             ]);
             return;
         }
-
-        $role   = (string) Auth::role();
-        $userId = (int) Auth::id();
 
         if ($role === 'ogrenci') {
             $this->renderStudentView($db, $userId);
@@ -1289,6 +1307,857 @@ class EtutController extends PanelController
     ): void {
         if (class_exists('AuditService')) {
             AuditService::log($action, $module, $targetType, $targetId, $oldData, $newData);
+        }
+    }
+
+    // ================================================================
+    // YENİ 20 DAKİKALIK ETÜT TALEP SİSTEMİ — UÇLAR
+    // ================================================================
+
+    /** GET /panel/etut/acik-saatler?teacher_id=..&student_id=..&date=YYYY-MM-DD (JSON) */
+    public function availableSlots(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen', 'ogrenci']);
+        Auth::requirePermission('etut_read');
+
+        header('Content-Type: application/json; charset=utf-8');
+        $db = Database::getInstance()->getConnection();
+
+        if (!class_exists('EtutTalep') || !EtutTalep::ready($db)) {
+            echo json_encode(['ok' => false, 'reason' => 'Etüt talep sistemi henüz etkin değil.', 'slots' => []], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+
+        EtutTalep::expireOverduePending($db);
+
+        $role   = (string) Auth::role();
+        $userId = (int) Auth::id();
+
+        $teacherId = ($role === 'ogretmen') ? $userId : (int) ($_GET['teacher_id'] ?? 0);
+        $studentId = ($role === 'ogrenci')  ? $userId : (int) ($_GET['student_id'] ?? 0);
+        $date      = trim((string) ($_GET['date'] ?? ''));
+
+        if ($teacherId <= 0) {
+            echo json_encode(['ok' => false, 'reason' => 'Lütfen bir öğretmen seçin.', 'slots' => []], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+        if ($role !== 'ogrenci' && $studentId <= 0) {
+            echo json_encode(['ok' => false, 'reason' => 'Lütfen bir öğrenci seçin.', 'slots' => []], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+
+        $termId = class_exists('TermController') ? TermController::activeTermId() : null;
+        $res    = EtutTalep::getAvailableSlots($db, $teacherId, $studentId, $date, $termId);
+
+        echo json_encode($res, JSON_UNESCAPED_UNICODE);
+    }
+
+    /** POST /panel/etut/talep-olustur */
+    public function createRequest(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen', 'ogrenci']);
+        Auth::requirePermission('etut_create');
+        CSRF::verifyOrFail();
+        SubmitGuard::once();
+
+        $db = Database::getInstance()->getConnection();
+        if (!class_exists('EtutTalep') || !EtutTalep::ready($db)) {
+            $this->flash('warning', 'Etüt talep tabloları henüz kurulmamış.');
+            $this->redirect('/panel/etut');
+        }
+
+        $role   = (string) Auth::role();
+        $userId = (int) Auth::id();
+
+        $isStudent = ($role === 'ogrenci');
+        $isTeacher = ($role === 'ogretmen');
+
+        $teacherId = $isTeacher ? $userId : (int) ($_POST['teacher_id'] ?? 0);
+        $studentId = $isStudent ? $userId : (int) ($_POST['student_id'] ?? 0);
+        $courseId  = !empty($_POST['course_id']) ? (int) $_POST['course_id'] : null;
+        $date      = trim((string) ($_POST['etut_date'] ?? ''));
+        $startTime = trim((string) ($_POST['start_time'] ?? ''));
+        $topic     = trim((string) ($_POST['topic'] ?? ''));
+        $tNote     = $isStudent ? '' : trim((string) ($_POST['teacher_note'] ?? ''));
+
+        // Öğretmen ve öğrenci aktiflik/rol doğrulaması
+        $tCheck = $db->prepare("
+            SELECT u.id, CONCAT(u.first_name, ' ', u.last_name) AS name
+            FROM users u
+            JOIN roles r ON r.id = u.role_id
+            WHERE u.id = ? AND u.status = 'active' AND r.name IN ('ogretmen', 'rehberlik')
+            LIMIT 1
+        ");
+        $tCheck->execute([$teacherId]);
+        $teacherRow = $tCheck->fetch(\PDO::FETCH_ASSOC);
+        if (!$teacherRow) {
+            $this->flash('error', 'Geçerli bir aktif öğretmen seçin.');
+            $this->redirect('/panel/etut');
+        }
+
+        $sCheck = $db->prepare("
+            SELECT u.id, CONCAT(u.first_name, ' ', u.last_name) AS name
+            FROM users u
+            JOIN roles r ON r.id = u.role_id
+            WHERE u.id = ? AND u.status = 'active' AND r.name = 'ogrenci'
+            LIMIT 1
+        ");
+        $sCheck->execute([$studentId]);
+        $studentRow = $sCheck->fetch(\PDO::FETCH_ASSOC);
+        if (!$studentRow) {
+            $this->flash('error', 'Geçerli bir aktif öğrenci seçin.');
+            $this->redirect('/panel/etut');
+        }
+
+        $requestedBy = $isStudent ? 'student' : ($isTeacher ? 'teacher' : 'staff');
+        $termId      = class_exists('TermController') ? TermController::activeTermId() : null;
+
+        $res = EtutTalep::createRequest($db, [
+            'teacher_id'   => $teacherId,
+            'student_id'   => $studentId,
+            'course_id'    => $courseId,
+            'etut_date'    => $date,
+            'start_time'   => $startTime,
+            'topic'        => $topic,
+            'teacher_note' => $tNote,
+            'requested_by' => $requestedBy,
+            'created_by'   => $userId,
+            'term_id'      => $termId,
+        ]);
+
+        if (empty($res['ok'])) {
+            $this->flash('error', (string) ($res['error'] ?? 'Etüt talebi oluşturulamadı.'));
+            $this->redirect('/panel/etut');
+        }
+
+        $reqId       = (int) $res['id'];
+        $status      = (string) $res['status'];
+        $dateLabel   = date('d.m.Y', strtotime($date));
+        $timeLabel   = substr((string) $res['start_time'], 0, 5) . '–' . substr((string) $res['end_time'], 0, 5);
+        $teacherName = trim((string) $teacherRow['name']);
+        $studentName = trim((string) $studentRow['name']);
+        $topicStr    = $topic !== '' ? ' · Konu: ' . TrUpper::text($topic, false) : '';
+
+        if ($status === 'pending') {
+            // Öğrenci talep etti → öğretmene bildirim
+            EtutTalep::notifyUser(
+                $db,
+                $teacherId,
+                "Yeni Etüt Talebi: {$studentName}",
+                "{$studentName}, {$dateLabel} {$timeLabel} için 20 dk etüt talebi gönderdi{$topicStr}. Onaylamak veya reddetmek için tıklayın.",
+                '/panel/etut'
+            );
+            $this->flash('success', "Etüt talebiniz oluşturuldu ({$dateLabel} {$timeLabel} · {$teacherName}). Öğretmen onayı bekleniyor.");
+        } else {
+            // Öğretmen veya yönetici oluşturdu → doğrudan onaylı, öğrenci & veliye bildirim
+            EtutTalep::notifyUser(
+                $db,
+                $studentId,
+                "Yeni Etüt Planlandı: {$dateLabel} {$timeLabel}",
+                "{$teacherName} sizin için {$dateLabel} {$timeLabel} saatine birebir etüt oluşturdu (Onaylandı){$topicStr}.",
+                '/panel/etut'
+            );
+            EtutTalep::notifyGuardians(
+                $db,
+                $studentId,
+                "Birebir Etüt Planlandı: {$studentName}",
+                "{$studentName} için {$dateLabel} {$timeLabel} tarihinde {$teacherName} ile birebir etüt oluşturuldu.",
+                '/panel/etut'
+            );
+            if ($requestedBy === 'staff' && $teacherId !== $userId) {
+                EtutTalep::notifyUser(
+                    $db,
+                    $teacherId,
+                    "Etüt Atandı: {$studentName}",
+                    "{$dateLabel} {$timeLabel} tarihinde {$studentName} ile birebir etüt planlandı{$topicStr}.",
+                    '/panel/etut'
+                );
+            }
+            $this->flash('success', "{$studentName} için {$dateLabel} {$timeLabel} etütü onaylı olarak oluşturuldu.");
+        }
+
+        $this->audit('ETUT_REQUEST_CREATE', 'etut', 'etut_request', $reqId, null, [
+            'teacher_id'   => $teacherId,
+            'student_id'   => $studentId,
+            'etut_date'    => $date,
+            'start_time'   => $res['start_time'],
+            'end_time'     => $res['end_time'],
+            'status'       => $status,
+            'requested_by' => $requestedBy,
+        ]);
+
+        $this->redirect('/panel/etut');
+    }
+
+    /** POST /panel/etut/talep/{id}/onayla */
+    public function approveRequest(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']);
+        Auth::requirePermission('etut_update');
+        CSRF::verifyOrFail();
+
+        $db    = Database::getInstance()->getConnection();
+        $reqId = (int) ($params['id'] ?? 0);
+        $req   = $this->loadRequestById($db, $reqId);
+        if (!$req) {
+            $this->flash('error', 'Etüt talebi bulunamadı.');
+            $this->redirect('/panel/etut');
+        }
+        if (Auth::role() === 'ogretmen' && (int) $req['teacher_id'] !== (int) Auth::id()) {
+            $this->redirect('/panel/yetkisiz');
+        }
+
+        $res = EtutTalep::approveRequest($db, $reqId, (int) Auth::id());
+        if (empty($res['ok'])) {
+            $this->flash('error', (string) ($res['error'] ?? 'Talep onaylanamadı.'));
+            $this->redirect('/panel/etut');
+        }
+
+        $dateLabel   = date('d.m.Y', strtotime((string) $req['etut_date']));
+        $timeLabel   = substr((string) $req['start_time'], 0, 5) . '–' . substr((string) $req['end_time'], 0, 5);
+        $teacherName = trim((string) ($req['teacher_name'] ?? 'Öğretmen'));
+        $studentName = trim((string) ($req['student_name'] ?? 'Öğrenci'));
+
+        EtutTalep::notifyUser(
+            $db,
+            (int) $req['student_id'],
+            "Etüt Talebiniz Onaylandı: {$dateLabel} {$timeLabel}",
+            "{$teacherName}, {$dateLabel} {$timeLabel} tarihli etüt talebinizi onayladı.",
+            '/panel/etut'
+        );
+        EtutTalep::notifyGuardians(
+            $db,
+            (int) $req['student_id'],
+            "Birebir Etüt Onaylandı: {$studentName}",
+            "{$studentName} için {$dateLabel} {$timeLabel} ({$teacherName}) etüt randevusu onaylandı.",
+            '/panel/etut'
+        );
+
+        $this->audit('ETUT_REQUEST_APPROVE', 'etut', 'etut_request', $reqId, ['status' => 'pending'], ['status' => 'approved']);
+        $this->flash('success', "{$studentName} etüt talebi onaylandı ({$dateLabel} {$timeLabel}).");
+        $this->redirect('/panel/etut');
+    }
+
+    /** POST /panel/etut/talep/{id}/reddet */
+    public function rejectRequest(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']);
+        Auth::requirePermission('etut_update');
+        CSRF::verifyOrFail();
+
+        $db    = Database::getInstance()->getConnection();
+        $reqId = (int) ($params['id'] ?? 0);
+        $req   = $this->loadRequestById($db, $reqId);
+        if (!$req) {
+            $this->flash('error', 'Etüt talebi bulunamadı.');
+            $this->redirect('/panel/etut');
+        }
+        if (Auth::role() === 'ogretmen' && (int) $req['teacher_id'] !== (int) Auth::id()) {
+            $this->redirect('/panel/yetkisiz');
+        }
+        if ($req['status'] !== 'pending') {
+            $this->flash('error', 'Yalnızca onay bekleyen talepler reddedilebilir.');
+            $this->redirect('/panel/etut');
+        }
+
+        $reasonRaw = mb_substr(trim((string) ($_POST['reason'] ?? '')), 0, 255);
+        $reason    = $reasonRaw !== '' ? TrUpper::text($reasonRaw, false) : null;
+        $now       = date('Y-m-d H:i:s');
+
+        $db->prepare("
+            UPDATE etut_requests
+            SET status = 'rejected', reject_reason = ?, decided_by = ?, decided_at = ?, updated_at = ?
+            WHERE id = ? AND status = 'pending'
+        ")->execute([$reason, (int) Auth::id(), $now, $now, $reqId]);
+
+        $dateLabel   = date('d.m.Y', strtotime((string) $req['etut_date']));
+        $timeLabel   = substr((string) $req['start_time'], 0, 5) . '–' . substr((string) $req['end_time'], 0, 5);
+        $teacherName = trim((string) ($req['teacher_name'] ?? 'Öğretmen'));
+        $reasonPart  = $reason !== null ? " — Gerekçe: {$reason}" : '';
+
+        EtutTalep::notifyUser(
+            $db,
+            (int) $req['student_id'],
+            "Etüt Talebiniz Reddedildi: {$dateLabel} {$timeLabel}",
+            "{$teacherName}, {$dateLabel} {$timeLabel} tarihli etüt talebinizi reddetti.{$reasonPart}",
+            '/panel/etut'
+        );
+
+        $this->audit('ETUT_REQUEST_REJECT', 'etut', 'etut_request', $reqId, ['status' => 'pending'], [
+            'status'        => 'rejected',
+            'reject_reason' => $reason,
+        ]);
+        $this->flash('success', 'Etüt talebi reddedildi ve öğrenciye bildirildi.');
+        $this->redirect('/panel/etut');
+    }
+
+    /** POST /panel/etut/talep/{id}/durum (Tamamlandı / Gelmedi + öğretmen notu) */
+    public function updateRequestStatus(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']);
+        Auth::requirePermission('etut_update');
+        CSRF::verifyOrFail();
+
+        $db        = Database::getInstance()->getConnection();
+        $reqId     = (int) ($params['id'] ?? 0);
+        $newStatus = trim((string) ($_POST['status'] ?? ''));
+        if (!in_array($newStatus, ['completed', 'absent'], true)) {
+            $this->flash('error', 'Geçersiz durum seçimi.');
+            $this->redirect('/panel/etut');
+        }
+
+        $req = $this->loadRequestById($db, $reqId);
+        if (!$req) {
+            $this->flash('error', 'Etüt kaydı bulunamadı.');
+            $this->redirect('/panel/etut');
+        }
+        if (Auth::role() === 'ogretmen' && (int) $req['teacher_id'] !== (int) Auth::id()) {
+            $this->redirect('/panel/yetkisiz');
+        }
+        if (!in_array($req['status'], ['approved', 'completed', 'absent'], true)) {
+            $this->flash('error', 'Yalnızca onaylı etütlerin katılım durumu güncellenebilir.');
+            $this->redirect('/panel/etut');
+        }
+
+        $hasNote = array_key_exists('teacher_note', $_POST);
+        $noteRaw = $hasNote ? mb_substr(trim((string) $_POST['teacher_note']), 0, 2000) : null;
+        $note    = $hasNote
+            ? ($noteRaw !== '' ? TrUpper::text($noteRaw, true) : null)
+            : ($req['teacher_note'] ?? null);
+
+        $now = date('Y-m-d H:i:s');
+        $db->prepare("
+            UPDATE etut_requests
+            SET status = ?, teacher_note = ?, updated_at = ?
+            WHERE id = ?
+        ")->execute([$newStatus, $note, $now, $reqId]);
+
+        $statusLabel = EtutTalep::STATUS_META[$newStatus]['label'] ?? $newStatus;
+        $dateLabel   = date('d.m.Y', strtotime((string) $req['etut_date']));
+        $timeLabel   = substr((string) $req['start_time'], 0, 5) . '–' . substr((string) $req['end_time'], 0, 5);
+        $studentName = trim((string) ($req['student_name'] ?? 'Öğrenci'));
+        $teacherName = trim((string) ($req['teacher_name'] ?? 'Öğretmen'));
+        $notePart    = $note !== null ? ' — Not: ' . mb_substr($note, 0, 160) : '';
+
+        EtutTalep::notifyUser(
+            $db,
+            (int) $req['student_id'],
+            "Etüt {$statusLabel}: {$dateLabel} {$timeLabel}",
+            "{$teacherName} ({$dateLabel} {$timeLabel}) etüt durumu «{$statusLabel}» olarak güncellendi.{$notePart}",
+            '/panel/etut'
+        );
+        EtutTalep::notifyGuardians(
+            $db,
+            (int) $req['student_id'],
+            "Birebir Etüt {$statusLabel}: {$studentName}",
+            "{$studentName} — {$dateLabel} {$timeLabel} ({$teacherName}): {$statusLabel}.{$notePart}",
+            '/panel/etut'
+        );
+
+        $this->audit('ETUT_REQUEST_STATUS', 'etut', 'etut_request', $reqId, ['status' => $req['status']], [
+            'status'       => $newStatus,
+            'teacher_note' => $note,
+        ]);
+        $this->flash('success', "{$studentName} etütü «{$statusLabel}» olarak güncellendi.");
+        $this->redirect('/panel/etut');
+    }
+
+    /** POST /panel/etut/talep/{id}/gelmedi-sms — Tek tıkla Gelmedi işaretle & veliye SMS at */
+    public function absentSms(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']);
+        Auth::requirePermission('etut_update');
+        CSRF::verifyOrFail();
+
+        $db    = Database::getInstance()->getConnection();
+        $reqId = (int) ($params['id'] ?? 0);
+        $req   = $this->loadRequestById($db, $reqId);
+        if (!$req) {
+            $this->flash('error', 'Etüt kaydı bulunamadı.');
+            $this->redirect('/panel/etut');
+        }
+        if (Auth::role() === 'ogretmen' && (int) $req['teacher_id'] !== (int) Auth::id()) {
+            $this->redirect('/panel/yetkisiz');
+        }
+        if (!in_array($req['status'], ['approved', 'absent', 'completed'], true)) {
+            $this->flash('error', 'Bu durumdaki bir etüt için gelmedi mesajı gönderilemez.');
+            $this->redirect('/panel/etut');
+        }
+
+        $wasAbsent = ($req['status'] === 'absent');
+        $now = date('Y-m-d H:i:s');
+        if (!$wasAbsent) {
+            $db->prepare("UPDATE etut_requests SET status = 'absent', updated_at = ? WHERE id = ?")
+               ->execute([$now, $reqId]);
+        }
+
+        $dateLabel   = date('d.m.Y', strtotime((string) $req['etut_date']));
+        $timeLabel   = substr((string) $req['start_time'], 0, 5) . '–' . substr((string) $req['end_time'], 0, 5);
+        $studentName = trim((string) ($req['student_name'] ?? 'Öğrenci'));
+        $teacherName = trim((string) ($req['teacher_name'] ?? 'Öğretmen'));
+
+        if (!$wasAbsent) {
+            EtutTalep::notifyUser(
+                $db,
+                (int) $req['student_id'],
+                "Etüt Katılımı (Gelmedi): {$dateLabel} {$timeLabel}",
+                "{$dateLabel} {$timeLabel} tarihinde {$teacherName} ile planlanan etüte katılmadınız.",
+                '/panel/etut'
+            );
+            EtutTalep::notifyGuardians(
+                $db,
+                (int) $req['student_id'],
+                "Etüt Devamsızlık Bildirimi: {$studentName}",
+                EtutTalep::absentSmsText($studentName, (string) $req['etut_date'], (string) $req['start_time'], (string) $req['end_time'], $teacherName),
+                '/panel/etut'
+            );
+        }
+
+        $smsRes = EtutTalep::sendAbsentSms($db, $req);
+
+        $this->audit('ETUT_ABSENT_SMS', 'etut', 'etut_request', $reqId, ['status' => $req['status']], [
+            'status'      => 'absent',
+            'sms_ok'      => $smsRes['ok'],
+            'sms_message' => $smsRes['message'],
+        ]);
+
+        if ($smsRes['ok']) {
+            $this->flash('success', "{$studentName} gelmedi olarak işaretlendi ve veliye SMS gönderildi.");
+        } else {
+            $this->flash('warning', "{$studentName} gelmedi olarak işaretlendi; veliye panel bildirimi gitti ancak SMS gönderilemedi ({$smsRes['message']}).");
+        }
+        $this->redirect('/panel/etut');
+    }
+
+    /** POST /panel/etut/talep/{id}/iptal */
+    public function cancelRequest(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen', 'ogrenci']);
+        if (!Auth::can('etut_delete')
+            && !(Auth::hasRole('ogrenci') && Auth::can('etut_create'))
+            && !(Auth::hasRole('ogretmen') && Auth::can('etut_update'))
+        ) {
+            Auth::requirePermission('etut_delete');
+        }
+        CSRF::verifyOrFail();
+
+        $db    = Database::getInstance()->getConnection();
+        $reqId = (int) ($params['id'] ?? 0);
+        $req   = $this->loadRequestById($db, $reqId);
+        if (!$req) {
+            $this->flash('error', 'Etüt kaydı bulunamadı.');
+            $this->redirect('/panel/etut');
+        }
+
+        $role    = (string) Auth::role();
+        $actorId = (int) Auth::id();
+
+        if ($role === 'ogrenci' && (int) $req['student_id'] !== $actorId) {
+            $this->redirect('/panel/yetkisiz');
+        }
+        if ($role === 'ogretmen' && (int) $req['teacher_id'] !== $actorId) {
+            $this->redirect('/panel/yetkisiz');
+        }
+
+        if (!in_array($req['status'], ['pending', 'approved'], true)) {
+            $this->flash('error', 'Yalnızca bekleyen veya onaylı etütler iptal edilebilir.');
+            $this->redirect('/panel/etut');
+        }
+
+        $cfg = EtutTalep::settings($db);
+        $isAdminOrManager = in_array($role, ['admin', 'yonetici'], true);
+        $chk = EtutTalep::canCancel(
+            (string) $req['etut_date'],
+            (string) $req['start_time'],
+            $cfg['cancel_before_minutes'],
+            $isAdminOrManager
+        );
+        if (!$chk['ok']) {
+            $this->flash('error', $chk['error']);
+            $this->redirect('/panel/etut');
+        }
+
+        $reasonRaw = mb_substr(trim((string) ($_POST['reason'] ?? '')), 0, 255);
+        $reason    = $reasonRaw !== '' ? TrUpper::text($reasonRaw, false) : null;
+        $now       = date('Y-m-d H:i:s');
+
+        $db->prepare("
+            UPDATE etut_requests
+            SET status = 'cancelled', cancel_reason = ?, cancelled_by = ?, cancelled_at = ?, updated_at = ?
+            WHERE id = ?
+        ")->execute([$reason, $actorId, $now, $now, $reqId]);
+
+        $dateLabel   = date('d.m.Y', strtotime((string) $req['etut_date']));
+        $timeLabel   = substr((string) $req['start_time'], 0, 5) . '–' . substr((string) $req['end_time'], 0, 5);
+        $studentName = trim((string) ($req['student_name'] ?? 'Öğrenci'));
+        $teacherName = trim((string) ($req['teacher_name'] ?? 'Öğretmen'));
+        $reasonPart  = $reason !== null ? " — Gerekçe: {$reason}" : '';
+
+        if ($role === 'ogrenci') {
+            EtutTalep::notifyUser(
+                $db,
+                (int) $req['teacher_id'],
+                "Etüt İptal Edildi: {$studentName}",
+                "{$studentName}, {$dateLabel} {$timeLabel} tarihli etütü iptal etti.{$reasonPart}",
+                '/panel/etut'
+            );
+        } elseif ($role === 'ogretmen') {
+            EtutTalep::notifyUser(
+                $db,
+                (int) $req['student_id'],
+                "Etüt İptal Edildi: {$dateLabel} {$timeLabel}",
+                "{$teacherName}, {$dateLabel} {$timeLabel} tarihli etütü iptal etti.{$reasonPart}",
+                '/panel/etut'
+            );
+            EtutTalep::notifyGuardians(
+                $db,
+                (int) $req['student_id'],
+                "Birebir Etüt İptal Edildi: {$studentName}",
+                "{$studentName} — {$dateLabel} {$timeLabel} ({$teacherName}) etütü iptal edildi.{$reasonPart}",
+                '/panel/etut'
+            );
+        } else {
+            EtutTalep::notifyUser(
+                $db,
+                (int) $req['student_id'],
+                "Etüt İptal Edildi: {$dateLabel} {$timeLabel}",
+                "{$dateLabel} {$timeLabel} ({$teacherName}) etütünüz yönetim tarafından iptal edildi.{$reasonPart}",
+                '/panel/etut'
+            );
+            EtutTalep::notifyUser(
+                $db,
+                (int) $req['teacher_id'],
+                "Etüt İptal Edildi: {$studentName}",
+                "{$dateLabel} {$timeLabel} ({$studentName}) etütü yönetim tarafından iptal edildi.{$reasonPart}",
+                '/panel/etut'
+            );
+        }
+
+        $this->audit('ETUT_REQUEST_CANCEL', 'etut', 'etut_request', $reqId, ['status' => $req['status']], [
+            'status'        => 'cancelled',
+            'cancel_reason' => $reason,
+        ]);
+        $this->flash('success', "Etüt iptal edildi ({$dateLabel} {$timeLabel}).");
+        $this->redirect('/panel/etut');
+    }
+
+    /** POST /panel/etut/ayarlar */
+    public function saveSettings(array $params = []): void
+    {
+        Auth::requireRole(['admin', 'yonetici']);
+        Auth::requirePermission('etut_settings');
+        CSRF::verifyOrFail();
+
+        $db = Database::getInstance()->getConnection();
+        if (!class_exists('EtutTalep') || !EtutTalep::ready($db)) {
+            $this->flash('warning', 'Etüt talep tabloları henüz kurulmamış.');
+            $this->redirect('/panel/etut');
+        }
+
+        $old = EtutTalep::settings($db);
+        $new = EtutTalep::saveSettings($db, $_POST, (int) Auth::id());
+
+        $this->audit('ETUT_SETTINGS_UPDATE', 'etut', 'etut_settings', null, $old, $new);
+        $this->flash('success', 'Etüt ayarları kaydedildi.');
+        $this->redirect('/panel/etut');
+    }
+
+    // ================================================================
+    // YENİ TALEP SİSTEMİ GÖRÜNÜM HAZIRLAYICILARI
+    // ================================================================
+
+    private function renderStudentRequestView(\PDO $db, int $studentId): void
+    {
+        $cfg      = EtutTalep::settings($db);
+        $teachers = $this->fetchEtutTeachers($db);
+        $courses  = $this->fetchActiveCourses($db);
+
+        $st = $db->prepare("
+            SELECT er.*,
+                   CONCAT(t.first_name, ' ', t.last_name) AS teacher_name,
+                   co.name AS course_name
+            FROM etut_requests er
+            JOIN users t ON t.id = er.teacher_id
+            LEFT JOIN courses co ON co.id = er.course_id
+            WHERE er.student_id = ?
+            ORDER BY FIELD(er.status, 'pending', 'approved', 'completed', 'absent', 'rejected', 'expired', 'cancelled'),
+                     er.etut_date DESC, er.start_time DESC, er.id DESC
+            LIMIT 100
+        ");
+        $st->execute([$studentId]);
+        $requests = $st->fetchAll(\PDO::FETCH_ASSOC);
+
+        $today   = date('Y-m-d');
+        $nowTime = date('H:i:s');
+        $todayUsed   = 0;
+        $pendingCnt  = 0;
+        $upcomingCnt = 0;
+        $completedCnt = 0;
+
+        foreach ($requests as $r) {
+            if ($r['status'] === 'pending') {
+                $pendingCnt++;
+                $upcomingCnt++;
+            } elseif ($r['status'] === 'approved' && ($r['etut_date'] > $today || ($r['etut_date'] === $today && $r['end_time'] >= $nowTime))) {
+                $upcomingCnt++;
+            } elseif ($r['status'] === 'completed') {
+                $completedCnt++;
+            }
+            if ($r['etut_date'] === $today && in_array($r['status'], ['pending', 'approved'], true)) {
+                $todayUsed++;
+            }
+        }
+
+        $legacyBookings = $this->fetchLegacyBookings($db, ['student_id' => $studentId]);
+
+        $this->view('etut/talep_student', [
+            'page_title'     => 'Birebir / Etüt Randevularım',
+            'teachers'       => $teachers,
+            'courses'        => $courses,
+            'requests'       => $requests,
+            'legacyBookings' => $legacyBookings,
+            'settings'       => $cfg,
+            'statusMeta'     => EtutTalep::STATUS_META,
+            'canCreate'      => Auth::can('etut_create'),
+            'stats'          => [
+                'today_used'    => $todayUsed,
+                'daily_limit'   => $cfg['daily_limit'],
+                'pending'       => $pendingCnt,
+                'pending_limit' => $cfg['pending_limit'],
+                'upcoming'      => $upcomingCnt,
+                'completed'     => $completedCnt,
+            ],
+        ]);
+    }
+
+    private function renderParentRequestView(\PDO $db, int $guardianId): void
+    {
+        $cStmt = $db->prepare("
+            SELECT u.id, CONCAT(u.first_name, ' ', u.last_name) AS name,
+                   sp.student_number,
+                   (SELECT cl.name FROM class_enrollments ce
+                    JOIN classes cl ON cl.id = ce.class_id
+                    WHERE ce.student_id = u.id AND ce.left_at IS NULL
+                    ORDER BY ce.enrolled_at DESC, ce.id DESC LIMIT 1) AS class_name
+            FROM student_guardian_links sgl
+            JOIN users u ON u.id = sgl.student_id
+            LEFT JOIN student_profiles sp ON sp.user_id = u.id
+            WHERE sgl.guardian_id = ? AND u.status = 'active'
+            ORDER BY sgl.is_primary DESC, u.first_name ASC
+        ");
+        $cStmt->execute([$guardianId]);
+        $children = $cStmt->fetchAll(\PDO::FETCH_ASSOC);
+
+        $childIds = array_map(static fn($c) => (int) $c['id'], $children);
+        $requests = [];
+        $legacyBookings = [];
+
+        if (!empty($childIds)) {
+            $ph = implode(',', array_fill(0, count($childIds), '?'));
+            $st = $db->prepare("
+                SELECT er.*,
+                       CONCAT(s.first_name, ' ', s.last_name) AS student_name,
+                       CONCAT(t.first_name, ' ', t.last_name) AS teacher_name,
+                       co.name AS course_name
+                FROM etut_requests er
+                JOIN users s ON s.id = er.student_id
+                JOIN users t ON t.id = er.teacher_id
+                LEFT JOIN courses co ON co.id = er.course_id
+                WHERE er.student_id IN ({$ph})
+                ORDER BY er.etut_date DESC, er.start_time DESC, er.id DESC
+                LIMIT 100
+            ");
+            $st->execute($childIds);
+            $requests = $st->fetchAll(\PDO::FETCH_ASSOC);
+            $legacyBookings = $this->fetchLegacyBookings($db, ['student_ids' => $childIds]);
+        }
+
+        $this->view('etut/talep_parent', [
+            'page_title'     => 'Öğrenci Birebir / Etüt Takibi',
+            'children'       => $children,
+            'requests'       => $requests,
+            'legacyBookings' => $legacyBookings,
+            'statusMeta'     => EtutTalep::STATUS_META,
+        ]);
+    }
+
+    private function renderManageRequestView(\PDO $db, string $role, int $userId): void
+    {
+        $isTeacherOnly = ($role === 'ogretmen');
+        $canCreate     = Auth::can('etut_create') && $role !== 'kurucu';
+        $canUpdate     = Auth::can('etut_update') && $role !== 'kurucu';
+        $canSettings   = in_array($role, ['admin', 'yonetici'], true) && Auth::can('etut_settings');
+        $isAdminOrMgr  = in_array($role, ['admin', 'yonetici'], true);
+
+        $filterTeacher = $isTeacherOnly ? $userId : (int) ($_GET['ogretmen'] ?? 0);
+        $filterStatus  = trim((string) ($_GET['durum'] ?? ''));
+        $filterRange   = trim((string) ($_GET['aralik'] ?? 'upcoming'));
+
+        if (!in_array($filterRange, ['today', 'week', 'upcoming', 'all'], true)) {
+            $filterRange = 'upcoming';
+        }
+        if ($filterStatus !== '' && !isset(EtutTalep::STATUS_META[$filterStatus])) {
+            $filterStatus = '';
+        }
+
+        $where = ['1=1'];
+        $binds = [];
+        if ($filterTeacher > 0) {
+            $where[] = 'er.teacher_id = ?';
+            $binds[] = $filterTeacher;
+        }
+        if ($filterStatus !== '') {
+            $where[] = 'er.status = ?';
+            $binds[] = $filterStatus;
+        }
+        if ($filterRange === 'today') {
+            $where[] = 'er.etut_date = CURDATE()';
+        } elseif ($filterRange === 'week') {
+            $where[] = 'er.etut_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 7 DAY)';
+        } elseif ($filterRange === 'upcoming') {
+            $where[] = "(er.etut_date >= CURDATE() OR er.status = 'pending')";
+        }
+
+        $whereSql = implode(' AND ', $where);
+        $st = $db->prepare("
+            SELECT er.*,
+                   CONCAT(s.first_name, ' ', s.last_name) AS student_name,
+                   sp.student_number,
+                   (SELECT cl.name FROM class_enrollments ce
+                    JOIN classes cl ON cl.id = ce.class_id
+                    WHERE ce.student_id = s.id AND ce.left_at IS NULL
+                    ORDER BY ce.enrolled_at DESC, ce.id DESC LIMIT 1) AS class_name,
+                   CONCAT(t.first_name, ' ', t.last_name) AS teacher_name,
+                   co.name AS course_name
+            FROM etut_requests er
+            JOIN users s ON s.id = er.student_id
+            LEFT JOIN student_profiles sp ON sp.user_id = s.id
+            JOIN users t ON t.id = er.teacher_id
+            LEFT JOIN courses co ON co.id = er.course_id
+            WHERE {$whereSql}
+            ORDER BY FIELD(er.status, 'pending', 'approved', 'completed', 'absent', 'rejected', 'expired', 'cancelled'),
+                     er.etut_date ASC, er.start_time ASC, er.id DESC
+            LIMIT 250
+        ");
+        $st->execute($binds);
+        $requests = $st->fetchAll(\PDO::FETCH_ASSOC);
+
+        // Özet istatistikler
+        $statWhere = $isTeacherOnly ? 'WHERE teacher_id = ?' : '';
+        $statBinds = $isTeacherOnly ? [$userId] : [];
+        $sStmt = $db->prepare("
+            SELECT
+                SUM(status = 'pending') AS pending_cnt,
+                SUM(status = 'approved' AND etut_date >= CURDATE()) AS approved_upcoming_cnt,
+                SUM(status = 'completed') AS completed_cnt,
+                SUM(status = 'absent') AS absent_cnt
+            FROM etut_requests
+            {$statWhere}
+        ");
+        $sStmt->execute($statBinds);
+        $statRow = $sStmt->fetch(\PDO::FETCH_ASSOC) ?: [];
+
+        $cfg            = EtutTalep::settings($db);
+        $teachers       = $this->fetchEtutTeachers($db);
+        $students       = $canCreate ? $this->fetchActiveStudents($db) : [];
+        $courses        = $this->fetchActiveCourses($db);
+        $legacyBookings = $this->fetchLegacyBookings($db, $isTeacherOnly ? ['teacher_id' => $userId] : []);
+
+        $this->view('etut/talep_manage', [
+            'page_title'       => $isTeacherOnly ? 'Birebir / Etüt Programım' : 'Birebir / Etüt Yönetimi',
+            'role'             => $role,
+            'currentUserId'    => $userId,
+            'isTeacherOnly'    => $isTeacherOnly,
+            'isAdminOrManager' => $isAdminOrMgr,
+            'canCreate'        => $canCreate,
+            'canUpdate'        => $canUpdate,
+            'canSettings'      => $canSettings,
+            'settings'         => $cfg,
+            'statusMeta'       => EtutTalep::STATUS_META,
+            'teachers'         => $teachers,
+            'students'         => $students,
+            'courses'          => $courses,
+            'requests'         => $requests,
+            'legacyBookings'   => $legacyBookings,
+            'filterTeacher'    => $filterTeacher,
+            'filterStatus'     => $filterStatus,
+            'filterRange'      => $filterRange,
+            'stats'            => [
+                'pending'           => (int) ($statRow['pending_cnt'] ?? 0),
+                'approved_upcoming' => (int) ($statRow['approved_upcoming_cnt'] ?? 0),
+                'completed'         => (int) ($statRow['completed_cnt'] ?? 0),
+                'absent'            => (int) ($statRow['absent_cnt'] ?? 0),
+            ],
+        ]);
+    }
+
+    private function loadRequestById(\PDO $db, int $id): ?array
+    {
+        if ($id <= 0 || !class_exists('EtutTalep') || !EtutTalep::ready($db)) {
+            return null;
+        }
+        $st = $db->prepare("
+            SELECT er.*,
+                   CONCAT(s.first_name, ' ', s.last_name) AS student_name,
+                   CONCAT(t.first_name, ' ', t.last_name) AS teacher_name,
+                   co.name AS course_name
+            FROM etut_requests er
+            LEFT JOIN users s ON s.id = er.student_id
+            LEFT JOIN users t ON t.id = er.teacher_id
+            LEFT JOIN courses co ON co.id = er.course_id
+            WHERE er.id = ?
+            LIMIT 1
+        ");
+        $st->execute([$id]);
+        $row = $st->fetch(\PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
+    /** Eski slot sisteminden kalan kayıtları salt okunur geçmiş olarak okur (asla silmez). */
+    private function fetchLegacyBookings(\PDO $db, array $scope = []): array
+    {
+        if (!$this->tablesReady($db)) {
+            return [];
+        }
+        try {
+            $where = ['1=1'];
+            $binds = [];
+            if (!empty($scope['student_id'])) {
+                $where[] = 'eb.student_id = ?';
+                $binds[] = (int) $scope['student_id'];
+            } elseif (!empty($scope['student_ids']) && is_array($scope['student_ids'])) {
+                $ids = array_values(array_filter(array_map('intval', $scope['student_ids'])));
+                if (!$ids) {
+                    return [];
+                }
+                $ph = implode(',', array_fill(0, count($ids), '?'));
+                $where[] = "eb.student_id IN ({$ph})";
+                $binds = array_merge($binds, $ids);
+            } elseif (!empty($scope['teacher_id'])) {
+                $where[] = 'es.teacher_id = ?';
+                $binds[] = (int) $scope['teacher_id'];
+            }
+
+            $whereSql = implode(' AND ', $where);
+            $st = $db->prepare("
+                SELECT eb.id, eb.topic, eb.status, eb.teacher_note, eb.created_at,
+                       es.slot_date, es.start_time, es.end_time, es.classroom,
+                       CONCAT(s.first_name, ' ', s.last_name) AS student_name,
+                       CONCAT(t.first_name, ' ', t.last_name) AS teacher_name,
+                       co.name AS course_name
+                FROM etut_bookings eb
+                JOIN etut_slots es ON es.id = eb.slot_id
+                LEFT JOIN users s ON s.id = eb.student_id
+                LEFT JOIN users t ON t.id = es.teacher_id
+                LEFT JOIN courses co ON co.id = es.course_id
+                WHERE {$whereSql}
+                ORDER BY es.slot_date DESC, es.start_time DESC, eb.id DESC
+                LIMIT 30
+            ");
+            $st->execute($binds);
+            return $st->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            return [];
         }
     }
 }
