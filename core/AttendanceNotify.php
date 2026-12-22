@@ -2,7 +2,7 @@
 require_once __DIR__ . '/Phone.php';
 
 /**
- * AttendanceNotify — yoklamadan veliye giden bildirim ve SMS (v80).
+ * AttendanceNotify — yoklamadan veliye giden bildirim ve SMS (v82).
  *
  * Kurallar:
  *   - Uygulama içi bildirim (+ Web Push) tüm aktif velilere, yalnız öğrencinin durumu DEĞİŞTİĞİNDE gider;

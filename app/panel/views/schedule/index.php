@@ -1,7 +1,20 @@
 <?php /* Ders Programı */
-$studentView    = !empty($studentView);
-$isPersonalView = !empty($ownView) || $studentView;
-$totalLessons   = array_sum(array_map('count', $schedule));
+$studentView      = !empty($studentView);
+$isPersonalView   = !empty($ownView) || $studentView;
+$activeTab        = (($activeTab ?? ($teacherId && !$classId ? 'teacher' : 'class')) === 'teacher') ? 'teacher' : 'class';
+$hasExplicitQuery = !empty($hasExplicitQuery);
+$totalLessons     = array_sum(array_map('count', $schedule));
+$selectedItemName = '';
+if (!$isPersonalView) {
+    $selList = $activeTab === 'teacher' ? $teachers : $classes;
+    $selId   = $activeTab === 'teacher' ? (int) $teacherId : (int) $classId;
+    foreach ($selList as $it) {
+        if ((int) ($it['id'] ?? 0) === $selId) {
+            $selectedItemName = (string) ($it['name'] ?? '');
+            break;
+        }
+    }
+}
 $safeHex = static function ($hex, string $fallback = '#0d6efd'): string {
     if (class_exists('ScheduleController')) {
         return ScheduleController::normalizeHex(is_string($hex) ? $hex : null, $fallback);
@@ -15,6 +28,7 @@ $safeHex = static function ($hex, string $fallback = '#0d6efd'): string {
     }
     return $fallback;
 };
+$assetVer = defined('APP_VERSION') ? APP_VERSION : '1';
 ?>
 
 <div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
@@ -30,14 +44,18 @@ $safeHex = static function ($hex, string $fallback = '#0d6efd'): string {
             <?= htmlspecialchars((string) $academicYear) ?>
             <?php endif; ?>
         </div>
-        <?php elseif ($classId): ?>
-        <?php foreach ($classes as $cl): if ((int)$cl['id'] === $classId): ?>
-        <div class="text-sm text-muted"><?= htmlspecialchars((string) $cl['name']) ?> · <?= htmlspecialchars((string) $academicYear) ?></div>
-        <?php endif; endforeach; ?>
+        <?php else: ?>
+        <div class="text-sm text-muted" id="schSubtitle">
+            <?php if ($selectedItemName !== ''): ?>
+            <?= htmlspecialchars($selectedItemName) ?> · <?= htmlspecialchars((string) $academicYear) ?><?php if ($totalLessons > 0): ?> · Haftada <?= $totalLessons ?> ders<?php endif; ?>
+            <?php else: ?>
+            <?= htmlspecialchars((string) $academicYear) ?>
+            <?php endif; ?>
+        </div>
         <?php endif; ?>
     </div>
-    <?php if (!empty($canCreate) && $classId): ?>
-    <button type="button" class="btn btn-primary btn-sm" onclick="openAddModal()">+ Ders Ekle</button>
+    <?php if (!empty($canCreate) && !$isPersonalView): ?>
+    <button type="button" class="btn btn-primary btn-sm" id="schAddBtn" onclick="openAddModal()"<?= ($activeTab === 'class' && $classId > 0) ? '' : ' hidden' ?>>+ Ders Ekle</button>
     <?php endif; ?>
 </div>
 
@@ -59,7 +77,7 @@ $safeHex = static function ($hex, string $fallback = '#0d6efd'): string {
 </div>
 <?php endif; ?>
 
-<!-- Filtreler -->
+<!-- Filtreler / Sekmeler -->
 <?php if (!empty($ownView)): ?>
 <?php if (count($classes) > 1): ?>
 <form method="GET" action="<?= $base ?>/panel/program" class="mb-4" style="max-width:360px">
@@ -74,41 +92,95 @@ $safeHex = static function ($hex, string $fallback = '#0d6efd'): string {
 </form>
 <?php endif; ?>
 <?php elseif (!$studentView): ?>
-<div class="card mb-4">
-    <div class="card-body">
-        <form method="GET" action="<?= $base ?>/panel/program" class="d-flex" style="gap:.625rem;flex-wrap:wrap;align-items:flex-end">
-            <div class="form-group" style="min-width:180px;margin:0">
-                <label class="form-label" style="font-size:.75rem">Sınıf</label>
-                <select name="sinif" class="form-control">
-                    <option value="">— Sınıf Seçin —</option>
-                    <?php foreach ($classes as $cl): ?>
-                    <option value="<?= $cl['id'] ?>" <?= $classId===(int)$cl['id']?'selected':'' ?>>
-                        <?= htmlspecialchars((string) $cl['name']) ?>
-                    </option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div class="form-group" style="min-width:180px;margin:0">
-                <label class="form-label" style="font-size:.75rem">Öğretmen</label>
-                <select name="ogretmen" class="form-control">
-                    <option value="">— Öğretmen —</option>
-                    <?php foreach ($teachers as $t): ?>
-                    <option value="<?= $t['id'] ?>" <?= $teacherId===(int)$t['id']?'selected':'' ?>>
-                        <?= htmlspecialchars((string) $t['name']) ?>
-                    </option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div class="form-group" style="min-width:120px;margin:0">
-                <label class="form-label" style="font-size:.75rem">Akademik Yıl</label>
-                <input type="text" name="yil" class="form-control" value="<?= htmlspecialchars((string) $academicYear) ?>" placeholder="2025-2026" style="width:110px">
-            </div>
-            <div style="margin:0">
-                <button type="submit" class="btn btn-primary btn-sm">Göster</button>
-            </div>
-        </form>
+<link rel="stylesheet" href="<?= htmlspecialchars($base . '/assets/panel/css/schedule-tabs.css?v=' . urlencode($assetVer)) ?>">
+<?php
+$sidebarItems = $activeTab === 'teacher' ? $teachers : $classes;
+$selectedId   = $activeTab === 'teacher' ? (int) $teacherId : (int) $classId;
+$selectedCnt  = $totalLessons;
+?>
+<div class="sch-admin-wrap">
+    <div class="sch-tabs-bar" id="schTabsBar" role="tablist" aria-label="Program görünümü">
+        <button type="button"
+                class="sch-tab-btn<?= $activeTab === 'class' ? ' active' : '' ?>"
+                data-sch-tab="class"
+                role="tab"
+                aria-selected="<?= $activeTab === 'class' ? 'true' : 'false' ?>">
+            <span>Sınıf</span>
+            <span class="sch-tab-count"><?= count($classes) ?></span>
+        </button>
+        <button type="button"
+                class="sch-tab-btn<?= $activeTab === 'teacher' ? ' active' : '' ?>"
+                data-sch-tab="teacher"
+                role="tab"
+                aria-selected="<?= $activeTab === 'teacher' ? 'true' : 'false' ?>">
+            <span>Öğretmen</span>
+            <span class="sch-tab-count"><?= count($teachers) ?></span>
+        </button>
     </div>
-</div>
+
+    <!-- Mobil aranabilir açılır kutu -->
+    <div class="sch-mobile-picker" id="schMobilePicker">
+        <button type="button"
+                class="sch-picker-trigger"
+                id="schPickerTrigger"
+                aria-haspopup="listbox"
+                aria-expanded="false"
+                aria-controls="schPickerMenu">
+            <span class="sch-picker-trigger-main">
+                <span class="sch-picker-trigger-label" id="schPickerLabel"><?= htmlspecialchars($selectedItemName !== '' ? $selectedItemName : ($activeTab === 'teacher' ? 'Öğretmen seçin' : 'Şube seçin')) ?></span>
+                <span class="sch-item-count" id="schPickerCount"<?= $selectedItemName === '' ? ' hidden' : '' ?>><?= $selectedCnt ?></span>
+            </span>
+            <svg class="sch-picker-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"/>
+            </svg>
+        </button>
+        <div class="sch-picker-menu" id="schPickerMenu" hidden>
+            <div class="sch-sidebar-search">
+                <input type="search"
+                       id="schPickerSearch"
+                       class="sch-search-input"
+                       placeholder="<?= $activeTab === 'teacher' ? 'Öğretmen ara...' : 'Şube ara...' ?>"
+                       autocomplete="off"
+                       aria-label="Listede ara">
+            </div>
+            <div class="sch-picker-list" id="schPickerList" role="listbox"></div>
+        </div>
+    </div>
+
+    <div class="sch-workspace">
+        <!-- Masaüstü sol liste -->
+        <aside class="sch-sidebar" aria-label="<?= $activeTab === 'teacher' ? 'Öğretmen listesi' : 'Şube listesi' ?>">
+            <div class="sch-sidebar-search">
+                <input type="search"
+                       id="schSidebarSearch"
+                       class="sch-search-input"
+                       placeholder="<?= $activeTab === 'teacher' ? 'Öğretmen ara...' : 'Şube ara...' ?>"
+                       autocomplete="off"
+                       aria-label="Listede ara">
+            </div>
+            <div class="sch-sidebar-list" id="schSidebarList">
+                <?php if (empty($sidebarItems)): ?>
+                <div class="sch-list-empty"><?= $activeTab === 'teacher' ? 'Aktif öğretmen bulunmuyor.' : 'Bu dönemde aktif şube bulunmuyor.' ?></div>
+                <?php else: ?>
+                <?php foreach ($sidebarItems as $it):
+                    $itId    = (int) ($it['id'] ?? 0);
+                    $itCnt   = (int) ($it['lesson_count'] ?? 0);
+                    $itEmpty = !isset($it['has_schedule']) ? ($itCnt === 0) : empty($it['has_schedule']);
+                    $itAct   = ($itId === $selectedId);
+                ?>
+                <button type="button"
+                        class="sch-list-item<?= $itAct ? ' active' : '' ?><?= $itEmpty ? ' is-empty' : '' ?>"
+                        data-sch-id="<?= $itId ?>"
+                        aria-pressed="<?= $itAct ? 'true' : 'false' ?>">
+                    <span class="sch-item-name"><?= htmlspecialchars((string) ($it['name'] ?? '')) ?></span>
+                    <span class="sch-item-count" title="<?= $itEmpty ? 'Yayında program yok' : ($itCnt . ' ders') ?>"><?= $itCnt ?></span>
+                </button>
+                <?php endforeach; ?>
+                <?php endif; ?>
+            </div>
+        </aside>
+
+        <div class="sch-main" id="schContent">
 <?php endif; ?>
 
 <?php if (!empty($ownView) && !$classes): ?>
@@ -145,7 +217,7 @@ $safeHex = static function ($hex, string $fallback = '#0d6efd'): string {
     </div>
 </div>
 
-<?php elseif (!$classId && !$teacherId): ?>
+<?php elseif (!$isPersonalView && !$classId && !$teacherId): ?>
 <div class="card">
     <div class="empty-state">
         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -153,8 +225,21 @@ $safeHex = static function ($hex, string $fallback = '#0d6efd'): string {
             <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/>
             <line x1="3" y1="10" x2="21" y2="10"/>
         </svg>
-        <h3>Sınıf veya öğretmen seçin</h3>
-        <p>Program görüntülemek için yukarıdan bir sınıf ya da öğretmen seçin.</p>
+        <h3><?= $activeTab === 'teacher' ? 'Aktif öğretmen bulunamadı' : 'Aktif şube bulunamadı' ?></h3>
+        <p><?= $activeTab === 'teacher' ? 'Sistemde aktif öğretmen kaydı bulunmuyor.' : 'Seçili çalışma döneminde aktif şube bulunmuyor.' ?></p>
+    </div>
+</div>
+
+<?php elseif (!$isPersonalView && empty($schedule)): ?>
+<div class="card">
+    <div class="empty-state">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+            <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/>
+            <line x1="3" y1="10" x2="21" y2="10"/>
+        </svg>
+        <h3><?= $activeTab === 'teacher' ? 'Bu öğretmenin yayında programı yok' : 'Bu şubenin yayında programı yok' ?></h3>
+        <p><strong><?= htmlspecialchars($selectedItemName) ?></strong> için <?= htmlspecialchars((string) $academicYear) ?> döneminde yayında ders bulunmuyor.</p>
     </div>
 </div>
 
@@ -438,6 +523,14 @@ if (!in_array($todayDay, $activeDays, true)) {
 </div>
 <?php endif; ?>
 
+<?php endif; // end schedule/empty-state branch ?>
+
+<?php if (!$isPersonalView): ?>
+        </div><!-- .sch-main -->
+    </div><!-- .sch-workspace -->
+</div><!-- .sch-admin-wrap -->
+<?php endif; ?>
+
 <style>
 :where(.sch-day-tabs) {
     display: none;
@@ -535,6 +628,7 @@ if (!in_array($todayDay, $activeDays, true)) {
 }
 </style>
 
+<?php if ($isPersonalView): ?>
 <script>
 (function() {
     var tabsWrap = document.getElementById('schDayTabs');
@@ -570,12 +664,33 @@ if (!in_array($todayDay, $activeDays, true)) {
     });
 })();
 </script>
-
-<?php endif; // end classId/teacherId check ?>
+<?php else: ?>
+<?php
+$adminPayload = [
+    'base'             => (string) ($base ?? ''),
+    'termKey'          => (string) (($workingTermId ?? '') . ':' . $academicYear),
+    'academicYear'     => (string) $academicYear,
+    'activeTab'        => $activeTab,
+    'selectedId'       => $activeTab === 'teacher' ? (int) $teacherId : (int) $classId,
+    'hasExplicitQuery' => $hasExplicitQuery,
+    'todayDay'         => (int) date('N'),
+    'canCreate'        => !empty($canCreate),
+    'canDelete'        => !empty($canDelete),
+    'csrfToken'        => (!empty($canDelete) && class_exists('CSRF')) ? CSRF::token() : '',
+    'dayNames'         => $dayNames,
+    'shortDays'        => [1 => 'Pzt', 2 => 'Sal', 3 => 'Çar', 4 => 'Per', 5 => 'Cum', 6 => 'Cmt', 7 => 'Paz'],
+    'classes'          => $adminCatalog['classes']  ?? $classes,
+    'teachers'         => $adminCatalog['teachers'] ?? $teachers,
+    'rows'             => $adminCatalog['rows']     ?? [],
+];
+?>
+<script id="schAdminData" type="application/json"><?= json_encode($adminPayload, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+<script src="<?= htmlspecialchars($base . '/assets/panel/js/schedule-tabs.js?v=' . urlencode($assetVer)) ?>"></script>
+<?php endif; ?>
 
 
 <!-- Ders Ekle Modal -->
-<?php if (!empty($canCreate) && $classId): ?>
+<?php if (!empty($canCreate) && !$isPersonalView): ?>
 <div id="addModal" class="modal-backdrop">
     <div class="modal" style="max-width:520px;width:100%">
         <div class="modal-header">

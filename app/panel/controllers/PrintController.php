@@ -251,7 +251,7 @@ class PrintController extends PanelController
                 ");
                 $stmtAR->execute([$classId, $startDate, $endDate]);
                 foreach ($stmtAR->fetchAll() as $rec) {
-                    // v80: günde birden çok ders var; her dersin durumu ayrı sayılır (sonuncusu öncekini ezmez)
+                    // v82: günde birden çok ders var; her dersin durumu ayrı sayılır (sonuncusu öncekini ezmez)
                     $day = &$attendanceMap[$rec['student_id']][$rec['session_date']];
                     $day[$rec['status']] = ($day[$rec['status']] ?? 0) + 1;
                     unset($day);

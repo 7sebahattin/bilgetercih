@@ -591,7 +591,7 @@ class StudentController extends PanelController
         if (!in_array($tab, ['devamsizlik', 'odevler', 'sinavlar', 'rehberlik'], true)) {
             $tab = 'genel';
         }
-        // v80: kartta gösterilmeyen sekme adres yazılarak da açılamaz (muhasebe/kurucu rehberlik notunu görüyordu)
+        // v82: kartta gösterilmeyen sekme adres yazılarak da açılamaz (muhasebe/kurucu rehberlik notunu görüyordu)
         if (!isset($this->cardTabs()[$tab])) {
             $this->redirect($this->canSeeFinance() ? '/panel/ogrenci/' . $id . '/finans' : '/panel/yetkisiz');
         }
@@ -2435,7 +2435,7 @@ class StudentController extends PanelController
         $records = $stmt->fetchAll();
 
         $summary = ['present' => 0, 'absent' => 0, 'excused' => 0, 'late' => 0];
-        // Kartlar listedeki son 60 kaydı değil tüm kayıtları sayar (v80)
+        // Kartlar listedeki son 60 kaydı değil tüm kayıtları sayar (v82)
         $sum = $db->prepare("SELECT status, COUNT(*) FROM attendance_records WHERE student_id = ? GROUP BY status");
         $sum->execute([$id]);
         foreach ($sum->fetchAll(\PDO::FETCH_KEY_PAIR) as $status => $n) {

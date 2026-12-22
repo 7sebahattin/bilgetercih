@@ -165,7 +165,7 @@ function tc_display(?string $tc, ?bool $allowFull = null): string
 }
 
 /**
- * Devam oranı (v80, tek formül): geç gelen öğrenci derstedir, katılmış sayılır. Kayıt yoksa null.
+ * Devam oranı (v82, tek formül): geç gelen öğrenci derstedir, katılmış sayılır. Kayıt yoksa null.
  */
 function attendance_rate(int|string|null $present, int|string|null $late, int|string|null $total, int $decimals = 0): int|float|null
 {

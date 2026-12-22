@@ -223,6 +223,14 @@ Router::get( '/panel/ders-programi/pano',             'DersProgramiController@pa
 // BİREBİR / ETÜT RANDEVU SİSTEMİ
 // ================================================================
 Router::get( '/panel/etut',                     'EtutController@index',         ['auth', 'role:admin,yonetici,rehberlik,ogretmen,ogrenci,veli,kurucu']);
+Router::get( '/panel/etut/acik-saatler',        'EtutController@availableSlots',['auth', 'role:admin,yonetici,rehberlik,ogretmen,ogrenci']);
+Router::post('/panel/etut/talep-olustur',       'EtutController@createRequest', ['auth', 'role:admin,yonetici,rehberlik,ogretmen,ogrenci']);
+Router::post('/panel/etut/talep/{id}/onayla',   'EtutController@approveRequest',['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::post('/panel/etut/talep/{id}/reddet',   'EtutController@rejectRequest', ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::post('/panel/etut/talep/{id}/durum',    'EtutController@updateRequestStatus', ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::post('/panel/etut/talep/{id}/gelmedi-sms', 'EtutController@absentSms',  ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
+Router::post('/panel/etut/talep/{id}/iptal',    'EtutController@cancelRequest', ['auth', 'role:admin,yonetici,rehberlik,ogretmen,ogrenci']);
+Router::post('/panel/etut/ayarlar',             'EtutController@saveSettings',  ['auth', 'role:admin,yonetici']);
 Router::post('/panel/etut/slot-ekle',           'EtutController@createSlot',    ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
 Router::post('/panel/etut/slot/{id}/sil',       'EtutController@deleteSlot',    ['auth', 'role:admin,yonetici,rehberlik,ogretmen']);
 Router::post('/panel/etut/randevu-al',          'EtutController@book',          ['auth', 'role:admin,yonetici,rehberlik,ogretmen,ogrenci']);

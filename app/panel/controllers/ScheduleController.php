@@ -38,11 +38,12 @@ class ScheduleController extends PanelController
             $this->errorDetail($e, 'ders_programi_activate');
         }
 
-        $classId      = (int) $this->query('sinif', 0);
-        $teacherId    = (int) $this->query('ogretmen', 0);
+        $reqClassId   = (int) $this->query('sinif', 0);
+        $reqTeacherId = (int) $this->query('ogretmen', 0);
+        $classId      = $reqClassId;
+        $teacherId    = $reqTeacherId;
         $defaultYear  = $this->resolveDefaultAcademicYear();
-        $yearInput    = $this->query('yil', '');
-        $academicYear = (is_string($yearInput) ? trim($yearInput) : '') ?: $defaultYear;
+        $academicYear = $defaultYear;
 
         // Öğretmen yalnız çalışılan dönemin programında dersine girdiği şubeleri ve kendi derslerini görür;
         // adresteki ogretmen/yil değerleri yok sayılır, dersi olmayan şube seçilirse tüm dersleri açılır.
@@ -54,11 +55,15 @@ class ScheduleController extends PanelController
         $courses     = [];
         $studentClassName = '';
         $pendingVersion   = null;
+        $workingTermId    = TermController::activeTermId();
+        $activeTab        = 'class';
+        $hasExplicitQuery = false;
+        $adminCatalog     = null;
 
         if ($ownView) {
             $teacherId    = (int) Auth::id();
             $academicYear = $defaultYear;
-            $ownRows      = self::teacherRows($db, $teacherId, TermController::activeTermId(), $academicYear);
+            $ownRows      = self::teacherRows($db, $teacherId, $workingTermId, $academicYear);
             $classes      = self::classesOf($ownRows);
             if (!in_array($classId, array_column($classes, 'id'), true)) {
                 $classId = 0;
@@ -67,7 +72,7 @@ class ScheduleController extends PanelController
             // Öğrenci yalnız kendi aktif şubesinin programını görür; adres satırındaki sinif/ogretmen/yil yok sayılır.
             $classId   = 0;
             $teacherId = 0;
-            $preferredTermId = TermController::realActiveTermId() ?? TermController::activeTermId();
+            $preferredTermId = TermController::realActiveTermId() ?? $workingTermId;
             $enrollment      = self::resolveStudentClass($db, (int) Auth::id(), $preferredTermId);
             $studentTermId   = $preferredTermId;
             if ($enrollment) {
@@ -81,22 +86,22 @@ class ScheduleController extends PanelController
             }
             $pendingVersion = DersProgramiYayin::pendingForTerm($db, $studentTermId);
         } else {
-            // Sınıf listesi
-            $classes = $db->query("
-                SELECT id, name, academic_year FROM classes
-                WHERE is_active=1 ORDER BY name
-            ")->fetchAll();
+            // Yönetici/admin: sol alttaki çalışma dönemi kullanılır; tüm aktif şube, öğretmen ve yayındaki satırlar yüklenir.
+            $academicYear = ($workingTermId ? TermController::academicYear($workingTermId) : null) ?: $defaultYear;
+            $rawClasses   = self::adminClasses($db, $workingTermId, $academicYear);
+            $rawTeachers  = self::adminTeachers($db);
+            $adminRows    = self::adminRows($db, $workingTermId, $academicYear);
+            $adminCatalog = self::buildAdminCatalog($rawClasses, $rawTeachers, $adminRows);
+            $classes      = $adminCatalog['classes'];
+            $teachers     = $adminCatalog['teachers'];
 
-            // Öğretmen listesi (rol=ogretmen + admin için)
-            $teachers = $db->query("
-                SELECT u.id, CONCAT(u.first_name,' ',u.last_name) AS name
-                FROM users u
-                JOIN roles r ON r.id = u.role_id
-                WHERE r.name = 'ogretmen' AND u.status = 'active'
-                ORDER BY u.first_name, u.last_name
-            ")->fetchAll();
+            $sel              = self::resolveAdminSelection($classes, $teachers, $reqClassId, $reqTeacherId);
+            $activeTab        = $sel['tab'];
+            $classId          = $sel['classId'];
+            $teacherId        = $sel['teacherId'];
+            $hasExplicitQuery = $sel['explicit'];
 
-            // Ders listesi
+            // Ders listesi (yalnız eski ekleme modalı açıksa gerekir)
             $courses = $db->query("
                 SELECT id, name, color_hex FROM courses
                 WHERE is_active=1 ORDER BY name
@@ -122,46 +127,23 @@ class ScheduleController extends PanelController
                     }
                 }
             }
-        } elseif ($classId || $teacherId) {
-            $where = ['cs.academic_year = :yr', 'cs.is_active = 1'];
-            $binds = [':yr' => $academicYear];
-
-            if ($classId) {
-                $where[] = 'cs.class_id = :cid';
-                $binds[':cid'] = $classId;
-            }
-            if ($teacherId) {
-                $where[] = 'cs.teacher_id = :tid';
-                $binds[':tid'] = $teacherId;
-            }
-
-            $whereStr = 'WHERE ' . implode(' AND ', $where);
-
-            $stmt = $db->prepare("
-                SELECT cs.*,
-                       co.name AS course_name, co.color_hex,
-                       CONCAT(u.first_name,' ',u.last_name) AS teacher_name,
-                       cl.name AS class_name
-                FROM class_schedules cs
-                JOIN courses co ON co.id = cs.course_id
-                JOIN users u ON u.id = cs.teacher_id
-                JOIN classes cl ON cl.id = cs.class_id
-                $whereStr
-                ORDER BY cs.day_of_week, cs.time_start
-            ");
-            $stmt->execute($binds);
-            $rows = $stmt->fetchAll();
-
-            // Gün × slot bazlı grupla
-            foreach ($rows as $row) {
-                $day = (int) $row['day_of_week'];
-                $schedule[$day][] = $row;
+        } elseif ($adminCatalog !== null && ($classId || $teacherId)) {
+            foreach ($adminCatalog['rows'] as $row) {
+                $match = $activeTab === 'teacher'
+                    ? ((int) $row['teacher_id'] === $teacherId)
+                    : ((int) $row['class_id'] === $classId);
+                if ($match) {
+                    $day = (int) $row['day_of_week'];
+                    if ($day >= 1 && $day <= 7) {
+                        $schedule[$day][] = $row;
+                    }
+                }
             }
         }
 
         // Çakışma sayısı (sadece admin/yönetici için bilgi amaçlı)
         $conflicts = 0;
-        if (Auth::hasRole(['admin', 'yonetici']) && $classId) {
+        if (!$ownView && !$studentView && Auth::hasRole(['admin', 'yonetici'])) {
             $cStmt = $db->prepare("
                 SELECT COUNT(*) FROM class_schedules cs1
                 JOIN class_schedules cs2
@@ -197,6 +179,10 @@ class ScheduleController extends PanelController
             'classId'          => $classId,
             'teacherId'        => $teacherId,
             'academicYear'     => $academicYear,
+            'workingTermId'    => $workingTermId,
+            'activeTab'        => $activeTab,
+            'hasExplicitQuery' => $hasExplicitQuery,
+            'adminCatalog'     => $adminCatalog,
             'conflicts'        => $conflicts,
             'canManage'        => $canManage,
             'canCreate'        => $canCreate,
@@ -204,6 +190,182 @@ class ScheduleController extends PanelController
             'dpLocked'         => $dpLocked,
             'dpCanOpen'        => Auth::hasRole(['admin', 'yonetici']) && Auth::can('dp_read'),
         ]);
+    }
+
+    /**
+     * Admin/yönetici ekranı: çalışılan dönemdeki aktif şubeler (doğal ada göre sıralı).
+     * @return array<int,array{id:int,name:string,academic_year:string}>
+     */
+    public static function adminClasses(\PDO $db, ?int $termId, ?string $academicYear): array
+    {
+        [$frag, $binds] = TermIsolation::classScope($db, 'classes', 'cl', $termId, $academicYear);
+        $stmt = $db->prepare("
+            SELECT cl.id, cl.name, cl.academic_year
+            FROM classes cl
+            WHERE cl.is_active = 1{$frag}
+            ORDER BY cl.name
+        ");
+        $stmt->execute($binds);
+        $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        usort($rows, static fn (array $a, array $b): int => strnatcasecmp((string) $a['name'], (string) $b['name']));
+        return array_map(static fn (array $r): array => [
+            'id'            => (int) $r['id'],
+            'name'          => (string) ($r['name'] ?? ''),
+            'academic_year' => (string) ($r['academic_year'] ?? ''),
+        ], $rows);
+    }
+
+    /**
+     * Admin/yönetici ekranı: aktif öğretmenler (rol=ogretmen).
+     * @return array<int,array{id:int,name:string}>
+     */
+    public static function adminTeachers(\PDO $db): array
+    {
+        $rows = $db->query("
+            SELECT u.id, TRIM(CONCAT(COALESCE(u.first_name,''), ' ', COALESCE(u.last_name,''))) AS name
+            FROM users u
+            JOIN roles r ON r.id = u.role_id
+            WHERE r.name = 'ogretmen' AND u.status = 'active'
+            ORDER BY u.first_name, u.last_name
+        ")->fetchAll(\PDO::FETCH_ASSOC);
+        return array_map(static fn (array $r): array => [
+            'id'   => (int) $r['id'],
+            'name' => trim((string) ($r['name'] ?? '')),
+        ], $rows);
+    }
+
+    /**
+     * Admin/yönetici ekranı: çalışılan dönemdeki tüm yayındaki (aktif) ders programı satırları.
+     * @return array<int,array<string,mixed>>
+     */
+    public static function adminRows(\PDO $db, ?int $termId, ?string $academicYear): array
+    {
+        [$frag, $binds] = TermIsolation::classScope($db, 'class_schedules', 'cs', $termId, $academicYear);
+        $stmt = $db->prepare("
+            SELECT cs.*,
+                   TRIM(COALESCE(co.name, '')) AS course_name,
+                   co.color_hex,
+                   TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))) AS teacher_name,
+                   cl.name AS class_name
+            FROM class_schedules cs
+            JOIN classes cl ON cl.id = cs.class_id AND cl.is_active = 1
+            LEFT JOIN courses co ON co.id = cs.course_id
+            LEFT JOIN users u ON u.id = cs.teacher_id
+            WHERE cs.is_active = 1{$frag}
+            ORDER BY cs.day_of_week ASC, SUBSTR(cs.time_start, 1, 5) ASC, cs.id ASC
+        ");
+        $stmt->execute($binds);
+        return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Admin/yönetici ekranı için şube/öğretmen ders sayılarını ve standartlaştırılmış satırları hazırlar.
+     * Programda dersi olup aktif öğretmen listesinde bulunmayan eğitmenler de kaybolmaması için listeye eklenir.
+     * @return array{classes:array<int,array<string,mixed>>,teachers:array<int,array<string,mixed>>,rows:array<int,array<string,mixed>>}
+     */
+    public static function buildAdminCatalog(array $classes, array $teachers, array $rows): array
+    {
+        $classCounts   = [];
+        $teacherCounts = [];
+        $extraTeachers = [];
+        $normRows      = [];
+
+        foreach ($rows as $r) {
+            $cid = (int) ($r['class_id'] ?? 0);
+            $tid = (int) ($r['teacher_id'] ?? 0);
+            if ($cid > 0) {
+                $classCounts[$cid] = ($classCounts[$cid] ?? 0) + 1;
+            }
+            if ($tid > 0) {
+                $teacherCounts[$tid] = ($teacherCounts[$tid] ?? 0) + 1;
+                $tName = trim((string) ($r['teacher_name'] ?? ''));
+                if ($tName !== '' && !isset($extraTeachers[$tid])) {
+                    $extraTeachers[$tid] = $tName;
+                }
+            }
+            $normRows[] = [
+                'id'           => (int) ($r['id'] ?? 0),
+                'class_id'     => $cid,
+                'teacher_id'   => $tid,
+                'day_of_week'  => (int) ($r['day_of_week'] ?? 0),
+                'time_start'   => substr((string) ($r['time_start'] ?? ''), 0, 5),
+                'time_end'     => substr((string) ($r['time_end'] ?? ''), 0, 5),
+                'course_name'  => trim((string) ($r['course_name'] ?? '')),
+                'color_hex'    => self::normalizeHex(isset($r['color_hex']) ? (string) $r['color_hex'] : null, '#0d6efd'),
+                'teacher_name' => trim((string) ($r['teacher_name'] ?? '')),
+                'class_name'   => trim((string) ($r['class_name'] ?? '')),
+                'classroom'    => trim((string) ($r['classroom'] ?? '')),
+            ];
+        }
+
+        $outClasses = [];
+        foreach ($classes as $cl) {
+            $id    = (int) ($cl['id'] ?? 0);
+            $count = $classCounts[$id] ?? 0;
+            $outClasses[] = [
+                'id'           => $id,
+                'name'         => (string) ($cl['name'] ?? ''),
+                'lesson_count' => $count,
+                'has_schedule' => $count > 0,
+            ];
+        }
+
+        $seenTeachers = [];
+        $outTeachers  = [];
+        foreach ($teachers as $t) {
+            $id = (int) ($t['id'] ?? 0);
+            if ($id < 1 || isset($seenTeachers[$id])) {
+                continue;
+            }
+            $seenTeachers[$id] = true;
+            $count = $teacherCounts[$id] ?? 0;
+            $outTeachers[] = [
+                'id'           => $id,
+                'name'         => trim((string) ($t['name'] ?? '')),
+                'lesson_count' => $count,
+                'has_schedule' => $count > 0,
+            ];
+        }
+        foreach ($extraTeachers as $tid => $tName) {
+            if (!isset($seenTeachers[$tid])) {
+                $seenTeachers[$tid] = true;
+                $count = $teacherCounts[$tid] ?? 0;
+                $outTeachers[] = [
+                    'id'           => $tid,
+                    'name'         => $tName,
+                    'lesson_count' => $count,
+                    'has_schedule' => $count > 0,
+                ];
+            }
+        }
+        usort($outTeachers, static fn (array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));
+
+        return [
+            'classes'  => $outClasses,
+            'teachers' => $outTeachers,
+            'rows'     => $normRows,
+        ];
+    }
+
+    /**
+     * Adres çubuğu parametrelerine göre başlangıç sekmesini ve seçili şube/öğretmeni çözer.
+     * Açık parametre yoksa varsayılan olarak Sınıf sekmesi ve ilk şube seçilir.
+     * @return array{tab:string,classId:int,teacherId:int,explicit:bool}
+     */
+    public static function resolveAdminSelection(array $classes, array $teachers, int $reqClassId, int $reqTeacherId): array
+    {
+        $classIds   = array_map(static fn (array $c): int => (int) ($c['id'] ?? 0), $classes);
+        $teacherIds = array_map(static fn (array $t): int => (int) ($t['id'] ?? 0), $teachers);
+
+        if ($reqClassId > 0 && in_array($reqClassId, $classIds, true)) {
+            return ['tab' => 'class', 'classId' => $reqClassId, 'teacherId' => 0, 'explicit' => true];
+        }
+        if ($reqTeacherId > 0 && in_array($reqTeacherId, $teacherIds, true)) {
+            return ['tab' => 'teacher', 'classId' => 0, 'teacherId' => $reqTeacherId, 'explicit' => true];
+        }
+
+        $firstClassId = !empty($classes) ? (int) ($classes[0]['id'] ?? 0) : 0;
+        return ['tab' => 'class', 'classId' => $firstClassId, 'teacherId' => 0, 'explicit' => false];
     }
 
     /**

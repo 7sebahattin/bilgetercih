@@ -140,7 +140,7 @@ final class AttendanceReminders
         return $range[0] ?? '1970-01-01';
     }
 
-    /** Öğrencisi olmayan şubenin yoklaması alınamaz: hatırlatma ve eksik listesine girmez (v80). */
+    /** Öğrencisi olmayan şubenin yoklaması alınamaz: hatırlatma ve eksik listesine girmez (v82). */
     public static function withStudents(\PDO $db, array $lessons): array
     {
         if (!$lessons) {

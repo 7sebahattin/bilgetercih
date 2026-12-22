@@ -3690,7 +3690,7 @@ $runSection(27, 'Sistem Ayarları: çalışan alanlar, e-posta & anlık bildirim
     }
     $notifySites = ['AnnouncementController', 'MessageController', 'AssignmentController', 'AttendanceController', 'EtutController', 'TermController'];
     foreach ($notifySites as $c) {
-        // Yoklama bildirimleri v80'de core/AttendanceNotify.php'ye taşındı
+        // Yoklama bildirimleri v82'de core/AttendanceNotify.php'ye taşındı
         $notifySrc = $c === 'AttendanceController' ? 'core/AttendanceNotify.php' : "app/panel/controllers/{$c}.php";
         if (!str_contains((string) file_get_contents(APP_ROOT . '/' . $notifySrc), 'WebPush::queue(')) {
             $errors[] = "{$c}: uygulama içi bildirim anlık bildirime de gitmeli.";
@@ -7597,9 +7597,426 @@ $runSection(65, 'Öğrenci & Veli Ders Programı: dönem/şube çözümü, kapsa
 });
 
 // =========================================================================
-// 66. Devamsızlık modülü denetimi (v80)
+// 66. Haftalık Ders Programı: Admin/Yönetici Sınıf & Öğretmen Sekmeleri
 // =========================================================================
-$runSection(66, 'Devamsızlık: yinelenmeyen bildirim, doğru sayım, sekme gizliliği (v80)', function (): array {
+$runSection(66, 'Haftalık Ders Programı: Sınıf/Öğretmen sekmeleri, sol liste, mobil seçici ve dönem kapsamı', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/app/panel/controllers/ScheduleController.php';
+
+    $db = new \PDO('sqlite::memory:');
+    $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+    if (method_exists($db, 'sqliteCreateFunction')) {
+        $db->sqliteCreateFunction('CONCAT', static fn (...$a): string => implode('', $a));
+    }
+    $db->exec("
+        CREATE TABLE roles (id INT, name TEXT);
+        CREATE TABLE users (id INT, role_id INT, first_name TEXT, last_name TEXT, status TEXT);
+        CREATE TABLE classes (id INT, name TEXT, academic_year TEXT, is_active INT);
+        CREATE TABLE courses (id INT, name TEXT, color_hex TEXT);
+        CREATE TABLE class_schedules (id INTEGER PRIMARY KEY, class_id INT, course_id INT, teacher_id INT, day_of_week INT, time_start TEXT, time_end TEXT, classroom TEXT, academic_year TEXT, is_active INT);
+
+        INSERT INTO roles VALUES (1,'admin'),(3,'ogretmen'),(5,'ogrenci');
+        INSERT INTO users VALUES
+            (10,3,'ZEYNEP','KAYA','active'),
+            (11,3,'AHMET','DEMİR','active'),
+            (12,3,'PASİF','HOCA','inactive'),
+            (13,5,'ALİ','ÖĞRENCİ','active');
+        INSERT INTO classes VALUES
+            (1,'10-A','2025-2026',1),
+            (2,'9-A','2025-2026',1),
+            (3,'11-BOŞ','2025-2026',1),
+            (4,'12-ESKİ','2024-2025',1),
+            (5,'9-PASİF','2025-2026',0);
+        INSERT INTO courses VALUES (1,'MATEMATİK','#2563EB'),(2,'FİZİK','#f0a');
+        INSERT INTO class_schedules (class_id,course_id,teacher_id,day_of_week,time_start,time_end,classroom,academic_year,is_active) VALUES
+            (2,1,10,1,'09:00:00','09:40:00','A-101','2025-2026',1),
+            (1,2,10,2,'10:00','10:40','','2025-2026',1),
+            (4,1,11,1,'09:00','09:40','B-1','2024-2025',1),
+            (2,1,11,3,'11:00','11:40','','2025-2026',0),
+            (5,1,11,4,'12:00','12:40','','2025-2026',1);
+    ");
+
+    // 1. adminClasses: yalnız aktif ve dönem içi şubeler, doğal sıralı (9-A < 10-A < 11-BOŞ)
+    $cls = ScheduleController::adminClasses($db, null, '2025-2026');
+    if (array_column($cls, 'name') !== ['9-A', '10-A', '11-BOŞ']) {
+        $errors[] = 'adminClasses yalnız çalışılan dönemdeki aktif şubeleri doğal sırada vermeli.';
+    }
+
+    // 2. adminTeachers: yalnız aktif ogretmen rolü
+    $tchs = ScheduleController::adminTeachers($db);
+    if (array_column($tchs, 'id') !== [11, 10]) {
+        $errors[] = 'adminTeachers yalnız aktif öğretmenleri ad sırasıyla vermeli.';
+    }
+
+    // 3. adminRows & buildAdminCatalog
+    $rows = ScheduleController::adminRows($db, null, '2025-2026');
+    if (count($rows) !== 2) {
+        $errors[] = 'adminRows yalnız çalışılan dönemdeki aktif ve aktif şubeli 2 dersi döndürmeli.';
+    }
+    $cat = ScheduleController::buildAdminCatalog($cls, $tchs, $rows);
+    $clsById = [];
+    foreach ($cat['classes'] as $c) {
+        $clsById[$c['id']] = $c;
+    }
+    if (($clsById[2]['lesson_count'] ?? -1) !== 1 || empty($clsById[2]['has_schedule'])) {
+        $errors[] = 'buildAdminCatalog 9-A için lesson_count=1 ve has_schedule=true vermeli.';
+    }
+    if (($clsById[3]['lesson_count'] ?? -1) !== 0 || !empty($clsById[3]['has_schedule'])) {
+        $errors[] = 'buildAdminCatalog 11-BOŞ için lesson_count=0 ve has_schedule=false vermeli.';
+    }
+    $tById = [];
+    foreach ($cat['teachers'] as $t) {
+        $tById[$t['id']] = $t;
+    }
+    if (($tById[10]['lesson_count'] ?? -1) !== 2 || ($tById[11]['lesson_count'] ?? -1) !== 0 || !empty($tById[11]['has_schedule'])) {
+        $errors[] = 'buildAdminCatalog öğretmen ders sayılarını (Zeynep=2, Ahmet=0) doğru hesaplamalı.';
+    }
+    if (($cat['rows'][1]['color_hex'] ?? '') !== '#ff00aa' || ($cat['rows'][0]['time_start'] ?? '') !== '09:00') {
+        $errors[] = 'buildAdminCatalog renk hex (#rgb -> #rrggbb) ve saat (HH:MM) biçimini standartlaştırmalı.';
+    }
+
+    // 4. resolveAdminSelection
+    $defSel = ScheduleController::resolveAdminSelection($cat['classes'], $cat['teachers'], 0, 0);
+    if ($defSel !== ['tab' => 'class', 'classId' => 2, 'teacherId' => 0, 'explicit' => false]) {
+        $errors[] = 'Parametresiz açılışta Sınıf sekmesi ve ilk şube (9-A, id=2) seçilmeli.';
+    }
+    $tSel = ScheduleController::resolveAdminSelection($cat['classes'], $cat['teachers'], 0, 10);
+    if ($tSel !== ['tab' => 'teacher', 'classId' => 0, 'teacherId' => 10, 'explicit' => true]) {
+        $errors[] = '?ogretmen=10 parametresi Öğretmen sekmesini açık seçimle açmalı.';
+    }
+    $invSel = ScheduleController::resolveAdminSelection($cat['classes'], $cat['teachers'], 999, 0);
+    if ($invSel['tab'] !== 'class' || $invSel['classId'] !== 2 || $invSel['explicit'] !== false) {
+        $errors[] = 'Geçersiz ?sinif=999 parametresi ilk şubeye düşmeli.';
+    }
+
+    // 5. Görünüm render (admin dolu, şube boş, öğretmen boş) + PHP uyarısı yok
+    $phpWarns = [];
+    set_error_handler(static function (int $no, string $str) use (&$phpWarns): bool {
+        $phpWarns[] = "{$no}: {$str}";
+        return true;
+    });
+    try {
+        $dayNames = [1=>'Pazartesi',2=>'Salı',3=>'Çarşamba',4=>'Perşembe',5=>'Cuma',6=>'Cumartesi',7=>'Pazar'];
+        $render = static function (string $file, array $vars): string {
+            extract($vars, EXTR_SKIP);
+            $base = '';
+            ob_start();
+            include $file;
+            return (string) ob_get_clean();
+        };
+
+        $admHtml = $render(APP_ROOT . '/app/panel/views/schedule/index.php', [
+            'ownView' => false, 'studentView' => false, 'studentClassName' => '', 'pendingVersion' => null,
+            'classes' => $cat['classes'], 'teachers' => $cat['teachers'], 'courses' => [],
+            'schedule' => [1 => [$cat['rows'][0]]], 'dayNames' => $dayNames,
+            'classId' => 2, 'teacherId' => 0, 'academicYear' => '2025-2026', 'workingTermId' => 1,
+            'activeTab' => 'class', 'hasExplicitQuery' => false, 'adminCatalog' => $cat,
+            'conflicts' => 0, 'canManage' => false, 'canCreate' => false, 'canDelete' => false,
+            'dpLocked' => true, 'dpCanOpen' => true,
+        ]);
+        if (!str_contains($admHtml, 'data-sch-tab="class"') || !str_contains($admHtml, 'data-sch-tab="teacher"')) {
+            $errors[] = 'Admin görünümünde Sınıf ve Öğretmen sekmeleri olmalı.';
+        }
+        if (!str_contains($admHtml, 'id="schSidebarList"') || !str_contains($admHtml, 'id="schMobilePicker"') || !str_contains($admHtml, 'is-empty')) {
+            $errors[] = 'Admin görünümünde sol liste, mobil açılır kutu ve programsız kayıt için is-empty sınıfı olmalı.';
+        }
+        if (str_contains($admHtml, '— Sınıf Seçin —') || str_contains($admHtml, 'name="yil"') || str_contains($admHtml, '>Göster</button>')) {
+            $errors[] = 'Admin görünümünde eski açılır kutular, Akademik Yıl girişi ve Göster düğmesi kaldırılmış olmalı.';
+        }
+        if (!str_contains($admHtml, 'Ders Programı</strong> modülünden') || !str_contains($admHtml, 'id="schAdminData"') || !str_contains($admHtml, 'schedule-tabs.js')) {
+            $errors[] = 'Admin görünümünde bilgi bandı, JSON veri bloğu ve schedule-tabs.js olmalı.';
+        }
+
+        $emptyClsHtml = $render(APP_ROOT . '/app/panel/views/schedule/index.php', [
+            'ownView' => false, 'studentView' => false, 'studentClassName' => '', 'pendingVersion' => null,
+            'classes' => $cat['classes'], 'teachers' => $cat['teachers'], 'courses' => [],
+            'schedule' => [], 'dayNames' => $dayNames,
+            'classId' => 3, 'teacherId' => 0, 'academicYear' => '2025-2026', 'workingTermId' => 1,
+            'activeTab' => 'class', 'hasExplicitQuery' => true, 'adminCatalog' => $cat,
+            'conflicts' => 0, 'canManage' => false, 'canCreate' => false, 'canDelete' => false,
+            'dpLocked' => true, 'dpCanOpen' => true,
+        ]);
+        if (!str_contains($emptyClsHtml, 'Bu şubenin yayında programı yok')) {
+            $errors[] = 'Programı olmayan şubede «Bu şubenin yayında programı yok» mesajı görünmeli.';
+        }
+
+        $emptyTchHtml = $render(APP_ROOT . '/app/panel/views/schedule/index.php', [
+            'ownView' => false, 'studentView' => false, 'studentClassName' => '', 'pendingVersion' => null,
+            'classes' => $cat['classes'], 'teachers' => $cat['teachers'], 'courses' => [],
+            'schedule' => [], 'dayNames' => $dayNames,
+            'classId' => 0, 'teacherId' => 11, 'academicYear' => '2025-2026', 'workingTermId' => 1,
+            'activeTab' => 'teacher', 'hasExplicitQuery' => true, 'adminCatalog' => $cat,
+            'conflicts' => 0, 'canManage' => false, 'canCreate' => false, 'canDelete' => false,
+            'dpLocked' => true, 'dpCanOpen' => true,
+        ]);
+        if (!str_contains($emptyTchHtml, 'Bu öğretmenin yayında programı yok')) {
+            $errors[] = 'Programı olmayan öğretmende «Bu öğretmenin yayında programı yok» mesajı görünmeli.';
+        }
+    } finally {
+        restore_error_handler();
+    }
+    if ($phpWarns) {
+        $errors[] = 'Admin görünümü render sırasında PHP uyarısı: ' . implode(' | ', $phpWarns);
+    }
+
+    // 6. JS/CSS statik kontrolleri
+    $jsFile  = APP_ROOT . '/assets/panel/js/schedule-tabs.js';
+    $cssFile = APP_ROOT . '/assets/panel/css/schedule-tabs.css';
+    if (!is_file($jsFile) || !is_file($cssFile)) {
+        $errors[] = 'assets/panel/js/schedule-tabs.js veya schedule-tabs.css eksik.';
+    } else {
+        $jsSrc = (string) file_get_contents($jsFile);
+        if (str_contains($jsSrc, '.toUpperCase(')) {
+            $errors[] = 'schedule-tabs.js Türkçe büyük harf kuralı gereği ham .toUpperCase() kullanmamalı.';
+        }
+        if (!str_contains($jsSrc, 'btTrUpper') || !str_contains($jsSrc, 'bt_schedule_admin_sel') || !str_contains($jsSrc, 'pushState')) {
+            $errors[] = 'schedule-tabs.js btTrUpper, localStorage hatırlama ve URL senkronu (pushState) içermeli.';
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'Admin Sınıf/Öğretmen sekmeleri, dönem kapsamlı katalog, sol/mobil liste, boş durum, URL ve localStorage denetlendi'];
+});
+
+// =========================================================================
+// 67. Birebir / Etüt 20 Dakikalık Talep & Randevu Sistemi (core/EtutTalep)
+// =========================================================================
+$runSection(67, 'Birebir / Etüt 20 Dakikalık Talep & Randevu Sistemi', function (): array {
+    $errors = [];
+    $src = static fn(string $rel): string => (string) file_get_contents(APP_ROOT . '/' . ltrim($rel, '/'));
+    require_once APP_ROOT . '/core/EtutTalep.php';
+
+    // 1. Saf 20 dk parçalama, kapalı saat ve meşgul çakışma testi
+    $periods = [
+        ['no' => 1, 'start' => '09:00', 'end' => '09:40'], // 2 parça: 09:00-09:20, 09:20-09:40
+        ['no' => 2, 'start' => '09:45', 'end' => '10:30'], // 2 parça: 09:45-10:05, 10:05-10:25
+        ['no' => 3, 'start' => '10:35', 'end' => '11:15'], // kapalı olacak
+    ];
+    $open = EtutTalep::computeOpenSlots(
+        $periods,
+        [3],
+        [['start' => '09:20', 'end' => '09:40']],
+        '2026-12-23',
+        '2026-12-22',
+        '10:00'
+    );
+    $starts = array_column($open, 'start');
+    if ($starts !== ['09:00', '09:45', '10:05']) {
+        $errors[] = 'computeOpenSlots beklenen [09:00, 09:45, 10:05], gelen: ' . implode(',', $starts);
+    }
+
+    // Bugün geçmiş saatler elenmeli
+    $openToday = EtutTalep::computeOpenSlots($periods, [3], [], '2026-12-22', '2026-12-22', '09:25');
+    $startsToday = array_column($openToday, 'start');
+    if ($startsToday !== ['09:45', '10:05']) {
+        $errors[] = 'Bugün geçmiş saatler elenmeliydi; gelen: ' . implode(',', $startsToday);
+    }
+
+    // Geçmiş tarih boş dönmeli
+    if (EtutTalep::computeOpenSlots($periods, [], [], '2026-12-21', '2026-12-22', '08:00') !== []) {
+        $errors[] = 'Geçmiş tarih için açık saat dönmemeli.';
+    }
+
+    // 2. İptal 1 saat kuralı
+    $nowTs = strtotime('2026-12-23 09:30:00');
+    $c1 = EtutTalep::canCancel('2026-12-23', '10:00:00', 60, false, $nowTs);
+    $c2 = EtutTalep::canCancel('2026-12-23', '11:00:00', 60, false, $nowTs);
+    $c3 = EtutTalep::canCancel('2026-12-23', '10:00:00', 60, true, $nowTs);
+    if ($c1['ok'] || !$c2['ok'] || !$c3['ok']) {
+        $errors[] = 'canCancel 1 saat / yönetici istisnası hatalı.';
+    }
+
+    // 3. Veli Gelmedi metni & WhatsApp URL (core/Phone::intl)
+    $smsTxt = EtutTalep::absentSmsText('ALİ YILMAZ', '2026-12-23', '10:00:00', '10:20:00', 'AYŞE KAYA');
+    if (!str_contains($smsTxt, 'ALİ YILMAZ') || !str_contains($smsTxt, '23.12.2026 10:00–10:20') || !str_contains($smsTxt, 'AYŞE KAYA') || !str_contains($smsTxt, 'katılmamıştır')) {
+        $errors[] = 'absentSmsText beklenen şablona uymuyor.';
+    }
+    $waValid = EtutTalep::whatsappUrl('0532 123 45 67', $smsTxt);
+    if ($waValid === null || !str_starts_with($waValid, 'https://wa.me/905321234567?text=') || !str_contains($waValid, rawurlencode('ALİ YILMAZ'))) {
+        $errors[] = 'whatsappUrl 905321234567?text=... biçiminde üretilmeliydi.';
+    }
+    if (EtutTalep::whatsappUrl('', $smsTxt) !== null || EtutTalep::whatsappUrl('123', $smsTxt) !== null) {
+        $errors[] = 'Geçersiz veya boş telefon için whatsappUrl null dönmeliydi.';
+    }
+
+    // 4. SQLite bellek veritabanı ile uçtan uca akış
+    if (in_array('sqlite', \PDO::getAvailableDrivers(), true)) {
+        $pdo = new \PDO('sqlite::memory:');
+        $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        $pdo->exec("
+            CREATE TABLE users (id INTEGER PRIMARY KEY, first_name TEXT, last_name TEXT, phone TEXT, status TEXT);
+            CREATE TABLE student_guardian_links (id INTEGER PRIMARY KEY, student_id INTEGER, guardian_id INTEGER, is_primary INTEGER);
+            CREATE TABLE system_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT);
+            CREATE TABLE notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, type TEXT, title TEXT, body TEXT, action_url TEXT);
+            CREATE TABLE dp_tables (id INTEGER PRIMARY KEY, term_id INTEGER, day_count INTEGER, period_count INTEGER);
+            CREATE TABLE dp_periods (id INTEGER PRIMARY KEY, table_id INTEGER, kind TEXT, no INTEGER, start_time TEXT, end_time TEXT);
+            CREATE TABLE dp_closed (table_id INTEGER, owner_type TEXT, owner_id INTEGER, day_no INTEGER, period_no INTEGER);
+            CREATE TABLE class_enrollments (id INTEGER PRIMARY KEY, student_id INTEGER, class_id INTEGER, left_at TEXT);
+            CREATE TABLE class_schedules (id INTEGER PRIMARY KEY, class_id INTEGER, course_id INTEGER, teacher_id INTEGER, day_of_week INTEGER, time_start TEXT, time_end TEXT, is_active INTEGER, dp_table_id INTEGER);
+            CREATE TABLE etut_requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, term_id INTEGER, teacher_id INTEGER, student_id INTEGER, course_id INTEGER,
+                etut_date TEXT, start_time TEXT, end_time TEXT, status TEXT, requested_by TEXT, created_by INTEGER,
+                topic TEXT, teacher_note TEXT, reject_reason TEXT, cancel_reason TEXT, cancelled_by INTEGER, cancelled_at TEXT,
+                decided_by INTEGER, decided_at TEXT, reminder_sent_at TEXT, absent_sms_sent_at TEXT, absent_sms_status TEXT,
+                created_at TEXT, updated_at TEXT
+            );
+            CREATE TABLE etut_settings (k TEXT PRIMARY KEY, v TEXT, updated_by INTEGER, updated_at TEXT);
+        ");
+        $pdo->exec("
+            INSERT INTO users VALUES
+                (10, 'AYŞE', 'KAYA', '5321112233', 'active'),
+                (20, 'ALİ', 'YILMAZ', '5331112233', 'active'),
+                (21, 'VELİ', 'DEMİR', '5341112233', 'active'),
+                (30, 'FATMA', 'YILMAZ', '05321234567', 'active'),
+                (31, 'MEHMET', 'YILMAZ', '', 'active');
+            INSERT INTO student_guardian_links VALUES (1, 20, 30, 1), (2, 20, 31, 0);
+            INSERT INTO dp_tables VALUES (1, 1, 6, 3);
+            INSERT INTO dp_periods VALUES (1, 1, 'saat', 1, '09:00', '09:40'), (2, 1, 'saat', 2, '10:00', '10:40'), (3, 1, 'saat', 3, '11:00', '11:40');
+            INSERT INTO dp_closed VALUES (1, 'ogretmen', 10, 3, 3);
+            INSERT INTO class_enrollments VALUES (1, 20, 5, NULL);
+            INSERT INTO class_schedules VALUES (1, 5, 1, 99, 3, '09:00:00', '09:40:00', 1, 1);
+        ");
+
+        // 2026-12-23 Çarşamba (day_no=3): 1. ders öğrencinin dersi var, 3. ders öğretmene kapalı → yalnız 2. ders açık
+        $av = EtutTalep::getAvailableSlots($pdo, 10, 20, '2026-12-23', 1, '2026-12-22', '08:00');
+        $avStarts = array_column($av['slots'] ?? [], 'start');
+        if ($avStarts !== ['10:00', '10:20']) {
+            $errors[] = 'SQLite getAvailableSlots beklenen [10:00, 10:20], gelen: ' . implode(',', $avStarts);
+        }
+
+        // Öğrenci talebi: pending + TrUpper
+        $r1 = EtutTalep::createRequest($pdo, [
+            'teacher_id' => 10, 'student_id' => 20, 'etut_date' => '2026-12-23', 'start_time' => '10:00',
+            'topic' => 'türev soru çözümü', 'requested_by' => 'student', 'created_by' => 20, 'term_id' => 1,
+            'today' => '2026-12-22', 'now_hm' => '08:00',
+        ]);
+        if (empty($r1['ok']) || ($r1['status'] ?? '') !== 'pending') {
+            $errors[] = 'Öğrenci talebi pending oluşmalıydı.';
+        }
+        $savedTopic = (string) $pdo->query("SELECT topic FROM etut_requests WHERE id = " . (int) ($r1['id'] ?? 0))->fetchColumn();
+        if ($savedTopic !== 'TÜREV SORU ÇÖZÜMÜ') {
+            $errors[] = 'Konu Türkçe BÜYÜK HARF kaydedilmedi: ' . $savedTopic;
+        }
+
+        // Aynı saate ikinci öğrenci çakışma engeli
+        $rDup = EtutTalep::createRequest($pdo, [
+            'teacher_id' => 10, 'student_id' => 21, 'etut_date' => '2026-12-23', 'start_time' => '10:00',
+            'requested_by' => 'student', 'created_by' => 21, 'term_id' => 1,
+            'today' => '2026-12-22', 'now_hm' => '08:00',
+        ]);
+        if (!empty($rDup['ok'])) {
+            $errors[] = 'Aynı 20 dk saate ikinci talep engellenmeliydi.';
+        }
+
+        // Öğretmen oluşturunca doğrudan onaylı
+        $rT = EtutTalep::createRequest($pdo, [
+            'teacher_id' => 10, 'student_id' => 20, 'etut_date' => '2026-12-23', 'start_time' => '10:20',
+            'requested_by' => 'teacher', 'created_by' => 10, 'term_id' => 1,
+            'today' => '2026-12-22', 'now_hm' => '08:00',
+        ]);
+        if (empty($rT['ok']) || ($rT['status'] ?? '') !== 'approved') {
+            $errors[] = 'Öğretmen oluşturduğu etüt doğrudan approved olmalıydı.';
+        }
+
+        // Günlük sınır (2) aşımı engeli
+        $pdo->exec("DELETE FROM dp_closed");
+        $rLim = EtutTalep::createRequest($pdo, [
+            'teacher_id' => 10, 'student_id' => 20, 'etut_date' => '2026-12-23', 'start_time' => '11:00',
+            'requested_by' => 'student', 'created_by' => 20, 'term_id' => 1,
+            'today' => '2026-12-22', 'now_hm' => '08:00',
+        ]);
+        if (!empty($rLim['ok'])) {
+            $errors[] = 'Öğrenci günlük 2 etüt sınırı aşılmamalıydı.';
+        }
+
+        // Birden çok veli için WhatsApp bağlantıları (telefonlu → wa.me, telefonsuz → null)
+        $gLinks = EtutTalep::guardianWhatsAppLinks($pdo, [
+            'id' => (int) ($rT['id'] ?? 0), 'student_id' => 20, 'student_name' => 'ALİ YILMAZ',
+            'teacher_name' => 'AYŞE KAYA', 'etut_date' => '2026-12-23', 'start_time' => '10:20:00', 'end_time' => '10:40:00',
+        ]);
+        if (count($gLinks) !== 2
+            || !str_starts_with((string) ($gLinks[0]['wa_url'] ?? ''), 'https://wa.me/905321234567?text=')
+            || $gLinks[1]['wa_url'] !== null
+        ) {
+            $errors[] = 'guardianWhatsAppLinks 2 veli (1 wa.me, 1 null) döndürmeliydi.';
+        }
+
+        // SMS kurulu/etkin değilken sendAbsentSms sessizce atlamalı (skipped=true, uyarı yok)
+        $smsSkip = EtutTalep::sendAbsentSms($pdo, [
+            'id' => (int) ($rT['id'] ?? 0), 'student_id' => 20, 'student_name' => 'ALİ YILMAZ',
+            'teacher_name' => 'AYŞE KAYA', 'etut_date' => '2026-12-23', 'start_time' => '10:20:00', 'end_time' => '10:40:00',
+        ]);
+        if (empty($smsSkip['skipped']) || !empty($smsSkip['ok'])) {
+            $errors[] = 'SMS kurulu değilken sendAbsentSms skipped=true dönmeliydi.';
+        }
+
+        // Süresi dolan pending otomatik expired + öğrenciye bildirim
+        $expCnt = EtutTalep::expireOverduePending($pdo, '2026-12-23', '10:01:00');
+        if ($expCnt !== 1) {
+            $errors[] = 'expireOverduePending 1 beklerken: ' . $expCnt;
+        }
+        $expStatus = (string) $pdo->query("SELECT status FROM etut_requests WHERE id = " . (int) ($r1['id'] ?? 0))->fetchColumn();
+        if ($expStatus !== 'expired') {
+            $errors[] = 'Yanıtsız talep expired olmalıydı; gelen: ' . $expStatus;
+        }
+
+        // 15 dk öncesi hatırlatma: iki tarafa da bildirim, ikinci çalışmada tekrar etmez
+        $rem1 = EtutTalep::sendDueReminders($pdo, '2026-12-23', '10:10');
+        $rem2 = EtutTalep::sendDueReminders($pdo, '2026-12-23', '10:11');
+        if ($rem1 !== 1 || $rem2 !== 0) {
+            $errors[] = "sendDueReminders beklenen (1, 0), gelen ({$rem1}, {$rem2}).";
+        }
+        $notifTotal = (int) $pdo->query("SELECT COUNT(*) FROM notifications")->fetchColumn();
+        if ($notifTotal < 3) {
+            $errors[] = 'Bildirim sayısı yetersiz (beklenen >=3): ' . $notifTotal;
+        }
+
+        // Ayarlar sınırlandırma
+        $savedCfg = EtutTalep::saveSettings($pdo, ['remind_enabled' => '1', 'remind_minutes' => 30, 'daily_limit' => 3, 'pending_limit' => 4, 'cancel_before_minutes' => 90], 1);
+        if ($savedCfg['remind_minutes'] !== 30 || $savedCfg['daily_limit'] !== 3 || $savedCfg['cancel_before_minutes'] !== 90) {
+            $errors[] = 'saveSettings değerleri doğru kaydedilmedi.';
+        }
+    }
+
+    // 5. Statik rota, yetki, migrasyon, CSRF/SubmitGuard, WhatsApp kartı, cron ve görünüm denetimleri
+    $routesSrc = $src('config/routes.php');
+    foreach (['/panel/etut/acik-saatler', '/panel/etut/talep-olustur', '/panel/etut/talep/{id}/onayla', '/panel/etut/talep/{id}/reddet', '/panel/etut/talep/{id}/gelmedi-sms', '/panel/etut/talep/{id}/iptal', '/panel/etut/ayarlar'] as $r) {
+        if (!str_contains($routesSrc, "'{$r}'")) {
+            $errors[] = "config/routes.php: {$r} rotası eksik.";
+        }
+    }
+    if (!str_contains($src('core/PermissionCatalog.php'), "'etut_settings'")) {
+        $errors[] = 'core/PermissionCatalog.php: etut_settings yetkisi eksik.';
+    }
+    if (!str_contains($src('app/panel/controllers/SuperAdminController.php'), "'etut_talep'")) {
+        $errors[] = 'SuperAdminController.php: etut_talep migrasyon kartı eksik.';
+    }
+    $ctrlSrc = $src('app/panel/controllers/EtutController.php');
+    if (!preg_match('/function createRequest.*?CSRF::verifyOrFail\(\);\s*SubmitGuard::once\(\);/s', $ctrlSrc)) {
+        $errors[] = 'EtutController::createRequest içinde CSRF + SubmitGuard::once() olmalı.';
+    }
+    if (!str_contains($ctrlSrc, "'/panel/etut?gelmedi_id='")) {
+        $errors[] = 'EtutController: Gelmedi sonrası WhatsApp kartı için ?gelmedi_id= yönlendirmesi eksik.';
+    }
+    $mgrSrc = $src('app/panel/views/etut/talep_manage.php');
+    if (!str_contains($mgrSrc, 'etutAbsentWaCard') || !str_contains($mgrSrc, 'Velinin telefonu kayıtlı değil')) {
+        $errors[] = 'talep_manage.php: kalıcı WhatsApp kartı veya telefonsuz veli metni eksik.';
+    }
+    if (!file_exists(APP_ROOT . '/scripts/etut_reminders_cron.php') || !str_contains($src('scripts/etut_reminders_cron.php'), 'EtutTalep::runCron')) {
+        $errors[] = 'scripts/etut_reminders_cron.php eksik veya EtutTalep::runCron çağırmıyor.';
+    }
+    foreach (['app/panel/views/etut/talep_student.php', 'app/panel/views/etut/talep_manage.php', 'app/panel/views/etut/talep_parent.php'] as $vf) {
+        if (!file_exists(APP_ROOT . '/' . $vf)) {
+            $errors[] = "{$vf} görünüm dosyası eksik.";
+        }
+    }
+
+    return ['errors' => $errors, 'note' => '20 dk parçalama, kapalı saat/ders çakışması, kilitli talep, sınırlar, süre dolumu, hatırlatma, WhatsApp düğmesi, koşullu SMS, rotalar, kart ve görünümler denetlendi'];
+});
+
+// =========================================================================
+// 68. Devamsızlık modülü denetimi (v82)
+// =========================================================================
+$runSection(68, 'Devamsızlık: yinelenmeyen bildirim, doğru sayım, sekme gizliliği (v82)', function (): array {
     require_once APP_ROOT . '/core/AttendanceNotify.php';
     require_once APP_ROOT . '/app/panel/controllers/AttendanceController.php';
     $errors = [];

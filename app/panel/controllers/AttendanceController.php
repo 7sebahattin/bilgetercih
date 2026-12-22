@@ -41,7 +41,7 @@ class AttendanceController extends PanelController
             return;
         }
 
-        // v80: ders saati sonradan programdan kalkmış olsa da alınmış yoklama açılıp düzeltilebilir
+        // v82: ders saati sonradan programdan kalkmış olsa da alınmış yoklama açılıp düzeltilebilir
         $schedule = $this->loadLesson($db, $scheduleId, $date);
         if (!$schedule) {
             $this->flash('error', 'Ders programı bulunamadı.');
@@ -63,7 +63,7 @@ class AttendanceController extends PanelController
         $sessStmt->execute([$scheduleId, $date]);
         $session = $sessStmt->fetch();
 
-        // v80: yeni yoklama yalnız dersin gününde, dönem içinde ve ders başladığında açılır
+        // v82: yeni yoklama yalnız dersin gününde, dönem içinde ve ders başladığında açılır
         if (!$session && ($problem = $this->newSessionProblem($schedule, $date)) !== null) {
             $this->flash('error', $problem);
             $this->redirect('/panel/yoklama');
@@ -196,7 +196,7 @@ class AttendanceController extends PanelController
         }
     }
 
-    /** O günün dersleri: çalışılan dönem değil, TARİHİN dönemi (v80); hiçbir döneme girmeyen günde ders yoktur. */
+    /** O günün dersleri: çalışılan dönem değil, TARİHİN dönemi (v82); hiçbir döneme girmeyen günde ders yoktur. */
     private function missingLessons(\PDO $db, string $date): array
     {
         $termId = TermIsolation::termForDate($db, $date);
@@ -319,7 +319,7 @@ class AttendanceController extends PanelController
         }
         $formUrl = "/panel/yoklama?program_id=$scheduleId&tarih=$date";
 
-        // v80: aynı dersin yoklaması aynı anda iki kişi tarafından kaydedilirse çift oturum açılmasın
+        // v82: aynı dersin yoklaması aynı anda iki kişi tarafından kaydedilirse çift oturum açılmasın
         $lockName = "bt_yoklama_{$scheduleId}_{$date}";
         $lock     = $db->prepare('SELECT GET_LOCK(?, 10)');
         $lock->execute([$lockName]);
@@ -333,7 +333,7 @@ class AttendanceController extends PanelController
         $existing  = $existStmt->fetch() ?: null;
         $sessionId = (int) ($existing['id'] ?? 0);
 
-        // v80: form açıkken yoklamayı başkası kaydettiyse üzerine sessizce yazılmaz
+        // v82: form açıkken yoklamayı başkası kaydettiyse üzerine sessizce yazılmaz
         if (isset($_POST['session_version']) && $_POST['session_version'] !== self::sessionVersion($existing)) {
             $this->flash('warning', 'Siz formdayken bu yoklama başka biri tarafından kaydedildi. Güncel hali aşağıda; değişikliğinizi yeniden yapıp kaydedin.');
             $this->redirect($formUrl);
@@ -343,7 +343,7 @@ class AttendanceController extends PanelController
             $this->redirect('/panel/yoklama');
         }
 
-        // v64/v80: yalnız bu dersin şubesine o tarihte kayıtlı (ya da bu yoklamada kaydı olan) öğrenciler
+        // v64/v82: yalnız bu dersin şubesine o tarihte kayıtlı (ya da bu yoklamada kaydı olan) öğrenciler
         // yazılır; başka şubenin öğrencisine devamsızlık ve veli bildirimi düşülemez
         $rosterIds = self::rosterIds($db, (int) $schedule['class_id'], $date, $sessionId);
         $statuses  = is_array($_POST['status'] ?? null) ? $_POST['status'] : [];
@@ -539,7 +539,7 @@ class AttendanceController extends PanelController
         $dailyStmt->execute($dailyBinds);
         $dailyAbsences = $dailyStmt->fetchAll();
 
-        // v80: bu ders için veliye SMS gitti mi? (öğretmenin kaydında ya da buradan)
+        // v82: bu ders için veliye SMS gitti mi? (öğretmenin kaydında ya da buradan)
         $dailyGuardians = AttendanceNotify::guardians($db, array_values(array_unique(array_map('intval', array_column($dailyAbsences, 'student_id')))));
         $dailyPhones    = array_map(static fn (array $g): string => (string) (AttendanceNotify::smsGuardian($g)['phone'] ?? ''), $dailyGuardians);
         $dailyLog       = AttendanceNotify::sentLog($db, $dailyPhones, $selectedDay);
@@ -560,7 +560,7 @@ class AttendanceController extends PanelController
 
         $whereStr = 'WHERE ' . implode(' AND ', $where);
 
-        // Önce öğrenci başına toplanır, sonra ad/şube eklenir: iki açık şube kaydı sayıları katlamaz (v80)
+        // Önce öğrenci başına toplanır, sonra ad/şube eklenir: iki açık şube kaydı sayıları katlamaz (v82)
         $stmt = $db->prepare("
             SELECT a.*, u.first_name, u.last_name, sp.student_number, cl.name AS class_name
             FROM (
@@ -649,7 +649,7 @@ class AttendanceController extends PanelController
             'esik'      => max(1, (int) ($post('esik') ?: 3)),
         ]);
 
-        // v64/v80: bildirim gerçek bir devamsızlık / geç kaydına dayanır; öğrenci, ders ve dakika kayıttan okunur.
+        // v64/v82: bildirim gerçek bir devamsızlık / geç kaydına dayanır; öğrenci, ders ve dakika kayıttan okunur.
         // record_id: aynı gün birden çok ders kaçırıldığında tıklanan satırın dersi gider.
         $recStmt = $db->prepare("
             SELECT r.student_id, r.status, r.late_minutes, s.session_date, cs.time_start, co.name AS course_name,
@@ -751,7 +751,7 @@ class AttendanceController extends PanelController
     }
 
     /**
-     * Yeni yoklama açılabilir mi? (v80) Dersin günü, dönem aralığı ve bugünün dersi için başlama saati.
+     * Yeni yoklama açılabilir mi? (v82) Dersin günü, dönem aralığı ve bugünün dersi için başlama saati.
      * @param array{0:string,1:string}|null $range dönemin başlangıç/bitişi
      */
     public static function lessonDayProblem(string $date, int $dayOfWeek, string $timeStart, string $today, int $now, ?array $range): ?string
@@ -801,7 +801,7 @@ class AttendanceController extends PanelController
     }
 
     /**
-     * Şubenin o tarihteki öğrenci listesi (v80: form ve kayıt aynı listeyi kullanır): o gün kayıtlı aktif
+     * Şubenin o tarihteki öğrenci listesi (v82: form ve kayıt aynı listeyi kullanır): o gün kayıtlı aktif
      * öğrenciler + bu yoklamada zaten kaydı olanlar (sonradan ayrılan öğrencinin kaydı düzeltilebilsin).
      */
     private static function roster(\PDO $db, int $classId, string $date, int $sessionId): array
