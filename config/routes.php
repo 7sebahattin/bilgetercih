@@ -243,6 +243,7 @@ Router::get( '/panel/ders-programi/surum/{id}/indir',  'DersProgramiController@s
 // 6. aşama: Excel'e aktar
 Router::get( '/panel/ders-programi/excel',            'DersProgramiController@excel',      ['auth', 'role:admin,yonetici']);
 Router::get( '/panel/ders-programi/pano',             'DersProgramiController@pano',       ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/ders-programi/bilgi-panosu',     'DersProgramiController@panoPage',   ['auth', 'role:admin,yonetici']);
 
 // ================================================================
 // BİREBİR / ETÜT RANDEVU SİSTEMİ

@@ -1,7 +1,8 @@
 <?php
 /**
  * ScheduleGrid — haftalık ders programı tablosu (v110): saatler üstte, günler solda.
- * Hafta sonu saatleri hafta içinden farklıysa o gün kendi saat başlığıyla ayrı blokta çizilir (v111, blocks()).
+ * Ders saatleri sabit sütundur (1–14, frame()); her gün aynı sütunları kullanır, cumadan sonra yalnız kalın çizgi vardır (v114).
+ * Kutuda dersin kısa adı (courses.code) yazar; tam ad, öğretmen/sınıf ve saat aralığı üzerine gelince açılan balondadır.
  * Öğretmen, Ders Programı › Öğretmenler ekranındaki «Kısa Adı» ile; kısa adı yoksa tam adıyla yazılır (withShort()).
  *
  * /panel/program (öğretmen, öğrenci, yönetici), şube kartı ve veli program ekranı aynı tabloyu buradan çizer.
@@ -14,16 +15,19 @@ require_once __DIR__ . '/SchemaCache.php';
 final class ScheduleGrid
 {
     public const DAYS = [1 => 'Pazartesi', 2 => 'Salı', 3 => 'Çarşamba', 4 => 'Perşembe', 5 => 'Cuma', 6 => 'Cumartesi', 7 => 'Pazar'];
-    /** Öğretmen programında hafta içi bu saatten sonrası «akşam» sayılır: sütun başlığı farklı tonda (v113). */
-    private const EVENING = '15:00';
+    private const SHORT_DAYS = [1 => 'Pzt', 2 => 'Sal', 3 => 'Çar', 4 => 'Per', 5 => 'Cum', 6 => 'Cmt', 7 => 'Paz'];
+    /** Öğretmen programında bu saatten sonrası «akşam» sayılır: üst satırdaki saat kutusu farklı tonda (v114: 16:20). */
+    private const EVENING = '16:20';
     private const DEFAULT_HEX = '#0d6efd';
 
     /**
-     * Program satırlarına öğretmenin «Kısa Adı»nı (dp_teachers.short_name) ekler: `teacher_short`.
+     * Program satırlarına dersin kısa adını (courses.code → `course_short`) ve öğretmenin «Kısa Adı»nı
+     * (dp_teachers.short_name → `teacher_short`) ekler.
      * Satır yayındaki bir programdansa (dp_table_id) o programın kısa adı, değilse en son programınki.
      */
     public static function withShort(\PDO $db, array $rows): array
     {
+        $rows = self::withCourseShort($db, $rows);
         $ids = array_values(array_unique(array_filter(array_map(static fn (array $r): int => (int) ($r['teacher_id'] ?? 0), $rows))));
         if (!$ids) {
             return $rows;
@@ -54,32 +58,124 @@ final class ScheduleGrid
         return $rows;
     }
 
-    /**
-     * Günleri saat başlığı ortak olan bloklara ayırır. Hafta içi tek bloktur; cumartesi (ve pazar) saatleri
-     * önceki blokta yoksa kendi başlığıyla yeni blok açılır, böylece saatler birbirine karışmaz.
-     * @param array<int,array<int,array>> $days gün → row() satırları
-     * @return array<int,array{days:array<int,int>,slots:array<string,array{0:string,1:string}>}>
-     */
-    public static function blocks(array $days): array
+    private static function withCourseShort(\PDO $db, array $rows): array
     {
-        $blocks = [['days' => [], 'slots' => []]];
-        foreach (self::DAYS as $d => $_) {
-            $slots = [];
-            foreach ($days[$d] ?? [] as $r) {
-                $slots[$r['start'] . '–' . $r['end']] = [$r['start'], $r['end']];
-            }
-            $i = count($blocks) - 1;
-            if ($d >= 6 && $blocks[$i]['slots'] && array_diff_key($slots, $blocks[$i]['slots'])) {
-                $blocks[++$i] = ['days' => [], 'slots' => []];
-            }
-            $blocks[$i]['days'][] = $d;
-            $blocks[$i]['slots'] += $slots;
+        $ids = array_values(array_unique(array_filter(array_map(static fn (array $r): int => (int) ($r['course_id'] ?? 0), $rows))));
+        if (!$ids) {
+            return $rows;
         }
-        foreach ($blocks as &$b) {
-            ksort($b['slots'], SORT_STRING);
+        try {
+            if (!SchemaCache::columnExists($db, 'courses', 'code')) {
+                return $rows;
+            }
+            $st = $db->prepare('SELECT id, code FROM courses WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+            $st->execute($ids);
+            $code = $st->fetchAll(\PDO::FETCH_KEY_PAIR);
+        } catch (\Throwable $e) {
+            error_log('ScheduleGrid::withCourseShort: ' . $e->getMessage());
+            return $rows;
         }
-        unset($b);
-        return $blocks;
+        foreach ($rows as &$r) {
+            $r['course_short'] = trim((string) ($code[(int) ($r['course_id'] ?? 0)] ?? ''));
+        }
+        unset($r);
+        return $rows;
+    }
+
+    /**
+     * Tablonun sabit iskeleti: yayındaki programın bütün ders saatleri (1–14) ve gün sayısı (v114).
+     * Yayındaki sürümün saatleri okunur; çalışma kopyasında sonradan değişen saatler yayındaki tabloyu kaydırmaz.
+     * Programdan gelmeyen (elle girilmiş) satırlarda boş döner, sütunlar satırların kendi saatlerinden kurulur.
+     * @param array<int,array> $rows program satırları (dp_table_id)
+     * @return array{hours:list<array{0:int,1:string,2:string}>,days:int}
+     */
+    public static function frame(array $rows, ?\PDO $db = null): array
+    {
+        $none = ['hours' => [], 'days' => 0];
+        $n    = array_count_values(array_filter(array_map(static fn (array $r): int => (int) ($r['dp_table_id'] ?? 0), $rows)));
+        if (!$n) {
+            return $none;
+        }
+        arsort($n);
+        $tid = (int) array_key_first($n);
+        try {
+            $db ??= Database::getInstance()->getConnection();
+            try {
+                $st = $db->prepare("SELECT JSON_EXTRACT(snapshot, '$.settings.day_count') AS d, JSON_EXTRACT(snapshot, '$.settings.period_count') AS n,
+                    JSON_EXTRACT(snapshot, '$.periods') AS p FROM dp_versions WHERE table_id = ? AND status = 'yayinda' ORDER BY version_no DESC LIMIT 1");
+                $st->execute([$tid]);
+                $v = $st->fetch(\PDO::FETCH_ASSOC);
+                if ($v && is_array($p = json_decode((string) $v['p'], true)) && ($f = self::frameOf($p, (int) $v['n'], (int) $v['d']))['hours']) {
+                    return $f;
+                }
+            } catch (\PDOException $e) {
+                error_log('ScheduleGrid::frame (sürüm): ' . $e->getMessage());
+            }
+            $st = $db->prepare("SELECT p.no, p.start_time AS start, p.end_time AS `end`, t.period_count, t.day_count
+                FROM dp_periods p JOIN dp_tables t ON t.id = p.table_id WHERE p.table_id = ? AND p.kind = 'saat'");
+            $st->execute([$tid]);
+            $p = $st->fetchAll(\PDO::FETCH_ASSOC);
+            return $p ? self::frameOf($p, (int) $p[0]['period_count'], (int) $p[0]['day_count']) : $none;
+        } catch (\Throwable $e) {
+            error_log('ScheduleGrid::frame: ' . $e->getMessage());
+            return $none;
+        }
+    }
+
+    /** @return array{hours:list<array{0:int,1:string,2:string}>,days:int} */
+    public static function frameOf(array $periods, int $count, int $days): array
+    {
+        $hours = [];
+        foreach ($periods as $p) {
+            $no    = (int) ($p['no'] ?? 0);
+            $start = substr((string) ($p['start'] ?? ''), 0, 5);
+            if ($no >= 1 && $no <= $count && $start !== '') {
+                $hours[$no] = [$no, $start, substr((string) ($p['end'] ?? ''), 0, 5)];
+            }
+        }
+        ksort($hours);
+        return ['hours' => array_values($hours), 'days' => max(0, min(7, $days))];
+    }
+
+    /**
+     * Tablonun sütunları: iskeletteki saatler + (varsa) hiçbirine uymayan satırların kendi saati (numarasız).
+     * İskelet yoksa satırların saatleri 1'den numaralanır.
+     * @param array<int,array<int,array>> $days gün → row() satırları
+     * @return array{0:list<array{0:string,1:string,2:string}>,1:array<string,int>} sütunlar, «başlangıç–bitiş» → sütun sırası
+     */
+    public static function columns(array $days, array $hours): array
+    {
+        $cols = [];
+        foreach ($hours as [$no, $s, $e]) {
+            $cols[] = [(string) $no, $s, $e];
+        }
+        $known = array_column($cols, 1);
+        $extra = [];
+        foreach ($days as $rows) {
+            foreach ($rows as $r) {
+                if (!in_array($r['start'], $known, true)) {
+                    $extra[$r['start'] . '–' . $r['end']] = ['', $r['start'], $r['end']];
+                }
+            }
+        }
+        $cols = array_merge($cols, array_values($extra));
+        usort($cols, static fn (array $a, array $b): int => strcmp($a[1], $b[1]) ?: strcmp($a[2], $b[2]));
+        $at = [];
+        foreach ($cols as $i => $c) {
+            if (!$hours) {
+                $cols[$i][0] = (string) ($i + 1);
+            }
+            $at[$c[1] . '–' . $c[2]] = $i;
+            $at[$c[1]] ??= $i;
+        }
+        return [$cols, $at];
+    }
+
+    /** Koyu ders renginin üstünde yazı beyaz olur. */
+    private static function isDark(string $hex): bool
+    {
+        [$r, $g, $b] = array_map('hexdec', str_split(substr($hex, 1), 2));
+        return ($r * 299 + $g * 587 + $b * 114) / 1000 < 75;
     }
 
     /** Veritabanı satırını tablo hücresinin alanlarına çevirir. */
@@ -94,6 +190,7 @@ final class ScheduleGrid
             'start'   => substr((string) ($r['time_start'] ?? ''), 0, 5),
             'end'     => substr((string) ($r['time_end'] ?? ''), 0, 5),
             'course'  => trim((string) ($r['course_name'] ?? '')) ?: 'Ders belirtilmemiş',
+            'code'    => trim((string) ($r['course_short'] ?? '')),
             'class'   => trim((string) ($r['class_name'] ?? '')),
             'teacher' => $teacher,
             'short'   => trim((string) ($r['teacher_short'] ?? '')),
@@ -124,8 +221,8 @@ final class ScheduleGrid
 
     /**
      * @param array<int,array<int,array>> $schedule gün (1–7) → satırlar
-     * @param array{mode?:string,title?:string,sub?:string,inst?:string,today?:int,delete?:callable} $opt
-     *        mode: teacher = sınıf üstte, ders altta; class = ders üstte, öğretmenin kısa adı altta
+     * @param array{mode?:string,title?:string,sub?:string,inst?:string,today?:int,frame?:array,delete?:callable} $opt
+     *        mode: teacher = sınıf üstte, ders altta; class = ders üstte, öğretmenin kısa adı altta; frame: frame()
      */
     public static function html(array $schedule, array $opt = []): string
     {
@@ -133,63 +230,74 @@ final class ScheduleGrid
         $mode  = ($opt['mode'] ?? '') === 'teacher' ? 'teacher' : 'class';
         $today = (int) ($opt['today'] ?? 0);
         $del   = $opt['delete'] ?? null;
+        $frame = $opt['frame'] ?? [];
 
-        $days  = [];
+        $days = [];
+        $last = 0;
         foreach (self::DAYS as $d => $_) {
             $days[$d] = array_map([self::class, 'row'], array_values($schedule[$d] ?? []));
+            $last     = $days[$d] ? $d : $last;
         }
-        $blocks = self::blocks($days);
-        $cols   = max(array_map(static fn (array $b): int => count($b['slots']), $blocks));
-        if ($cols === 0) {
+        if ($last === 0) {
             return '';
         }
-        $eve = [];
-        for ($d = 1; $mode === 'teacher' && $d <= 5; $d++) {
-            foreach ($days[$d] as $r) {
-                if ($r['start'] >= self::EVENING) {
-                    $eve[$r['start'] . '–' . $r['end']] = true;
-                }
-            }
-        }
-        $hours = static function (array $slots, bool $first) use ($h, $cols, $eve): string {
-            $o = '<th class="sg-corner">Gün</th>';
-            foreach ($slots as [$s, $e]) {
-                $o .= '<th class="sg-hour' . ($first && isset($eve[$s . '–' . $e]) ? ' sg-eve' : '') . '" data-start="' . $h($s) . '" data-end="' . $h($e) . '">' . $h($s) . '<small>' . $h($e) . '</small></th>';
-            }
-            return $o . str_repeat('<th class="sg-none"></th>', $cols - count($slots));
-        };
+        $last = max($last, (int) ($frame['days'] ?? 0) ?: 6, 5);
+        [$cols, $at] = self::columns($days, $frame['hours'] ?? []);
+        $n = count($cols);
 
-        $out = '<div class="sch-desktop-grid"><div class="card sg-card"><table class="sg-table" data-no-scroll-wrap data-sch-grid'
+        $out = '<div class="sch-desktop-grid"><div class="sg-box"><table class="sg-table" data-no-scroll-wrap data-sch-grid'
             . ' data-title="' . $h($opt['title'] ?? '') . '" data-sub="' . $h($opt['sub'] ?? '') . '" data-inst="' . $h($opt['inst'] ?? '') . '"'
-            . ' style="min-width:' . (92 + $cols * 84) . 'px"><thead><tr>' . $hours($blocks[0]['slots'], true) . '</tr></thead><tbody>';
-        foreach ($blocks as $bi => $b) {
-            if ($bi > 0) {
-                $out .= '<tr class="sg-hours sg-split">' . $hours($b['slots'], false) . '</tr>';
+            . ' style="--sg-n:' . $n . '"><thead><tr><th class="sg-corner">Gün</th>';
+        foreach ($cols as [$no, $s, $e]) {
+            $out .= '<th class="sg-hour' . ($mode === 'teacher' && $s >= self::EVENING ? ' sg-eve' : '') . '" data-no="' . $h($no) . '" data-start="' . $h($s) . '" data-end="' . $h($e) . '">'
+                . '<div class="sg-h">' . ($no !== '' ? '<b>' . $h($no) . '</b>' : '') . '<span>' . $h($s) . '<small>' . $h($e) . '</small></span></div></th>';
+        }
+        $out .= '</tr></thead><tbody>';
+        for ($d = 1; $d <= $last; $d++) {
+            if ($d === 6) { // cuma ile cumartesi arasındaki kalın çizgi
+                $out .= '<tr class="sg-split" aria-hidden="true"><td colspan="' . ($n + 1) . '"></td></tr>';
             }
-            foreach ($b['days'] as $di => $d) {
-                // Cuma ile cumartesi arasındaki kalın çizgi; ayrı saat başlığı varsa çizgi başlığın üstündedir
-                $cls  = trim(($d === $today ? 'is-today' : '') . ($d === 6 && $di > 0 ? ' sg-split' : ''));
-                $out .= '<tr' . ($cls !== '' ? ' class="' . $cls . '"' : '') . ' data-day="' . $h(self::DAYS[$d]) . '"><th class="sg-day" scope="row">'
-                    . $h(self::DAYS[$d]) . ($d === $today ? '<small>Bugün</small>' : '') . '</th>';
-                foreach ($b['slots'] as [$s, $e]) {
-                    $out .= '<td>';
-                    foreach ($days[$d] as $r) {
-                        if ($r['start'] !== $s || $r['end'] !== $e) {
-                            continue;
-                        }
-                        [$top, $bottom, $full] = self::lines($r, $mode);
-                        $out .= '<div class="schedule-cell" data-top="' . $h($top) . '" data-bottom="' . $h($bottom) . '" data-room="' . $h($r['room']) . '" data-color="' . $h($r['color']) . '"'
-                            . ' title="' . $h(trim($top . ' · ' . $full, ' ·')) . '" style="--sg-c:' . $h($r['color']) . '">'
-                            . '<div class="sg-top sch-course-title">' . $h($top) . '</div>'
-                            . ($bottom !== '' ? '<div class="sg-bottom">' . $h($bottom) . '</div>' : '')
-                            . ($r['room'] !== '' ? '<div class="sg-room">🚪 ' . $h($r['room']) . '</div>' : '')
-                            . ($del ? $del($r['id']) : '')
-                            . '</div>';
-                    }
-                    $out .= '</td>';
+            $name = self::DAYS[$d];
+            $out .= '<tr' . ($d === $today ? ' class="is-today"' : '') . ' data-day="' . $h($name) . '"><th class="sg-day" scope="row"><span>' . $h($name) . '</span><abbr>' . $h(self::SHORT_DAYS[$d]) . '</abbr>'
+                . ($d === $today ? '<small>Bugün</small>' : '') . '</th>';
+            $cells = array_fill(0, $n, []);
+            foreach ($days[$d] as $r) {
+                $cells[$at[$r['start'] . '–' . $r['end']] ?? $at[$r['start']]][] = $r;
+            }
+            // Art arda aynı ders (aynı sınıf, öğretmen, derslik) tek blok gibi çizilir
+            $sig = array_map(static fn (array $c): string => implode("\n", array_map(static fn (array $r): string => $r['course'] . '|' . $r['class'] . '|' . $r['teacher'] . '|' . $r['room'], $c)), $cells);
+            for ($i = $from = 0; $i < $n; $i++) {
+                if (!$cells[$i]) {
+                    $out .= '<td></td>';
+                    continue;
                 }
-                $out .= str_repeat('<td class="sg-none"></td>', $cols - count($b['slots'])) . '</tr>';
+                $joinL = $i > 0 && $sig[$i - 1] === $sig[$i];
+                $joinR = $i + 1 < $n && $sig[$i + 1] === $sig[$i];
+                $from  = $joinL ? $from : $i;
+                for ($to = $i; $to + 1 < $n && $sig[$to + 1] === $sig[$i]; $to++);
+                $out .= '<td class="sg-has">';
+                foreach ($cells[$i] as $k => $r) {
+                    [$top, $bottom, $full] = self::lines($r, $mode);
+                    if ($r['code'] !== '') {
+                        $mode === 'teacher' ? $bottom = $r['code'] : $top = $r['code'];
+                    }
+                    $tip = array_filter([
+                        $r['course'],
+                        $mode === 'teacher' ? ($r['class'] !== '' ? 'Sınıf: ' . $r['class'] : '') : ($full !== '' ? 'Öğretmen: ' . $full : ''),
+                        $name . ' ' . $cells[$from][$k]['start'] . '–' . $cells[$to][$k]['end'] . ' · ' . ($to - $from + 1) . ' saat',
+                        $r['room'] !== '' ? 'Derslik: ' . $r['room'] : '',
+                    ], 'strlen');
+                    $out .= '<div class="sg-slot" data-b="' . $d . '-' . $from . '-' . $k . '" data-tip="' . $h(implode("\n", $tip)) . '">'
+                        . '<div class="schedule-cell' . ($joinL ? ' sg-l' : '') . ($joinR ? ' sg-r' : '') . (self::isDark($r['color']) ? ' sg-dark' : '') . '" data-top="' . $h($top) . '" data-bottom="' . $h($bottom) . '" data-room="' . $h($r['room']) . '" data-color="' . $h($r['color']) . '" style="--sg-c:' . $h($r['color']) . '">'
+                        . '<div class="sg-top">' . $h($top) . '</div>'
+                        . ($bottom !== '' ? '<div class="sg-bottom">' . $h($bottom) . '</div>' : '')
+                        . ($r['room'] !== '' ? '<div class="sg-room">🚪 ' . $h($r['room']) . '</div>' : '')
+                        . ($del ? $del($r['id']) : '')
+                        . '</div></div>';
+                }
+                $out .= '</td>';
             }
+            $out .= '</tr>';
         }
         return $out . '</tbody></table></div></div>';
     }

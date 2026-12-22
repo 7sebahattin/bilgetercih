@@ -2,7 +2,7 @@
 /**
  * Ders Programı — Menü ekranı (1. aşama tanımlar, 2. aşama ders dağıtımı, 3. aşama program ızgarası,
  * 4. aşama otomat, 5. aşama yayınlama + yedekleme)
- * Üstte araçlar (Kaydet ve yayınla, Ayarlar), altında 3 grupta düğmeler. Geri al · Yinele · İşlem geçmişi
+ * Üstte araçlar (Kaydet ve yayınla, Yeni Tablo, Bilgi Panosu, Yedekleme, Ayarlar), altında 2 grupta büyük düğmeler. Geri al · Yinele · İşlem geçmişi
  * Ders Programı penceresinin başlığında (× yanında) durur; Ctrl+Z / Ctrl+Y her yerde çalışır.
  * Pencerelerin içi assets/panel/js/ders-programi.js ile çizilir; veri #dpBoot içinde.
  * Değişkenler: $sections, $institution, $boot
@@ -29,7 +29,7 @@ $window = static function (string $id, string $title, string $size, string $icon
 </div>
 <?php };
 ?>
-<div class="dp-wrap" id="dpApp" data-base="<?= $h($base) ?>">
+<div class="dp-wrap dp-menu" id="dpApp" data-base="<?= $h($base) ?>">
     <div class="dp-topbar">
         <div class="dp-term" title="Program çalışılan döneme aittir">
             <span class="dp-term-label">Dönem</span>
@@ -42,6 +42,12 @@ $window = static function (string $id, string $title, string $size, string $icon
                 <span class="dp-tool-label">Kaydet ve yayınla</span>
             </button>
             <?php endif; ?>
+            <?php foreach ($sections['araclar']['items'] as $slug => $s): // v114: Araçlar üst çubukta, Kaydet ile Ayarlar arasında ?>
+            <button type="button" class="dp-tool dp-tool-tone dp-tone-<?= $h($s['tone']) ?>" data-dp-open="<?= $h($slug) ?>" title="<?= $h($s['title']) ?>">
+                <span class="dp-tool-icon"><?= DersProgramiController::icon($s['icon'], 22) ?></span>
+                <span class="dp-tool-label"><?= $h($s['lines'][0]) ?></span>
+            </button>
+            <?php endforeach; ?>
             <button type="button" class="dp-tool dp-tool-main" data-dp-open="ayarlar" title="Programın genel ayarları">
                 <span class="dp-tool-icon"><?= DersProgramiController::icon('settings', 22) ?></span>
                 <span class="dp-tool-label">Ayarlar</span>
@@ -55,8 +61,8 @@ $window = static function (string $id, string $title, string $size, string $icon
         <span>Düzenleme pencereleri bilgisayarda açılır. Bilgi Panosu ve İşlem Geçmişi telefonda da açılır.</span>
     </div>
 
-    <?php foreach ($sections as $group): ?>
-    <section class="dp-group" aria-label="<?= $h($group['title']) ?>">
+    <?php foreach ($sections as $key => $group): if ($key === 'araclar') continue; ?>
+    <section class="dp-group dp-group-<?= count($group['items']) ?>" aria-label="<?= $h($group['title']) ?>">
         <h2 class="dp-group-title"><?= $h($group['title']) ?></h2>
         <div class="dp-grid">
             <?php foreach ($group['items'] as $slug => $s): $ready = $s['stage'] <= DersProgramiController::STAGE; ?>

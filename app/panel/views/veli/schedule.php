@@ -75,6 +75,16 @@ $safeHex = static function ($hex, string $fallback = '#2563eb'): string {
 </div>
 <?php else: ?>
 
+<!-- Haftalık tablo: saatler üstte, günler solda (telefonda yana kayar, altında gün listesi) -->
+<?= ScheduleGrid::html($schedule, [
+    'mode'  => 'class',
+    'title' => trim((string) ($student['class_name'] ?? '')) !== '' ? (string) $student['class_name'] . ' Sınıfı' : 'Ders Programı',
+    'sub'   => (string) ($academicYear ?? ''),
+    'inst'  => ScheduleGrid::institution(),
+    'today' => $todayDay,
+    'frame' => ScheduleGrid::frame(array_merge(...array_values($schedule))),
+]) ?>
+
 <!-- Mobil Gün Sekmeleri -->
 <div class="sch-day-tabs" id="veliSchDayTabs" role="tablist" aria-label="Haftanın Günleri">
     <?php foreach ($activeDays as $d):
@@ -146,14 +156,6 @@ $safeHex = static function ($hex, string $fallback = '#2563eb'): string {
     <?php endforeach; ?>
 </div>
 
-<!-- Masaüstü haftalık tablo: saatler üstte, günler solda -->
-<?= ScheduleGrid::html($schedule, [
-    'mode'  => 'class',
-    'title' => trim((string) ($student['class_name'] ?? '')) !== '' ? (string) $student['class_name'] . ' Sınıfı' : 'Ders Programı',
-    'sub'   => (string) ($academicYear ?? ''),
-    'inst'  => ScheduleGrid::institution(),
-    'today' => $todayDay,
-]) ?>
 <?= ScheduleGrid::script($base) ?>
 
 <style>

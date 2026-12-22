@@ -482,8 +482,15 @@
     }
     function renderPano(b) {
       if (!PB.at || (!PB.loading && Date.now() - PB.at > PANO_TTL)) loadPano();
+      const close = ctx.page ? '' : '<button type="button" class="btn btn-secondary" data-dp-close>Kapat</button>';
+      const refresh = `<button type="button" class="btn btn-secondary" data-a="refresh">${icon(IC.refresh)} Yenile</button>`;
       if (!PB.at) {
-        b.innerHTML = `<div class="modal-body dpc-pano"><p class="dpc-empty">Program okunuyor…</p></div>${footer('', '<button type="button" class="btn btn-secondary" data-dp-close>Kapat</button>')}`;
+        b.innerHTML = `<div class="modal-body dpc-pano"><p class="dpc-empty">Program okunuyor…</p></div>${footer('', close)}`;
+        return;
+      }
+      if (ctx.page && !PB.data) { // sayfada çalışma kopyası yoktur
+        b.innerHTML = `<div class="dpc-pano"><p class="dpc-empty" role="alert">${esc(PB.err)}</p></div>${footer('', refresh)}`;
+        b.querySelector('[data-a="refresh"]').addEventListener('click', () => loadPano());
         return;
       }
       const m = model(PB.data || S());
@@ -536,7 +543,7 @@
           </div>
         </div>
         ${footer(`<span class="dp-field-hint">${sourceNote()}${PB.mode === 'now' ? ' Her 30 saniyede kendini yeniler.' : ''}</span>`,
-          `<button type="button" class="btn btn-secondary" data-a="refresh">${icon(IC.refresh)} Yenile</button><button type="button" class="btn btn-secondary" data-dp-close>Kapat</button>`)}`;
+          refresh + close)}`;
       b.querySelectorAll('[data-mode]').forEach((x) => x.addEventListener('click', () => {
         PB.mode = x.dataset.mode;
         if (PB.mode === 'pick') {

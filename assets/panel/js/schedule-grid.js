@@ -10,7 +10,8 @@
   'use strict';
 
   var DAYS = { 1: 'Pazartesi', 2: 'Salı', 3: 'Çarşamba', 4: 'Perşembe', 5: 'Cuma', 6: 'Cumartesi', 7: 'Pazar' };
-  var EVENING = '15:00'; // PHP ScheduleGrid::EVENING
+  var SHORT_DAYS = { 1: 'Pzt', 2: 'Sal', 3: 'Çar', 4: 'Per', 5: 'Cum', 6: 'Cmt', 7: 'Paz' };
+  var EVENING = '16:20'; // PHP ScheduleGrid::EVENING
   var DEFAULT_HEX = '#0d6efd'; /*sabit*/
 
   function esc(s) {
@@ -30,6 +31,7 @@
       start: String(r.time_start || '').slice(0, 5),
       end: String(r.time_end || '').slice(0, 5),
       course: trim(r.course_name) || 'Ders belirtilmemiş',
+      code: trim(r.course_short),
       cls: trim(r.class_name),
       teacher: trim(r.teacher_name),
       short: trim(r.teacher_short),
@@ -38,75 +40,149 @@
     };
   }
 
-  // Hafta sonu saatleri hafta içinden farklıysa kendi saat başlığıyla ayrı blok (PHP ScheduleGrid::blocks)
-  function blocks(days) {
-    var out = [{ days: [], slots: {} }];
-    for (var d = 1; d <= 7; d++) {
-      var slots = {}, b = out[out.length - 1];
-      days[d].forEach(function (r) { slots[r.start + '–' + r.end] = [r.start, r.end]; });
-      var isNew = Object.keys(slots).some(function (k) { return !b.slots[k]; });
-      if (d >= 6 && isNew && Object.keys(b.slots).length) { b = { days: [], slots: {} }; out.push(b); }
-      b.days.push(d);
-      Object.keys(slots).forEach(function (k) { b.slots[k] = slots[k]; });
-    }
-    return out.map(function (b) { return { days: b.days, slots: Object.keys(b.slots).sort().map(function (k) { return b.slots[k]; }) }; });
+  // Sabit ders saatleri + hiçbirine uymayan satırların kendi saati (PHP ScheduleGrid::columns)
+  function columns(days, hours) {
+    var cols = hours.map(function (h) { return [String(h[0]), h[1], h[2]]; });
+    var known = {}, extra = {};
+    cols.forEach(function (c) { known[c[1]] = true; });
+    Object.keys(days).forEach(function (d) {
+      days[d].forEach(function (r) { if (!known[r.start]) extra[r.start + '–' + r.end] = ['', r.start, r.end]; });
+    });
+    cols = cols.concat(Object.keys(extra).map(function (k) { return extra[k]; }));
+    function cmp(a, b) { return a < b ? -1 : (a > b ? 1 : 0); }
+    cols.sort(function (a, b) { return cmp(a[1], b[1]) || cmp(a[2], b[2]); });
+    var at = {};
+    cols.forEach(function (c, i) {
+      if (!hours.length) c[0] = String(i + 1);
+      at[c[1] + '–' + c[2]] = i;
+      if (at[c[1]] === undefined) at[c[1]] = i;
+    });
+    return [cols, at];
+  }
+  function isDark(h) {
+    return (parseInt(h.slice(1, 3), 16) * 299 + parseInt(h.slice(3, 5), 16) * 587 + parseInt(h.slice(5, 7), 16) * 114) / 1000 < 75;
   }
 
   function html(byDay, opt) {
     opt = opt || {};
     var teacher = opt.mode === 'teacher';
     var today = parseInt(opt.today, 10) || 0;
-    var days = {}, d;
-    for (d = 1; d <= 7; d++) days[d] = (byDay[d] || []).map(norm);
-    var list = blocks(days);
-    var cols = Math.max.apply(null, list.map(function (b) { return b.slots.length; }));
-    if (!cols) return '';
-    var eve = {};
-    for (d = 1; teacher && d <= 5; d++) days[d].forEach(function (r) { if (r.start >= EVENING) eve[r.start + '–' + r.end] = true; });
-    function hours(slots, first) {
-      return '<th class="sg-corner">Gün</th>' + slots.map(function (h) {
-        return '<th class="sg-hour' + (first && eve[h[0] + '–' + h[1]] ? ' sg-eve' : '') + '" data-start="' + esc(h[0]) + '" data-end="' + esc(h[1]) + '">' + esc(h[0]) + '<small>' + esc(h[1]) + '</small></th>';
-      }).join('') + '<th class="sg-none"></th>'.repeat(cols - slots.length);
+    var frame = opt.frame || {};
+    var days = {}, last = 0, d;
+    for (d = 1; d <= 7; d++) {
+      days[d] = (byDay[d] || []).map(norm);
+      if (days[d].length) last = d;
     }
+    if (!last) return '';
+    last = Math.max(last, parseInt(frame.days, 10) || 6, 5);
+    var c = columns(days, frame.hours || []), cols = c[0], at = c[1], n = cols.length;
 
-    var out = '<div class="sch-desktop-grid"><div class="card sg-card"><table class="sg-table" data-no-scroll-wrap data-sch-grid' +
+    var out = '<div class="sch-desktop-grid"><div class="sg-box"><table class="sg-table" data-no-scroll-wrap data-sch-grid' +
       ' data-title="' + esc(opt.title) + '" data-sub="' + esc(opt.sub) + '" data-inst="' + esc(opt.inst) + '"' +
-      ' style="min-width:' + (92 + cols * 84) + 'px"><thead><tr>' + hours(list[0].slots, true) + '</tr></thead><tbody>';
-    list.forEach(function (b, bi) {
-      if (bi > 0) out += '<tr class="sg-hours sg-split">' + hours(b.slots) + '</tr>';
-      b.days.forEach(function (d, di) { out += dayRow(d, b.slots, d === 6 && di > 0); });
+      ' style="--sg-n:' + n + '"><thead><tr><th class="sg-corner">Gün</th>';
+    cols.forEach(function (h) {
+      out += '<th class="sg-hour' + (teacher && h[1] >= EVENING ? ' sg-eve' : '') + '" data-no="' + esc(h[0]) + '" data-start="' + esc(h[1]) + '" data-end="' + esc(h[2]) + '">' +
+        '<div class="sg-h">' + (h[0] !== '' ? '<b>' + esc(h[0]) + '</b>' : '') + '<span>' + esc(h[1]) + '<small>' + esc(h[2]) + '</small></span></div></th>';
     });
+    out += '</tr></thead><tbody>';
+    for (d = 1; d <= last; d++) {
+      if (d === 6) out += '<tr class="sg-split" aria-hidden="true"><td colspan="' + (n + 1) + '"></td></tr>';
+      out += dayRow(d);
+    }
     return out + '</tbody></table></div></div>';
 
-    function dayRow(d, slots, split) {
-      var cls = ((d === today ? 'is-today' : '') + (split ? ' sg-split' : '')).trim();
-      var out = '<tr' + (cls ? ' class="' + cls + '"' : '') + ' data-day="' + DAYS[d] + '"><th class="sg-day" scope="row">' +
-        DAYS[d] + (d === today ? '<small>Bugün</small>' : '') + '</th>';
-      for (var i = 0; i < slots.length; i++) {
-        var slot = slots[i];
-        out += '<td>';
-        days[d].forEach(function (r) {
-          if (r.start !== slot[0] || r.end !== slot[1]) return;
-          var top = teacher ? (r.cls || '—') : r.course;
-          var bottom = teacher ? r.course : (r.short || r.teacher);
-          var full = teacher ? r.course : r.teacher;
-          out += '<div class="schedule-cell" data-top="' + esc(top) + '" data-bottom="' + esc(bottom) + '" data-room="' + esc(r.room) + '" data-color="' + esc(r.color) + '"' +
-            ' title="' + esc(full ? top + ' · ' + full : top) + '" style="--sg-c:' + esc(r.color) + '">' +
-            '<div class="sg-top sch-course-title">' + esc(top) + '</div>' +
+    function dayRow(d) {
+      var o = '<tr' + (d === today ? ' class="is-today"' : '') + ' data-day="' + DAYS[d] + '"><th class="sg-day" scope="row"><span>' + DAYS[d] + '</span><abbr>' + SHORT_DAYS[d] + '</abbr>' +
+        (d === today ? '<small>Bugün</small>' : '') + '</th>';
+      var cells = cols.map(function () { return []; });
+      days[d].forEach(function (r) {
+        var i = at[r.start + '–' + r.end];
+        cells[i === undefined ? at[r.start] : i].push(r);
+      });
+      var sig = cells.map(function (list) { return list.map(function (r) { return [r.course, r.cls, r.teacher, r.room].join('|'); }).join('\n'); });
+      var from = 0;
+      for (var i = 0; i < n; i++) {
+        if (!cells[i].length) { o += '<td></td>'; continue; }
+        var joinL = i > 0 && sig[i - 1] === sig[i];
+        var joinR = i + 1 < n && sig[i + 1] === sig[i];
+        var to = i;
+        if (!joinL) from = i;
+        while (to + 1 < n && sig[to + 1] === sig[i]) to++;
+        o += '<td class="sg-has">' + cells[i].map(function (r, k) {
+          var top = teacher ? (r.cls || '—') : (r.code || r.course);
+          var bottom = teacher ? (r.code || r.course) : (r.short || r.teacher);
+          var tip = [
+            r.course,
+            teacher ? (r.cls ? 'Sınıf: ' + r.cls : '') : (r.teacher ? 'Öğretmen: ' + r.teacher : ''),
+            DAYS[d] + ' ' + cells[from][k].start + '–' + cells[to][k].end + ' · ' + (to - from + 1) + ' saat',
+            r.room ? 'Derslik: ' + r.room : ''
+          ].filter(Boolean).join('\n');
+          return '<div class="sg-slot" data-b="' + d + '-' + from + '-' + k + '" data-tip="' + esc(tip) + '">' +
+            '<div class="schedule-cell' + (joinL ? ' sg-l' : '') + (joinR ? ' sg-r' : '') + (isDark(r.color) ? ' sg-dark' : '') + '" data-top="' + esc(top) + '" data-bottom="' + esc(bottom) + '" data-room="' + esc(r.room) + '" data-color="' + esc(r.color) + '" style="--sg-c:' + esc(r.color) + '">' +
+            '<div class="sg-top">' + esc(top) + '</div>' +
             (bottom ? '<div class="sg-bottom">' + esc(bottom) + '</div>' : '') +
             (r.room ? '<div class="sg-room">🚪 ' + esc(r.room) + '</div>' : '') +
             (opt.del ? opt.del(r.id) : '') +
-            '</div>';
-        });
-        out += '</td>';
+            '</div></div>';
+        }).join('') + '</td>';
       }
-      return out + '<td class="sg-none"></td>'.repeat(cols - slots.length) + '</tr>';
+      return o + '</tr>';
     }
   }
 
   var api = { html: html };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   root.btScheduleGrid = api;
+
+  /* ── Üzerine gelince yükselen ders kutusu ve bilgi balonu ───── */
+  // Tablo ekrana sığmazsa (telefon) bugünün, yoksa haftanın ilk dersi görünür
+  api.reveal = function (scope) {
+    (scope || document).querySelectorAll('.sg-box').forEach(function (box) {
+      if (box.scrollWidth <= box.clientWidth) return;
+      var cells = Array.from(box.querySelectorAll('tr.is-today .sg-has'));
+      if (!cells.length) cells = Array.from(box.querySelectorAll('.sg-has'));
+      if (cells.length) box.scrollLeft = Math.min.apply(null, cells.map(function (c) { return c.offsetLeft; })) - box.querySelector('.sg-corner').offsetWidth - 11;
+    });
+  };
+  var tip = null, lit = [];
+  function group(slot) { return slot.closest('table').querySelectorAll('[data-b="' + slot.dataset.b + '"] > .schedule-cell'); }
+  function clear() {
+    lit.forEach(function (c) { c.classList.remove('is-up', 'is-down'); });
+    lit = [];
+    if (tip) tip.hidden = true;
+  }
+  document.addEventListener('pointerover', function (e) {
+    var slot = e.target.closest && e.target.closest('.sg-slot');
+    clear();
+    if (!slot) return;
+    lit = Array.from(group(slot));
+    lit.forEach(function (c) { c.classList.add('is-up'); });
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.className = 'sg-tip';
+      tip.setAttribute('role', 'tooltip');
+      document.body.appendChild(tip);
+    }
+    tip.textContent = '';
+    (slot.dataset.tip || '').split('\n').forEach(function (t, i) {
+      var line = document.createElement(i ? 'span' : 'b');
+      line.textContent = t;
+      tip.appendChild(line);
+    });
+    tip.hidden = false;
+    var r = lit[0].getBoundingClientRect(), top = r.top - tip.offsetHeight - 12;
+    tip.style.left = Math.max(8, Math.min(r.left, document.documentElement.clientWidth - tip.offsetWidth - 8)) + 'px';
+    tip.style.top = (top < 8 ? r.bottom + 14 : top) + 'px';
+  });
+  document.addEventListener('pointerdown', function (e) {
+    if (e.target.closest && e.target.closest('.sg-slot') && !e.target.closest('.sg-del')) lit.forEach(function (c) { c.classList.add('is-down'); });
+  });
+  ['pointerup', 'pointercancel'].forEach(function (ev) {
+    document.addEventListener(ev, function () { lit.forEach(function (c) { c.classList.remove('is-down'); }); });
+  });
+  root.addEventListener('scroll', clear, true);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { api.reveal(); });
+  else api.reveal();
 
   /* ── Paylaş ─────────────────────────────────────────────────── */
   var isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
@@ -117,32 +193,28 @@
   function toast(msg, type) { if (typeof root.showToast === 'function') root.showToast(msg, type || 'info', 6000); }
 
   function readGrid(table) {
+    var split = false, days = [];
+    table.querySelectorAll('tbody tr').forEach(function (tr) {
+      if (tr.classList.contains('sg-split')) { split = true; return; }
+      days.push({
+        name: tr.dataset.day,
+        split: split,
+        cells: Array.from(tr.querySelectorAll('td')).map(function (td) {
+          return Array.from(td.querySelectorAll('.schedule-cell')).map(function (c) {
+            return { top: c.dataset.top, bottom: c.dataset.bottom, room: c.dataset.room, color: c.dataset.color,
+              l: c.classList.contains('sg-l'), r: c.classList.contains('sg-r'), dark: c.classList.contains('sg-dark') };
+          });
+        })
+      });
+      split = false;
+    });
     return {
       title: table.dataset.title || 'Ders Programı',
       sub: table.dataset.sub || '',
       inst: table.dataset.inst || '',
-      blocks: blocksOf(table)
+      hours: Array.from(table.querySelectorAll('.sg-hour')).map(function (th) { return [th.dataset.no, th.dataset.start, th.dataset.end, th.classList.contains('sg-eve')]; }),
+      days: days
     };
-  }
-  function blocksOf(table) {
-    var out = [];
-    table.querySelectorAll('tr').forEach(function (tr) {
-      var hrs = tr.querySelectorAll('.sg-hour');
-      if (hrs.length) {
-        out.push({ days: [], hours: Array.from(hrs).map(function (th) { return [th.dataset.start, th.dataset.end, th.classList.contains('sg-eve')]; }) });
-        return;
-      }
-      out[out.length - 1].days.push({
-        name: tr.dataset.day,
-        split: tr.classList.contains('sg-split'),
-        cells: Array.from(tr.querySelectorAll('td:not(.sg-none)')).map(function (td) {
-          return Array.from(td.querySelectorAll('.schedule-cell')).map(function (c) {
-            return { top: c.dataset.top, bottom: c.dataset.bottom, room: c.dataset.room, color: c.dataset.color };
-          });
-        })
-      });
-    });
-    return out;
   }
 
   function wrap(ctx, text, width, maxLines) {
@@ -163,103 +235,108 @@
   }
 
   /* tema-sabit-basla — paylaşılan resim temadan bağımsız, her zaman açık renklidir */
+  function mix(hexColor, ratio, to) { // rengin `ratio` kadarı, kalanı beyaz (255) ya da siyah (0)
+    return 'rgb(' + [1, 3, 5].map(function (i) { return Math.round(parseInt(hexColor.slice(i, i + 2), 16) * ratio + to * (1 - ratio)); }).join(',') + ')';
+  }
   function draw(g) {
-    var S = 2, PAD = 28, DAY_W = 128, COL_W = 132, HEAD = 104, HOUR_H = 50, GAP = 5;
+    var S = 2, PAD = 26, GAP = 5, DAY_W = 116, HEAD = 98, HOUR_H = 50, SPLIT = 12;
     var FONT = '"Inter","Segoe UI",Roboto,Arial,sans-serif';
-    var F_TOP = '700 16px ' + FONT, F_BOTTOM = '500 13px ' + FONT, F_ROOM = '500 12px ' + FONT;
+    var F_TOP = '700 16px ' + FONT, F_BOTTOM = '600 13px ' + FONT, F_ROOM = '500 11px ' + FONT;
     var canvas = document.createElement('canvas');
     var ctx = canvas.getContext('2d');
-    var innerW = COL_W - GAP * 2 - 18;
+    var n = g.hours.length;
+    var W = Math.max(PAD * 2 + DAY_W + 92 * n, 760);
+    var colW = (W - PAD * 2 - GAP - DAY_W) / n;
+    var innerW = colW - GAP - 10;
 
-    var allDays = [], cols = 0;
-    g.blocks.forEach(function (b) { allDays = allDays.concat(b.days); cols = Math.max(cols, b.hours.length); });
-    allDays.forEach(function (day) {
-      var h = 64;
+    g.days.forEach(function (day) {
+      day.h = 68;
       day.cells.forEach(function (list) {
-        var ch = GAP;
+        var sum = 0;
         list.forEach(function (c) {
-          ctx.font = F_TOP; c.topLines = wrap(ctx, c.top, innerW, 3);
-          ctx.font = F_BOTTOM; c.bottomLines = wrap(ctx, c.bottom, innerW, 3);
-          c.h = 14 + c.topLines.length * 19 + c.bottomLines.length * 16 + (c.room ? 16 : 0);
-          ch += c.h + GAP;
+          ctx.font = F_TOP; c.topLines = wrap(ctx, c.top, innerW, 2);
+          ctx.font = F_BOTTOM; c.bottomLines = wrap(ctx, c.bottom, innerW, 2);
+          c.text = c.topLines.length * 19 + c.bottomLines.length * 16 + (c.room ? 14 : 0);
+          sum += c.text + 16 + GAP;
         });
-        h = Math.max(h, ch);
+        day.h = Math.max(day.h, sum);
       });
-      day.h = h;
     });
-
-    var W = PAD * 2 + DAY_W + COL_W * cols;
-    W = Math.max(W, 720);
-    var colW = (W - PAD * 2 - DAY_W) / cols;
-    var gridH = HOUR_H * g.blocks.length + allDays.reduce(function (t, d) { return t + d.h; }, 0);
-    var H = HEAD + gridH + 24 + PAD;
+    var gridH = GAP * 2 + HOUR_H + g.days.reduce(function (t, d) { return t + d.h + GAP + (d.split ? SPLIT : 0); }, 0) + 3;
+    var H = HEAD + gridH + PAD;
     canvas.width = W * S; canvas.height = H * S;
     ctx.scale(S, S);
     ctx.textBaseline = 'alphabetic';
 
+    function box(x, y, w, h, fill, stroke, rl, rr) {
+      rl = rl === undefined ? 8 : rl; rr = rr === undefined ? 8 : rr;
+      ctx.beginPath();
+      ctx.moveTo(x + rl, y);
+      ctx.arcTo(x + w, y, x + w, y + h, rr); ctx.arcTo(x + w, y + h, x, y + h, rr);
+      ctx.arcTo(x, y + h, x, y, rl); ctx.arcTo(x, y, x + w, y, rl);
+      ctx.closePath();
+      ctx.fillStyle = fill; ctx.fill();
+      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
+    }
+
     ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = '#1e3a5f'; ctx.fillRect(0, 0, W, 8);
-    ctx.fillStyle = '#0f172a'; ctx.textAlign = 'left'; ctx.font = '700 27px ' + FONT;
     var instW = 0;
     if (g.inst) { ctx.font = '600 14px ' + FONT; instW = ctx.measureText(g.inst).width + 24; }
-    ctx.font = '700 27px ' + FONT;
-    ctx.fillText(wrap(ctx, g.title, W - PAD * 2 - instW, 1)[0] || '', PAD, 52);
+    ctx.textAlign = 'left'; ctx.fillStyle = '#0f172a'; ctx.font = '700 27px ' + FONT;
+    ctx.fillText(wrap(ctx, g.title, W - PAD * 2 - instW, 1)[0] || '', PAD, 50);
     ctx.fillStyle = '#475569'; ctx.font = '500 15px ' + FONT;
-    ctx.fillText(['Haftalık Ders Programı', g.sub].filter(Boolean).join(' · '), PAD, 78);
+    ctx.fillText(['Haftalık Ders Programı', g.sub].filter(Boolean).join(' · '), PAD, 76);
     if (g.inst) {
       ctx.textAlign = 'right'; ctx.font = '600 14px ' + FONT; ctx.fillStyle = '#1e3a5f';
-      ctx.fillText(g.inst, W - PAD, 50);
+      ctx.fillText(g.inst, W - PAD, 48);
     }
 
-    var x0 = PAD, y0 = HEAD;
-    var y = y0, lines = [], vlines = [], thick = [];
-    g.blocks.forEach(function (b, bi) {
-      ctx.fillStyle = '#eef2f7'; ctx.fillRect(x0, y, W - PAD * 2, HOUR_H);
-      if (bi) thick.push(y);
-      ctx.textAlign = 'center';
-      b.hours.forEach(function (hr, i) {
-        var cx = x0 + DAY_W + colW * i + colW / 2;
-        if (hr[2]) { ctx.fillStyle = '#dbe5f6'; ctx.fillRect(x0 + DAY_W + colW * i, y, colW, HOUR_H); }
-        ctx.fillStyle = '#0f172a'; ctx.font = '700 15px ' + FONT; ctx.fillText(hr[0], cx, y + 22);
-        ctx.fillStyle = '#64748b'; ctx.font = '500 12px ' + FONT; ctx.fillText(hr[1], cx, y + 39);
-      });
-      var top = y;
-      y += HOUR_H;
-      b.days.forEach(function (day, di) { if (day.split) thick.push(y); lines.push(y); drawDay(day, di); });
-      for (var i = 0; i <= (b.hours.length < cols ? b.hours.length : cols - 1); i++) vlines.push([Math.round(x0 + DAY_W + colW * i) + .5, top, y]);
+    box(PAD, HEAD, W - PAD * 2, gridH, '#f8fafc', '#94a3b8', 12, 12);
+    var x0 = PAD + GAP, y = HEAD + GAP, xOf = function (i) { return x0 + DAY_W + colW * i; };
+    box(x0, y, DAY_W - GAP, HOUR_H, '#e2e8f0', '#cbd5e1');
+    ctx.textAlign = 'center'; ctx.fillStyle = '#1e293b'; ctx.font = '700 14px ' + FONT;
+    ctx.fillText('Gün', x0 + (DAY_W - GAP) / 2, y + 30);
+    g.hours.forEach(function (hr, i) {
+      var x = xOf(i), w = colW - GAP, mid = x + w / 2;
+      box(x, y, w, HOUR_H, hr[3] ? '#cddbf5' : '#e2e8f0', '#cbd5e1');
+      if (hr[0]) {
+        ctx.fillStyle = '#0f172a'; ctx.font = '700 18px ' + FONT; ctx.fillText(hr[0], mid - 23, y + 31);
+        ctx.fillStyle = '#94a3b8'; ctx.fillRect(mid - 7, y + 10, 1, HOUR_H - 20);
+      }
+      var tx = hr[0] ? mid + 17 : mid;
+      ctx.fillStyle = '#0f172a'; ctx.font = '700 13px ' + FONT; ctx.fillText(hr[1], tx, y + 22);
+      ctx.fillStyle = '#64748b'; ctx.font = '500 12px ' + FONT; ctx.fillText(hr[2], tx, y + 38);
     });
+    y += HOUR_H + GAP;
 
-    function drawDay(day, di) {
-      if (di % 2) { ctx.fillStyle = '#f8fafc'; ctx.fillRect(x0, y, W - PAD * 2, day.h); }
-      ctx.textAlign = 'left'; ctx.fillStyle = '#0f172a'; ctx.font = '700 16px ' + FONT;
-      ctx.fillText(day.name, x0 + 12, y + day.h / 2 + 5);
+    g.days.forEach(function (day) {
+      if (day.split) { box(x0, y + 1, W - PAD * 2 - GAP * 2, 5, '#64748b', null, 2, 2); y += SPLIT; }
+      box(x0, y, DAY_W - GAP, day.h, '#e2e8f0', '#cbd5e1');
+      ctx.textAlign = 'left'; ctx.fillStyle = '#0f172a'; ctx.font = '700 15px ' + FONT;
+      ctx.fillText(day.name, x0 + 10, y + day.h / 2 + 5);
+      ctx.textAlign = 'center';
       day.cells.forEach(function (list, i) {
-        var cy = y + GAP, cx = x0 + DAY_W + colW * i + GAP, cw = colW - GAP * 2;
-        if (list.length === 1) list[0].h = day.h - GAP * 2;
+        var x = xOf(i), w = colW - GAP;
+        if (!list.length) { box(x, y, w, day.h, '#f1f5f9', '#cbd5e1'); return; }
+        var ch = (day.h - GAP * (list.length - 1)) / list.length, cy = y;
         list.forEach(function (c) {
-          ctx.fillStyle = '#ffffff'; ctx.fillRect(cx, cy, cw, c.h);
-          ctx.globalAlpha = .13; ctx.fillStyle = c.color; ctx.fillRect(cx, cy, cw, c.h); ctx.globalAlpha = 1;
-          ctx.fillStyle = c.color; ctx.fillRect(cx, cy, 4, c.h);
-          var ty = cy + 21;
-          ctx.fillStyle = '#0f172a'; ctx.font = F_TOP;
-          c.topLines.forEach(function (l) { ctx.fillText(l, cx + 12, ty); ty += 19; });
-          ty -= 2; ctx.fillStyle = '#334155'; ctx.font = F_BOTTOM;
-          c.bottomLines.forEach(function (l) { ctx.fillText(l, cx + 12, ty); ty += 16; });
-          if (c.room) { ctx.fillStyle = '#64748b'; ctx.font = F_ROOM; ctx.fillText(wrap(ctx, 'Derslik ' + c.room, innerW, 1)[0], cx + 12, ty); }
-          cy += c.h + GAP;
+          var bx = x - (c.l ? GAP / 2 : 0), bw = w + (c.l ? GAP / 2 : 0) + (c.r ? GAP / 2 : 0), rl = c.l ? 1 : 8, rr = c.r ? 1 : 8;
+          box(bx, cy + 3, bw, ch, mix(c.color, .72, 0), null, rl, rr);
+          var gr = ctx.createLinearGradient(0, cy, 0, cy + ch);
+          gr.addColorStop(0, mix(c.color, c.dark ? .88 : .6, 255)); gr.addColorStop(1, mix(c.color, c.dark ? 1 : .8, 255));
+          box(bx, cy, bw, ch, gr, c.color, rl, rr);
+          var ink = c.dark ? '#ffffff' : '#0f172a', mid = x + w / 2, ty = cy + (ch - c.text) / 2 + 15;
+          ctx.fillStyle = ink; ctx.font = F_TOP;
+          c.topLines.forEach(function (l) { ctx.fillText(l, mid, ty); ty += 19; });
+          ty -= 2; ctx.font = F_BOTTOM;
+          c.bottomLines.forEach(function (l) { ctx.fillText(l, mid, ty); ty += 16; });
+          if (c.room) { ctx.font = F_ROOM; ctx.fillText(wrap(ctx, 'Derslik ' + c.room, innerW, 1)[0], mid, ty); }
+          cy += ch + GAP;
         });
       });
-      y += day.h;
-    }
-
-    ctx.strokeStyle = '#d5dce6'; ctx.lineWidth = 1;
-    ctx.strokeRect(x0 + .5, y0 + .5, W - PAD * 2 - 1, gridH - 1);
-    ctx.beginPath();
-    lines.forEach(function (ly) { ctx.moveTo(x0, ly + .5); ctx.lineTo(W - PAD, ly + .5); });
-    vlines.forEach(function (v) { ctx.moveTo(v[0], v[1]); ctx.lineTo(v[0], v[2]); });
-    ctx.stroke();
-    ctx.fillStyle = '#64748b';
-    thick.forEach(function (ty) { ctx.fillRect(x0, ty - 1, W - PAD * 2, 3); });
+      y += day.h + GAP;
+    });
     return canvas;
   }
   /* tema-sabit-bitir */

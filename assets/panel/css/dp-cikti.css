@@ -177,6 +177,12 @@
     color: var(--text-muted);
 }
 
+/* Sayfa hâli (v114): pencere kabuğu yoktur, pano ekranın kalan yüksekliğini doldurur */
+.dpc-page { display: flex; flex-direction: column; gap: .75rem; height: calc(var(--vh100) - 125px); min-height: 520px; }
+.dpc-page > .dpc-pano { flex: 1 1 auto; height: auto; padding: 0; }
+.dpc-page .dpc-pane { background: var(--card-bg); }
+.dpc-page-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+
 @media (max-width: 1199px) {
     .dpc-pano-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; overflow: auto; }
     .dpc-pano-grid > .dpc-pane:first-child { grid-row: auto; grid-column: 1 / -1; }
@@ -185,6 +191,7 @@
 @media (max-width: 899px) {
     .dpc-baski { grid-template-columns: minmax(0, 1fr); overflow: auto; height: auto; }
     .dpc-pano { height: auto; overflow: visible; }
+    .dpc-page { height: auto; min-height: 0; }
     .dpc-pano-grid { grid-template-columns: minmax(0, 1fr); }
     .dpc-pano-grid > .dpc-pane { min-height: 0; }
     .dpc-pano-grid .dp-list-scroll { max-height: 50vh; }

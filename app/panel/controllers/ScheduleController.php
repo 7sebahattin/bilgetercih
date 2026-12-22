@@ -7,6 +7,8 @@
  *   POST /panel/program/kaydet   → store()   (yeni ders ekle)
  *   POST /panel/program/{id}/sil → destroy() (ders sil)
  */
+require_once dirname(__DIR__, 3) . '/core/ScheduleGrid.php';
+
 class ScheduleController extends PanelController
 {
     private array $dayNames = [
@@ -305,7 +307,9 @@ class ScheduleController extends PanelController
                 'day_of_week'  => (int) ($r['day_of_week'] ?? 0),
                 'time_start'   => substr((string) ($r['time_start'] ?? ''), 0, 5),
                 'time_end'     => substr((string) ($r['time_end'] ?? ''), 0, 5),
+                'dp_table_id'  => (int) ($r['dp_table_id'] ?? 0),
                 'course_name'  => trim((string) ($r['course_name'] ?? '')),
+                'course_short' => trim((string) ($r['course_short'] ?? '')),
                 'color_hex'    => self::normalizeHex(isset($r['color_hex']) ? (string) $r['color_hex'] : null, '#0d6efd'),
                 'teacher_name' => trim((string) ($r['teacher_name'] ?? '')),
                 'teacher_short' => trim((string) ($r['teacher_short'] ?? '')),
@@ -405,7 +409,7 @@ class ScheduleController extends PanelController
             ORDER BY cs.day_of_week, cs.time_start, cl.name
         ");
         $stmt->execute([':tid' => $teacherId] + $binds);
-        return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        return ScheduleGrid::withShort($db, $stmt->fetchAll(\PDO::FETCH_ASSOC));
     }
 
     /**

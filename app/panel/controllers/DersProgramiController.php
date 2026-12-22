@@ -140,6 +140,34 @@ class DersProgramiController extends PanelController
         ]);
     }
 
+    /** GET: Bilgi Panosu sayfası (v114): penceredeki panonun aynısı, menüden doğrudan açılır. */
+    public function panoPage(array $params = []): void
+    {
+        Auth::requireRole(self::ROLES);
+        $db   = Database::getInstance()->getConnection();
+        $base = ['page_title' => 'Bilgi Panosu', 'institution' => $this->institutionName(), 'extra_css' => $this->extraCss(), 'isAdmin' => Auth::role() === 'admin'];
+        if (!DersProgrami::ready($db)) {
+            $this->view('ders_programi/kurulum', $base + ['reason' => 'migration']);
+            return;
+        }
+        Auth::requirePermission('dp_read');
+        if (TermController::activeTermId() === null) {
+            $this->view('ders_programi/kurulum', $base + ['reason' => 'term']);
+            return;
+        }
+        try {
+            if (DersProgramiYayin::ready($db)) {
+                DersProgramiYayin::activateDue($db);
+            }
+        } catch (\Throwable $e) {
+            $this->errorDetail($e, 'ders_programi_activate');
+        }
+        $this->view('ders_programi/pano', $base + [
+            'extra_js' => '<script src="' . $this->asset('assets/panel/js/dp-cikti.js') . '"></script>'
+                . '<script src="' . $this->asset('assets/panel/js/dp-pano.js') . '"></script>',
+        ]);
+    }
+
     /** GET: güncel veri. */
     public function veri(array $params = []): void
     {
