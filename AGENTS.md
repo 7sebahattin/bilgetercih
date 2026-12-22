@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-22 — Claude — claude/epic-archimedes-8plu1q (v93 Akademik başlığı)
+- Ne yapıldı: Muhasebe, kurucu, rehberlik ve öğretmen menüsünde «Öğrenci & Öğretmen» ile «Akademik» tek «Akademik» başlığında birleşti; muhasebe ve kurucuda en üstte.
+- Açık işler: Yok.
+- Dokunma: —
+
 ### 2026-12-22 — Claude — claude/epic-archimedes-8plu1q (v92 Menü başlıkları)
 - Ne yapıldı: «Ek Yetkiler» başlığı kalktı; sonradan verilen ekranlar menüde konusuna göre başlıklara dağılır (`nav_merge_extra`). v91 canlıda.
 - Açık işler: Yok.
