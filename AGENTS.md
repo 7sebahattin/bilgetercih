@@ -224,3 +224,8 @@ Biçim:
 - Ne yapıldı: Birebir / Etüt «Öğrenci İçin Etüt Oluştur» öğrenci kutusu yazılabilir + listeden seçilebilir (`assets/panel/js/searchable-select.js`, `<select data-aranabilir>`). Bursluluk dosyalarına dokunulmadı. `scripts/test_all.php` 70. bölüm.
 - Açık işler: Migrasyon yok.
 - Dokunma: Yok.
+
+### 2026-12-22 — Claude — claude/gallant-shannon-ohnegx (v86 rehberlik görüşme notu penceresi)
+- Ne yapıldı: Rehberlik öğrenci sayfasında görüşme türü düğmeleri «Yeni Görüşme Notu» penceresini açar; öğrenci resmi düzeltildi (`rehberlik/student.php`, `panel.css`). Bursluluk dosyalarına dokunulmadı. `scripts/test_all.php` 72. bölüm.
+- Açık işler: Migrasyon yok.
+- Dokunma: Yok.
