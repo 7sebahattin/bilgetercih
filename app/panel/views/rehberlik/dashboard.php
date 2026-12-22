@@ -69,7 +69,7 @@
                     <div class="list-item-title"><?= htmlspecialchars($r['student_name']) ?></div>
                     <div class="list-item-sub">
                         <?= $r['class_name'] ? htmlspecialchars($r['class_name']).' · ' : '' ?>
-                        <strong class="text-danger"><?= $r['absent_count'] ?> devamsızlık</strong>
+                        <strong class="text-danger"><?= (int) $r['absent_days'] ?> gün (<?= (int) $r['absent_count'] ?> ders)</strong>
                     </div>
                 </div>
                 <div class="list-item-right">

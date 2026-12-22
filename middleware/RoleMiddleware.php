@@ -109,6 +109,10 @@ class RoleMiddleware
             '/panel/kullanici'                   => 'teachers_password_share', // şifre paylaş
             '/panel/ders-programi'               => 'dp_read',           // Ders Programı modülü
         ];
+        // Alınmayan yoklamalar: muhasebe ailesinde ek yetki aranmaz; denetleyici (requireMissingAccess) denetler
+        if (in_array($path, ['/panel/yoklama/alinmayan', '/panel/yoklama/uyar'], true)) {
+            return null;
+        }
         foreach ($map as $prefix => $perm) {
             if ($path === $prefix || str_starts_with($path, $prefix . '/')
                 || ($prefix === '/panel/maas' && str_starts_with($path, '/panel/maaslar'))

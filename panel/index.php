@@ -154,6 +154,7 @@ require_once APP_ROOT . '/core/SecurityV65.php';
 require_once APP_ROOT . '/core/TeacherScope.php';
 require_once APP_ROOT . '/core/SubstituteAttendance.php';
 require_once APP_ROOT . '/core/AttendanceReminders.php';
+require_once APP_ROOT . '/core/AttendanceNotify.php';
 require_once APP_ROOT . '/core/SubmitGuard.php';
 require_once APP_ROOT . '/core/DbBackup.php';
 require_once APP_ROOT . '/core/UserPurge.php';

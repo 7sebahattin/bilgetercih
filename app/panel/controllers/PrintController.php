@@ -200,11 +200,11 @@ class PrintController extends PanelController
     private function dataYoklama(\PDO $db): array
     {
         $classId = (int)($_GET['class_id'] ?? 0);
-        $tarih   = trim($_GET['tarih'] ?? date('Y-m'));        // YYYY-MM
+        $tarih   = is_string($_GET['tarih'] ?? null) ? trim($_GET['tarih']) : date('Y-m');        // YYYY-MM
         $mode    = ($_GET['mode'] ?? 'blank') === 'filled' ? 'filled' : 'blank';
 
         if ($classId <= 0) $this->abort404('Geçersiz sınıf ID.');
-        if (!preg_match('/^\d{4}-\d{2}$/', $tarih)) $tarih = date('Y-m');
+        if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $tarih)) $tarih = date('Y-m');
 
         $stmtCl = $db->prepare("SELECT * FROM classes WHERE id = ? LIMIT 1");
         $stmtCl->execute([$classId]);
@@ -217,6 +217,7 @@ class PrintController extends PanelController
             JOIN users u ON u.id = ce.student_id
             LEFT JOIN student_profiles sp ON sp.user_id = u.id
             WHERE ce.class_id = ? AND ce.left_at IS NULL
+            GROUP BY u.id, u.first_name, u.last_name, sp.student_number
             ORDER BY u.last_name, u.first_name
         ");
         $stmtSt->execute([$classId]);
@@ -250,7 +251,10 @@ class PrintController extends PanelController
                 ");
                 $stmtAR->execute([$classId, $startDate, $endDate]);
                 foreach ($stmtAR->fetchAll() as $rec) {
-                    $attendanceMap[$rec['student_id']][$rec['session_date']] = $rec['status'];
+                    // v82: günde birden çok ders var; her dersin durumu ayrı sayılır (sonuncusu öncekini ezmez)
+                    $day = &$attendanceMap[$rec['student_id']][$rec['session_date']];
+                    $day[$rec['status']] = ($day[$rec['status']] ?? 0) + 1;
+                    unset($day);
                 }
             }
         } else {

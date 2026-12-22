@@ -62,7 +62,7 @@ require __DIR__ . '/_child_switcher.php';
                 <div class="text-sm text-muted"><?= htmlspecialchars($s['class_name']) ?></div>
                 <?php endif; ?>
                 <?php if (!empty($s['school_grade'])): ?>
-                <div class="text-xs text-muted"><?= htmlspecialchars($s['school_grade']) ?>. Sınıf<?= !empty($s['school_name']) ? ' · ' . htmlspecialchars($s['school_name']) : '' ?></div>
+                <div class="text-xs text-muted"><?= htmlspecialchars(is_numeric($s['school_grade']) ? $s['school_grade'] . '. Sınıf' : $s['school_grade']) ?><?= !empty($s['school_name']) ? ' · ' . htmlspecialchars($s['school_name']) : '' ?></div>
                 <?php endif; ?>
             </div>
         </div>
@@ -197,7 +197,7 @@ $quickLinks = [
         <div class="card-header d-flex justify-between align-center">
             <h3 class="card-title">Yeni Bildirimler</h3>
             <span style="background:#ef4444;color:#fff;border-radius:999px;padding:.1rem .5rem;font-size:.75rem;font-weight:700">
-                <?= count($notifications) ?>
+                <?= (int) ($unreadTotal ?? count($notifications)) ?>
             </span>
         </div>
         <?php foreach ($notifications as $n): ?>

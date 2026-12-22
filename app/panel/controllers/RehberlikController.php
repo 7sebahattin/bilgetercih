@@ -60,22 +60,22 @@ class RehberlikController extends PanelController
             LIMIT 10
         ")->fetchAll();
 
-        // Devamsızlık riski (son 30 günde 3+ devamsız)
+        // Devamsızlık riski (son 30 günde 3+ gün devamsız)
         $atRisk = $db->query("
             SELECT u.id AS student_id,
                    CONCAT(u.first_name,' ',u.last_name) AS student_name,
-                   cl.name AS class_name,
-                   COUNT(ar.id) AS absent_count
+                   (SELECT cl.name FROM class_enrollments ce JOIN classes cl ON cl.id = ce.class_id
+                    WHERE ce.student_id = u.id AND ce.left_at IS NULL ORDER BY ce.id DESC LIMIT 1) AS class_name,
+                   COUNT(ar.id) AS absent_count,
+                   COUNT(DISTINCT s.session_date) AS absent_days
             FROM attendance_records ar
             JOIN users u ON u.id = ar.student_id
             JOIN attendance_sessions s ON s.id = ar.session_id
-            LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
-            LEFT JOIN classes cl ON cl.id = ce.class_id
             WHERE ar.status = 'absent'
               AND s.session_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
             GROUP BY ar.student_id
-            HAVING absent_count >= 3
-            ORDER BY absent_count DESC
+            HAVING absent_days >= 3
+            ORDER BY absent_days DESC, absent_count DESC
             LIMIT 10
         ")->fetchAll();
 

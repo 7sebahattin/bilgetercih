@@ -43,6 +43,7 @@ $dayNames = ['','Pzt','Sal','Çar','Per','Cum','Cmt','Paz'];
     <span><?= $statusSymbols['absent']  ?> Devamsız</span>
     <span><?= $statusSymbols['late']    ?> Geç Geldi</span>
     <span><?= $statusSymbols['excused'] ?> Mazeretli</span>
+    <span>Sembolün yanındaki sayı: o gün kaç derste. Kat. / Dev. ders sayısıdır.</span>
 </div>
 <?php endif; ?>
 
@@ -71,14 +72,14 @@ $dayNames = ['','Pzt','Sal','Çar','Per','Cum','Cmt','Paz'];
     </thead>
     <tbody>
     <?php foreach ($students as $idx => $s):
-        $absCount = 0; $presCount = 0;
+        $absCount = 0; $presCount = 0; $lessonCount = 0;
         if ($mode === 'filled') {
-            foreach ($dates as $d) {
-                $st = $attendanceMap[$s['id']][$d] ?? null;
-                if ($st === 'absent') $absCount++;
-                if ($st === 'present') $presCount++;
+            foreach ($attendanceMap[$s['id']] ?? [] as $day) {
+                $absCount    += $day['absent'] ?? 0;
+                $presCount   += ($day['present'] ?? 0) + ($day['late'] ?? 0);
+                $lessonCount += array_sum($day);
             }
-            $devPct = count($dates) > 0 ? round($absCount / count($dates) * 100) : 0;
+            $devPct = $lessonCount > 0 ? round($absCount / $lessonCount * 100) : 0;
         }
     ?>
     <tr>
@@ -89,12 +90,19 @@ $dayNames = ['','Pzt','Sal','Çar','Per','Cum','Cmt','Paz'];
         <td class="c sm"><?= htmlspecialchars($s['student_number'] ?? '') ?></td>
         <?php foreach ($dates as $d):
             $dow    = (int)date('N', strtotime($d));
-            $status = $attendanceMap[$s['id']][$d] ?? null;
+            $day    = $attendanceMap[$s['id']][$d] ?? [];
             $bgStyle = $dow === 6 ? 'background:#f0f9ff;' : '';
         ?>
         <td class="c" style="<?= $bgStyle ?>padding:2pt;height:16pt">
-            <?php if ($mode === 'filled' && $status):
-                echo $statusSymbols[$status] ?? htmlspecialchars($status);
+            <?php if ($mode === 'filled' && $day):
+                // Günün tüm derslerine geldiyse ✓; değilse gelmediği / geç / mazeretli ders sayıları
+                $marks = [];
+                foreach (['absent', 'late', 'excused'] as $k) {
+                    if (!empty($day[$k])) {
+                        $marks[] = $statusSymbols[$k] . (array_sum($day) > 1 ? '<span style="font-size:7pt">' . (int) $day[$k] . '</span>' : '');
+                    }
+                }
+                echo $marks ? implode('<br>', $marks) : $statusSymbols['present'];
             elseif ($mode === 'blank'):
                 echo '<span style="color:#e2e8f0;font-size:7pt">□</span>';
             endif; ?>

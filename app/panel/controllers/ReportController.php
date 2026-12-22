@@ -244,12 +244,10 @@ class ReportController extends PanelController
     private function tabDevamsizlik(\PDO $db, bool $paged = true): array
     {
         $filterClass     = (int)($_GET['class_id'] ?? 0);
-        $filterBaslangic = trim($_GET['dbaslangic'] ?? date('Y-m-01'));
-        $filterBitis     = trim($_GET['dbitis']     ?? date('Y-m-d'));
+        require_once __DIR__ . '/AttendanceController.php';
+        $filterBaslangic = AttendanceController::dayOr($_GET['dbaslangic'] ?? null, date('Y-m-01'));
+        $filterBitis     = AttendanceController::dayOr($_GET['dbitis'] ?? null, date('Y-m-d'));
         $filterMinYuzde  = max(0, min(100, (int)($_GET['min_yuzde'] ?? 0)));
-
-        if (!strtotime($filterBaslangic)) $filterBaslangic = date('Y-m-01');
-        if (!strtotime($filterBitis))     $filterBitis     = date('Y-m-d');
 
         $stmt = $db->prepare("
             SELECT
