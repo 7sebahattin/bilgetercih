@@ -232,8 +232,8 @@ $cronPath   = (defined('APP_ROOT') ? APP_ROOT : '') . '/scripts/etut_reminders_c
 
                 <div class="form-group mb-0">
                     <label class="form-label" for="etutMgrStudent">Öğrenci <span style="color:var(--t-red-fg)">*</span></label>
-                    <select name="student_id" id="etutMgrStudent" class="form-control" required>
-                        <option value="">Öğrenci seçin…</option>
+                    <select name="student_id" id="etutMgrStudent" class="form-control" data-aranabilir required>
+                        <option value="">Ad yazın ya da listeden seçin…</option>
                         <?php foreach ($students ?? [] as $s): ?>
                         <option value="<?= (int) $s['id'] ?>">
                             <?= $e($s['name']) ?><?= !empty($s['class_name']) ? ' (' . $e($s['class_name']) . ')' : '' ?>
@@ -579,6 +579,7 @@ $cronPath   = (defined('APP_ROOT') ? APP_ROOT : '') . '/scripts/etut_reminders_c
 <?php endif; ?>
 
 <?php if (!empty($canCreate)): ?>
+<script src="<?= $e($base) ?>/assets/panel/js/searchable-select.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/searchable-select.js') ?>"></script>
 <script>
 (function () {
     const teacherEl = document.getElementById('etutMgrTeacher');

@@ -213,3 +213,8 @@ Biçim:
 - Ne yapıldı: Süper Admin › Çöp Kutusu'nda pasif kullanıcı, bağlı kaydı yoksa kalıcı silinir; varsa anonimleştirilir (`core/UserPurge.php`, `SuperAdminController`, `super_admin/trash.php`, rota `/panel/super-admin/cop/kullanici-anonim`). Bursluluk dosyalarına dokunulmadı. Sürüm değişmedi (birleştirmede verilecek).
 - Açık işler: Canlıya alındı: v83, `scripts/test_all.php` 69. bölüm (PR #67).
 - Dokunma: Yok.
+
+### 2026-12-22 — Claude — claude/compassionate-cori-tlxqe0 (v84 aranabilir öğrenci seçimi)
+- Ne yapıldı: Birebir / Etüt «Öğrenci İçin Etüt Oluştur» öğrenci kutusu yazılabilir + listeden seçilebilir (`assets/panel/js/searchable-select.js`, `<select data-aranabilir>`). Bursluluk dosyalarına dokunulmadı. `scripts/test_all.php` 70. bölüm.
+- Açık işler: Migrasyon yok.
+- Dokunma: Yok.
