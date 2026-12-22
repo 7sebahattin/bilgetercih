@@ -504,8 +504,8 @@ class PaymentController extends PanelController
             }
 
             $sendRes = $channel === 'whatsapp'
-                ? $sms->sendWhatsApp((string) $phone, $messageText)
-                : $sms->send((string) $phone, $messageText);
+                ? $sms->sendWhatsApp((string) $phone, $messageText, ['student_id' => (int) $installment['student_id']])
+                : $sms->send((string) $phone, $messageText, null, ['student_id' => (int) $installment['student_id']]);
 
             if (!empty($sendRes['success'])) {
                 $channelLabel = $channel === 'whatsapp' ? 'WhatsApp' : 'SMS';

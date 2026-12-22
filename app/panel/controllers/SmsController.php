@@ -5,10 +5,14 @@
  * Routes:
  *   GET  /panel/sms/ayarlar         → settings()
  *   POST /panel/sms/ayarlar         → saveSettings()
- *   GET  /panel/sms/loglar          → logs()
+ *   GET  /panel/sms/loglar          → logs()       (gönderimler / tüm mesajlar, v97)
+ *   GET  /panel/sms/loglar/{id}     → batch()      (bir gönderimin alıcıları, v97)
+ *   POST /panel/sms/loglar/{id}/tekrar → retry()   (başarısızlara tekrar gönder, v97)
  *   POST /panel/sms/test            → testSend()
  *   GET  /panel/sms/bakiye          → balance() (AJAX)
  *   GET  /panel/sms/gonder          → compose()
+ *   POST /panel/sms/gonder/onizle   → preview()    (AJAX: gönderim öncesi özet, v97)
+ *   GET  /panel/sms/gonder/liste    → studentList() (AJAX: hazır öğrenci listeleri, v97)
  *   POST /panel/sms/gonder          → send()
  *   GET  /panel/sms/sablonlar       → templates()
  *   POST /panel/sms/sablon/kaydet   → saveTemplate()   (id boşsa yeni şablon, v95)
@@ -52,6 +56,10 @@ class SmsController extends PanelController
             if (in_array($key, ['sms_enabled', 'whatsapp_enabled'])) {
                 $val = isset($_POST[$key]) ? '1' : '0';
             }
+            // v97: kayıtlı şifre ekrana basılmaz; kutu boşsa eskisi kalır
+            if ($key === 'sms_api_password' && (!is_string($val) || $val === '')) {
+                continue;
+            }
             $db->prepare("
                 INSERT INTO system_settings (setting_key, setting_value, setting_group, label)
                 VALUES (?, ?, 'sms', ?)
@@ -70,11 +78,14 @@ class SmsController extends PanelController
 
     public function balance(): void
     {
-        Auth::requirePermission('sms_read');
+        if (!Auth::can('sms_send')) {
+            Auth::requirePermission('sms_read');
+        }
         header('Content-Type: application/json; charset=utf-8');
+        session_write_close(); // sağlayıcı yavaşken öteki istekler oturum kilidinde beklemesin
 
         $sms = SmsService::getInstance();
-        $result = $sms->getBalance();
+        $result = $sms->isEnabled() || $sms->isWpEnabled() ? $sms->getBalance() : ['success' => false, 'message' => 'Servis kapalı.'];
         echo json_encode($result, JSON_UNESCAPED_UNICODE);
         exit;
     }
@@ -108,92 +119,215 @@ class SmsController extends PanelController
     }
 
     // ────────────────────────────────────────────────────────────────
-    // LOG GEÇMİŞİ
+    // GÖNDERİM GEÇMİŞİ (v97)
     // ────────────────────────────────────────────────────────────────
+
+    private const EXCEL_MAX = 20000;
+
+    /** GET parametresi: yalnız beklenen değerler. */
+    private function pick(string $key, array $allowed): string
+    {
+        $v = $this->query($key, '');
+        return is_string($v) && in_array($v, $allowed, true) ? $v : '';
+    }
+
+    private function day(string $key): string
+    {
+        $v = $this->query($key, '');
+        $d = is_string($v) ? \DateTime::createFromFormat('!Y-m-d', $v) : false;
+        return $d && $d->format('Y-m-d') === $v ? $v : '';
+    }
 
     public function logs(): void
     {
         Auth::requirePermission('sms_read');
+        $db    = Database::getInstance()->getConnection();
+        $ready = SmsBatches::ready($db);
+        $pag   = $this->paginate(50);
+        $q     = $this->query('ara', '');
+        $f     = [
+            'ara'       => is_string($q) ? mb_substr(trim($q), 0, 60) : '',
+            'baslangic' => $this->day('baslangic'),
+            'bitis'     => $this->day('bitis'),
+            'kanal'     => $this->pick('kanal', ['sms', 'whatsapp']),
+            'durum'     => $this->pick('durum', ['sent', 'failed']),
+        ];
+        // Kişi araması yalnız tek tek mesajlarda anlamlı
+        $tab = $ready && $this->query('gorunum', '') !== 'mesajlar' ? 'gonderimler' : 'mesajlar';
 
-        $db  = Database::getInstance()->getConnection();
-        $pag = $this->paginate(50);
-
-        $channel = $this->query('kanal', '');
-        $status  = $this->query('durum', '');
-
-        $where = [];
+        $a     = $tab === 'gonderimler' ? 'b' : 'sl';
+        $where = ['1 = 1'];
         $binds = [];
-        if ($channel !== '') {
-            $where[] = 'sl.channel = :ch';
-            $binds[':ch'] = $channel;
+        $add   = static function (string $sql, array $vals) use (&$where, &$binds): void {
+            $where[] = $sql;
+            $binds   = array_merge($binds, $vals);
+        };
+        if ($f['baslangic'] !== '') {
+            $add("{$a}.created_at >= ?", [$f['baslangic'] . ' 00:00:00']);
         }
-        if ($status !== '') {
-            $where[] = 'sl.status = :st';
-            $binds[':st'] = $status;
+        if ($f['bitis'] !== '') {
+            $add("{$a}.created_at <= ?", [$f['bitis'] . ' 23:59:59']);
+        }
+        if ($f['kanal'] !== '') {
+            $add("{$a}.channel = ?", [$f['kanal']]);
+        }
+        if (TeacherScope::applies()) { // öğretmen yalnız kendi gönderdiklerini görür
+            $add($tab === 'gonderimler' ? 'b.created_by = ?' : 'sl.sent_by = ?', [(int) Auth::id()]);
         }
 
-        $whereStr = $where ? 'WHERE ' . implode(' AND ', $where) : '';
+        if ($tab === 'gonderimler') {
+            if ($f['ara'] !== '') {
+                $p = '%' . addcslashes($f['ara'], '%_\\') . '%';
+                $add('(b.title LIKE ? OR b.audience LIKE ? OR b.body LIKE ?)', [$p, $p, $p]);
+            }
+            $from   = 'sms_batches b LEFT JOIN users u ON u.id = b.created_by';
+            $select = "b.*, CONCAT(u.first_name, ' ', u.last_name) AS sender";
+        } else {
+            if ($f['durum'] !== '') {
+                $add($f['durum'] === 'sent' ? "sl.status = 'sent'" : "sl.status <> 'sent'", []);
+            }
+            if ($f['ara'] !== '') {
+                $add(...SmsBatches::search($db, $f['ara']));
+            }
+            $from   = 'sms_logs sl LEFT JOIN users u ON u.id = sl.sent_by'
+                . ($ready ? ' LEFT JOIN users ru ON ru.id = sl.user_id LEFT JOIN users su ON su.id = sl.student_id' : '');
+            $select = "sl.*, CONCAT(u.first_name, ' ', u.last_name) AS sender"
+                . ($ready ? ", CONCAT(ru.first_name, ' ', ru.last_name) AS recipient, CONCAT(su.first_name, ' ', su.last_name) AS student" : '');
+        }
+        $whereSql = implode(' AND ', $where);
 
-        $countStmt = $db->prepare("SELECT COUNT(*) FROM sms_logs sl $whereStr");
-        $countStmt->execute($binds);
-        $total = (int) $countStmt->fetchColumn();
+        if ($tab === 'mesajlar' && $this->query('excel', '') === '1') {
+            $st = $db->prepare("SELECT {$select} FROM {$from} WHERE {$whereSql} ORDER BY sl.id DESC LIMIT " . self::EXCEL_MAX);
+            $st->execute($binds);
+            $out = [['Tarih', 'Kanal', 'Alıcı', 'Öğrenci', 'Telefon', 'Mesaj', 'Durum', 'Gönderen']];
+            foreach ($st->fetchAll() as $l) {
+                $out[] = [dt_tr($l['created_at']), $l['channel'] === 'whatsapp' ? 'WhatsApp' : 'SMS', $l['recipient'] ?? '', $l['student'] ?? '',
+                    Phone::display($l['phone']), $l['message'], SmsBatches::statusLabel($l)[0], $l['sender'] ?? ''];
+            }
+            AuditService::log('SMS_LOG_EXPORT', 'sms', null, null, null, ['rows' => count($out) - 1]);
+            require_once APP_ROOT . '/core/XlsxHelper.php';
+            XlsxHelper::download($out, 'gonderim_gecmisi_' . date('Y-m-d'));
+            return;
+        }
 
-        $stmt = $db->prepare("
-            SELECT sl.*, u.first_name, u.last_name
-            FROM sms_logs sl
-            LEFT JOIN users u ON u.id = sl.sent_by
-            $whereStr
-            ORDER BY sl.created_at DESC
-            LIMIT :limit OFFSET :offset
-        ");
-        foreach ($binds as $k => $v) $stmt->bindValue($k, $v);
-        $stmt->bindValue(':limit',  $pag['limit'],  \PDO::PARAM_INT);
-        $stmt->bindValue(':offset', $pag['offset'], \PDO::PARAM_INT);
-        $stmt->execute();
+        $st = $db->prepare("SELECT COUNT(*) FROM {$from} WHERE {$whereSql}");
+        $st->execute($binds);
+        $total = (int) $st->fetchColumn();
+        $st = $db->prepare("SELECT {$select} FROM {$from} WHERE {$whereSql} ORDER BY {$a}.id DESC LIMIT {$pag['limit']} OFFSET {$pag['offset']}");
+        $st->execute($binds);
 
         $this->view('sms/logs', [
-            'page_title'  => 'SMS & WhatsApp Logları',
-            'logs'        => $stmt->fetchAll(),
-            'total'       => $total,
-            'totalPages'  => (int) ceil($total / $pag['limit']),
-            'page'        => $pag['page'],
-            'channel'     => $channel,
-            'status'      => $status,
+            'page_title' => 'Gönderim Geçmişi',
+            'ready'      => $ready,
+            'tab'        => $tab,
+            'rows'       => $st->fetchAll(),
+            'f'          => $f,
+            'total'      => $total,
+            'page'       => $pag['page'],
+            'totalPages' => (int) ceil($total / $pag['limit']),
         ]);
     }
 
+    /** Gönderim yoksa ya da öğretmene ait değilse geçmişe döner. */
+    private function requireBatch(\PDO $db, array $params): array
+    {
+        $b = SmsBatches::ready($db) ? SmsBatches::find($db, (int) ($params['id'] ?? 0)) : null;
+        if (!$b || (TeacherScope::applies() && (int) $b['created_by'] !== (int) Auth::id())) {
+            $this->flash('error', 'Gönderim bulunamadı.');
+            $this->redirect('/panel/sms/loglar');
+        }
+        return $b;
+    }
+
+    public function batch(array $params = []): void
+    {
+        Auth::requirePermission('sms_read');
+        $db    = Database::getInstance()->getConnection();
+        $batch = $this->requireBatch($db, $params);
+        $logs  = SmsBatches::logs($db, (int) $batch['id']);
+        $this->view('sms/batch', [
+            'page_title' => 'Gönderim Ayrıntısı',
+            'batch'      => $batch,
+            'logs'       => $logs,
+            'retry'      => Auth::can('sms_send') && !empty($batch['finished_at']) ? SmsBatches::retryable($logs) : ['sure' => [], 'maybe' => []],
+            'cardLinks'  => Auth::roleGate(['admin', 'yonetici', 'rehberlik', 'ogretmen']) && Auth::can('students_read'),
+        ]);
+    }
+
+    public function retry(array $params = []): void
+    {
+        Auth::requirePermission('sms_send');
+        CSRF::verifyOrFail();
+        SubmitGuard::once();
+        $db    = Database::getInstance()->getConnection();
+        $batch = $this->requireBatch($db, $params);
+        $back  = '/panel/sms/loglar/' . (int) $batch['id'];
+        if (empty($batch['finished_at'])) {
+            $this->flash('error', 'Bu gönderim henüz bitmedi.');
+            $this->redirect($back);
+        }
+        if ($why = self::closedReason((string) $batch['channel'])) {
+            $this->flash('error', $why);
+            $this->redirect($back);
+        }
+        $res = $this->withoutSessionLock(static fn (): ?array => SmsBatches::retry($db, $batch, ($_POST['belirsiz'] ?? '') === '1'));
+        if ($res === null) {
+            $this->flash('error', 'Tekrar gönderilecek mesaj kalmamış.');
+            $this->redirect($back);
+        }
+        AuditService::log('SMS_RETRY', 'sms', 'sms_batch', (int) $batch['id'], null, ['sent' => $res['sent'], 'failed' => $res['failed']]);
+        $this->flash($res['sent'] > 0 ? 'success' : 'error', self::resultText($res));
+        $this->redirect($res['id'] ? '/panel/sms/loglar/' . $res['id'] : $back);
+    }
+
     // ────────────────────────────────────────────────────────────────
-    // TOPLU MESAJ GÖNDER
+    // MESAJ GÖNDER (v97: alıcı seçimi + gönderim öncesi özet)
     // ────────────────────────────────────────────────────────────────
 
     public function compose(): void
     {
         Auth::requirePermission('sms_send');
+        $db  = Database::getInstance()->getConnection();
+        $old = is_array($_SESSION['sms_old'] ?? null) ? $_SESSION['sms_old'] : [];
+        unset($_SESSION['sms_old']);
 
-        $db = Database::getInstance()->getConnection();
+        $sel = SmsAudience::parse($old);
+        if (!$old) {
+            $sel['roles'] = ['veli'];
+            $one = $this->query('ogrenci', '');
+            if (is_string($one) && (int) $one > 0) { // öğrenci kartındaki «Mesaj gönder»
+                $sel['who'] = 'students';
+                $sel['students'] = [(int) $one];
+            }
+        }
+        $sel['who'] = $sel['who'] ?: 'classes';
+        $picked = $sel['students'] ? SmsAudience::students($db, 's.id IN (' . implode(',', $sel['students']) . ')') : [];
 
-        // Sınıflar
-        $classes = $db->query("
-            SELECT c.id, c.name,
-                   GROUP_CONCAT(ce.student_id) AS student_ids
-            FROM classes c
-            LEFT JOIN class_enrollments ce ON ce.class_id = c.id AND ce.left_at IS NULL
-            WHERE c.is_active = 1
-            GROUP BY c.id
-            ORDER BY c.name
-        ")->fetchAll();
-
-        // Şablonlar
         $templates = $db->query("SELECT * FROM sms_templates WHERE is_active = 1 ORDER BY label")->fetchAll();
-
         $this->view('sms/compose', [
             'page_title' => 'SMS / WhatsApp Gönder',
-            'classes'    => $classes,
+            'classes'    => AnnouncementTargets::classes($db),
+            'ownClasses' => TeacherScope::applies(),
             'templates'  => array_values(array_filter($templates, static fn (array $t): bool => !isset(SmsTemplates::SYSTEM[$t['slug']]))),
-            'old'        => is_array($_SESSION['sms_old'] ?? null) ? $_SESSION['sms_old'] : [],
+            'old'        => $old,
+            'sel'        => $sel,
+            'picked'     => array_map(static fn (array $s): array => ['id' => (int) $s['id'], 'name' => $s['name'], 'info' => (string) $s['class_name']], $picked),
+            'lists'      => SmsAudience::lists(),
             'autoValues' => self::commonValues(),
         ]);
-        unset($_SESSION['sms_old']);
+    }
+
+    /** GET /panel/sms/gonder/liste?liste=geciken — hazır öğrenci listesi (tutar içermez) */
+    public function studentList(): void
+    {
+        Auth::requirePermission('sms_send');
+        $key = $this->query('liste', '');
+        if (!is_string($key) || !isset(SmsAudience::lists()[$key])) {
+            $this->jsonError('Bu liste için yetkiniz yok.', 403);
+        }
+        $rows = FrontDesk::studentList(Database::getInstance()->getConnection(), $key);
+        $this->json(['success' => true, 'students' => array_map(static fn (array $r): array =>
+            ['id' => $r['id'], 'name' => $r['name'], 'info' => implode(' · ', array_filter([$r['class_name'], $r['info']]))], $rows)]);
     }
 
     /** Herkes için aynı olan otomatik alanlar. */
@@ -202,75 +336,138 @@ class SmsController extends PanelController
         return ['kurum' => (string) SystemSettings::get('institution_name'), 'tarih' => date('d.m.Y')];
     }
 
-    public function send(): void
+    /** Kanal kullanılamıyorsa nedeni; kullanılabiliyorsa ''. */
+    private static function closedReason(string $channel): string
     {
-        Auth::requirePermission('sms_send');
-        CSRF::verifyOrFail();
-        SubmitGuard::once();
+        $sms = SmsService::getInstance();
+        return ($channel === 'whatsapp' ? $sms->isWpEnabled() : $sms->isReady()) ? ''
+            : ($channel === 'whatsapp' ? 'WhatsApp' : 'SMS') . ' servisi kapalı ya da API bilgileri eksik; hiçbir mesaj gönderilmedi (SMS Ayarları).';
+    }
 
+    private static function resultText(array $r): string
+    {
+        return $r['failed'] === 0 ? "{$r['sent']} mesaj gönderildi." : ($r['sent'] === 0 ? 'Hiçbir mesaj gönderilemedi.' : "{$r['sent']} mesaj gönderildi, {$r['failed']} mesaj gönderilemedi.");
+    }
+
+    /** Uzun gönderim sürerken kullanıcının öteki sayfaları oturum kilidinde beklemesin. */
+    private function withoutSessionLock(callable $job): mixed
+    {
+        session_write_close();
+        try {
+            return $job();
+        } finally {
+            @session_start();
+        }
+    }
+
+    /**
+     * Formdaki seçim ve metinden gönderilecek mesajlar; önizleme ve gönderim aynı hesabı kullanır.
+     * @return array{error:string}|array{error:string,channel:string,message:string,target:array,built:array,key:string}
+     */
+    private static function plan(\PDO $db): array
+    {
+        $sel     = SmsAudience::parse($_POST);
+        $message = is_string($_POST['message'] ?? null) ? trim(str_replace("\r", '', $_POST['message'])) : '';
         $channel = ($_POST['channel'] ?? 'sms') === 'whatsapp' ? 'whatsapp' : 'sms';
-        $message = trim($_POST['message'] ?? '');
-        $target  = is_string($_POST['target'] ?? null) ? $_POST['target'] : '';  // 'all_parents', 'class_X', 'manual'
-
-        $db   = Database::getInstance()->getConnection();
-        $fail = function (string $why): void {
-            $_SESSION['sms_old'] = array_intersect_key($_POST, array_flip(['channel', 'message', 'target', 'manual_phones', 'vars']));
-            $this->flash('error', $why);
-            $this->redirect('/panel/sms/gonder');
-        };
-
-        if ($target === 'manual') {
-            $raw      = is_string($_POST['manual_phones'] ?? null) ? $_POST['manual_phones'] : '';
-            $audience = array_map(static fn (string $p): array => ['phone' => $p],
-                array_values(array_unique(array_filter(array_map('trim', preg_split('/[\n,;]+/', $raw))))));
-        } else {
-            $audience = SmsTemplates::audience($db, $target);
+        $problem = SmsAudience::problem($sel) ?? ($message === '' ? 'Mesajı yazın.' : (mb_strlen($message) > 900 ? 'Mesaj en çok 900 karakter olabilir.' : null));
+        if ($problem !== null) {
+            return ['error' => $problem];
         }
-        if ($message === '') {
-            $fail('Mesaj boş olamaz.');
-        }
-        if (!$audience) {
-            $fail('Telefonu kayıtlı alıcı bulunamadı.');
-        }
-
-        // v95: alanlar alıcıya göre doldurulur; boş alanı kalan mesaj hiçbir zaman gönderilmez
         $typed = [];
         foreach ((is_array($_POST['vars'] ?? null) ? $_POST['vars'] : []) as $k => $v) {
             if (is_string($k) && is_string($v) && trim($v) !== '') {
                 $typed[$k] = mb_substr(trim($v), 0, 120);
             }
         }
-        $built = SmsTemplates::messages($message, $audience, self::commonValues() + $typed);
+        $target = SmsAudience::build($db, $sel);
+        if (!$target['rows']) {
+            return ['error' => $target['no_phone'] ? 'Seçtiğiniz kişilerin kayıtlı cep telefonu yok ya da numara hatalı.' : 'Seçiminize uyan alıcı bulunamadı.'];
+        }
+        // Alanlar alıcıya göre doldurulur; boş alanı kalan mesaj hiçbir zaman gönderilmez (v95)
+        $built = SmsTemplates::messages($message, $target['rows'], self::commonValues() + $typed);
         if (!$built['messages']) {
             $labels = implode(', ', array_map([SmsTemplates::class, 'label'], $built['blank']));
-            $fail($target === 'manual'
-                ? "Elle yazılan numaralarda şu alanlar doldurulamadı: {$labels}. Mesajdan çıkarın ya da kutusuna yazın."
-                : "Şu alanlar boş kaldı, mesaj gönderilmedi: {$labels}.");
+            return ['error' => $sel['who'] === 'manual'
+                ? "Yazılan numaralarda şu bilgiler doldurulamaz: {$labels}. Mesajdan çıkarın."
+                : "Şu bilgiler boş kaldı: {$labels}. Mesajdan çıkarın ya da kutusuna yazın."];
+        }
+        return ['error' => '', 'channel' => $channel, 'message' => $message, 'target' => $target, 'built' => $built,
+            'key' => hash('sha256', $channel . "\0" . json_encode($built['messages'], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE))];
+    }
+
+    /** POST /panel/sms/gonder/onizle — göndermez, yalnız özet verir. */
+    public function preview(): void
+    {
+        Auth::requirePermission('sms_send');
+        CSRF::verifyOrFail();
+        $p = self::plan(Database::getInstance()->getConnection());
+        if ($p['error'] !== '') {
+            $this->jsonError($p['error'], 422);
+        }
+        $parts = $long = 0;
+        foreach ($p['built']['messages'] as $m) {
+            $n      = FinanceReminders::smsParts($m['message'])['parts'];
+            $parts += $n;
+            $long   = max($long, $n);
+        }
+        $names = [];
+        foreach ($p['target']['rows'] as $r) {
+            $names[$r['phone']] ??= $r['ad'];
+        }
+        $this->json([
+            'success'  => true,
+            'key'      => $p['key'],
+            'channel'  => $p['channel'],
+            'audience' => $p['target']['text'],
+            'count'    => count($p['built']['messages']),
+            'parts'    => $p['channel'] === 'sms' ? $parts : count($p['built']['messages']),
+            'long'     => $p['channel'] === 'sms' ? $long : 1,
+            'no_phone' => $p['target']['no_phone'],
+            'skipped'  => $p['built']['skipped_names'],
+            'blank'    => array_map([SmsTemplates::class, 'label'], $p['built']['blank']),
+            'samples'  => array_map(static fn (array $m): array => [
+                'to' => trim(($names[$m['phone']] ?? '') . ' ' . Phone::display($m['phone'])), 'message' => $m['message'],
+            ], array_slice($p['built']['messages'], 0, 3)),
+            'closed'   => self::closedReason($p['channel']),
+        ]);
+    }
+
+    public function send(): void
+    {
+        Auth::requirePermission('sms_send');
+        CSRF::verifyOrFail();
+        SubmitGuard::once();
+
+        $db   = Database::getInstance()->getConnection();
+        $fail = function (string $why): void {
+            $_SESSION['sms_old'] = array_intersect_key($_POST, array_flip(['channel', 'message', 'who', 'roles', 'classes', 'students', 'primary_only', 'manual_phones', 'vars']));
+            $this->flash('error', $why);
+            $this->redirect('/panel/sms/gonder');
+        };
+
+        $p = self::plan($db);
+        if ($p['error'] !== '') {
+            $fail($p['error']);
+        }
+        if ($why = self::closedReason($p['channel'])) {
+            $fail($why);
+        }
+        // Yalnız özet penceresinde görülen mesajlar gider
+        if (!is_string($_POST['preview_key'] ?? null) || !hash_equals($p['key'], $_POST['preview_key'])) {
+            $fail('Alıcılar ya da mesaj özetten sonra değişti. «Önizle ve gönder»e yeniden basın; hiçbir mesaj gönderilmedi.');
         }
 
-        $sms = SmsService::getInstance();
-        if ($channel === 'whatsapp' ? !$sms->isWpEnabled() : !$sms->isReady()) {
-            $fail(($channel === 'whatsapp' ? 'WhatsApp' : 'SMS') . ' servisi kapalı ya da API bilgileri eksik; hiçbir mesaj gönderilmedi (SMS Ayarları).');
-        }
+        $tpl     = is_string($_POST['template_label'] ?? null) ? trim($_POST['template_label']) : '';
+        $skipped = count($p['target']['no_phone']) + $p['built']['skipped'];
+        $res     = $this->withoutSessionLock(static fn (): array => SmsBatches::run($db, [
+            'source'   => 'elle', 'channel' => $p['channel'], 'body' => $p['message'], 'audience' => $p['target']['text'], 'skipped' => $skipped,
+            'title'    => $tpl !== '' ? $tpl : (string) preg_replace('/\s+/u', ' ', mb_substr(SmsTemplates::readable($p['message']), 0, 60)),
+        ], $p['built']['messages']));
+        AuditService::log('SMS_SEND', 'sms', 'sms_batch', $res['id'], null,
+            ['channel' => $p['channel'], 'audience' => $p['target']['text'], 'sent' => $res['sent'], 'failed' => $res['failed'], 'skipped' => $skipped]);
 
-        if ($channel === 'whatsapp') {
-            @set_time_limit(max(60, 3 * count($built['messages']))); // WhatsApp alıcı başına ayrı çağrı
-            $sent = 0;
-            $failed = 0;
-            foreach ($built['messages'] as $m) {
-                $r = $sms->sendWhatsApp($m['phone'], $m['message']);
-                $r['success'] ? $sent++ : $failed++;
-            }
-            $result = ['sent' => $sent, 'failed' => $failed];
-        } else {
-            $result = $sms->sendBulk($built['messages']);
-        }
-
-        $text = "Gönderim bitti: {$result['sent']} başarılı"
-            . ($result['failed'] > 0 ? ", {$result['failed']} başarısız" : '')
-            . ($built['skipped'] > 0 ? ", {$built['skipped']} alıcı eksik bilgi yüzünden atlandı" : '') . '.';
-        $this->flash($result['sent'] > 0 ? 'success' : 'error', $text);
-        $this->redirect('/panel/sms/loglar');
+        $this->flash($res['sent'] > 0 ? 'success' : 'error', self::resultText($res) . ($skipped ? " {$skipped} kişi bilgisi eksik olduğu için atlandı." : ''));
+        $this->redirect(!Auth::can('sms_read') ? '/panel/sms/gonder' : '/panel/sms/loglar' . ($res['id'] ? '/' . $res['id'] : ''));
     }
 
     // ────────────────────────────────────────────────────────────────

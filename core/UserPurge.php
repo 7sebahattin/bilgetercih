@@ -62,7 +62,7 @@ final class UserPurge
         'cash_handovers' => 'Kasa devirleri', 'cash_month_reports' => 'Aylık kasa dökümleri',
         'expenses' => 'Giderler', 'staff_salaries' => 'Maaşlar', 'receipt_sequences' => 'Makbuz numaraları',
         'finance_share_logs' => 'Makbuz paylaşımları', 'finance_reminder_log' => 'Ödeme hatırlatma SMS kayıtları',
-        'payment_reminders' => 'Ödeme hatırlatmaları', 'sms_logs' => 'SMS kayıtları',
+        'payment_reminders' => 'Ödeme hatırlatmaları', 'sms_logs' => 'SMS kayıtları', 'sms_batches' => 'SMS gönderimleri',
         'class_enrollments' => 'Şube kayıtları', 'classes' => 'Şubeler', 'class_schedules' => 'Ders programı satırları',
         'attendance_sessions' => 'Yoklamalar', 'attendance_records' => 'Yoklama kayıtları',
         'attendance_warnings' => 'Yoklama uyarıları', 'assignments' => 'Ödevler',

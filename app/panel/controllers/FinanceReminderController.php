@@ -241,10 +241,11 @@ class FinanceReminderController extends PanelController
             $this->jsonError('Gönderilecek veli telefonu bulunamadı.', 422);
         }
         @set_time_limit(300);
-        $res = $sms->sendBulk(array_map(static fn(array $m): array => ['phone' => $m['phone'], 'message' => $m['message']], $plan['messages']));
+        $res = SmsBatches::run($db, ['source' => 'taksit', 'title' => 'Ödeme SMS\'i', 'body' => $text, 'audience' => 'Veli · ' . count($ids) . ' seçili öğrenci', 'skipped' => count($plan['no_phone'])],
+            array_map(static fn(array $m): array => ['phone' => $m['phone'], 'message' => $m['message'], 'student_id' => $m['student_id'] ?? null], $plan['messages']));
         AuditService::log('FINANCE_SMS_MANUAL', 'finance', 'contract', count($ids) === 1 ? $ids[0] : null, null,
             ['contracts' => count($ids), 'recipients' => count($plan['messages']), 'sent' => (int) ($res['sent'] ?? 0), 'failed' => (int) ($res['failed'] ?? 0)]);
-        if (empty($res['success'])) {
+        if ($res['sent'] === 0) {
             $this->jsonError('SMS servisi gönderimi kabul etmedi.', 502);
         }
         $this->jsonSuccess((int) $res['sent'] . ' veliye SMS gönderildi.', ['sent' => (int) $res['sent'], 'failed' => (int) ($res['failed'] ?? 0)]);

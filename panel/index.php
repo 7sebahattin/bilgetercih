@@ -142,6 +142,8 @@ require_once APP_ROOT . '/core/TrashBin.php';
 require_once APP_ROOT . '/core/AnnouncementTargets.php';
 require_once APP_ROOT . '/core/SmsTemplates.php';
 require_once APP_ROOT . '/core/OnburoSetup.php';
+require_once APP_ROOT . '/core/SmsBatches.php';
+require_once APP_ROOT . '/core/SmsAudience.php';
 require_once APP_ROOT . '/core/FinanceReminders.php';
 require_once APP_ROOT . '/core/TrUpper.php';
 require_once APP_ROOT . '/core/Phone.php';

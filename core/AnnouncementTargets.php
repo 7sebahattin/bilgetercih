@@ -5,7 +5,7 @@
  * announcements.target_roles      'ogretmen,ogrenci,veli' (yeni biçimde her zaman dolu)
  * announcements.target_class_ids  '12,15' (NULL = bütün sınıflar)
  * Kolonlar migrasyon kartı `onburo` ile eklenir; eski tek hedefli satırlar (target_role_id / target_class_id) okunmaya devam eder.
- * Görme (condition), bildirim (recipients) ve SMS (parentPhones) aynı kuralı uygular.
+ * Görme (condition), bildirim (recipients) ve SMS (parentContacts) aynı kuralı uygular.
  */
 final class AnnouncementTargets
 {
@@ -169,18 +169,19 @@ final class AnnouncementTargets
         return array_values(array_diff(array_unique($ids), [$exceptId]));
     }
 
-    /** SMS gidecek veli telefonları: her öğrencinin birincil velisi (sınıf seçildiyse yalnız o sınıflar). @return string[] */
-    public static function parentPhones(\PDO $db, array $classes): array
+    /** SMS gidecek veliler, numara başına bir kez: her öğrencinin birincil velisi (sınıf seçildiyse yalnız o sınıflar). @return array<int,array{phone:string,user_id:int}> */
+    public static function parentContacts(\PDO $db, array $classes): array
     {
         $in  = $classes ? ' AND ce.class_id IN (' . implode(',', array_map('intval', $classes)) . ')' : '';
-        return array_map('strval', $db->query("
-            SELECT DISTINCT gu.phone
+        return array_map(static fn (array $r): array => ['phone' => (string) $r['phone'], 'user_id' => (int) $r['user_id']], $db->query("
+            SELECT gu.phone, MIN(gu.id) AS user_id
             FROM student_guardian_links sgl
             JOIN class_enrollments ce ON ce.student_id = sgl.student_id AND ce.left_at IS NULL{$in}
             JOIN users s  ON s.id = sgl.student_id AND s.status = 'active'
             JOIN users gu ON gu.id = sgl.guardian_id AND gu.status = 'active' AND gu.phone IS NOT NULL AND gu.phone != ''
             WHERE sgl.is_primary = 1
-        ")->fetchAll(\PDO::FETCH_COLUMN));
+            GROUP BY gu.phone
+        ")->fetchAll(\PDO::FETCH_ASSOC));
     }
 
     /** Çalışılan dönemin aktif şubeleri; öğretmende yalnız dersine girdikleri. @return array<int,array{id:int,name:string}> */
