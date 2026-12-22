@@ -21,8 +21,8 @@ if (!class_exists('TrashBin', false) && file_exists(__DIR__ . '/TrashBin.php')) 
  *  - Yalnızca Süper Admin (`admin`), Müdür (`yonetici`), Kurucu (`kurucu`) ve Önbüro (`muhasebe`)
  *    rol aileleri (bu ailelerden klonlanan özel roller dahil) görebilir/işlem yapabilir.
  *  - Rehberlik, Öğretmen, Öğrenci ve Veli (ve bunların özel rolleri) asla göremez/ekleyemez.
- *  - Görme: `students_read`, Ekleme & Düzenleme: `students_update`, Silme: `students_delete`
- *    (v95 kuralı gereği Önbüro'da silme yetkisi varsayılan kapalıdır).
+ *  - Görme: `students_read`, Ekleme / Düzenleme / Silme: `students_update`
+ *    (kullanıcı kararı: ekleme/düzenleme yetkisi olan her idareci sarı notları otomatik silebilir).
  *  - Silinen notlar TrashBin üzerinden 30 gün Çöp Kutusu'nda tutulur.
  */
 final class StudentNotes
@@ -100,7 +100,7 @@ final class StudentNotes
 
     public static function canDelete(): bool
     {
-        return self::isManagerFamily() && Auth::can('students_delete');
+        return self::canUpdate();
     }
 
     /** İdareci ailesinde değilse 403 / yetkisiz ile durdurur. */

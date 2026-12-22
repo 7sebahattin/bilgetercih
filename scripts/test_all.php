@@ -9389,13 +9389,13 @@ $runSection(79, 'Öğrenci Kartı — İdareci Notları (erişim, doğrulama, ç
     $eq([StudentNotes::canView(), StudentNotes::canCreate(), StudentNotes::canUpdate(), StudentNotes::canDelete()], [true, true, true, true], 'Müdür tam yetkili');
 
     $setUser('muhasebe', null, 'idareci', $onburoPerm);
-    $eq([StudentNotes::canView(), StudentNotes::canCreate(), StudentNotes::canUpdate(), StudentNotes::canDelete()], [true, true, true, false], 'Önbüro görür/ekler/düzenler, silme yetkisi kapalı');
+    $eq([StudentNotes::canView(), StudentNotes::canCreate(), StudentNotes::canUpdate(), StudentNotes::canDelete()], [true, true, true, true], 'Önbüro students_delete olmadan da notu görür/ekler/düzenler/siler');
 
     $setUser('kurucu', null, 'idareci', ['students_read' => true]);
     $eq([StudentNotes::canView(), StudentNotes::canCreate(), StudentNotes::canUpdate(), StudentNotes::canDelete()], [true, false, false, false], 'Kurucu salt okuma ile yalnız görür');
 
     $setUser('ozel_idare', 'yonetici', 'idareci', $onburoPerm);
-    $eq([StudentNotes::canView(), StudentNotes::canCreate(), StudentNotes::canDelete()], [true, true, false], 'Yönetici tabanlı özel rol yetkisiyle erişir');
+    $eq([StudentNotes::canView(), StudentNotes::canCreate(), StudentNotes::canDelete()], [true, true, true], 'Yönetici tabanlı özel rol ekleme/düzenleme yetkisiyle silebilir');
 
     foreach ([['rehberlik', null, 'idareci'], ['ogretmen', null, 'ogretmen'], ['ozel_rehb', 'rehberlik', 'idareci'], ['ozel_ogr', 'ogretmen', 'ogretmen'], ['ogrenci', null, 'ogrenci'], ['veli', null, 'veli']] as [$r, $b, $p]) {
         $setUser($r, $b, $p, $allStudent);
@@ -9461,8 +9461,11 @@ $runSection(79, 'Öğrenci Kartı — İdareci Notları (erişim, doğrulama, ç
         if (!str_contains($sa, $tok)) $errors[] = "SuperAdminController migrasyon kartı eksik: {$tok}";
     }
     $sc = $src('app/panel/controllers/StudentController.php');
-    foreach (['function storeAdminNote', 'function updateAdminNote', 'function deleteAdminNote', 'StudentNotes::requireManager()', 'SubmitGuard::once("/panel/ogrenci/{$id}")', "Auth::requirePermission('students_delete')"] as $tok) {
+    foreach (['function storeAdminNote', 'function updateAdminNote', 'function deleteAdminNote', 'StudentNotes::requireManager()', 'SubmitGuard::once("/panel/ogrenci/{$id}")'] as $tok) {
         if (!str_contains($sc, $tok)) $errors[] = "StudentController eksik: {$tok}";
+    }
+    if (preg_match('/function deleteAdminNote\b.*?students_delete/s', $sc)) {
+        $errors[] = 'StudentController::deleteAdminNote students_delete değil students_update aramalı.';
     }
     if (!str_contains($src('app/panel/views/students/show.php'), "_admin_notes.php")) $errors[] = 'students/show.php _admin_notes.php içermeli.';
     $view = $src('app/panel/views/students/_admin_notes.php');
