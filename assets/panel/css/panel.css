@@ -3241,3 +3241,152 @@ button.rg-type:focus-visible { outline: 3px solid rgba(255,255,255,.7) /*sabit*/
 .sms-tpl-text { color: var(--text-muted); font-size: .8125rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .sms-tpl[open] > summary { border-bottom: 1px solid var(--border); }
 @media (max-width: 640px) { .sms-tpl > summary { flex-wrap: wrap; } .sms-tpl-text { flex-basis: 100%; } }
+
+/* ── Öğrenci Kartı: İdareci Notları ─────────────────────────────── */
+.sp-anotes-count {
+  font-size: .75rem;
+  font-weight: 600;
+  padding: .15rem .55rem;
+  border-radius: var(--r-full);
+  background: rgba(255,255,255,.18);
+  color: var(--on-accent);
+}
+.sp-anotes-body {
+  padding: 1rem 1.25rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: .875rem;
+}
+.sp-anotes-add {
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+}
+.sp-anotes-input {
+  resize: vertical;
+  min-height: 60px;
+  font-size: .875rem;
+  line-height: 1.45;
+}
+.sp-anotes-add-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+.sp-anotes-hint {
+  font-size: .75rem;
+  color: var(--text-muted);
+}
+.sp-anotes-list {
+  display: flex;
+  flex-direction: column;
+  gap: .65rem;
+}
+.sp-anotes-empty {
+  padding: 1rem .5rem;
+}
+.sp-anotes-empty[hidden] { display: none; }
+.sp-anote {
+  background: var(--t-amber-bg);
+  border: 1px solid var(--t-amber-bd);
+  border-left: 3px solid var(--warning);
+  border-radius: var(--r-md);
+  padding: .75rem .9rem;
+  transition: border-color .15s, background .15s;
+}
+.sp-anote.is-editing {
+  background: var(--surface-2);
+  border-color: var(--border-focus);
+  border-left-color: var(--primary);
+}
+.sp-anote-view[hidden],
+.sp-anote-edit[hidden] { display: none; }
+.sp-anote-text {
+  font-size: .875rem;
+  line-height: 1.5;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.sp-anote-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem .75rem;
+  flex-wrap: wrap;
+  margin-top: .55rem;
+  padding-top: .45rem;
+  border-top: 1px solid var(--t-amber-bd);
+}
+.sp-anote-meta {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  flex-wrap: wrap;
+  font-size: .75rem;
+  color: var(--text-muted);
+}
+.sp-anote-author {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.sp-anote-edited {
+  font-size: .7rem;
+  font-weight: 600;
+  padding: .05rem .4rem;
+  border-radius: var(--r-full);
+  background: var(--surface-3);
+  color: var(--text-muted);
+  cursor: help;
+}
+.sp-anote-actions {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+}
+.sp-anote-del-form {
+  display: inline;
+  margin: 0;
+}
+.sp-anote-btn {
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  color: var(--text-secondary);
+  border-radius: var(--r-sm);
+  padding: .2rem .55rem;
+  font-size: .75rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  line-height: 1.3;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.sp-anote-btn:hover {
+  background: var(--surface-3);
+  color: var(--text-primary);
+}
+.sp-anote-btn.is-danger {
+  color: var(--t-red-fg);
+  border-color: var(--t-red-bd);
+  background: var(--t-red-bg);
+}
+.sp-anote-btn.is-danger:hover {
+  border-color: var(--danger);
+}
+.sp-anote-btn:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+.sp-anote-edit {
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+}
+.sp-anote-edit-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: .4rem;
+}
+

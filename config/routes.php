@@ -176,6 +176,10 @@ Router::post('/panel/ogrenci/{id}/guncelle',    'StudentController@update',     
 Router::post('/panel/ogrenci/{id}/foto',        'StudentController@updatePhoto',     ['auth', 'role:admin,yonetici,muhasebe']);
 Router::post('/panel/ogrenci/{id}/foto-sil',   'StudentController@deletePhoto',     ['auth', 'role:admin,yonetici,muhasebe']);
 Router::get( '/panel/ogrenci/{id}/gecmis',      'StudentController@history',         ['auth', 'role:admin,yonetici,kurucu,muhasebe']);
+// Öğrenci kartı: İdareci Notları (yalnız Süper Admin, Müdür, Kurucu, Önbüro)
+Router::post('/panel/ogrenci/{id}/not/ekle',               'StudentController@storeAdminNote',  ['auth', 'role:admin,yonetici,kurucu,muhasebe']);
+Router::post('/panel/ogrenci/{id}/not/{nid}/guncelle',     'StudentController@updateAdminNote', ['auth', 'role:admin,yonetici,kurucu,muhasebe']);
+Router::post('/panel/ogrenci/{id}/not/{nid}/sil',          'StudentController@deleteAdminNote', ['auth', 'role:admin,yonetici,kurucu,muhasebe']);
 Router::get( '/panel/ogrenciler/excel-ornek',         'StudentController@downloadSample',     ['auth', 'role:admin,yonetici']);
 Router::post('/panel/ogrenciler/excel-import',        'StudentController@importExcel',        ['auth', 'role:admin,yonetici']);
 Router::get( '/panel/ogrenciler/excel-export',        'StudentController@exportExcel',        ['auth', 'role:admin,yonetici']);

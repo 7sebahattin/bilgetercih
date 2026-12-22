@@ -147,6 +147,7 @@ require_once APP_ROOT . '/core/Phone.php';
 require_once APP_ROOT . '/core/Mailer.php';
 require_once APP_ROOT . '/core/WebPush.php';
 require_once APP_ROOT . '/core/StudentHistory.php';
+require_once APP_ROOT . '/core/StudentNotes.php';
 require_once APP_ROOT . '/core/StudentContract.php';
 require_once APP_ROOT . '/core/IlIlce.php';
 require_once APP_ROOT . '/core/StudentExcel.php';

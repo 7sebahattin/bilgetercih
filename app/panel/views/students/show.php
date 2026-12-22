@@ -378,6 +378,9 @@ if (photoInput) {
 
 <div class="grid-2" style="gap:1rem;align-items:start">
 
+    <!-- Kişisel Bilgiler + İdareci Notları -->
+    <div style="display:flex;flex-direction:column;gap:1rem">
+
     <!-- Kişisel Bilgiler -->
     <div class="card card-head-color head-navy">
         <div class="card-header">
@@ -437,6 +440,12 @@ if (photoInput) {
         <?php if ($shown === 0): ?>
         <div class="sp-empty">Kişisel bilgi girilmemiş.</div>
         <?php endif; ?>
+    </div>
+
+    <?php if (!empty($canViewAdminNotes)): ?>
+        <?php include __DIR__ . '/_admin_notes.php'; ?>
+    <?php endif; ?>
+
     </div>
 
     <!-- Okul + Veli -->
