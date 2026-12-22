@@ -79,6 +79,7 @@ $otherClasses   = $otherClasses ?? [];
             'sub'    => (string) ($class['academic_year'] ?? ''),
             'inst'   => ScheduleGrid::institution(),
             'today'  => (int) date('N'),
+            'frame'  => ScheduleGrid::frame($schedule),
             'delete' => !$canScheduleDel ? null : static fn (int $rid): string =>
                 '<form method="POST" action="' . htmlspecialchars($base . '/panel/sinif/' . (int) $class['id'] . '/program/' . $rid . '/sil') . '" class="sg-del"'
                 . ' onsubmit="return confirm(\'Bu dersi programdan kaldırmak istiyor musunuz?\')">' . CSRF::field()

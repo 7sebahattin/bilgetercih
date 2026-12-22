@@ -7548,7 +7548,7 @@ $runSection(65, 'Öğrenci & Veli Ders Programı: dönem/şube çözümü, kapsa
             $errors[] = 'Öğrenci görünümünde «Ders Programım» başlığı ve bekleyen yayın tarihi bandı olmalı.';
         }
         $gPos = strpos($stuHtml, 'class="sch-desktop-grid"');
-        if ($gPos === false || str_contains($stuHtml, 'Ders Listesi') || substr_count($stuHtml, 'class="schedule-cell"') !== 3) {
+        if ($gPos === false || str_contains($stuHtml, 'Ders Listesi') || preg_match_all('/class="schedule-cell[ "]/', $stuHtml) !== 3) {
             $errors[] = 'Masaüstü tabloda 09:00:00 ve 09:00 biçimli tüm ders hücreleri (3 adet) görünmeli.';
         }
         if (str_contains($stuHtml, 'background:18') || str_contains($stuHtml, '#f0018')) {
@@ -7577,7 +7577,7 @@ $runSection(65, 'Öğrenci & Veli Ders Programı: dönem/şube çözümü, kapsa
             'academicYear' => '2025-2026', 'pendingVersion' => ['applies' => '01.02.2027'],
         ]);
         $vgPos = strpos($veliHtml, 'class="sch-desktop-grid"');
-        if ($vgPos === false || str_contains($veliHtml, 'Tüm Haftalık Dersler') || substr_count($veliHtml, 'class="schedule-cell"') !== 3) {
+        if ($vgPos === false || str_contains($veliHtml, 'Tüm Haftalık Dersler') || preg_match_all('/class="schedule-cell[ "]/', $veliHtml) !== 3) {
             $errors[] = 'Veli masaüstü tablosunda 3 ders hücresinin tamamı görünmeli.';
         }
         if (!str_contains($veliHtml, '01.02.2027') || !str_contains($veliHtml, '[data-theme="dark"] .sch-course-title')) {
@@ -10570,7 +10570,7 @@ $runSection(91, 'Program Tablosu & Paylaş, Sade Yoklama, Dönemin Şubeleri, De
     $tch = ScheduleGrid::html($rows, ['mode' => 'teacher', 'title' => 'BURAK KUTLU', 'today' => 0]);
     $head = substr($cls, 0, (int) strpos($cls, '</thead>'));
     if (!str_contains($head, '08:00') || strpos($head, '08:00') > strpos($head, '09:00') || str_contains($head, 'Pazartesi')) $errors[] = 'Saatler üst satırda ve sıralı olmalı, günler olmamalı.';
-    if (substr_count($cls, 'class="sg-day" scope="row"') !== 7) $errors[] = 'Yedi gün sol sütunda olmalı.';
+    if (substr_count($cls, 'class="sg-day" scope="row"') !== 6) $errors[] = 'Pazartesi–cumartesi sol sütunda olmalı (pazar yalnız programda varsa).';
     if (!str_contains($cls, '>BUR<') || str_contains(strip_tags($cls), 'BURAK KUTLU') || !str_contains($cls, '>AYŞE NUR YILMAZ<')) $errors[] = 'Sınıf programında kısa ad, kısa adı yoksa tam ad yazmalı.';
     if (!preg_match('~sg-top[^>]*>101</div><div class="sg-bottom">MATEMATİK~u', $tch)) $errors[] = 'Öğretmen programında sınıf üstte, ders altta olmalı.';
     $node = trim((string) shell_exec('command -v node 2>/dev/null'));
@@ -10662,24 +10662,26 @@ $runSection(92, 'Program: Hafta Sonu Saatleri & Kısa Adlar; Devamsızlık Dök�
         'yalnız hs'   => [6 => [$l('09:00', '09:40')], 7 => [$l('10:00', '10:40')]],
         'hs yok'      => $wk,
     ];
-    $want = [
-        'akşamcı'   => [[[1, 2, 3, 4, 5], ['16:20', '17:05', '18:30']], [[6, 7], ['13:30', '14:15', '15:00', '16:20']]],
-        'aynı saat' => [[[1, 2, 3, 4, 5, 6, 7], ['16:20', '17:05', '18:30']]],
-        'yalnız hs' => [[[1, 2, 3, 4, 5, 6], ['09:00']], [[7], ['10:00']]],
-        'hs yok'    => [[[1, 2, 3, 4, 5, 6, 7], ['16:20', '17:05', '18:30']]],
-    ];
+    // v114: bütün günler aynı sabit sütunları kullanır, hafta sonunun ayrı saat başlığı yoktur
+    $frame = ScheduleGrid::frameOf(array_map(static fn (int $i, string $t): array => ['no' => $i + 1, 'start' => $t, 'end' => '19:59'], array_keys($t14 = ['09:00', '09:45', '10:30', '11:15', '12:00', '12:45', '13:30', '14:15', '15:00', '15:45', '16:20', '17:05', '17:50', '18:30', '19:15']), $t14), 14, 6);
+    $eq([count($frame['hours']), $frame['hours'][13], $frame['days']], [14, [14, '18:30', '19:59'], 6], 'Saat iskeleti');
+    $own  = ['akşamcı' => ['13:30', '14:15', '15:00', '16:20', '17:05', '18:30'], 'aynı saat' => ['16:20', '17:05', '18:30'], 'yalnız hs' => ['09:00', '10:00'], 'hs yok' => ['16:20', '17:05', '18:30']];
     $node = trim((string) shell_exec('command -v node 2>/dev/null'));
     foreach ($cases as $name => $sch) {
-        $days = [];
-        foreach ($sch as $d => $rs) $days[$d] = array_map([ScheduleGrid::class, 'row'], $rs);
-        $eq(array_map(static fn (array $b): array => [$b['days'], array_column($b['slots'], 0)], ScheduleGrid::blocks($days)), $want[$name], "Saat blokları ({$name})");
-        $php = ScheduleGrid::html($sch, ['mode' => 'class', 'today' => 6]);
-        $eq(substr_count($php, 'sg-split'), $name === 'yalnız hs' ? 2 : 1, "{$name}: hafta sonu kalın çizgisi");
-        preg_match_all('~<tr[^>]*>(.*?)</tr>~s', $php, $tr);
-        $eq(count(array_unique(array_map(static fn (string $x): int => preg_match_all('~<t[hd]~', $x), $tr[1]))), 1, "{$name}: satırların hücre sayısı eşit");
-        if ($node !== '') {
-            $code = 'process.stdout.write(require(' . json_encode(APP_ROOT . '/assets/panel/js/schedule-grid.js') . ').html(' . json_encode($sch) . ',{mode:"class",today:6}))';
-            if ((string) shell_exec(escapeshellarg($node) . ' -e ' . escapeshellarg($code) . ' 2>&1') !== $php) $errors[] = "schedule-grid.js ({$name}) PHP tablosuyla aynı değil.";
+        foreach (['iskeletli' => $frame, 'iskeletsiz' => null] as $kind => $f) {
+            $php = ScheduleGrid::html($sch, ['mode' => 'class', 'today' => 6, 'frame' => $f]);
+            preg_match_all('~data-no="(\d*)" data-start="([\d:]+)"~', $php, $m);
+            $want = $f ? ($name === 'yalnız hs' ? [...array_slice($t14, 0, 2), '10:00', ...array_slice($t14, 2, 12)] : array_slice($t14, 0, 14)) : $own[$name];
+            $eq($m[2], $want, "{$name} ({$kind}): sütunlar");
+            if ($f && $name === 'yalnız hs') $eq($m[1][2], '', 'Programda olmayan saatin sütunu numarasız');
+            $eq(substr_count($php, '<thead>') . substr_count($php, 'sg-corner') . substr_count($php, 'class="sg-split"'), '111', "{$name} ({$kind}): tek saat başlığı, tek kalın çizgi");
+            $eq(preg_match_all('~class="sg-day"~', $php), $name === 'yalnız hs' ? 7 : 6, "{$name} ({$kind}): gün sayısı");
+            preg_match_all('~<tr[^>]* data-day=[^>]*>(.*?)</tr>~s', $php, $tr);
+            $eq(array_values(array_unique(array_map(static fn (string $x): int => preg_match_all('~<t[hd][ >]~', $x), $tr[1]))), [count($want) + 1], "{$name} ({$kind}): satırların hücre sayısı eşit");
+            if ($node !== '') {
+                $code = 'process.stdout.write(require(' . json_encode(APP_ROOT . '/assets/panel/js/schedule-grid.js') . ').html(' . json_encode($sch) . ',{mode:"class",today:6,frame:' . json_encode($f) . '}))';
+                if ((string) shell_exec(escapeshellarg($node) . ' -e ' . escapeshellarg($code) . ' 2>&1') !== $php) $errors[] = "schedule-grid.js ({$name}, {$kind}) PHP tablosuyla aynı değil.";
+            }
         }
     }
 
@@ -10804,11 +10806,11 @@ $runSection(94, 'Günlük SMS Takibi, Akşam Saati Tonu, Derssiz Öğretmen Sond
     $ctl = $src('app/panel/controllers/SmsController.php');
     if (!preg_match('/function daily\(.*?TeacherScope::applies\(\).*?monthDays\(\$db, \$ay, \$by\).*?dayLogs\(\$db, \$day, \$by\)/s', $ctl)) $errors[] = 'Günlük takip öğretmeni kendi gönderdikleriyle sınırlamalı.';
 
-    // 4. Öğretmen programında akşam saatinin başlığı farklı tonda; yalnız hafta içi, JS aynı
+    // 4. Öğretmen programında üst satırda 16:20 ve sonrası farklı tonda (v114), JS aynı
     $l   = static fn (string $s, string $e): array => ['time_start' => $s . ':00', 'time_end' => $e . ':00', 'course_name' => 'KİMYA2', 'class_name' => '511', 'teacher_name' => 'BAHAR KUTLU'];
     $sch = [3 => [$l('10:30', '11:10'), $l('16:20', '17:00')], 4 => [$l('17:05', '17:45')], 6 => [$l('12:00', '12:40'), $l('16:20', '17:00')]];
     $php = ScheduleGrid::html($sch, ['mode' => 'teacher']);
-    $eq(substr_count($php, 'sg-eve'), 2, 'Yalnız hafta içi 16:20 ve 17:05 başlığı');
+    $eq(substr_count($php, 'sg-eve'), 2, 'Üst satırda 16:20 ve 17:05 kutusu');
     $eq(substr_count(ScheduleGrid::html($sch, ['mode' => 'class']), 'sg-eve'), 0, 'Sınıf programında ton farkı yok');
     $node = trim((string) shell_exec('command -v node 2>/dev/null'));
     if ($node !== '') {
@@ -10825,6 +10827,52 @@ $runSection(94, 'Günlük SMS Takibi, Akşam Saati Tonu, Derssiz Öğretmen Sond
     if (!preg_match('/\.cs-card:not\(\.cs-select-mode\) \.cs-select-col \{\s*display: none;/', $src('assets/panel/css/panel.css'))) $errors[] = 'Şube kartında silme düğmesi seçim kipi dışında gizli olmalı.';
 
     return ['errors' => $errors, 'note' => 'mesaj türü, gün özeti, arama, ay günleri, öğretmen kapsamı, akşam tonu (PHP = JS), öğretmen sırası ve şube kartı denetlendi'];
+});
+
+// =========================================================================
+// 95. HAFTALIK TABLO BAŞLIĞI, BİLGİ PANOSU SAYFASI & DERS PROGRAMI MENÜSÜ (v114)
+// =========================================================================
+$runSection(95, 'Saat Başlığı, Bilgi Panosu Sayfası & Ders Programı Menüsü (v114)', function (): array {
+    $errors = [];
+    $src = static fn (string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
+    require_once APP_ROOT . '/core/ScheduleGrid.php';
+
+    // 1. Başlık kutusu: solda numara, sağda başlangıç, altında bitiş; boş saatler de sütundur
+    $periods = [];
+    foreach ([1 => ['09:00', '09:40'], 2 => ['09:45', '10:25'], 3 => ['16:20', '17:00']] as $no => [$s, $e]) $periods[] = ['no' => $no, 'start' => $s, 'end' => $e];
+    $html = ScheduleGrid::html([6 => [['time_start' => '09:45:00', 'time_end' => '10:25:00', 'course_name' => 'KİMYA', 'course_short' => 'KİM', 'class_name' => '511', 'teacher_name' => 'BAHAR KUTLU']]],
+        ['mode' => 'class', 'frame' => ['hours' => array_map('array_values', $periods), 'days' => 6]]);
+    if (!preg_match('~<div class="sg-h"><b>1</b><span>09:00<small>09:40</small></span></div>~', $html)) $errors[] = 'Saat kutusu: numara | başlangıç / bitiş düzeni bozuk.';
+    if (substr_count($html, 'data-no="') !== 3) $errors[] = 'Dersi olmayan saatler de sütun olmalı (sabit kutu).';
+    if (substr_count($html, 'class="sg-split"') !== 1) $errors[] = 'Cuma ile cumartesi arasında tek kalın çizgi olmalı.';
+    if (substr_count($html, '09:45<small>') !== 1) $errors[] = 'Cumartesi için ayrı saat başlığı yazılmamalı.';
+    if (!str_contains($html, 'KİM')) $errors[] = 'Kutuda dersin kısa adı yazmalı.';
+
+    // 2. Bilgi Panosu sayfası: rota, yetki, menü (Ders Programı başlığı altında), ortak çizim kodu
+    if (!preg_match("~'/panel/ders-programi/bilgi-panosu',\s*'DersProgramiController@panoPage',\s*\['auth', 'role:admin,yonetici'\]~", $src('config/routes.php'))) $errors[] = 'Bilgi Panosu rotası yok.';
+    if (!preg_match("~function panoPage\(.*?requirePermission\('dp_read'\).*?ders_programi/pano~s", $src('app/panel/controllers/DersProgramiController.php'))) $errors[] = 'Bilgi Panosu sayfası dp_read istemeli.';
+    $nav = $src('config/navigation.php');
+    if (substr_count($nav, "'/panel/ders-programi/bilgi-panosu'") !== substr_count($nav, "'label' => 'Ders Programı Menüsü'")) $errors[] = 'Bilgi Panosu, Ders Programı Menüsü olan her menüde bulunmalı.';
+    if (preg_match("~'url' => '/panel/ders-programi', 'icon' => 'calendar'(?!, 'exact' => true)~", $nav)) $errors[] = 'Pano açıkken Ders Programı Menüsü seçili görünmemeli (exact).';
+    require_once APP_ROOT . '/config/navigation.php';
+    $found = false;
+    foreach (get_navigation('admin') as $g) {
+        foreach ($g['items'] as $it) if (($it['url'] ?? '') === '/panel/ders-programi/bilgi-panosu' && $g['section'] === 'Ders Programı') $found = true;
+    }
+    if (!$found) $errors[] = 'Bilgi Panosu, «Ders Programı» başlığı altında olmalı.';
+    if (!str_contains($src('assets/panel/js/dp-pano.js'), "pano.render['bilgi-panosu'](host)")) $errors[] = 'Sayfa, penceredeki panoyla aynı kodu kullanmalı.';
+
+    // 3. Menü: Araçlar üst çubukta Kaydet ile Ayarlar arasında, aşağıda ayrı bölüm yok
+    $menu = $src('app/panel/views/ders_programi/menu.php');
+    $pos  = array_map(static fn (string $n) => strpos($menu, $n), ['data-dp-open="yayinla"', "\$sections['araclar']['items']", 'data-dp-open="ayarlar"', "\$key === 'araclar'"]);
+    $sorted = $pos;
+    sort($sorted);
+    if (in_array(false, $pos, true) || $pos !== $sorted) $errors[] = 'Araçlar «Kaydet ve yayınla» ile «Ayarlar» arasında olmalı ve aşağıda yeniden çizilmemeli.';
+
+    // 4. Ders Programı penceresinde ders kutusu 3B; bloğun saatleri birlikte yükselir
+    if (!str_contains($src('assets/panel/css/ders-programi.css'), '.dp-cell.is-placed.is-up {') || !str_contains($src('assets/panel/js/ders-programi.js'), "classList.toggle('is-up'")) $errors[] = 'Ders Programı penceresinde ders kutusu üzerine gelince yükselmeli.';
+
+    return ['errors' => $errors, 'note' => 'saat kutusu, sabit sütunlar, hafta sonu çizgisi, Bilgi Panosu sayfası ve menü düzeni denetlendi'];
 });
 
 // =========================================================================

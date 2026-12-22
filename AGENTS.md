@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-23 — Claude — claude/keen-sagan-ccyhql (v114)
+- Ne yapıldı: Haftalık program tablosu yeniden çizildi (1–14 sabit kutu, tek saat başlığı, telefonda da tablo), Bilgi Panosu sayfası (`/panel/ders-programi/bilgi-panosu`), Ders Programı Menüsü'nde Araçlar üst çubuğa taşındı. `test_all.php` 95. bölüm. Migrasyon yok. Bursluluk dosyalarına dokunulmadı; ortak dosyalarda yalnız Ders Programı satırları (`config/routes.php`, `config/navigation.php`) değişti.
+- Açık işler: yok.
+- Dokunma: yok.
+
 ### 2026-12-22 — Claude — claude/festive-carson-kdszgp (v113)
 - Ne yapıldı: Gönderim Geçmişi'ne gün gün SMS takibi (Günlük sekmesi), öğretmen programında akşam saat başlıklarına ayrı ton, dersi olmayan öğretmenler listenin sonunda, telefonda şube kartındaki × yalnız «Şube Değiştir / Sil» açıkken. `test_all.php` 94. bölüm. Bursluluk dosyalarına dokunulmadı.
 - Açık işler: yok.

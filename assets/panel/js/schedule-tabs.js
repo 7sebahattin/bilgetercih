@@ -332,17 +332,19 @@
         }
         mobHtml.push('</div>');
 
-        // 3) Masaüstü haftalık tablo: saatler üstte, günler solda (core/ScheduleGrid.php ile aynı çıktı)
+        // 3) Haftalık tablo (telefonda da, altında gün listesiyle): saatler üstte, günler solda (core/ScheduleGrid.php ile aynı çıktı)
         var grid = window.btScheduleGrid.html(byDay, {
             mode: isTeacher ? 'teacher' : 'class',
             title: isTeacher ? activeItem.name : activeItem.name + ' Sınıfı',
             sub: data.academicYear || '',
             inst: data.institution || '',
             today: todayDay,
+            frame: data.frame || null,
             del: data.canDelete ? function (id) { return buildDeleteForm(id, 'cell'); } : null
         });
 
-        contentEl.innerHTML = tabsHtml.join('') + mobHtml.join('') + grid;
+        contentEl.innerHTML = grid + tabsHtml.join('') + mobHtml.join('');
+        window.btScheduleGrid.reveal(contentEl);
 
         // Aktif gün sekmesini telefonda ortala
         var tabsEl = document.getElementById('schDayTabs');

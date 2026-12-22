@@ -40,12 +40,15 @@ if ($gridTitle === '') {
     }
 }
 $gridInst = ScheduleGrid::institution();
+// Sütunlar yayındaki programın bütün ders saatleridir; öğretmen/şube değişince yer değiştirmez (v114)
+$gridFrame = ScheduleGrid::frame($adminCatalog['rows'] ?? array_merge(...array_values($schedule ?: [[]])));
 $gridOpt  = [
     'mode'   => $gridMode,
     'title'  => $gridTitle,
     'sub'    => (string) $academicYear,
     'inst'   => $gridInst,
     'today'  => (int) date('N'),
+    'frame'  => $gridFrame,
     'delete' => empty($canDelete) ? null : static fn (int $id): string =>
         '<form method="POST" action="' . htmlspecialchars((defined('APP_BASE') ? APP_BASE : '') . '/panel/program/' . $id . '/sil') . '" class="sg-del"'
         . ' onsubmit="return confirm(\'Bu dersi programdan çıkarmak istediğinize emin misiniz?\')">' . CSRF::field()
@@ -291,6 +294,9 @@ if (!in_array($todayDay, $activeDays, true)) {
 }
 ?>
 
+<!-- Haftalık tablo: saatler üstte, günler solda (telefonda yana kayar, altında gün listesi) -->
+<?= ScheduleGrid::html($schedule, $gridOpt) ?>
+
 <!-- Mobil Gün Sekmeleri -->
 <div class="sch-day-tabs" id="schDayTabs" role="tablist" aria-label="Haftanın Günleri">
     <?php foreach ($activeDays as $d):
@@ -377,9 +383,6 @@ if (!in_array($todayDay, $activeDays, true)) {
     <?php endforeach; ?>
 </div>
 
-<!-- Haftalık tablo: saatler üstte, günler solda (telefonda yukarıdaki gün listesi görünür) -->
-<?= ScheduleGrid::html($schedule, $gridOpt) ?>
-
 <?php endif; // end schedule/empty-state branch ?>
 
 <?php if (!$isPersonalView): ?>
@@ -400,11 +403,9 @@ if (!in_array($todayDay, $activeDays, true)) {
 }
 :where(.sch-day-tabs)::-webkit-scrollbar { display: none; }
 :where(.sch-mobile-list) { display: none; }
-:where(.sch-desktop-grid) { display: block; }
 @media (max-width: 767px) {
     :where(.sch-day-tabs) { display: flex; }
     :where(.sch-mobile-list) { display: block; }
-    :where(.sch-desktop-grid) { display: none; }
 }
 :where(.sch-day-tab) {
     flex: 1 0 auto;
@@ -535,6 +536,7 @@ $adminPayload = [
     'canDelete'        => !empty($canDelete),
     'csrfToken'        => (!empty($canDelete) && class_exists('CSRF')) ? CSRF::token() : '',
     'institution'      => $gridInst,
+    'frame'            => $gridFrame,
     'dayNames'         => $dayNames,
     'shortDays'        => [1 => 'Pzt', 2 => 'Sal', 3 => 'Çar', 4 => 'Per', 5 => 'Cum', 6 => 'Cmt', 7 => 'Paz'],
     'classes'          => $adminCatalog['classes']  ?? $classes,

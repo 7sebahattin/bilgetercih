@@ -634,6 +634,7 @@ $attStatuses = ['absent' => 'Gelmedi', 'late' => 'Geç Geldi', 'present' => 'Kat
             'sub'   => $scheduleTerm,
             'inst'  => ScheduleGrid::institution(),
             'today' => (int) date('N'),
+            'frame' => ScheduleGrid::frame(array_merge(...array_values($scheduleByDay))),
         ];
     ?>
         <?= ScheduleGrid::html($scheduleByDay, $gridOpt) ?>

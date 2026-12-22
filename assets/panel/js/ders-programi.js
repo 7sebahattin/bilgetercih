@@ -2178,6 +2178,11 @@
       u.clickPlaced = !!td.dataset.lesson;
       cellAct(d, p, e.shiftKey);
     });
+    // Üzerine gelinen dersin bloğu birlikte yükselir (v114)
+    const lift = (td) => g.querySelectorAll('td.dp-cell.is-placed').forEach((x) => x.classList.toggle('is-up',
+      !!td && x.dataset.d === td.dataset.d && x.dataset.lesson === td.dataset.lesson && x.dataset.block === td.dataset.block));
+    g.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') lift(u.drag ? null : e.target.closest('td.dp-cell.is-placed')); });
+    g.addEventListener('pointerleave', () => lift(null));
     g.addEventListener('dragstart', (e) => {
       const td = e.target.closest('td.dp-cell.is-placed');
       if (!td || !CAN) { e.preventDefault(); return; }
