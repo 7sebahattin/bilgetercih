@@ -73,6 +73,7 @@ class OgrenciController extends PanelController
             SELECT
                 SUM(CASE WHEN ar.status='present' THEN 1 ELSE 0 END) AS present_count,
                 SUM(CASE WHEN ar.status='absent'  THEN 1 ELSE 0 END) AS absent_count,
+                SUM(CASE WHEN ar.status='late'    THEN 1 ELSE 0 END) AS late_count,
                 COUNT(ar.id) AS total_count
             FROM attendance_records ar
             JOIN attendance_sessions ast ON ast.id = ar.session_id
@@ -122,7 +123,7 @@ class OgrenciController extends PanelController
         $db        = Database::getInstance()->getConnection();
         $studentId = Auth::id();
 
-        $rawAy = trim((string) $this->query('ay', date('Y-m')));
+        $rawAy = is_string($this->query('ay')) ? trim($this->query('ay')) : date('Y-m');
         if ($rawAy === 'tumu') {
             $selectedMonth = 'tumu';
         } elseif (preg_match('/^(\d{4})-(\d{2})$/', $rawAy, $m) && (int) $m[2] >= 1 && (int) $m[2] <= 12) {
@@ -198,9 +199,8 @@ class OgrenciController extends PanelController
                 $summary[$rec['status']]++;
             }
         }
-        $attendanceRate = $summary['total'] === 0
-            ? '—'
-            : '%' . round($summary['present'] / $summary['total'] * 100);
+        $rate           = attendance_rate($summary['present'], $summary['late'], $summary['total']);
+        $attendanceRate = $rate === null ? '—' : '%' . $rate;
 
         $this->view('ogrenci/attendance', [
             'page_title'     => 'Devamsızlığım',

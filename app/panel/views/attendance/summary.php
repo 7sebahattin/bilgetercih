@@ -97,7 +97,7 @@
                                 <?= $phoneRaw !== '' ? htmlspecialchars(Phone::display($phoneRaw)) : 'Telefon yok' ?>
                             </div>
                         <?php else: ?>
-                            <span class="text-muted text-xs">Kayıtlı veli yok</span>
+                            <span class="text-muted text-xs">Aktif veli yok</span>
                         <?php endif; ?>
                     </td>
                     <td data-label="Hızlı İletişim">
@@ -109,20 +109,23 @@
                             <?php endif; ?>
                             <?php if (!empty($da['guardian_id']) && Auth::can('attendance_sms')): ?>
                             <form method="POST" action="<?= $base ?>/panel/devamsizlik/veli-bildir" style="margin:0"
-                                  onsubmit="return confirm('Veliye devamsızlık SMS ve uygulama bildirimi gönderilsin mi?')">
+                                  onsubmit="return confirm('<?= !empty($da['sms_at']) ? 'Bu ders için veliye SMS zaten gönderildi. Yeniden gönderilsin mi?' : 'Veliye devamsızlık SMS ve uygulama bildirimi gönderilsin mi?' ?>')">
                                 <?= CSRF::field() ?>
-                                <input type="hidden" name="student_id" value="<?= (int) $da['student_id'] ?>">
-                                <input type="hidden" name="session_date" value="<?= htmlspecialchars($da['session_date']) ?>">
-                                <input type="hidden" name="status" value="<?= htmlspecialchars($da['status']) ?>">
-                                <input type="hidden" name="late_minutes" value="<?= (int) ($da['late_minutes'] ?? 0) ?>">
-                                <input type="hidden" name="course_name" value="<?= htmlspecialchars($da['course_name'] ?? 'Ders') ?>">
+                                <input type="hidden" name="record_id" value="<?= (int) $da['record_id'] ?>">
+                                <input type="hidden" name="baslangic" value="<?= htmlspecialchars($startDate) ?>">
+                                <input type="hidden" name="bitis" value="<?= htmlspecialchars($endDate) ?>">
+                                <input type="hidden" name="sinif" value="<?= (int) $classId ?>">
+                                <input type="hidden" name="esik" value="<?= (int) $threshold ?>">
                                 <input type="hidden" name="return_day" value="<?= htmlspecialchars($selectedDay ?? date('Y-m-d')) ?>">
-                                <button type="submit" class="btn btn-primary btn-sm">SMS Bildir</button>
+                                <button type="submit" class="btn btn-<?= !empty($da['sms_at']) ? 'secondary' : 'primary' ?> btn-sm"><?= !empty($da['sms_at']) ? 'Tekrar gönder' : 'SMS Bildir' ?></button>
                             </form>
                             <?php elseif (empty($da['guardian_id'])): ?>
-                            <span class="text-xs text-muted">Veli bağlı değil</span>
+                            <span class="text-xs text-muted">Aktif veli yok</span>
                             <?php endif; ?>
                         </div>
+                        <?php if (!empty($da['sms_at'])): ?>
+                        <div class="text-xs text-muted" style="margin-top:.25rem">SMS gönderildi: <?= htmlspecialchars(dt_tr($da['sms_at'])) ?></div>
+                        <?php endif; ?>
                     </td>
                 </tr>
             <?php endforeach; ?>
@@ -158,7 +161,7 @@
         <div style="flex:0;min-width:120px">
             <label class="form-label">Risk Eşiği (gün)</label>
             <input type="number" name="esik" value="<?= $threshold ?>" class="form-control"
-                   min="1" max="30" style="width:80px">
+                   min="1" max="60" style="width:80px">
         </div>
         <div>
             <button type="submit" class="btn btn-primary">Filtrele</button>
@@ -191,9 +194,9 @@
 <div class="card mb-4">
     <div class="card-header">
         <h2 class="card-title">Risk Grubu</h2>
-        <span class="badge badge-red no-dot"><?= $threshold ?>+ devamsızlık</span>
+        <span class="badge badge-red no-dot"><?= $threshold ?>+ gün devamsızlık</span>
     </div>
-    <?php foreach ($atRisk as $s):
+    <?php foreach (array_slice($atRisk, 0, 50) as $s):
         $total = max(1, $s['total_sessions']);
         $pct   = round($s['absent_count'] / $total * 100);
     ?>
@@ -207,8 +210,8 @@
             </div>
             <div class="list-item-sub">
                 <?= $s['class_name'] ? htmlspecialchars($s['class_name']).' · ' : '' ?>
-                <strong class="text-danger"><?= $s['absent_count'] ?> devamsızlık</strong>
-                · %<?= $pct ?> oran
+                <strong class="text-danger"><?= (int) $s['absent_days'] ?> gün (<?= (int) $s['absent_count'] ?> ders)</strong>
+                · devamsızlık %<?= $pct ?>
             </div>
         </div>
         <div class="list-item-right d-flex" style="gap:.375rem;align-items:center">
@@ -222,6 +225,9 @@
         </div>
     </div>
     <?php endforeach; ?>
+    <?php if (count($atRisk) > 50): ?>
+    <div class="card-body text-sm text-muted">İlk 50 öğrenci gösteriliyor; kalan <?= count($atRisk) - 50 ?> öğrenci aşağıdaki tabloda işaretli.</div>
+    <?php endif; ?>
 </div>
 <?php endif; ?>
 
@@ -229,7 +235,7 @@
 <div class="card">
     <div class="card-header">
         <h2 class="card-title">Öğrenci Bazlı Devamsızlık</h2>
-        <span class="text-sm text-muted"><?= count($students) ?> öğrenci</span>
+        <span class="text-sm text-muted"><?= (int) $studentTotal ?> öğrenci</span>
     </div>
     <?php if (empty($students)): ?>
         <div class="empty-state">
@@ -254,9 +260,9 @@
             <tbody>
             <?php foreach ($students as $s):
                 $total  = max(1, $s['total_sessions']);
-                $pct    = round($s['present_count'] / $total * 100);
+                $pct    = attendance_rate($s['present_count'], $s['late_count'], $total);
                 $color  = $pct >= 80 ? 'green' : ($pct >= 60 ? 'amber' : 'red');
-                $isRisk = $s['absent_count'] >= $threshold;
+                $isRisk = $s['absent_days'] >= $threshold;
             ?>
                 <tr <?= $isRisk ? 'style="background:rgba(239,68,68,.04)"' : '' ?>>
                     <td data-label="Öğrenci">
@@ -280,9 +286,9 @@
                     <td data-label="Sınıf" class="text-muted text-sm"><?= $s['class_name'] ? htmlspecialchars($s['class_name']) : '—' ?></td>
                     <td data-label="Toplam Ders" class="text-center text-muted"><?= $s['total_sessions'] ?></td>
                     <td data-label="Katıldı" class="text-center fw-600" style="color:var(--success)"><?= $s['present_count'] ?></td>
-                    <td data-label="Gelmedi" class="text-center fw-700 <?= $s['absent_count'] >= $threshold ? 'text-danger' : '' ?>">
+                    <td data-label="Gelmedi" class="text-center fw-700 <?= $isRisk ? 'text-danger' : '' ?>">
                         <?= $s['absent_count'] ?>
-                        <?php if ($s['absent_count'] >= $threshold): ?>
+                        <?php if ($isRisk): ?>
                         <span class="badge badge-red no-dot" style="margin-left:.25rem;font-size:.65rem">!</span>
                         <?php endif; ?>
                     </td>
@@ -305,5 +311,16 @@
             </tbody>
         </table>
     </div>
+    <?php if ($pages > 1):
+        $pageUrl = static fn (int $p): string => $base . '/panel/devamsizlik?' . http_build_query(['gun' => $selectedDay, 'baslangic' => $startDate, 'bitis' => $endDate, 'sinif' => $classId, 'esik' => $threshold, 'sayfa' => $p]);
+    ?>
+    <div class="card-body d-flex align-center justify-between" style="gap:.5rem;flex-wrap:wrap">
+        <span class="text-sm text-muted">Sayfa <?= (int) $page ?> / <?= (int) $pages ?></span>
+        <div class="d-flex" style="gap:.5rem">
+            <?php if ($page > 1): ?><a class="btn btn-secondary btn-sm" href="<?= htmlspecialchars($pageUrl($page - 1)) ?>">← Önceki</a><?php endif; ?>
+            <?php if ($page < $pages): ?><a class="btn btn-secondary btn-sm" href="<?= htmlspecialchars($pageUrl($page + 1)) ?>">Sonraki →</a><?php endif; ?>
+        </div>
+    </div>
+    <?php endif; ?>
     <?php endif; ?>
 </div>

@@ -37,7 +37,7 @@ require __DIR__ . '/_child_switcher.php';
                     <span>Sınıf: <strong><?= htmlspecialchars($student['class_name']) ?></strong></span>
                     <?php endif; ?>
                     <?php if (!empty($student['school_grade'])): ?>
-                    <span><?= htmlspecialchars($student['school_grade']) ?>. Sınıf</span>
+                    <span><?= htmlspecialchars(is_numeric($student['school_grade']) ? $student['school_grade'] . '. Sınıf' : $student['school_grade']) ?></span>
                     <?php endif; ?>
                     <?php if (!empty($relationship)): ?>
                     <span>Yakınlık: <?= htmlspecialchars($relationship) ?></span>
@@ -117,7 +117,7 @@ require __DIR__ . '/_child_switcher.php';
                 $absent  = (int)($attendance['absent'] ?? 0);
                 $present = (int)($attendance['present'] ?? 0);
                 $late    = (int)($attendance['late'] ?? 0);
-                $rate    = $total > 0 ? round($present / $total * 100) : 100;
+                $rate    = attendance_rate($present, $late, $total) ?? 100;
                 ?>
                 <?php if ($total === 0): ?>
                 <div class="text-sm text-muted">Son 30 günde yoklama kaydı yok.</div>

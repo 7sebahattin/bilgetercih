@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-22 — Claude — claude/stoic-bardeen-nq3v5f (v82 Devamsızlık Denetimi)
+- Ne yapıldı: Devamsızlık modülü tüm rollerde yalıtılmış ortamda uçtan uca denendi, hatalar düzeltildi (`core/AttendanceNotify.php`, `AttendanceController`, `AttendanceReminders`, öğrenci kartı sekme denetimi, yoklama çizelgesi, oranlar). Ayrıntı `CLAUDE.md` v82 satırı; test 68. bölüm. Migrasyon yok.
+- Açık işler: Canlıya alındı: v82 (`test_all.php` 68. bölüm).
+- Dokunma: Yok.
+
 ### 2026-12-22 — Antigravity — antigravity/haftalik-program-sekme
 - Ne yapıldı: Kullanıcı izni ve 5 sorunun onayıyla `/panel/program` ekranının admin/yönetici görünümü yenilendi (`app/panel/controllers/ScheduleController.php`, `app/panel/views/schedule/index.php`, `assets/panel/css/schedule-tabs.css`, `assets/panel/js/schedule-tabs.js`, `scripts/test_all.php` 66. bölüm). Üstte «Sınıf» ve «Öğretmen» sekmeleri, masaüstünde solda aranabilir şube/öğretmen listesi (yayında programı olmayanlar soluk `is-empty`, tıklanınca «Bu şubenin/öğretmenin yayında programı yok» mesajı), sağda sayfa yenilenmeden anlık açılan haftalık program; telefonda sol liste yerine üstte aranabilir açılır kutu. Akademik yıl girişi ve Göster düğmesi kaldırıldı, sol alttaki çalışma dönemi (`TermController::activeTermId()` + `TermIsolation::classScope`) kullanılıyor. İlk açılışta Sınıf sekmesi ve ilk şube geliyor, son seçim tarayıcıda (`localStorage`) hatırlanıyor, seçim adres çubuğuna (`?sinif=` / `?ogretmen=`) yazılıyor. Öğrenci (`$studentView`), öğretmen (`$ownView`), veli ve Ders Programı yönetim modülüne dokunulmadı; sürüm numarası değiştirilmedi (`v79`). `node --check`, `lint.php`, `smoke_test.php`, `theme_check.php` ve `test_all.php` (66/66) geçti.
 - Açık işler: Migrasyon gerekmez. Canlıya alındı: v80 (`test_all.php` 66. bölüm).

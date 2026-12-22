@@ -3690,7 +3690,9 @@ $runSection(27, 'Sistem Ayarları: çalışan alanlar, e-posta & anlık bildirim
     }
     $notifySites = ['AnnouncementController', 'MessageController', 'AssignmentController', 'AttendanceController', 'EtutController', 'TermController'];
     foreach ($notifySites as $c) {
-        if (!str_contains((string) file_get_contents(APP_ROOT . "/app/panel/controllers/{$c}.php"), 'WebPush::queue(')) {
+        // Yoklama bildirimleri v82'de core/AttendanceNotify.php'ye taşındı
+        $notifySrc = $c === 'AttendanceController' ? 'core/AttendanceNotify.php' : "app/panel/controllers/{$c}.php";
+        if (!str_contains((string) file_get_contents(APP_ROOT . '/' . $notifySrc), 'WebPush::queue(')) {
             $errors[] = "{$c}: uygulama içi bildirim anlık bildirime de gitmeli.";
         }
     }
@@ -8009,6 +8011,72 @@ $runSection(67, 'Birebir / Etüt 20 Dakikalık Talep & Randevu Sistemi', functio
     }
 
     return ['errors' => $errors, 'note' => '20 dk parçalama, kapalı saat/ders çakışması, kilitli talep, sınırlar, süre dolumu, hatırlatma, WhatsApp düğmesi, koşullu SMS, rotalar, kart ve görünümler denetlendi'];
+});
+
+// =========================================================================
+// 68. Devamsızlık modülü denetimi (v82)
+// =========================================================================
+$runSection(68, 'Devamsızlık: yinelenmeyen bildirim, doğru sayım, sekme gizliliği (v82)', function (): array {
+    require_once APP_ROOT . '/core/AttendanceNotify.php';
+    require_once APP_ROOT . '/app/panel/controllers/AttendanceController.php';
+    $errors = [];
+    $eq = static function (string $what, mixed $got, mixed $want) use (&$errors): void {
+        if ($got !== $want) {
+            $errors[] = $what . ': beklenen ' . json_encode($want, JSON_UNESCAPED_UNICODE) . ', gelen ' . json_encode($got, JSON_UNESCAPED_UNICODE);
+        }
+    };
+    $subj = AttendanceNotify::subject('ALİ ŞAHİN', '2026-12-22', '09:00:00', 'MATEMATİK');
+    $eq('konu', $subj, 'ALİ ŞAHİN, 22.12.2026 09:00 MATEMATİK');
+    foreach (['absent' => 'absent', 'late' => 'late', 'present' => 'ok', 'excused' => 'ok'] as $st => $kind) {
+        $eq("SMS türü {$st}", AttendanceNotify::kindOf(AttendanceNotify::smsText(AttendanceNotify::message('ALİ ŞAHİN', $subj, $st, 12)['body'])), $kind);
+    }
+    // Bildirim: yalnız durum değişince
+    foreach ([[null, 'absent', true], ['absent', 'absent', false], ['late', 'late', false], ['late', 'absent', true], ['absent', 'present', true],
+              ['absent', 'excused', true], [null, 'present', false], ['present', 'excused', false]] as [$o, $n, $w]) {
+        $eq('bildirim ' . ($o ?? '-') . "→{$n}", AttendanceNotify::needsNotice($o, $n), $w);
+    }
+    // SMS: aynı durum bir kez; gitmemiş SMS yeniden denenir; düzeltme yalnız SMS gitmişse
+    foreach ([[null, 'absent', true], ['absent', 'absent', false], ['ok', 'absent', true], ['absent', 'present', true], [null, 'present', false], ['ok', 'present', false]] as [$l, $n, $w]) {
+        $eq('sms ' . ($l ?? '-') . "→{$n}", AttendanceNotify::needsSms($l, $n), $w);
+    }
+    $sms = AttendanceNotify::smsText(AttendanceNotify::message('ALİ ŞAHİN', $subj, 'absent', 0)['body']);
+    $log = [['phone' => '05321234567', 'message' => $sms, 'created_at' => '2026-12-22 09:15:00']];
+    $eq('son SMS (aynı ders)', AttendanceNotify::lastSent($log, '5321234567', $subj)['created_at'] ?? null, '2026-12-22 09:15:00');
+    $eq('son SMS (aynı adlı öteki ders)', AttendanceNotify::lastSent($log, '5321234567', AttendanceNotify::subject('ALİ ŞAHİN', '2026-12-22', '10:40:00', 'MATEMATİK')), null);
+    $eq('SMS velisi', AttendanceNotify::smsGuardian([['id' => 1, 'phone' => '02421112233'], ['id' => 2, 'phone' => '5321234567']])['id'] ?? null, 2);
+    // Oran: geç gelen katılmış sayılır
+    $eq('oran', attendance_rate(7, 2, 10), 90);
+    $eq('oran ondalık', attendance_rate(1, 1, 3, 1), 66.7);
+    $eq('oran kayıtsız', attendance_rate(0, 0, 0), null);
+    // Kayıt mesajı ulaşılamayan veliyi gizlemez
+    $msg = AttendanceController::saveMessage(['present' => 3, 'absent' => 2, 'late' => 0, 'excused' => 1],
+        ['notified' => 1, 'sms' => 0, 'sms_wanted' => 1, 'no_phone' => 1, 'no_guardian' => 1, 'reason' => 'Servis kapalı.'], true);
+    foreach (['3 katıldı', '2 gelmedi', '1 mazeretli', '1 SMS gönderilemedi (Servis kapalı)', 'geçerli cep telefonu yok', 'aktif velisi yok'] as $needle) {
+        if (!str_contains($msg, $needle)) {
+            $errors[] = "Kayıt mesajında «{$needle}» yok: {$msg}";
+        }
+    }
+    // Bir günde birden çok ders: çizelge son dersin durumuyla ötekileri ezmemeli
+    $printSrc = (string) file_get_contents(APP_ROOT . '/app/panel/views/print/yoklama.php');
+    if (!str_contains($printSrc, "\$day['absent']") || str_contains($printSrc, "=== 'absent') \$absCount++")) {
+        $errors[] = 'Yoklama çizelgesi günün tüm derslerini saymalı.';
+    }
+    $src = static fn (string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
+    foreach ([
+        ['app/panel/controllers/StudentController.php', "isset(\$this->cardTabs()[\$tab])", 'gizli sekme adresle açılmamalı'],
+        ['app/panel/controllers/AttendanceController.php', 'GET_LOCK', 'aynı anda kayıt kilidi'],
+        ['app/panel/controllers/AttendanceController.php', 'COUNT(DISTINCT CASE WHEN ar.status', 'risk gün sayısıyla ölçülmeli'],
+        ['app/panel/controllers/RehberlikController.php', 'COUNT(DISTINCT s.session_date) AS absent_days', 'rehberlik riski gün sayısıyla ölçülmeli'],
+        ['app/panel/views/attendance/form.php', 'name="session_version"', 'form sürümü gönderilmeli'],
+        ['app/panel/views/attendance/summary.php', 'name="record_id"', 'SMS Bildir tıklanan dersi göndermeli'],
+        ['middleware/RoleMiddleware.php', '/panel/yoklama/uyar', 'muhasebe tabanlı özel rol muafiyeti'],
+        ['panel/index.php', 'AttendanceNotify.php', 'sınıf yüklenmeli'],
+    ] as [$f, $needle, $why]) {
+        if (!str_contains($src($f), $needle)) {
+            $errors[] = "{$f}: {$why}.";
+        }
+    }
+    return ['errors' => $errors, 'note' => 'Bildirim/SMS tekrar kuralı, düzeltme bildirimi, oran, kayıt mesajı ve gizlilik denetlendi'];
 });
 
 // =========================================================================

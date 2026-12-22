@@ -494,7 +494,7 @@ $reportPager  = static function () use ($report_page, $report_pages, $report_tot
     </div>
 </form>
 
-<?php if (($filterClass ?? 0) > 0): ?>
+<?php if (($filterClass ?? 0) > 0 && Auth::hasRole(['admin', 'yonetici', 'ogretmen', 'rehberlik'])): ?>
 <div class="d-flex" style="gap:.5rem;margin-bottom:1rem">
     <a href="<?= $base ?>/panel/yazdir?type=yoklama&class_id=<?= $filterClass ?>&tarih=<?= date('Y-m', strtotime($filterBaslangic ?? 'now')) ?>&mode=filled"
        target="_blank" class="btn btn-secondary btn-sm">

@@ -565,7 +565,7 @@ class StudentController extends PanelController
     {
         Auth::requireRole(self::CARD_ROLES);
         $id  = (int) ($params['id'] ?? 0);
-        $tab = (string) $this->query('sekme', 'genel');
+        $tab = is_string($this->query('sekme', 'genel')) ? $this->query('sekme', 'genel') : 'genel';
 
         // Finans ve Sözleşme kendi adreslerinde (masaüstünde finans PIN'i bu adreslere bağlı)
         if ($tab === 'finans' || $tab === 'sozlesme') {
@@ -588,6 +588,14 @@ class StudentController extends PanelController
             $this->redirect('/panel/ogrenciler');
         }
 
+        if (!in_array($tab, ['devamsizlik', 'odevler', 'sinavlar', 'rehberlik'], true)) {
+            $tab = 'genel';
+        }
+        // v82: kartta gösterilmeyen sekme adres yazılarak da açılamaz (muhasebe/kurucu rehberlik notunu görüyordu)
+        if (!isset($this->cardTabs()[$tab])) {
+            $this->redirect($this->canSeeFinance() ? '/panel/ogrenci/' . $id . '/finans' : '/panel/yetkisiz');
+        }
+
         $tabData = match ($tab) {
             'devamsizlik' => $this->fetchAttendance($db, $id),
             'odevler'     => $this->fetchAssignments($db, $id),
@@ -595,9 +603,6 @@ class StudentController extends PanelController
             'rehberlik'   => $this->fetchGuidanceNotes($db, $id),
             default       => $this->fetchGeneralData($db, $id),
         };
-        if (!in_array($tab, ['devamsizlik', 'odevler', 'sinavlar', 'rehberlik'], true)) {
-            $tab = 'genel';
-        }
 
         $this->view('students/show', array_merge([
             'page_title' => $student['first_name'] . ' ' . $student['last_name'],
@@ -2414,7 +2419,7 @@ class StudentController extends PanelController
     private function fetchAttendance(\PDO $db, int $id): array
     {
         $stmt = $db->prepare("
-            SELECT ar.status, ar.note, a_sess.session_date,
+            SELECT ar.status, ar.note, ar.late_minutes, a_sess.session_date,
                    cs.time_start, cs.time_end,
                    c.name AS course_name, cl.name AS class_name
             FROM attendance_records ar
@@ -2423,15 +2428,20 @@ class StudentController extends PanelController
             LEFT JOIN courses c ON cs.course_id = c.id
             LEFT JOIN classes cl ON a_sess.class_id = cl.id
             WHERE ar.student_id = ?
-            ORDER BY a_sess.session_date DESC
+            ORDER BY a_sess.session_date DESC, cs.time_start DESC, ar.id DESC
             LIMIT 60
         ");
         $stmt->execute([$id]);
         $records = $stmt->fetchAll();
 
         $summary = ['present' => 0, 'absent' => 0, 'excused' => 0, 'late' => 0];
-        foreach ($records as $r) {
-            if (isset($summary[$r['status']])) $summary[$r['status']]++;
+        // Kartlar listedeki son 60 kaydı değil tüm kayıtları sayar (v82)
+        $sum = $db->prepare("SELECT status, COUNT(*) FROM attendance_records WHERE student_id = ? GROUP BY status");
+        $sum->execute([$id]);
+        foreach ($sum->fetchAll(\PDO::FETCH_KEY_PAIR) as $status => $n) {
+            if (isset($summary[$status])) {
+                $summary[$status] = (int) $n;
+            }
         }
         return ['attendanceSummary' => $summary, 'attendance' => $records];
     }

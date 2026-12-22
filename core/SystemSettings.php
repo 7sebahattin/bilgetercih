@@ -204,9 +204,9 @@ final class SystemSettings
 
             // ── Yoklama ─────────────────────────────────────────────
             'attendance_auto_sms' => [
-                'group' => 'yoklama', 'type' => 'toggle', 'label' => 'Devamsız öğrencinin velisine otomatik SMS',
+                'group' => 'yoklama', 'type' => 'toggle', 'label' => 'Yoklamada veli SMS kutusu işaretli gelsin',
                 'default' => '0',
-                'help' => 'Yoklamada «gelmedi» işaretlenen öğrencinin velisine SMS gider (SMS servisi açık olmalı).',
+                'help' => 'Açıkken yoklama formundaki «velilere SMS gönder» kutusu işaretli gelir; öğretmen kaldırmazsa «gelmedi» ve «geç» öğrencilerin velisine SMS gider (SMS servisi açık olmalı).',
             ],
             'attendance_reminders' => [
                 'group' => 'yoklama', 'type' => 'toggle', 'label' => 'Alınmayan yoklama bildirimleri',

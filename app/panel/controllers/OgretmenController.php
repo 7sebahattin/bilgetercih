@@ -56,14 +56,12 @@ class OgretmenController extends PanelController
             WHERE cs.teacher_id = :tid
               AND cs.is_active   = 1
               {$csFrag}
-              AND NOT EXISTS (
-                  SELECT 1 FROM attendance_sessions ast
-                  WHERE ast.schedule_id = cs.id AND ast.session_date = dates.d
-              )
+              AND (dates.d < CURDATE() OR cs.time_end <= CURTIME())
+              AND " . AttendanceReminders::PENDING_SQL . "
             ORDER BY dates.d DESC, cs.time_start
             LIMIT 10
         ");
-        $pendingAttendance->execute([':tid' => $teacherId] + $csBinds);
+        $pendingAttendance->execute([':tid' => $teacherId, ':tstart' => AttendanceReminders::termStart(TermController::activeTermId())] + $csBinds);
 
         // Yaklaşan ödevler (öğretmenin kendi ödevi)
         $myAssignments = $db->prepare("
