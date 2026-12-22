@@ -8268,12 +8268,15 @@ $runSection(69, 'Çöp Kutusu: pasif kullanıcı kalıcı silme (bağlı kayıt 
 // =========================================================================
 // 70. Yazarak aranan öğrenci seçimi (Birebir / Etüt)
 // =========================================================================
-$runSection(70, 'Birebir / Etüt: öğrenci kutusu yazılabilir ve listeden seçilebilir', function (): array {
+$runSection(70, 'Birebir / Etüt: öğretmen ve öğrenci kutuları yazılabilir ve listeden seçilebilir', function (): array {
     $errors = [];
     $view = (string) file_get_contents(APP_ROOT . '/app/panel/views/etut/talep_manage.php');
     $js = (string) @file_get_contents(APP_ROOT . '/assets/panel/js/searchable-select.js');
     if (preg_match('/<select name="student_id" id="etutMgrStudent"[^>]*data-aranabilir/', $view) !== 1) {
         $errors[] = 'talep_manage.php: öğrenci seçimi data-aranabilir olmalı.';
+    }
+    if (preg_match('/<select name="teacher_id" id="etutMgrTeacher"[^>]*data-aranabilir/', $view) !== 1) {
+        $errors[] = 'talep_manage.php: öğretmen seçimi data-aranabilir olmalı.';
     }
     if (!str_contains($view, 'searchable-select.js')) {
         $errors[] = 'talep_manage.php searchable-select.js betiğini yüklemeli.';

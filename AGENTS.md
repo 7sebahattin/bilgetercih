@@ -243,3 +243,8 @@ Biçim:
   - `internalDelete()` (satır ~3422): `TrashBin::remove($mainDb, 'bursluluk_kurum', $baslik, [['bursluluk_applications', 'id = ? AND is_internal = 1', [$id]]], [], Auth::id());`
   - `$baslik` ekranda görünecek kısa başlıktır (ör. «AD SOYAD — BAŞVURU NO 123»; TC yazmayın). Modül anahtarları `TrashBin::MODULES`'te hazırdır. Kart çalışmadıysa `remove()` eskisi gibi doğrudan siler, ek kontrol gerekmez. Yalnız ana veritabanındaki tablolar (`bursluluk_applications`, `bursluluk_rooms`) bağlanabilir; bursluluk veritabanı (`students`, `interviews`) `trash_items`'a erişemez, oradaki silmeler eskisi gibi kalır.
 - Dokunma: `core/TrashBin.php`, `super_admin/trash.php` (Claude).
+
+### 2026-12-22 — Claude — claude/compassionate-cori-tlxqe0 (v89 aranabilir öğretmen seçimi)
+- Ne yapıldı: Birebir / Etüt oluşturma formunda Öğretmen kutusu da yazılabilir (`data-aranabilir`). `test_all.php` 70. bölüm güncellendi. Bursluluk dosyalarına dokunulmadı.
+- Açık işler: Migrasyon yok.
+- Dokunma: Yok.
