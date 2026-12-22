@@ -10,6 +10,7 @@
   'use strict';
 
   var DAYS = { 1: 'Pazartesi', 2: 'Salı', 3: 'Çarşamba', 4: 'Perşembe', 5: 'Cuma', 6: 'Cumartesi', 7: 'Pazar' };
+  var EVENING = '15:00'; // PHP ScheduleGrid::EVENING
   var DEFAULT_HEX = '#0d6efd'; /*sabit*/
 
   function esc(s) {
@@ -60,15 +61,17 @@
     var list = blocks(days);
     var cols = Math.max.apply(null, list.map(function (b) { return b.slots.length; }));
     if (!cols) return '';
-    function hours(slots) {
+    var eve = {};
+    for (d = 1; teacher && d <= 5; d++) days[d].forEach(function (r) { if (r.start >= EVENING) eve[r.start + '–' + r.end] = true; });
+    function hours(slots, first) {
       return '<th class="sg-corner">Gün</th>' + slots.map(function (h) {
-        return '<th class="sg-hour" data-start="' + esc(h[0]) + '" data-end="' + esc(h[1]) + '">' + esc(h[0]) + '<small>' + esc(h[1]) + '</small></th>';
+        return '<th class="sg-hour' + (first && eve[h[0] + '–' + h[1]] ? ' sg-eve' : '') + '" data-start="' + esc(h[0]) + '" data-end="' + esc(h[1]) + '">' + esc(h[0]) + '<small>' + esc(h[1]) + '</small></th>';
       }).join('') + '<th class="sg-none"></th>'.repeat(cols - slots.length);
     }
 
     var out = '<div class="sch-desktop-grid"><div class="card sg-card"><table class="sg-table" data-no-scroll-wrap data-sch-grid' +
       ' data-title="' + esc(opt.title) + '" data-sub="' + esc(opt.sub) + '" data-inst="' + esc(opt.inst) + '"' +
-      ' style="min-width:' + (92 + cols * 84) + 'px"><thead><tr>' + hours(list[0].slots) + '</tr></thead><tbody>';
+      ' style="min-width:' + (92 + cols * 84) + 'px"><thead><tr>' + hours(list[0].slots, true) + '</tr></thead><tbody>';
     list.forEach(function (b, bi) {
       if (bi > 0) out += '<tr class="sg-hours sg-split">' + hours(b.slots) + '</tr>';
       b.days.forEach(function (d, di) { out += dayRow(d, b.slots, d === 6 && di > 0); });
@@ -126,7 +129,7 @@
     table.querySelectorAll('tr').forEach(function (tr) {
       var hrs = tr.querySelectorAll('.sg-hour');
       if (hrs.length) {
-        out.push({ days: [], hours: Array.from(hrs).map(function (th) { return [th.dataset.start, th.dataset.end]; }) });
+        out.push({ days: [], hours: Array.from(hrs).map(function (th) { return [th.dataset.start, th.dataset.end, th.classList.contains('sg-eve')]; }) });
         return;
       }
       out[out.length - 1].days.push({
@@ -216,6 +219,7 @@
       ctx.textAlign = 'center';
       b.hours.forEach(function (hr, i) {
         var cx = x0 + DAY_W + colW * i + colW / 2;
+        if (hr[2]) { ctx.fillStyle = '#dbe5f6'; ctx.fillRect(x0 + DAY_W + colW * i, y, colW, HOUR_H); }
         ctx.fillStyle = '#0f172a'; ctx.font = '700 15px ' + FONT; ctx.fillText(hr[0], cx, y + 22);
         ctx.fillStyle = '#64748b'; ctx.font = '500 12px ' + FONT; ctx.fillText(hr[1], cx, y + 39);
       });

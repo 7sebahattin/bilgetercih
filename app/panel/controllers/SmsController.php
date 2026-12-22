@@ -5,7 +5,7 @@
  * Routes:
  *   GET  /panel/sms/ayarlar         → settings()
  *   POST /panel/sms/ayarlar         → saveSettings()
- *   GET  /panel/sms/loglar          → logs()       (gönderimler / tüm mesajlar, v97)
+ *   GET  /panel/sms/loglar          → logs()       (günlük takip v113 / gönderimler / tüm mesajlar, v97)
  *   GET  /panel/sms/loglar/{id}     → batch()      (bir gönderimin alıcıları, v97)
  *   POST /panel/sms/loglar/{id}/tekrar → retry()   (başarısızlara tekrar gönder, v97)
  *   POST /panel/sms/test            → testSend()
@@ -173,6 +173,10 @@ class SmsController extends PanelController
         Auth::requirePermission('sms_read');
         $db    = Database::getInstance()->getConnection();
         $ready = SmsBatches::ready($db);
+        if ($this->pick('gorunum', ['gonderimler', 'mesajlar']) === '') {
+            $this->daily($db, $ready);
+            return;
+        }
         $pag   = $this->paginate(50);
         $q     = $this->query('ara', '');
         $f     = [
@@ -259,6 +263,45 @@ class SmsController extends PanelController
     }
 
     /** Gönderim yoksa ya da öğretmene ait değilse geçmişe döner. */
+    /** Gün gün takip: seçilen günde giden bütün mesajlar (elle, duyuru, yoklama, ödeme, etüt). */
+    private function daily(\PDO $db, bool $ready): void
+    {
+        $by    = TeacherScope::applies() ? (int) Auth::id() : null; // öğretmen yalnız kendi gönderdiklerini görür
+        $q     = $this->query('ara', '');
+        $f     = [
+            'ara'   => is_string($q) ? mb_substr(trim($q), 0, 60) : '',
+            'durum' => $this->pick('durum', ['sent', 'failed']),
+            'tur'   => $this->pick('tur', array_keys(SmsBatches::KINDS)),
+        ];
+        $day   = $this->day('gun') ?: date('Y-m-d');
+        $ay    = $this->query('ay', '');
+        if (is_string($ay) && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $ay)) {
+            // Ay değişince o ayın mesaj giden son günü açılır
+            $days = SmsBatches::monthDays($db, $ay, $by);
+            $day  = $days[0]['day'] ?? min(date('Y-m-t', strtotime($ay . '-01')), max(date('Y-m-d'), $ay . '-01'));
+        } else {
+            $days = SmsBatches::monthDays($db, substr($day, 0, 7), $by);
+        }
+        $data  = SmsBatches::dayView(SmsBatches::dayLogs($db, $day, $by), $f['ara'], $f['durum'], $f['tur']);
+        $pag   = $this->paginate(100);
+        $count = count($data['rows']);
+        $rows  = array_slice($data['rows'], $pag['offset'], $pag['limit']);
+        unset($data['rows']);
+        $this->view('sms/daily', [
+            'page_title' => 'Gönderim Geçmişi',
+            'ready'      => $ready,
+            'tab'        => 'gunluk',
+            'day'        => $day,
+            'days'       => $days,
+            'sum'        => $data,
+            'rows'       => $rows,
+            'f'          => $f,
+            'count'      => $count,
+            'page'       => $pag['page'],
+            'totalPages' => (int) ceil($count / $pag['limit']),
+        ]);
+    }
+
     private function requireBatch(\PDO $db, array $params): array
     {
         $b = SmsBatches::ready($db) ? SmsBatches::find($db, (int) ($params['id'] ?? 0)) : null;

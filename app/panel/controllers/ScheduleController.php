@@ -354,7 +354,8 @@ class ScheduleController extends PanelController
                 ];
             }
         }
-        usort($outTeachers, static fn (array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));
+        // Dersi olmayan öğretmen listenin sonunda (v113)
+        usort($outTeachers, static fn (array $a, array $b): int => $b['has_schedule'] <=> $a['has_schedule'] ?: strnatcasecmp($a['name'], $b['name']));
 
         return [
             'classes'  => $outClasses,

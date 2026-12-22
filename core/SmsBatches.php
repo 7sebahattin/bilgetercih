@@ -8,10 +8,14 @@
  */
 require_once __DIR__ . '/Phone.php';
 require_once __DIR__ . '/SchemaCache.php';
+require_once __DIR__ . '/TrUpper.php';
 
 final class SmsBatches
 {
     public const SOURCES = ['elle' => 'Elle gönderim', 'duyuru' => 'Duyuru', 'taksit' => 'Ödeme SMS\'i', 'tekrar' => 'Tekrar gönderim'];
+    /** Günlük takipte mesajın türü (v113). */
+    public const KINDS = ['yoklama' => 'Yoklama', 'etut' => 'Etüt', 'taksit' => 'Ödeme', 'duyuru' => 'Duyuru', 'elle' => 'Elle gönderim', 'tekrar' => 'Tekrar gönderim', 'diger' => 'Diğer'];
+    public const DAY_MAX = 5000;
     private const LOG_COLS = ['batch_id' => 'INT NULL', 'student_id' => 'INT NULL', 'user_id' => 'INT NULL', 'retried_at' => 'DATETIME NULL'];
     private const STALE_MIN = 30;
 
@@ -134,6 +138,86 @@ final class SmsBatches
             self::isUncertain($log)           => ['Belirsiz', 'amber'],
             default                           => ['Gönderilemedi', 'red'],
         };
+    }
+
+    // ── Günlük takip (v113) ─────────────────────────────────────────
+
+    /** Toplu gönderimin kaynağı bellidir; otomatik mesajların türü metinden anlaşılır. */
+    public static function kind(array $log): string
+    {
+        $src = (string) ($log['source'] ?? '');
+        if ($src !== '') {
+            return isset(self::KINDS[$src]) ? $src : 'diger';
+        }
+        $t = (string) ($log['message'] ?? '');
+        return match (true) {
+            str_contains($t, 'etüt')                                                                     => 'etut',
+            str_starts_with($t, 'Sayın Veli, ') && preg_match('/ ders.*(katılm|geç kal|düzeltildi)/us', $t) === 1 => 'yoklama',
+            preg_match('/TAKSİT|ÖDEME|BORC|BORÇ|VADE/u', TrUpper::text($t)) === 1                        => 'taksit',
+            default                                                                                      => 'diger',
+        };
+    }
+
+    /** Gönderilemeyen mesajda sağlayıcının verdiği neden. */
+    public static function failReason(array $log): string
+    {
+        $r = ($log['status'] ?? '') === 'sent' ? null : json_decode((string) ($log['api_response'] ?? ''), true);
+        $m = is_array($r) ? ($r['message'] ?? '') : '';
+        return is_string($m) ? mb_substr(trim($m), 0, 160) : '';
+    }
+
+    /**
+     * Bir günün mesajlarını sayar ve süzer. Üstteki sayılar aramaya göre, liste ayrıca durum ve türe göre daralır.
+     * @return array{rows:array<int,array>,total:int,sent:int,failed:int,kinds:array<string,int>}
+     */
+    public static function dayView(array $logs, string $q = '', string $status = '', string $kind = ''): array
+    {
+        $needle = TrUpper::text(trim($q));
+        $digits = (string) preg_replace('/\D+/', '', $q);
+        $digits = $digits !== '' && $digits === preg_replace('/[\s()+-]+/', '', $q) ? ltrim((string) (Phone::searchDigits($digits) ?: $digits), '0') : '';
+        $out    = ['rows' => [], 'total' => 0, 'sent' => 0, 'failed' => 0, 'kinds' => []];
+        foreach ($logs as $l) {
+            if ($digits !== '' ? !str_contains((string) ($l['phone'] ?? ''), $digits)
+                : ($needle !== '' && !str_contains(TrUpper::text(($l['recipient'] ?? '') . ' | ' . ($l['student'] ?? '') . ' | ' . ($l['message'] ?? '')), $needle))) {
+                continue;
+            }
+            $l['kind'] = self::kind($l);
+            $ok        = ($l['status'] ?? '') === 'sent';
+            $out['total']++;
+            $out[$ok ? 'sent' : 'failed']++;
+            if ($status !== '' && ($status === 'sent') !== $ok) {
+                continue;
+            }
+            $out['kinds'][$l['kind']] = ($out['kinds'][$l['kind']] ?? 0) + 1;
+            if ($kind === '' || $kind === $l['kind']) {
+                $out['rows'][] = $l;
+            }
+        }
+        $out['kinds'] = array_replace(array_intersect_key(self::KINDS, $out['kinds']), $out['kinds']);
+        return $out;
+    }
+
+    /** Günün bütün mesajları, en yeni üstte. $by: yalnız bu kullanıcının gönderdikleri (öğretmen). */
+    public static function dayLogs(\PDO $db, string $day, ?int $by = null): array
+    {
+        $ready = self::ready($db);
+        $st = $db->prepare("SELECT sl.*, CONCAT(u.first_name, ' ', u.last_name) AS sender"
+            . ($ready ? ", CONCAT(ru.first_name, ' ', ru.last_name) AS recipient, CONCAT(su.first_name, ' ', su.last_name) AS student, b.source" : '')
+            . ' FROM sms_logs sl LEFT JOIN users u ON u.id = sl.sent_by'
+            . ($ready ? ' LEFT JOIN users ru ON ru.id = sl.user_id LEFT JOIN users su ON su.id = sl.student_id LEFT JOIN sms_batches b ON b.id = sl.batch_id' : '')
+            . ' WHERE sl.created_at >= ? AND sl.created_at < ?' . ($by !== null ? ' AND sl.sent_by = ?' : '')
+            . ' ORDER BY sl.created_at DESC, sl.id DESC LIMIT ' . self::DAY_MAX);
+        $st->execute(array_merge([$day . ' 00:00:00', date('Y-m-d', strtotime($day . ' +1 day')) . ' 00:00:00'], $by !== null ? [$by] : []));
+        return $st->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    /** Ayın mesaj giden günleri, en yeni üstte. @return array<int,array{day:string,total:int,failed:int}> */
+    public static function monthDays(\PDO $db, string $month, ?int $by = null): array
+    {
+        $st = $db->prepare("SELECT DATE(created_at) AS day, COUNT(*) AS total, SUM(CASE WHEN status = 'sent' THEN 0 ELSE 1 END) AS failed
+            FROM sms_logs WHERE created_at >= ? AND created_at < ?" . ($by !== null ? ' AND sent_by = ?' : '') . ' GROUP BY DATE(created_at) ORDER BY day DESC');
+        $st->execute(array_merge([$month . '-01 00:00:00', date('Y-m-d', strtotime($month . '-01 +1 month')) . ' 00:00:00'], $by !== null ? [$by] : []));
+        return array_map(static fn (array $r): array => ['day' => (string) $r['day'], 'total' => (int) $r['total'], 'failed' => (int) $r['failed']], $st->fetchAll(\PDO::FETCH_ASSOC));
     }
 
     /** Gönderim satırının durumu. @return array{0:string,1:string} */
