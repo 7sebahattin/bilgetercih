@@ -12,8 +12,7 @@ class GuestMiddleware
     public static function handle(): void
     {
         if (Auth::check()) {
-            $user      = Auth::user();
-            $dashboard = $user['dashboard'] ?? '/panel';
+            $dashboard = Auth::home();
             $base = defined('APP_BASE') ? APP_BASE : '';
             header('Location: ' . $base . $dashboard);
             exit;

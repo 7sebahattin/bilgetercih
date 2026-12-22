@@ -6,6 +6,7 @@
 $h     = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $money = static fn($v): string => FinanceV2::money((float) $v);
 $isManager = !empty($isManager);
+$canClose  = !empty($canClose); // ay kapat / yeniden aç yetkisi (v85)
 $canExport = !empty($canExport);
 ?>
 
@@ -53,7 +54,7 @@ $canExport = !empty($canExport);
                 <span class="text-sm text-muted" style="margin-left:.35rem">Kurucular yalnız kesinleşmiş ayları görür.</span>
             <?php endif; ?>
         </div>
-        <?php if ($isManager && !$final): ?>
+        <?php if ($canClose && !$final): ?>
             <?php if ($selected['closable']): ?>
             <form method="POST" action="<?= $base ?>/panel/kasa/aylik/<?= $h($ym) ?>/kapat" style="display:inline">
                 <?= CSRF::field() ?>
@@ -170,7 +171,7 @@ $canExport = !empty($canExport);
     </div>
 </div>
 
-<?php if ($isManager && $final): ?>
+<?php if ($canClose && $final): ?>
 <details class="card mb-4 kasa-reopen">
     <summary class="card-body">Ayı yeniden aç</summary>
     <form method="POST" action="<?= $base ?>/panel/kasa/aylik/<?= $h($ym) ?>/ac" class="card-body" style="padding-top:0">

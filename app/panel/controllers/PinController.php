@@ -16,14 +16,14 @@ class PinController extends PanelController
     public function lockScreen(array $params = []): void
     {
         if (!PinLock::applies()) {
-            $this->redirect(Auth::user()['dashboard'] ?? '/panel');
+            $this->redirect(Auth::home());
         }
         if (!PinLock::hasPin()) {
             $this->redirect('/panel/pin-belirle');
         }
         $finance = (string) ($_GET['neden'] ?? '') === 'finans' && !PinLock::isLocked();
         if (!$finance && !PinLock::isLocked()) {
-            $this->redirect(PinLock::takeIntended(Auth::user()['dashboard'] ?? '/panel'));
+            $this->redirect(PinLock::takeIntended(Auth::home()));
         }
 
         $this->renderPinPage('lock', [
@@ -38,7 +38,7 @@ class PinController extends PanelController
         $isAjax = $this->isAjax();
 
         if (!PinLock::applies() || !PinLock::hasPin()) {
-            $isAjax ? $this->jsonSuccess('Kilit yok.') : $this->redirect(Auth::user()['dashboard'] ?? '/panel');
+            $isAjax ? $this->jsonSuccess('Kilit yok.') : $this->redirect(Auth::home());
             return;
         }
 
@@ -51,7 +51,7 @@ class PinController extends PanelController
                 $this->jsonSuccess('Kilit açıldı.');
                 return;
             }
-            $this->redirect(PinLock::takeIntended(Auth::user()['dashboard'] ?? '/panel'));
+            $this->redirect(PinLock::takeIntended(Auth::home()));
         }
 
         if ($result === 'too_many') {
@@ -109,7 +109,7 @@ class PinController extends PanelController
     public function setupForm(array $params = []): void
     {
         if (!PinLock::applies() || PinLock::hasPin()) {
-            $this->redirect(Auth::user()['dashboard'] ?? '/panel');
+            $this->redirect(Auth::home());
         }
         $this->renderPinPage('setup');
     }
@@ -118,7 +118,7 @@ class PinController extends PanelController
     {
         CSRF::verifyOrFail();
         if (!PinLock::applies() || PinLock::hasPin()) {
-            $this->redirect(Auth::user()['dashboard'] ?? '/panel');
+            $this->redirect(Auth::home());
         }
 
         $pin     = (string) ($_POST['pin'] ?? '');
@@ -135,7 +135,7 @@ class PinController extends PanelController
         }
         AuditService::log('PIN_SET', 'auth', 'user', (int) Auth::id());
         $this->flash('success', 'PIN belirlendi. Bilgisayar ' . (int) (PinLock::clientIdleSeconds() / 60) . ' dakika boşta kalınca panel bu PIN ile açılacak.');
-        $this->redirect(PinLock::takeIntended(Auth::user()['dashboard'] ?? '/panel'));
+        $this->redirect(PinLock::takeIntended(Auth::home()));
     }
 
     public function change(array $params = []): void

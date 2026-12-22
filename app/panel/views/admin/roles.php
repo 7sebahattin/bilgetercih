@@ -74,6 +74,32 @@ if (!$currentRole && !empty($roles)) {
 // Aktif rolün yetki seti: [perm_id => true]
 $activePerms = $rolePermMap[$activeRole] ?? [];
 
+// v85: hiçbir ekranın okumadığı yetkiler matriste gösterilmez (kayıtlı ataması gizli alanla korunur);
+// rol ailesinde ekranı olmayan yetki «etkisiz» işaretlenir (atanmamışsa kilitli, atanmışsa kaldırılabilir).
+$roleFamily = Auth::familyOf((string) ($currentRole['name'] ?? ''), $currentRole['base_role'] ?? null, $currentRole['portal_type'] ?? null);
+$hiddenKeep = [];
+$idleCount  = 0; // atanmış ama etkisiz
+foreach ($grouped as $mod => $perms) {
+    foreach ($perms as $i => $perm) {
+        $slug = $mod . '_' . $perm['action'];
+        if (PermissionCatalog::isUnused($slug)) {
+            if (!empty($activePerms[$perm['id']])) $hiddenKeep[] = (int) $perm['id'];
+            unset($grouped[$mod][$i]);
+            continue;
+        }
+        $grouped[$mod][$i]['idle'] = !PermissionCatalog::isEffective($slug, $roleFamily);
+        if ($grouped[$mod][$i]['idle'] && !empty($activePerms[$perm['id']])) $idleCount++;
+    }
+    if (!$grouped[$mod]) unset($grouped[$mod]);
+}
+/** Kutunun ek nitelikleri: etkisiz + atanmamış → kilitli. */
+$cbAttrs = static function (array $perm, string $label) use ($activePerms): string {
+    $on   = !empty($activePerms[$perm['id']]);
+    $idle = !empty($perm['idle']);
+    $t    = $label . ($idle ? ' · Bu rolde etkisiz: bu rolün açabildiği hiçbir ekran bu yetkiyi kullanmaz' : '');
+    return ' title="' . htmlspecialchars($t) . '"' . ($on ? ' checked' : '') . ($idle ? ' data-idle="1"' . ($on ? '' : ' disabled') : '');
+};
+
 $csrfToken = \CSRF::token();
 ?>
 <?php $sa_tab = 'roles'; include APP_ROOT . '/app/panel/views/super_admin/_nav.php'; ?>
@@ -141,6 +167,14 @@ $csrfToken = \CSRF::token();
   transform:rotate(45deg)
 }
 .perm-cb:disabled{opacity:.35;cursor:default}
+.perm-cb[data-idle]{border-style:dashed}
+.perm-cb[data-idle]:disabled{opacity:.6;border-color:var(--text-faint)}
+.perm-cb[data-idle]:checked{background:var(--t-amber-fg);border-color:var(--t-amber-bd)}
+.special-perm-pill.is-idle{opacity:.6;border-style:dashed}
+.perm-legend{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:10px 16px;font-size:.8rem;color:var(--text-secondary);border-bottom:1px solid var(--border)}
+.perm-legend span{display:inline-flex;align-items:center;gap:7px}
+.perm-legend .perm-cb{width:17px;height:17px;pointer-events:none}
+.perm-legend .perm-cb:checked::after{left:4px;top:1px;width:5px;height:9px}
 .perm-cb:not(:disabled):hover{border-color:var(--primary,#2563eb)}
 
 /* N/A cell */
@@ -272,13 +306,28 @@ $csrfToken = \CSRF::token();
   </div>
 </div>
 
+<?php if (!empty($missingPerms)): ?>
+<div class="alert alert-warning mb-3">
+  <?= count($missingPerms) ?> yetki henüz veritabanında yok (<?= htmlspecialchars(implode(', ', array_slice($missingPerms, 0, 5)) . (count($missingPerms) > 5 ? '…' : '')) ?>).
+  <a href="<?= $base ?>/panel/super-admin/migrasyon">Migrasyon Merkezi</a> › «Tam Modül × CRUD İzin Kataloğu» kartını çalıştırın; o ana kadar ilgili ekranlar eski kuralla çalışır.
+</div>
+<?php endif; ?>
+
 <!-- Yetki matrisi formu -->
 <div class="card">
+  <div class="perm-legend">
+    <span><input type="checkbox" class="perm-cb" checked tabindex="-1" aria-hidden="true"> Açık</span>
+    <span><input type="checkbox" class="perm-cb" data-idle disabled tabindex="-1" aria-hidden="true"> Bu rolde ekranı yok (verilemez)</span>
+    <?php if ($idleCount): ?>
+    <span><input type="checkbox" class="perm-cb" data-idle checked tabindex="-1" aria-hidden="true"> Verilmiş ama etkisiz (<?= $idleCount ?>) — kaldırabilirsiniz, erişim değişmez</span>
+    <?php endif; ?>
+  </div>
   <div class="card-body" style="padding:0;overflow-x:auto">
   <form data-buyuk-harf="hayir" method="POST"
         action="<?= $base ?>/panel/super-admin/rol/<?= $activeRole ?>/yetkiler"
         id="rolePermForm">
     <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+    <?php foreach ($hiddenKeep as $pid): ?><input type="hidden" name="permissions[]" value="<?= $pid ?>"><?php endforeach; ?>
 
     <table class="perm-matrix">
       <thead>
@@ -297,38 +346,14 @@ $csrfToken = \CSRF::token();
             <td>
               <input type="checkbox" class="perm-cb col-toggle"
                      data-action="<?= $act ?>"
-                     title="Tüm '<?= htmlspecialchars($actionLabels[$act] ?? $act) ?>' yetkilerini aç/kapa"
-                     <?= (function() use ($act, $grouped, $activePerms) {
-                           $total = $checked = 0;
-                           foreach ($grouped as $mod => $perms) {
-                               foreach ($perms as $perm) {
-                                   if ($perm['action'] === $act) {
-                                       $total++;
-                                       if (!empty($activePerms[$perm['id']])) $checked++;
-                                   }
-                               }
-                           }
-                           return ($total > 0 && $total === $checked) ? 'checked' : '';
-                         })() ?>>
+                     title="Tüm '<?= htmlspecialchars($actionLabels[$act] ?? $act) ?>' yetkilerini aç/kapa">
             </td>
           <?php endforeach; ?>
           <td style="text-align:left">
             <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:.78rem">
               <input type="checkbox" class="perm-cb col-toggle"
                      data-action="special"
-                     title="Tüm özel yetkileri aç/kapa"
-                     <?= (function() use ($coreActions, $grouped, $activePerms) {
-                           $total = $checked = 0;
-                           foreach ($grouped as $mod => $perms) {
-                               foreach ($perms as $perm) {
-                                   if (!in_array($perm['action'], $coreActions, true)) {
-                                       $total++;
-                                       if (!empty($activePerms[$perm['id']])) $checked++;
-                                   }
-                               }
-                           }
-                           return ($total > 0 && $total === $checked) ? 'checked' : '';
-                         })() ?>>
+                     title="Tüm özel yetkileri aç/kapa">
               <span>Tüm özel yetkiler</span>
             </label>
           </td>
@@ -347,14 +372,6 @@ $csrfToken = \CSRF::token();
                 $specialPerms[] = $perm;
             }
         }
-        $modTotal   = count($modActions) + count($specialPerms);
-        $modChecked = 0;
-        foreach ($modActions as $perm) {
-            if (!empty($activePerms[$perm['id']])) $modChecked++;
-        }
-        foreach ($specialPerms as $perm) {
-            if (!empty($activePerms[$perm['id']])) $modChecked++;
-        }
       ?>
         <tr data-module="<?= htmlspecialchars($module) ?>">
           <td class="mod-name"><?= htmlspecialchars($modLabel) ?></td>
@@ -372,8 +389,7 @@ $csrfToken = \CSRF::token();
                        value="<?= (int)$perm['id'] ?>"
                        data-module="<?= htmlspecialchars($module) ?>"
                        data-action="<?= htmlspecialchars($act) ?>"
-                       title="<?= htmlspecialchars($perm['label'] ?? ($modLabel . ' — ' . $actLbl)) ?>"
-                       <?= !empty($activePerms[$perm['id']]) ? 'checked' : '' ?>>
+                       <?= $cbAttrs($perm, (string) ($perm['label'] ?? ($modLabel . ' — ' . $actLbl))) ?>>
               </td>
             <?php endif; ?>
           <?php endforeach; ?>
@@ -386,7 +402,7 @@ $csrfToken = \CSRF::token();
                   $act    = (string) $perm['action'];
                   $actLbl = $actionLabels[$act] ?? ucfirst($act);
                 ?>
-                  <label class="special-perm-pill"
+                  <label class="special-perm-pill<?= !empty($perm['idle']) ? ' is-idle' : '' ?>"
                          title="<?= htmlspecialchars($perm['label'] ?? ($modLabel . ' — ' . $actLbl)) ?>">
                     <input type="checkbox"
                            class="perm-cb row-cb"
@@ -395,7 +411,7 @@ $csrfToken = \CSRF::token();
                            data-module="<?= htmlspecialchars($module) ?>"
                            data-action="<?= htmlspecialchars($act) ?>"
                            data-special="1"
-                           <?= !empty($activePerms[$perm['id']]) ? 'checked' : '' ?>>
+                           <?= $cbAttrs($perm, (string) ($perm['label'] ?? ($modLabel . ' — ' . $actLbl))) ?>>
                     <span><?= htmlspecialchars($actLbl) ?></span>
                   </label>
                 <?php endforeach; ?>
@@ -406,8 +422,7 @@ $csrfToken = \CSRF::token();
           <td>
             <input type="checkbox" class="perm-cb row-toggle"
                    data-module="<?= htmlspecialchars($module) ?>"
-                   title="<?= htmlspecialchars($modLabel) ?> — tümünü seç"
-                   <?= ($modTotal > 0 && $modTotal === $modChecked) ? 'checked' : '' ?>>
+                   title="<?= htmlspecialchars($modLabel) ?> — tümünü seç">
           </td>
         </tr>
       <?php endforeach; ?>
@@ -576,7 +591,7 @@ function closeCreateRoleModal() {
     tog.addEventListener('change', function () {
       const mod = this.dataset.module;
       document.querySelectorAll('.row-cb[data-module="' + mod + '"]')
-        .forEach(function (cb) { cb.checked = tog.checked; });
+        .forEach(function (cb) { if (!cb.disabled) cb.checked = tog.checked; });
       syncColToggles();
     });
   });
@@ -589,7 +604,7 @@ function closeCreateRoleModal() {
         ? '.row-cb[data-special="1"]'
         : '.row-cb[data-action="' + act + '"]';
       document.querySelectorAll(selector)
-        .forEach(function (cb) { cb.checked = tog.checked; });
+        .forEach(function (cb) { if (!cb.disabled) cb.checked = tog.checked; });
       syncRowToggles();
     });
   });
@@ -605,12 +620,20 @@ function closeCreateRoleModal() {
   function syncRowToggles() {
     document.querySelectorAll('.row-toggle').forEach(function (tog) {
       const mod = tog.dataset.module;
-      const all = document.querySelectorAll('.row-cb[data-module="' + mod + '"]');
+      const all = document.querySelectorAll('.row-cb[data-module="' + mod + '"]:not(:disabled)');
       const chk = document.querySelectorAll('.row-cb[data-module="' + mod + '"]:checked');
+      tog.disabled      = all.length === 0;
       tog.checked       = all.length > 0 && all.length === chk.length;
       tog.indeterminate = chk.length > 0 && chk.length < all.length;
     });
   }
+
+  document.querySelectorAll('.row-cb').forEach(function (cb) {
+    if (cb.dataset.idle && cb.checked) {
+      // Etkisiz atama kaldırılınca bir daha işaretlenemez (ekranı yok)
+      cb.addEventListener('change', function () { if (!cb.checked) cb.disabled = true; });
+    }
+  });
 
   function syncColToggles() {
     document.querySelectorAll('.col-toggle').forEach(function (tog) {
@@ -618,7 +641,7 @@ function closeCreateRoleModal() {
       const baseSel = act === 'special'
         ? '.row-cb[data-special="1"]'
         : '.row-cb[data-action="' + act + '"]';
-      const all = document.querySelectorAll(baseSel);
+      const all = document.querySelectorAll(baseSel + ':not(:disabled)');
       const chk = document.querySelectorAll(baseSel + ':checked');
       tog.checked       = all.length > 0 && all.length === chk.length;
       tog.indeterminate = chk.length > 0 && chk.length < all.length;

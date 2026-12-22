@@ -80,6 +80,33 @@ class Router
         self::notFound($url);
     }
 
+    /**
+     * Adresin rol kapısı (v85): menü ve testler aynı kuralı route tablosundan okur.
+     * @return array<int,string>|null rol listesi; rol şartı yoksa [] ; adres tanımlı değilse null
+     */
+    public static function rolesFor(string $url, string $method = 'GET'): ?array
+    {
+        $url = '/' . trim($url, '/');
+        foreach (self::$routes[strtoupper($method)] ?? [] as $route) {
+            if (self::match($route['path'], $url) === null) {
+                continue;
+            }
+            foreach ($route['middleware'] as $mw) {
+                if (str_starts_with($mw, 'role:')) {
+                    return explode(',', substr($mw, 5));
+                }
+            }
+            return [];
+        }
+        return null;
+    }
+
+    /** Tüm rotalar (yalnız testler için). @return array<string,array<int,array<string,mixed>>> */
+    public static function all(): array
+    {
+        return self::$routes;
+    }
+
     // ----------------------------------------------------------------
     // PRIVATE — PATTERN MATCH
     // ----------------------------------------------------------------

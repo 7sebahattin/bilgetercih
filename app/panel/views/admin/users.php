@@ -294,6 +294,7 @@
     transition: background .12s;
     user-select: none;
 }
+.perm-item.is-idle { opacity: .65; border-style: dashed; }
 .perm-item:hover { background: rgba(0,0,0,.04); }
 .perm-item.state-role    { background: var(--t-blue-bg); }
 .perm-item.state-grant   { background: var(--t-green-bg); }
@@ -365,6 +366,9 @@ function renderPermissions(data) {
     const denySet  = new Set(data.user_denies);
 
     for (const [module, perms] of Object.entries(data.grouped)) {
+        // Hiçbir ekranın okumadığı yetki yalnız kayıtlı istisnası varsa gösterilir (kaldırılabilsin)
+        const shown = perms.filter(p => !p.unused || grantSet.has(p.id) || denySet.has(p.id));
+        if (!shown.length) continue;
         const icon  = MODULE_ICONS[module]  || '📋';
         const label = MODULE_LABELS[module] || module;
 
@@ -372,7 +376,7 @@ function renderPermissions(data) {
             <div class="perm-module-header">${icon} ${label}</div>
             <div class="perm-grid">`;
 
-        for (const perm of perms) {
+        for (const perm of shown) {
             const pid      = perm.id;
             const fromRole = roleSet.has(pid);
             const isGrant  = grantSet.has(pid);
@@ -389,16 +393,19 @@ function renderPermissions(data) {
             else if (fromRole){ stateClass = 'state-role';  badge = '<span class="perm-badge rol">Rol</span>'; }
 
             const actionLbl = ACTION_LABELS[perm.action] || perm.action;
+            const idle  = perm.effective === false;
+            const lock  = idle && !effectiveOn && !isDeny;
+            const title = perm.label + (idle ? ' · Bu kullanıcının rolünde etkisiz: açabildiği hiçbir ekran bu yetkiyi kullanmaz' : '');
 
-            html += `<label class="perm-item ${stateClass}" title="${perm.label}">
+            html += `<label class="perm-item ${stateClass}${idle ? ' is-idle' : ''}" title="${title}">
                 <input type="checkbox"
                     class="perm-checkbox"
                     data-perm-id="${pid}"
                     data-from-role="${fromRole ? 1 : 0}"
                     data-was-grant="${isGrant ? 1 : 0}"
                     data-was-deny="${isDeny ? 1 : 0}"
-                    ${effectiveOn ? 'checked' : ''}>
-                <span style="flex:1">${actionLbl}</span>
+                    ${effectiveOn ? 'checked' : ''} ${lock ? 'disabled' : ''}>
+                <span style="flex:1">${actionLbl}${idle ? ' <small class="text-muted">(etkisiz)</small>' : ''}</span>
                 ${badge}
             </label>`;
         }
