@@ -119,7 +119,7 @@ $filtered = $query !== [];
 <section class="card ok-drafts mb-4" id="ok-taslaklar" aria-labelledby="okDraftTitle">
     <div class="ok-drafts-head">
         <h2 id="okDraftTitle">Ön Kayıt Taslakları <span class="badge badge-amber no-dot"><?= count($drafts) ?></span></h2>
-        <p>Link ile gelen formlar. Kontrol edip Kaydet deyince ön kayıt oluşur.</p>
+        <p>Paylaşılan linkten ve web sitesindeki kayıt formundan gelenler. Açıp kontrol edin, sonra kaydı onaylayın ya da ön kayıt listesine alın.</p>
     </div>
     <ul class="ok-draft-list">
         <?php foreach ($drafts as $d): $dn = $fullName($d); ?>
@@ -133,7 +133,7 @@ $filtered = $query !== [];
                     <span><?= $h($d['guardian_name'] ?? '') ?></span>
                     <span><?= $h(Phone::display($d['guardian_phone'] ?? '')) ?></span>
                 </span>
-                <span class="ok-draft-time"><?= $h(dt_tr($d['created_at'] ?? '')) ?></span>
+                <span class="ok-draft-time"><?= $h(OnKayit::sourceLabel($d['source'] ?? '')) ?> · <?= $h(dt_tr($d['created_at'] ?? '')) ?></span>
                 <span class="btn btn-sm btn-secondary ok-draft-btn">Kontrol et</span>
             </a>
         </li>
@@ -226,6 +226,8 @@ $filtered = $query !== [];
                 $gPhone = (string) ($r['guardian_phone'] ?? '');
                 $wa     = $gPhone !== '' ? Phone::intl($gPhone) : null;
                 $fee    = (float) ($r['quoted_fee'] ?? 0);
+                $sPhone = (string) ($r['phone'] ?? '');
+                $sWa    = $sPhone !== '' ? Phone::intl($sPhone) : null;
                 $sub    = implode(' · ', array_filter([$r['school_grade'] ?? '', $r['school_name'] ?? '']));
             ?>
                 <tr class="ok-row" data-href="<?= $h($openUrl((int) $r['id'])) ?>" tabindex="0" aria-label="<?= $h($name . ' ön kaydını aç') ?>">
@@ -233,6 +235,12 @@ $filtered = $query !== [];
                         <div class="ok-cell">
                             <strong><?= $h($name) ?></strong>
                             <?php if ($sub !== ''): ?><span class="ok-sub"><?= $h($sub) ?></span><?php endif; ?>
+                            <?php if ($sPhone !== ''): ?>
+                            <span class="ok-phone">
+                                <a href="tel:<?= $h(Phone::telHref($sPhone)) ?>"><?= $h(Phone::display($sPhone)) ?></a>
+                                <?php if ($sWa): ?><a class="ok-wa" href="https://wa.me/<?= $h($sWa) ?>" target="_blank" rel="noopener noreferrer" aria-label="<?= $h($name . ' ile WhatsApp') ?>">WhatsApp</a><?php endif; ?>
+                            </span>
+                            <?php endif; ?>
                         </div>
                     </td>
                     <td data-label="Veli">
@@ -270,7 +278,7 @@ $filtered = $query !== [];
                     <td data-label="Kayıt">
                         <div class="ok-cell">
                             <span><?= $h(dt_tr($r['created_at'] ?? '')) ?></span>
-                            <span class="ok-sub"><?= $h(($r['creator_name'] ?? '') ?: (($r['source'] ?? '') === 'link' ? 'Link ile' : '')) ?></span>
+                            <span class="ok-sub"><?= $h(($r['creator_name'] ?? '') ?: OnKayit::sourceLabel($r['source'] ?? '')) ?></span>
                         </div>
                     </td>
                 </tr>

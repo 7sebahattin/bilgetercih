@@ -180,7 +180,7 @@ class OnKayitController extends PanelController
         $id   = (int) $row['id'];
         $back = self::LIST_PATH . '?ac=' . $id;
         $this->rejectConverted($row);
-        $form  = $this->readForm($row, $back);
+        $form  = $this->readForm($row, $back, true);
         $staff = $form['staff'];
         $fee   = (int) round((float) (array_key_exists('quoted_fee', $staff) ? $staff['quoted_fee'] : $row['quoted_fee']));
 
@@ -380,12 +380,13 @@ class OnKayitController extends PanelController
 
     /**
      * Pencere formu: form_data (gönderilmeyen alanlar eski değerini korur) + görüşme alanları. Hata varsa 422 ile biter.
+     * $full: resmi kayıt; TC, doğum tarihi ve veli bilgileri de zorunlu (ön kayıtta ad, soyad, telefon, sınıf yeter).
      * @return array{data:array<string,mixed>,staff:array<string,mixed>,note:string,photoExt:?string}
      */
-    private function readForm(?array $row, string $back): array
+    private function readForm(?array $row, string $back, bool $full = false): array
     {
         $data   = OnKayit::collect($_POST, false) + OnKayit::decode($row['form_data'] ?? null);
-        $errors = OnKayit::validate($data, false, $_POST);
+        $errors = OnKayit::validate($data, false, $_POST, null, $full);
         $photo  = OnKayit::checkPhoto($_FILES['photo'] ?? null);
         if ($photo['error'] !== null) {
             $errors['photo'] = $photo['error'];
@@ -418,6 +419,9 @@ class OnKayitController extends PanelController
         }
 
         if ($errors) {
+            if ($full) {
+                $errors['general'] = 'Resmi kayıt için işaretli bilgileri tamamlayın.';
+            }
             if ($this->wantsJson()) {
                 $this->json(['success' => false, 'errors' => $errors], 422);
             }

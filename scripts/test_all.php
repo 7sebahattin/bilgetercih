@@ -9114,7 +9114,7 @@ $runSection(76, 'Önbüro: Anasayfa, silme yetkisi müdürde, işaretlemeli duyu
 // =========================================================================
 // 77. Ön Kayıt (v96, kullanıcı kararı)
 // =========================================================================
-$runSection(77, 'Ön Kayıt: tek kullanımlık link, form doğrulama, resmi kayda çevirme (v96)', function (): array {
+$runSection(77, 'Ön Kayıt: tek kullanımlık link, form doğrulama, resmi kayda çevirme, web başvurusu (v96, v98)', function (): array {
     $errors = [];
     $eq = static function (string $what, mixed $got, mixed $want) use (&$errors): void {
         if ($got !== $want) {
@@ -9158,12 +9158,24 @@ $runSection(77, 'Ön Kayıt: tek kullanımlık link, form doğrulama, resmi kayd
     $eq('boş veli kartı atılır', $data['veli_phone'], ['5441112233']);
     $eq('personel alanı halka açık formdan alınmaz', array_intersect(['class_id', 'notes', 'advisor_teacher_id', 'status'], array_keys($data)), []);
     $eq('geçerli form', OnKayit::validate($data, true, $post, []), []);
-    foreach (['first_name', 'last_name', 'tc_no', 'phone', 'birth_date'] as $k) {
+    foreach (['first_name', 'last_name', 'tc_no', 'phone', 'birth_date', 'school_grade'] as $k) {
         $eq("{$k} zorunlu", array_keys(OnKayit::validate(OnKayit::collect([$k => ''] + $post, true), true, $post, [])), [$k]);
     }
     foreach (['veli_first_name', 'veli_last_name', 'veli_phone'] as $k) {
         $eq("{$k} zorunlu", array_keys(OnKayit::validate(OnKayit::collect([$k => ['']] + $post, false), false, $post)), ['guardians']);
     }
+    // Kısa ön kayıt (v98): ad, soyad, telefon, sınıf yeter; gerisi yalnız resmi kayıtta istenir
+    $short = ['first_name' => 'ali', 'last_name' => 'can', 'phone' => '5321112233', 'school_grade' => '9. Sınıf',
+              'veli_relationship' => ['anne'], 'veli_phone' => [''], 'veli_first_name' => [''], 'veli_last_name' => ['']];
+    $quick = static fn (array $p): array => array_keys(OnKayit::validate(OnKayit::collect($p, false), false, $p, null, false));
+    $eq('kısa ön kayıt yeterli', $quick($short), []);
+    foreach (['first_name', 'last_name', 'phone', 'school_grade'] as $k) {
+        $eq("kısa ön kayıtta {$k} zorunlu", $quick([$k => ''] + $short), [$k]);
+    }
+    $eq('yazılan isteğe bağlı alan yine denetlenir', $quick(['tc_no' => '123', 'birth_date' => '2030-01-01', 'veli_phone' => ['12']] + $short), ['tc_no', 'birth_date', 'guardians']);
+    $eq('yarım veli bilgisi kaydedilebilir', $quick(['veli_first_name' => ['ayşe']] + $short), []);
+    $eq('resmi kayıt tam bilgi ister', array_keys(OnKayit::validate(OnKayit::collect($short, false), false, $short)), ['tc_no', 'birth_date', 'guardians']);
+    $eq('eksik listesi', OnKayit::missingForRegistration(OnKayit::collect($short, false)), ['TC Kimlik No', 'doğum tarihi', 'veli bilgileri']);
     $eq('KVKK onayı', array_keys(OnKayit::validate($data, true, ['kvkk_onay' => ''] + $post, [])), ['kvkk_onay']);
     $eq('sağlık notu ayrı onay ister', array_keys(OnKayit::validate(['health_notes' => 'ALERJİ'] + $data, true, $post, [])), ['saglik_onay']);
     $eq('dizi gönderilen alan', OnKayit::collect(['first_name' => ['x']], true)['first_name'], '');
@@ -9184,6 +9196,9 @@ $runSection(77, 'Ön Kayıt: tek kullanımlık link, form doğrulama, resmi kayd
         if (!str_contains($routes, "'OnKayitController@{$m}'")) {
             $errors[] = "OnKayitController@{$m} rotası yok.";
         }
+    }
+    if (!preg_match('/function convert\(.*?\n    \}/s', $ctl, $b) || !str_contains($b[0], 'readForm($row, $back, true)')) {
+        $errors[] = 'Resmi kayıt, TC / doğum tarihi / veli bilgisi olmadan açılmamalı.';
     }
     $form = $read('app/panel/controllers/OnKayitFormController.php');
     if (!preg_match('/function show\(.*?\n    \}/s', $form, $b) || str_contains($b[0], 'consumeLink')) {
@@ -9211,7 +9226,35 @@ $runSection(77, 'Ön Kayıt: tek kullanımlık link, form doğrulama, resmi kayd
         $errors[] = '/on-kayit/{jeton} yönlendirmesi ve önizleme görseli olmalı.';
     }
 
-    return ['errors' => $errors, 'note' => 'link durumları, zorunlu alanlar, KVKK, yetki/CSRF ve transaction sırası denetlendi'];
+    // ── Web sitesindeki kayıt formu → taslak (v98) ──────────────
+    $pub = $read('app/panel/controllers/PublicRegistrationController.php');
+    foreach (['showForm' => 'webShow', 'register' => 'webSubmit'] as $m => $to) {
+        if (!preg_match('/function ' . $m . '\(.*?\n    \}/s', $pub, $b) || !str_contains($b[0], "->{$to}()")) {
+            $errors[] = "/panel/kayit ({$m}) Ön Kayıt kuruluyken OnKayitFormController::{$to} ile çalışmalı.";
+        }
+    }
+    if (!preg_match('/function webSubmit\(.*?\n    \}/s', $form, $b)) {
+        $errors[] = 'OnKayitFormController::webSubmit yok.';
+    } else {
+        foreach (['CSRF::verifyOrFail()', 'SubmitGuard::isDuplicate()', 'tooManyRequests(', 'recordRequest(', '$this->readForm($db)', "'source' => 'web'"] as $n) {
+            if (!str_contains($b[0], $n)) {
+                $errors[] = "webSubmit «{$n}» içermeli.";
+            }
+        }
+        if (preg_match('/INSERT INTO users|Auth::attempt/', $form)) {
+            $errors[] = 'Halka açık form öğrenci hesabı açmamalı; hesap yalnız personel onayıyla açılır.';
+        }
+    }
+    $eq('taslak durumu', (bool) preg_match("/function draftExtra\(.*?'status'\s*=> 'taslak'/s", $form), true);
+    $eq('kaynak adı', [OnKayit::sourceLabel('web'), OnKayit::sourceLabel('link'), OnKayit::sourceLabel('panel')], ['Web sitesinden geldi', 'Link ile geldi', '']);
+    if (!str_contains($read('app/panel/views/on_kayit/_pencere.php'), 'Onayla ve Kaydı Aç')) {
+        $errors[] = 'Taslak penceresinde «Onayla ve Kaydı Aç» düğmesi olmalı.';
+    }
+    if (!str_contains($read('core/FrontDesk.php'), 'OnKayit::drafts(')) {
+        $errors[] = 'Anasayfa «Kayıt Bekleyen Başvurular» kutusu ön kayıt taslaklarını göstermeli.';
+    }
+
+    return ['errors' => $errors, 'note' => 'link durumları, zorunlu alanlar, KVKK, yetki/CSRF, transaction sırası ve web başvurusunun taslağa düşmesi denetlendi'];
 });
 
 // 78. SMS Aşama 1-2 (v97)

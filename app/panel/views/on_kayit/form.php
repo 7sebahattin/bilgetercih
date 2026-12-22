@@ -1,6 +1,6 @@
 <?php
 /**
- * Halka açık «Ön Kayıt Formu» (tek kullanımlık link) — kendi başına sayfa, panel yerleşimi yok.
+ * Halka açık «Ön Kayıt Formu» (tek kullanımlık link ya da $isWeb: web sitesindeki /panel/kayit) — kendi başına sayfa, panel yerleşimi yok.
  *
  * Değişkenler: $base, $token, $formAction, $institution (name, phone, email, address, web),
  * $studentDefs, $okulListesi, $parentNamesReady, $expiresText, $ogUrl, $ogImage, $ogTitle, $ogDescription.
@@ -19,6 +19,7 @@ $okulListesi = array_values(array_map(
     static fn($o): array => is_array($o) ? ['n' => (string) ($o['n'] ?? ''), 'i' => (string) ($o['i'] ?? '')] : ['n' => (string) $o, 'i' => ''],
     is_array($okulListesi ?? null) ? $okulListesi : []
 ));
+$isWeb       = !empty($isWeb);
 $expiresText = trim((string) ($expiresText ?? ''));
 $ogTitle       = (string) ($ogTitle ?? ('Ön Kayıt Formu | ' . $kurum));
 $ogDescription = (string) ($ogDescription ?? 'Ön kayıt bilgilerinizi bu formla bize iletin.');
@@ -67,14 +68,14 @@ $input = static function (string $name, string $label, array $attrs = [], string
 };
 
 /** Seçim kutusu; $options: değer => etiket. Seçenek yoksa alan hiç çizilmez. */
-$select = static function (string $name, string $label, array $options, string $class = '') use ($e, $val, $err): void {
+$select = static function (string $name, string $label, array $options, string $class = '', bool $required = false) use ($e, $val, $err, $req): void {
     if (!$options) return;
     $id  = 'ok-' . $name;
     $cur = $val($name);
     ?>
     <div class="form-group <?= $e($class) ?>">
-        <label class="form-label" for="<?= $id ?>"><?= $e($label) ?></label>
-        <select class="form-control" id="<?= $id ?>" name="<?= $e($name) ?>" aria-describedby="<?= $id ?>-hata">
+        <label class="form-label" for="<?= $id ?>"><?= $e($label) ?> <?= $required ? $req : '' ?></label>
+        <select class="form-control" id="<?= $id ?>" name="<?= $e($name) ?>"<?= $required ? ' required' : '' ?> aria-describedby="<?= $id ?>-hata">
             <option value="">Seçiniz</option>
             <?php foreach ($options as $v => $t): ?>
             <option value="<?= $e($v) ?>"<?= (string) $v === $cur ? ' selected' : '' ?>><?= $e($t) ?></option>
@@ -218,7 +219,11 @@ $steps   = [1 => 'Öğrenci', 2 => 'Okul', 3 => 'Veli', 4 => 'Onay'];
         </div>
         <div class="kapak-giris">
             <p>Dört kısa adımda bilgilerinizi bize iletin, kayıt görüşmesi için sizi arayalım. TC kimlik numarası ve veli telefonu yanınızda olsun.</p>
+            <?php if ($isWeb): ?>
+            <p class="kapak-sure">Kaydınız, bilgileriniz kurumumuzca onaylandıktan sonra açılır.</p>
+            <?php else: ?>
             <p class="kapak-sure">Bu link size özeldir ve bir kez kullanılır.<?php if ($expiresText !== ''): ?> Son kullanım: <strong><?= $e($expiresText) ?></strong><?php endif; ?></p>
+            <?php endif; ?>
         </div>
         <?php if ($tel !== '' || trim((string) $institution['address']) !== ''): ?>
         <address class="kapak-iletisim">
@@ -297,10 +302,10 @@ $steps   = [1 => 'Öğrenci', 2 => 'Okul', 3 => 'Veli', 4 => 'Onay'];
         <!-- 2. Okul -->
         <section class="adim" data-adim="2" aria-labelledby="ad2">
             <h2 id="ad2" tabindex="-1">Okul bilgileri</h2>
-            <p class="adim-aciklama">Bildiğiniz kadarını doldurmanız yeterli.</p>
+            <p class="adim-aciklama">Sınıf dışındakileri bildiğiniz kadar doldurmanız yeterli.</p>
             <div class="fields">
                 <?php
-                $select('school_grade', 'Okul sınıfı', array_combine($grades, $grades));
+                $select('school_grade', 'Okul sınıfı', array_combine($grades, $grades), '', true);
                 $select('department_field', 'Alan', $defOptions('alan_bolum_dal'));
                 $input('school_name', 'Okul adı', ['maxlength' => 150, 'data-okul-sec' => true, 'autocomplete' => 'off', 'autocapitalize' => 'characters', 'spellcheck' => 'false', 'enterkeyhint' => 'next'],
                     $okulListesi ? 'Birkaç harf yazın, listeden seçin. Okulunuz listede yoksa adını yazmanız yeterli.' : '', 'tam');
@@ -373,6 +378,7 @@ $steps   = [1 => 'Öğrenci', 2 => 'Okul', 3 => 'Veli', 4 => 'Onay'];
     <p class="alt-ad"><?= $e($kurum) ?></p>
     <?php if (trim((string) $institution['address']) !== ''): ?><p><?= $e($institution['address']) ?></p><?php endif; ?>
     <?php if ($tel !== ''): ?><p><a href="tel:<?= $e($telHref) ?>"><?= $e(Phone::display($tel)) ?></a></p><?php endif; ?>
+    <?php if ($isWeb): ?><p>Hesabınız var mı? <a href="<?= $e($base) ?>/panel/giris">Giriş yapın</a></p><?php endif; ?>
 </footer>
 
 <?php if ($okulListesi): ?>

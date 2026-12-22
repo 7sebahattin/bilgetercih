@@ -1,6 +1,6 @@
 <?php
 /**
- * OnKayitFormController — halka açık «Ön Kayıt Formu» (süreli, tek kullanımlık link).
+ * OnKayitFormController — halka açık «Ön Kayıt Formu»: süreli, tek kullanımlık link ve web sitesindeki /panel/kayit.
  *
  * Adres /on-kayit/{jeton}; kök index.php isteği buraya devreder (rota: /panel/on-kayit-formu/{jeton}).
  *  - Sayfayı açmak linki tüketmez (WhatsApp önizleme robotu da açar); link yalnız başarılı kayıtta kapanır.
@@ -11,6 +11,9 @@ class OnKayitFormController extends PanelController
 {
     /** Gönderimi bu oturumda tamamlanan linkler (özet => öğrencinin adı); teşekkür ekranı bir kez gösterilir. */
     private const DONE_KEY = '_on_kayit_tamam';
+
+    /** DONE_KEY içinde web sitesi formunun anahtarı (link özetleri 64 karakterdir, çakışmaz). */
+    private const WEB = 'web';
 
     private const BOT_UA = '/bot|crawl|spider|preview|slurp|fetch|curl|wget|python|headless|whatsapp|facebookexternalhit|facebot|telegram|slack|discord|skype|viber|embedly/i';
 
@@ -79,19 +82,13 @@ class OnKayitFormController extends PanelController
             $this->closed($state);
         }
 
-        $data   = OnKayit::collect($_POST, true);
-        $errors = OnKayit::validate($data, true, $_POST, StudentDefinitions::grouped($db, true));
-        $photo  = OnKayit::checkPhoto($_FILES['photo'] ?? null);
-        if ($photo['error'] !== null) {
-            $errors['photo'] = $photo['error'];
-        }
+        [$data, $photo, $errors] = $this->readForm($db);
         if ($errors) {
             $this->reply($db, $token, $errors, $link);
         }
 
         $path = null;
         try {
-            $now  = date('Y-m-d H:i:s');
             $path = $photo['ext'] !== null ? OnKayit::storePhoto($_FILES['photo'], $photo['ext']) : null;
             $db->beginTransaction();
             if (!OnKayit::consumeLink($db, (int) $link['id'])) {
@@ -100,14 +97,7 @@ class OnKayitFormController extends PanelController
                 $state = OnKayit::linkState($this->link($db, $token), null, true);
                 $this->closed($state === 'ok' ? 'kullanildi' : $state);
             }
-            $id = OnKayit::insert($db, $data, [
-                'status'            => 'taslak',
-                'source'            => 'link',
-                'link_id'           => (int) $link['id'],
-                'photo_path'        => $path,
-                'kvkk_at'           => $now,
-                'health_consent_at' => ($data['health_notes'] ?? '') !== '' ? $now : null,
-            ]);
+            $id = OnKayit::insert($db, $data, self::draftExtra($data, $path) + ['source' => 'link', 'link_id' => (int) $link['id']]);
             $db->prepare("UPDATE pre_registration_links SET pre_registration_id = ? WHERE id = ?")->execute([$id, (int) $link['id']]);
             $db->commit();
         } catch (\Throwable $e) {
@@ -126,8 +116,89 @@ class OnKayitFormController extends PanelController
     }
 
     // ================================================================
+    // WEB SİTESİNDEKİ KAYIT FORMU (/panel/kayit, v98) — link yok, IP başına saatlik sınır var
+    // ================================================================
+
+    public function webShow(): void
+    {
+        $this->headers();
+        if (isset($_SESSION[self::DONE_KEY][self::WEB])) {
+            $first = (string) $_SESSION[self::DONE_KEY][self::WEB];
+            unset($_SESSION[self::DONE_KEY][self::WEB]);
+            $this->state('tesekkur', $first);
+        }
+        $this->form(Database::getInstance()->getConnection(), '');
+    }
+
+    public function webSubmit(): void
+    {
+        $this->headers();
+        $db   = Database::getInstance()->getConnection();
+        $done = APP_BASE . '/panel/kayit';
+        if (!$_POST && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+            $this->reply($db, '', ['photo' => 'Fotoğraf çok büyük. En çok 2 MB fotoğraf seçin ya da fotoğrafsız gönderin.']);
+        }
+        CSRF::verifyOrFail();
+        if (SubmitGuard::isDuplicate()) {
+            if (isset($_SESSION[self::DONE_KEY][self::WEB])) {
+                $this->finish($done); // çift tıklama ya da kesilen yanıtın tekrarı: başvuru zaten alındı
+            }
+            $this->wantsJson()
+                ? $this->jsonError('Bu form zaten gönderildi. Sayfayı yenileyip tekrar deneyin.', 409)
+                : $this->redirect('/panel/kayit', 303);
+        }
+        if (PublicRegistrationController::tooManyRequests($db)) {
+            $this->reply($db, '', ['general' => 'Kısa sürede çok fazla kayıt başvurusu yapıldı. Lütfen daha sonra tekrar deneyin ya da bizi arayın.'], null, 429);
+        }
+
+        [$data, $photo, $errors] = $this->readForm($db);
+        if ($errors) {
+            $this->reply($db, '', $errors);
+        }
+
+        $path = null;
+        try {
+            $path = $photo['ext'] !== null ? OnKayit::storePhoto($_FILES['photo'], $photo['ext']) : null;
+            $id   = OnKayit::insert($db, $data, self::draftExtra($data, $path) + ['source' => 'web']);
+        } catch (\Throwable $e) {
+            OnKayit::deletePhoto($path);
+            error_log('[OnKayitForm::webSubmit] ' . get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
+            $this->reply($db, '', ['general' => 'Bilgileriniz şu anda kaydedilemedi. Lütfen biraz sonra tekrar deneyin.'], null, 500);
+        }
+
+        PublicRegistrationController::recordRequest($db);
+        $_SESSION[self::DONE_KEY][self::WEB] = $data['first_name'];
+        AuditService::log('PUBLIC_REGISTRATION', 'on_kayit', 'on_kayit', $id, null, ['status' => 'taslak']);
+        $this->notifyStaff($db, $id, trim($data['first_name'] . ' ' . $data['last_name']));
+        $this->finish($done);
+    }
+
+    // ================================================================
     // YARDIMCILAR
     // ================================================================
+
+    /** @return array{0:array,1:array,2:array<string,string>} temizlenmiş form, fotoğraf denetimi, alan hataları */
+    private function readForm(\PDO $db): array
+    {
+        $data   = OnKayit::collect($_POST, true);
+        $errors = OnKayit::validate($data, true, $_POST, StudentDefinitions::grouped($db, true));
+        $photo  = OnKayit::checkPhoto($_FILES['photo'] ?? null);
+        if ($photo['error'] !== null) {
+            $errors['photo'] = $photo['error'];
+        }
+        return [$data, $photo, $errors];
+    }
+
+    private static function draftExtra(array $data, ?string $photoPath): array
+    {
+        $now = date('Y-m-d H:i:s');
+        return [
+            'status'            => 'taslak',
+            'photo_path'        => $photoPath,
+            'kvkk_at'           => $now,
+            'health_consent_at' => ($data['health_notes'] ?? '') !== '' ? $now : null,
+        ];
+    }
 
     private function headers(): void
     {
@@ -164,16 +235,18 @@ class OnKayitFormController extends PanelController
         $this->state($state);
     }
 
-    /** Hata yanıtı: AJAX'ta alan hataları, betiksiz gönderimde form aynı bilgilerle yeniden çizilir. Link açık kalır. */
+    /** Hata yanıtı: AJAX'ta alan hataları, betiksiz gönderimde form aynı bilgilerle yeniden çizilir. Link açık kalır ($token '' = web formu). */
     private function reply(\PDO $db, string $token, array $errors, ?array $link = null, int $status = 422): never
     {
         if ($this->wantsJson()) {
             $this->json(['success' => false, 'errors' => $errors, 'error' => (string) reset($errors)], $status);
         }
-        $link ??= $this->link($db, $token);
-        $state  = OnKayit::linkState($link, null, true);
-        if ($state !== 'ok') {
-            $this->state($state);
+        if ($token !== '') {
+            $link ??= $this->link($db, $token);
+            $state  = OnKayit::linkState($link, null, true);
+            if ($state !== 'ok') {
+                $this->state($state);
+            }
         }
         http_response_code($status);
         $this->form($db, $token, $link, OnKayit::collect($_POST, true) + [
@@ -183,10 +256,11 @@ class OnKayitFormController extends PanelController
         exit;
     }
 
-    private function form(\PDO $db, string $token, array $link, array $old = [], array $errors = []): void
+    private function form(\PDO $db, string $token, ?array $link = null, array $old = [], array $errors = []): void
     {
         $inst   = SystemSettings::institution();
         $origin = OnKayit::siteOrigin();
+        $path   = $token === '' ? '/panel/kayit' : '/on-kayit/' . $token;
         try {
             $schools = SchoolList::names($db);
         } catch (\Throwable $e) {
@@ -195,13 +269,14 @@ class OnKayitFormController extends PanelController
         $this->view('on_kayit/form', [
             'base'             => APP_BASE,
             'token'            => $token,
-            'formAction'       => APP_BASE . '/on-kayit/' . $token,
+            'formAction'       => APP_BASE . $path,
+            'isWeb'            => $token === '',
             'institution'      => $inst,
             'studentDefs'      => StudentDefinitions::grouped($db, true),
             'okulListesi'      => $schools,
             'parentNamesReady' => StudentContract::ready($db),
-            'expiresText'      => OnKayit::expiresText((string) $link['expires_at']),
-            'ogUrl'            => $origin . '/on-kayit/' . $token,
+            'expiresText'      => $link ? OnKayit::expiresText((string) $link['expires_at']) : '',
+            'ogUrl'            => $origin . $path,
             'ogImage'          => $origin . self::OG_IMAGE,
             'ogTitle'          => 'Ön Kayıt Formu | ' . $inst['name'],
             'ogDescription'    => 'Ön kayıt bilgilerinizi birkaç dakikada doldurun; sizi arayalım.',
@@ -228,18 +303,25 @@ class OnKayitFormController extends PanelController
         exit;
     }
 
-    /** Linki gönderen + Süper Admin ve yöneticiler: «Yeni ön kayıt formu» bildirimi (+ Web Push). */
-    private function notifyStaff(\PDO $db, int $id, string $name, int $ownerId): void
+    /**
+     * Süper Admin ve yöneticiler + linki gönderen; web formunda ($ownerId null) gönderen olmadığı için ön kaydı
+     * düzenleyebilen Önbüro: bildirim (+ Web Push).
+     */
+    private function notifyStaff(\PDO $db, int $id, string $name, ?int $ownerId = null): void
     {
         try {
-            $st = $db->prepare("
+            $isWeb = $ownerId === null;
+            $other = $isWeb
+                ? '(' . Roles::familySql($db, ['muhasebe']) . " AND EXISTS (SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
+                       WHERE rp.role_id = r.id AND p.module = 'on_kayit' AND p.action = 'update'))"
+                : 'u.id = ' . $ownerId;
+            $st = $db->query("
                 SELECT u.id FROM users u
                 JOIN roles r ON r.id = u.role_id
-                WHERE u.status = 'active' AND (u.id = ? OR " . Roles::familySql($db, ['admin', 'yonetici']) . ")");
-            $st->execute([$ownerId]);
+                WHERE u.status = 'active' AND ({$other} OR " . Roles::familySql($db, ['admin', 'yonetici']) . ")");
             $users = array_values(array_unique(array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN))));
-            $title = mb_substr('Yeni ön kayıt formu: ' . $name, 0, 190);
-            $body  = 'Paylaşılan linkle dolduruldu. Bilgileri kontrol edip ön kayda alın.';
+            $title = mb_substr(($isWeb ? 'Yeni kayıt başvurusu: ' : 'Yeni ön kayıt formu: ') . $name, 0, 190);
+            $body  = ($isWeb ? 'Web sitesindeki kayıt formundan geldi.' : 'Paylaşılan linkle dolduruldu.') . ' Bilgileri kontrol edip onaylayın.';
             $url   = '/panel/on-kayit?ac=' . $id;
             $ins   = $db->prepare("INSERT INTO notifications (user_id, type, title, body, action_url) VALUES (?, 'registration', ?, ?, ?)");
             foreach ($users as $uid) {

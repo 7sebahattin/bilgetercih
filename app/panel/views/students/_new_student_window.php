@@ -10,6 +10,8 @@
  * Ön Kayıt ekranı için (varsayılanlar eski davranış):
  *   guardian_required (1. veli yakınlık/ad/soyad/telefon zorunlu), login_card (false: Giriş Bilgileri kartı yok),
  *   extra_buttons (alt çubukta Kaydet'ten önce HTML), footer_left (alt çubuğun soluna HTML),
+ *   quick (v98; Ad, Soyad, Telefon, Okul Sınıfı 'notice' içinde çizilir, kalan kartlar açılır kapanır bölümde durur),
+ *   more_title / more_hint / more_open (açılır bölümün başlığı, açıklaması, açık gelsin mi),
  *   readonly (alanlar kapalı, Kaydet yok), photo_url (yüklenmiş fotoğrafın küçük önizlemesi).
  * Pencere betiği: gönderen düğmede formaction varsa o adrese gider, data-onay varsa önce onay sorar.
  */
@@ -27,9 +29,14 @@ $nsOpt = ($nsOpt ?? []) + [
     'extra_buttons' => '',
     'footer_left'   => '',
     'readonly'      => false,
+    'quick'         => false,
+    'more_title'    => 'Diğer bilgiler',
+    'more_hint'     => '',
+    'more_open'     => false,
     'photo_url'     => null,
 ];
     $nsReadonly = !empty($nsOpt['readonly']);
+    $nsQuick    = !empty($nsOpt['quick']);
     $nsGReq     = !empty($nsOpt['guardian_required']);
     $nsGStar    = $nsGReq ? ' <span class="req ns-g-req" hidden>*</span>' : '';
     $mOld  = $modalOld ?? [];
@@ -112,6 +119,14 @@ $nsOpt = ($nsOpt ?? []) + [
                     <span id="nsGeneralErrorText"><?= htmlspecialchars((string) ($mErr['general'] ?? '')) ?></span>
                 </div>
 
+                <?php if ($nsQuick): ?>
+                <details class="ns-more" id="nsMore"<?= !empty($nsOpt['more_open']) ? ' open' : '' ?>>
+                    <summary>
+                        <svg class="ns-more-ok" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
+                        <span class="ns-more-text"><strong><?= htmlspecialchars((string) $nsOpt['more_title']) ?></strong>
+                        <small><?= htmlspecialchars((string) $nsOpt['more_hint']) ?></small></span>
+                    </summary>
+                <?php endif; ?>
                 <div class="ns-form-grid">
                     <!-- SOL KOLON: Kişisel Bilgiler + Adres & Sağlık -->
                     <div class="ns-form-col">
@@ -125,6 +140,7 @@ $nsOpt = ($nsOpt ?? []) + [
                             </div>
                             <div class="ns-card-body">
                                 <div class="form-row cols-2">
+                                    <?php if (!$nsQuick): ?>
                                     <div class="form-group">
                                         <label class="form-label">Ad <?= $mReq ?></label>
                                         <input type="text" name="first_name" class="form-control cap-name <?= isset($mErr['first_name']) ? 'is-error' : '' ?>"
@@ -137,18 +153,21 @@ $nsOpt = ($nsOpt ?? []) + [
                                                value="<?= $mVal('last_name') ?>" required autocomplete="family-name" style="text-transform:uppercase">
                                         <div class="form-error" data-err-for="last_name"><?= htmlspecialchars((string) ($mErr['last_name'] ?? '')) ?></div>
                                     </div>
+                                    <?php endif; ?>
                                     <div class="form-group">
                                         <label class="form-label">TC Kimlik No <?= $mReq ?></label>
                                         <input type="text" name="tc_no" id="nsTcInput" class="form-control <?= isset($mErr['tc_no']) ? 'is-error' : '' ?>"
                                                value="<?= $mVal('tc_no') ?>" maxlength="11" pattern="\d{11}" inputmode="numeric" required>
                                         <div class="form-error" data-err-for="tc_no"><?= htmlspecialchars((string) ($mErr['tc_no'] ?? '')) ?></div>
                                     </div>
+                                    <?php if (!$nsQuick): ?>
                                     <div class="form-group">
                                         <label class="form-label">Telefon <?= $mReq ?></label>
                                         <input type="tel" name="phone" class="form-control <?= isset($mErr['phone']) ? 'is-error' : '' ?>"
                                                value="<?= $mVal('phone') ?>" required autocomplete="tel">
                                         <div class="form-error" data-err-for="phone"><?= htmlspecialchars((string) ($mErr['phone'] ?? '')) ?></div>
                                     </div>
+                                    <?php endif; ?>
                                     <?php if (!empty($nsOpt['tc_renew'])): ?>
                                     <div class="form-group" id="nsTcRenewWrap" style="grid-column:1/-1;display:none">
                                         <div id="nsTcRenewBox" style="padding:.75rem;border:1px solid var(--t-blue-bd);background:var(--t-blue-bg);border-radius:8px;font-size:.82rem">
@@ -290,6 +309,7 @@ $nsOpt = ($nsOpt ?? []) + [
                                         </select>
                                         <small class="text-muted" style="font-size:.72rem">Boş bırakılırsa tarihe göre atanır.</small>
                                     </div>
+                                    <?php if (!$nsQuick): ?>
                                     <div class="form-group">
                                         <label class="form-label">Okul Sınıfı</label>
                                         <select name="school_grade" class="form-control">
@@ -299,6 +319,7 @@ $nsOpt = ($nsOpt ?? []) + [
                                             <?php endforeach; ?>
                                         </select>
                                     </div>
+                                    <?php endif; ?>
                                     <div class="form-group">
                                         <label class="form-label">Kurum Şubesi</label>
                                         <select name="class_id" class="form-control">
@@ -387,6 +408,7 @@ $nsOpt = ($nsOpt ?? []) + [
                         <?php endif; ?>
                     </div>
                 </div>
+                <?php if ($nsQuick): ?></details><?php endif; ?>
                 <?php if ($nsReadonly): ?></fieldset><?php endif; ?>
             </div>
 
@@ -501,11 +523,19 @@ $nsOpt = ($nsOpt ?? []) + [
         return { w: window.innerWidth / z, h: window.innerHeight / z };
     }
 
+    const moreEl = document.getElementById('nsMore'); // açılır kapanır «diğer bilgiler» (yalnız quick)
+    let userSized = false;
     let positioned = false;
     function centerWindow() {
         const vp = getViewport();
         const w  = Math.min(1120, Math.max(420, Math.round(vp.w * 0.88)));
-        const h  = Math.min(820,  Math.max(400, Math.round(vp.h * 0.88)));
+        let h    = Math.min(820,  Math.max(400, Math.round(vp.h * 0.88)));
+        if (moreEl && !moreEl.open) {
+            // Kısa form: pencere içeriği kadar
+            const body = document.getElementById('nsWinBody');
+            winEl.style.height = '0px';
+            h = Math.min(h, Math.max(400, headerEl.offsetHeight + body.scrollHeight + winEl.querySelector('.ns-window-footer').offsetHeight + 4));
+        }
         winEl.style.width  = w + 'px';
         winEl.style.height = h + 'px';
         winEl.style.left   = Math.max(12, Math.round((vp.w - w) / 2)) + 'px';
@@ -519,6 +549,10 @@ $nsOpt = ($nsOpt ?? []) + [
         document.body.style.overflow = 'hidden';
         if (!positioned) centerWindow();
     }
+
+    moreEl?.addEventListener('toggle', () => {
+        if (!userSized && backdrop.classList.contains('open')) centerWindow();
+    });
 
     const CLOSE_URL = <?= json_encode($nsOpt['close_url'] !== null ? (string) $nsOpt['close_url'] : null) ?>;
     function closeWindow() {
@@ -540,6 +574,7 @@ $nsOpt = ($nsOpt ?? []) + [
         if (e.button !== 0 || e.target.closest('button, a, input, select')) return;
         e.preventDefault();
         const z = getUiZoom();
+        userSized = true;
         dragState = {
             startX: e.clientX,
             startY: e.clientY,
@@ -558,6 +593,7 @@ $nsOpt = ($nsOpt ?? []) + [
             e.preventDefault();
             e.stopPropagation();
             const z = getUiZoom();
+            userSized = true;
             resizeState = {
                 dir: handle.dataset.nsResize,
                 startX: e.clientX,
@@ -815,10 +851,12 @@ $nsOpt = ($nsOpt ?? []) + [
             const input  = formEl.querySelector('[name="' + key + '"]');
             if (errBox) errBox.textContent = errors[key];
             if (input)  input.classList.add('is-error');
+            if (moreEl && moreEl.contains(input || errBox)) moreEl.open = true;
             if (!firstEl && (input || errBox)) firstEl = input || errBox;
         });
         if (firstEl && typeof firstEl.scrollIntoView === 'function') {
-            firstEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            // Bölüm yeni açıldıysa pencere boyu değişir; kaydırma ondan sonra yapılır
+            setTimeout(() => firstEl.scrollIntoView({ behavior: 'smooth', block: 'center' }), moreEl ? 60 : 0);
         }
     }
 

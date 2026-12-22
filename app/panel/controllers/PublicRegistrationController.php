@@ -4,6 +4,10 @@
  *
  * GET  /panel/kayit → showForm()
  * POST /panel/kayit → register()
+ *
+ * v98 (kullanıcı kararı): başvuru Ön Kayıt Taslakları'na düşer (OnKayitFormController::webShow/webSubmit) ve
+ * personel onaylayınca öğrenci kaydı açılır. Aşağıdaki «pasif öğrenci» yolu yalnız «on_kayit» migrasyon kartı
+ * çalışmamış kurulumlar içindir.
  */
 class PublicRegistrationController extends PanelController
 {
@@ -13,6 +17,10 @@ class PublicRegistrationController extends PanelController
 
     public function showForm(array $params = []): void
     {
+        if ($form = self::draftForm()) {
+            $form->webShow();
+            return;
+        }
         $error   = $_SESSION['reg_error']   ?? null;
         $success = $_SESSION['reg_success'] ?? null;
         $old     = $_SESSION['reg_old']     ?? [];
@@ -25,6 +33,16 @@ class PublicRegistrationController extends PanelController
             'csrf_field' => CSRF::field(),
             'okulListesi' => $this->schoolNames(),
         ], false); // standalone sayfa — panel layout'u yok
+    }
+
+    /** Ön Kayıt kuruluysa başvuruyu taslağa yazan form denetleyicisi, değilse null (eski yol). */
+    private static function draftForm(): ?OnKayitFormController
+    {
+        if (!OnKayit::ready(Database::getInstance()->getConnection())) {
+            return null;
+        }
+        require_once __DIR__ . '/OnKayitFormController.php';
+        return new OnKayitFormController();
     }
 
     /** Okul adı öneri listesi (v44; halka açık sayfa, yalnız öneri). */
@@ -43,6 +61,10 @@ class PublicRegistrationController extends PanelController
 
     public function register(array $params = []): void
     {
+        if ($form = self::draftForm()) {
+            $form->webSubmit();
+            return;
+        }
         CSRF::verifyOrFail();
 
         // ── 1. Giriş değerlerini al ──────────────────────────────
@@ -199,7 +221,7 @@ class PublicRegistrationController extends PanelController
         return 'kayit|' . mb_substr((string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1'), 0, 50);
     }
 
-    private static function tooManyRequests(\PDO $db): bool
+    public static function tooManyRequests(\PDO $db): bool
     {
         if (LoginGuard::tableReady()) {
             try {
@@ -212,7 +234,7 @@ class PublicRegistrationController extends PanelController
         return count($hits) >= self::MAX_PER_HOUR;
     }
 
-    private static function recordRequest(\PDO $db): void
+    public static function recordRequest(\PDO $db): void
     {
         $hits = array_filter((array) ($_SESSION['_reg_hits'] ?? []), static fn($t) => (int) $t > time() - 3600);
         $hits[] = time();
