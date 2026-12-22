@@ -156,6 +156,7 @@ require_once APP_ROOT . '/core/SubstituteAttendance.php';
 require_once APP_ROOT . '/core/AttendanceReminders.php';
 require_once APP_ROOT . '/core/SubmitGuard.php';
 require_once APP_ROOT . '/core/DbBackup.php';
+require_once APP_ROOT . '/core/UserPurge.php';
 
 // ── Ortak Controller'lar (diğer controller'lar tarafından kullanılır) ──
 require_once APP_ROOT . '/app/panel/controllers/TermController.php';
