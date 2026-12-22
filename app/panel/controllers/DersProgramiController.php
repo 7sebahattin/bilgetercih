@@ -243,6 +243,7 @@ class DersProgramiController extends PanelController
         'ders_kaydet'    => 'opCourseSave',
         'ders_sil'       => 'opCourseRemove',
         'ders_geri'      => 'opCourseRestore',
+        'bicim_uygula'   => 'opPatternBulk',
         'sinif_kaydet'   => 'opClassSave',
         'sinif_sil'      => 'opClassRemove',
         'sinif_geri'     => 'opClassRestore',
@@ -486,6 +487,111 @@ class DersProgramiController extends PanelController
             'label' => 'Ders eklendi: ' . $name, 'message' => 'Ders eklendi.', 'select' => $newId,
             'audit' => [['COURSE_CREATE', 'settings', 'course', $newId, null, ['name' => $name, 'code' => $code, 'weekly_hours' => $hours, 'kaynak' => 'ders_programi']]],
         ];
+    }
+
+    /**
+     * Yerleşme biçimini toplu uygula.
+     * kapsam=ders: yazılan biçim, seçili dersin haftalık saati biçime uyan bütün sınıflarına.
+     * kapsam=ikili: 1'er saat dağılan bütün dersler 2'li bloklara (elle verilmiş 2'li/3'lü biçimler kalır).
+     * Programdaki yerleşimlere dokunmaz.
+     */
+    private function opPatternBulk(\PDO $db, array $table, int $termId, array &$ops): array
+    {
+        $tid     = (int) $table['id'];
+        $periods = (int) $table['period_count'];
+        $days    = (int) $table['day_count'];
+        $all     = (string) ($_POST['scope'] ?? '') === 'ikili';
+        $courseId = (int) ($_POST['course_id'] ?? 0);
+        $changed = [];
+        $skipped = [];
+        $defaults = 0;
+
+        if ($all) {
+            if ($periods === 1) {
+                throw new DersProgramiInput('Günde tek ders saati varken 2\'li blok yerleşemez.');
+            }
+            foreach ($this->lessonRows($db, $tid) as $l) {
+                if ($l['hours'] < 2 || max(DersProgrami::patternBlocks($l['pattern'], $l['hours'])) > 1) {
+                    continue;
+                }
+                $p = DersProgrami::parsePattern(DersProgrami::pairPattern($l['hours']), $l['hours'], $periods, $days);
+                if (!$p['ok']) {
+                    $skipped[] = "{$l['class_name']} {$l['course_name']}";
+                    continue;
+                }
+                DersProgrami::set($db, 'dp_lessons', ['id' => $l['id']], ['pattern' => $p['value']], $ops);
+                $changed[] = $l['id'];
+            }
+            // Ders tanımındaki biçim de güncellenir: sonraki «Ders ver» 2'li gelsin
+            $st = $db->prepare("SELECT c.id, c.weekly_hours, c.placement_pattern FROM dp_courses d JOIN courses c ON c.id = d.course_id WHERE d.table_id = ? AND d.removed = 0");
+            $st->execute([$tid]);
+            foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $c) {
+                $h = (int) $c['weekly_hours'];
+                if ($h < 2 || max(DersProgrami::patternBlocks((string) ($c['placement_pattern'] ?? ''), $h)) > 1) {
+                    continue;
+                }
+                $p = DersProgrami::parsePattern(DersProgrami::pairPattern($h), $h, $periods, $days);
+                if ($p['ok']) {
+                    DersProgrami::set($db, 'courses', ['id' => (int) $c['id']], ['placement_pattern' => $p['value']], $ops);
+                    $defaults++;
+                }
+            }
+            $label = '1\'erli dersler 2\'li bloklara çevrildi';
+            $done  = count($changed) . ' sınıf dersi 2\'li bloklara çevrildi';
+        } else {
+            $st = $db->prepare("SELECT c.id, c.name, c.weekly_hours FROM dp_courses d JOIN courses c ON c.id = d.course_id WHERE d.table_id = ? AND c.id = ? AND d.removed = 0");
+            $st->execute([$tid, $courseId]);
+            $course = $st->fetch(\PDO::FETCH_ASSOC);
+            if (!$course) {
+                throw new DersProgramiInput('Ders bulunamadı.');
+            }
+            $raw = (string) preg_replace('/\s+/u', '', (string) ($_POST['pattern'] ?? ''));
+            if ($raw === '') {
+                throw new DersProgramiInput('Önce Yerleşme Biçimi yazın (örn. 2+2).', 'pattern');
+            }
+            $sum = array_sum(array_map('intval', explode('+', $raw)));
+            $p   = DersProgrami::parsePattern($raw, $sum, $periods, $days);
+            if (!$p['ok']) {
+                throw new DersProgramiInput((string) $p['error'], 'pattern');
+            }
+            $matched = 0;
+            foreach ($this->lessonRows($db, $tid, 'l.course_id = ?', [$courseId]) as $l) {
+                if ($l['hours'] !== $sum) {
+                    $skipped[] = "{$l['class_name']} ({$l['hours']} saat)";
+                    continue;
+                }
+                $matched++;
+                if ($l['pattern'] !== $p['value']) {
+                    DersProgrami::set($db, 'dp_lessons', ['id' => $l['id']], ['pattern' => $p['value']], $ops);
+                    $changed[] = $l['id'];
+                }
+            }
+            if ((int) $course['weekly_hours'] === $sum) {
+                DersProgrami::set($db, 'courses', ['id' => $courseId], ['placement_pattern' => $p['value']], $ops);
+                $defaults++;
+            } elseif (!$matched) {
+                throw new DersProgramiInput("Biçimin toplamı {$sum} saat; bu derste o saatte okutan sınıf yok.", 'pattern');
+            }
+            $label = "Yerleşme biçimi {$p['value']}: {$course['name']}";
+            $done  = count($changed) . " sınıfta yerleşme biçimi {$p['value']} yapıldı";
+        }
+
+        $parts = [$done . '.'];
+        if (!$changed && $defaults) {
+            $parts = ['Ders tanımındaki yerleşme biçimi güncellendi; değişen sınıf dersi yok.'];
+        }
+        if ($skipped) {
+            $parts[] = 'Atlanan (saati uymuyor): ' . implode(', ', array_slice($skipped, 0, 6)) . (count($skipped) > 6 ? ' ve ' . (count($skipped) - 6) . ' ders daha' : '') . '.';
+        }
+        if ($changed) {
+            $ph = implode(',', array_fill(0, count($changed), '?'));
+            $st = $db->prepare("SELECT COUNT(DISTINCT lesson_id) FROM dp_placements WHERE lesson_id IN ({$ph})");
+            $st->execute($changed);
+            if ($placed = (int) $st->fetchColumn()) {
+                $parts[] = "Programa yerleşmiş {$placed} ders eski yerinde duruyor; yeni biçim için Ders Programı › Tümünü temizle, sonra Otomat.";
+            }
+        }
+        return ['label' => $label, 'message' => $ops ? implode(' ', $parts) : 'Değişecek ders yok.', 'select' => $courseId ?: null];
     }
 
     private function opCourseRemove(\PDO $db, array $table, int $termId, array &$ops): array

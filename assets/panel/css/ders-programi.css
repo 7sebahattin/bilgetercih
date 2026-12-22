@@ -433,6 +433,7 @@
     color: var(--text-secondary);
     font-size: .8125rem;
 }
+.dp-bulk { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; }
 .dp-move { display: flex; flex-direction: column; gap: .3rem; }
 .dp-move-btns { display: flex; gap: .4rem; }
 .dp-move-btns .btn { display: inline-flex; align-items: center; gap: .3rem; }

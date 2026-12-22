@@ -1411,6 +1411,19 @@ class DersProgrami
         return $parts;
     }
 
+    /** Haftalık saati 2'li bloklara bölen yerleşme biçimi: 5 → «2+2+1». */
+    public static function pairPattern(int $hours): string
+    {
+        if ($hours < 1) {
+            return '';
+        }
+        $parts = array_fill(0, intdiv($hours, 2), 2);
+        if ($hours % 2) {
+            $parts[] = 1;
+        }
+        return implode('+', $parts);
+    }
+
     /**
      * Henüz yerleşmemiş bloklar (büyükten küçüğe). Yerleşmiş bir blok biçimdeki bir parçayla
      * eşleşmiyorsa (biçim sonradan değişti) saatleri en küçük parçalardan düşülür.
