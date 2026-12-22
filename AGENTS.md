@@ -284,7 +284,12 @@ Biçim:
 - Açık işler: Canlıda Süper Admin › Migrasyon Merkezi'nde «Ön Kayıt» kartı çalıştırılmalı.
 - Dokunma: Yok.
 
-### 2026-12-22 — Claude — claude/confident-planck-u5gfwh (v97 web kayıt başvurusu taslağa düşer)
+### 2026-12-22 — Claude — claude/magical-mayer-4j3wni (v97 SMS gönderim özeti ve geçmişi)
+- **Yapıldı:** SMS ekranında alıcı seçimi + gönderim öncesi özet; gönderim geçmişi, başarısızlara tekrar gönderme, öğrenci kartında Mesajlar sekmesi (migrasyon kartı `sms_batches`). Bursluluk dosyalarına dokunulmadı.
+- **Ortak dosyalar:** `config/navigation.php` («SMS Loglar» → «Gönderim Geçmişi»), `config/routes.php`, `SuperAdminController` (yeni kart), `scripts/test_all.php` (78. bölüm).
+- **Dokunma:** `core/SmsAudience.php`, `core/SmsBatches.php`, `core/SmsService.php` (Claude).
+
+### 2026-12-22 — Claude — claude/confident-planck-u5gfwh (v98 web kayıt başvurusu taslağa düşer)
 - Ne yapıldı: `/panel/kayit` başvuruları pasif öğrenci açmak yerine Ön Kayıt Taslakları'na düşer; personel taslakta «Onayla ve Kaydı Aç» der. Bursluluk dosyalarına dokunulmadı.
 - Açık işler: Migrasyon yok (v96 «Ön Kayıt» kartı çalışmış olmalı).
 - Dokunma: Yok.

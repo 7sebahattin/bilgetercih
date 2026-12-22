@@ -439,16 +439,20 @@ class AnnouncementController extends PanelController
             if (!$tpl) {
                 return 'SMS Şablonları\'nda «Duyuru» şablonu kapalı, SMS gönderilmedi.';
             }
-            $phones = AnnouncementTargets::parentPhones($db, $classes);
-            if (!$phones) {
+            $parents = AnnouncementTargets::parentContacts($db, $classes);
+            if (!$parents) {
                 return 'Telefonu kayıtlı veli bulunamadı, SMS gönderilmedi.';
             }
-            $res = $sms->sendSame($phones, SmsTemplates::fill((string) $tpl, [
+            $text = SmsTemplates::fill((string) $tpl, [
                 'baslik' => $title,
                 'icerik' => mb_substr(strip_tags($content), 0, 120),
                 'kurum'  => SystemSettings::get('institution_name'),
-            ]));
-            return !empty($res['success']) ? (int) $res['sent'] . ' veliye SMS gönderildi.' : 'SMS gönderilemedi; ayrıntı SMS Loglar\'da.';
+            ]);
+            $res = SmsBatches::run($db, ['source' => 'duyuru', 'title' => $title, 'body' => $text,
+                'audience' => 'Veli · ' . ($classes ? implode(', ', AnnouncementTargets::classNames($db, $classes)) : 'Herkes')],
+                array_map(static fn (array $p): array => $p + ['message' => $text], $parents));
+            return $res['sent'] > 0 ? $res['sent'] . ' veliye SMS gönderildi.' . ($res['failed'] ? " {$res['failed']} SMS gitmedi; ayrıntı Gönderim Geçmişi'nde." : '')
+                : 'SMS gönderilemedi; ayrıntı Gönderim Geçmişi\'nde.';
         } catch (\Throwable $e) {
             error_log('AnnouncementController::notifyParentsBySms error: ' . $e->getMessage());
             return 'SMS gönderilemedi.';

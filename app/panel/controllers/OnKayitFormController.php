@@ -116,7 +116,7 @@ class OnKayitFormController extends PanelController
     }
 
     // ================================================================
-    // WEB SİTESİNDEKİ KAYIT FORMU (/panel/kayit, v97) — link yok, IP başına saatlik sınır var
+    // WEB SİTESİNDEKİ KAYIT FORMU (/panel/kayit, v98) — link yok, IP başına saatlik sınır var
     // ================================================================
 
     public function webShow(): void

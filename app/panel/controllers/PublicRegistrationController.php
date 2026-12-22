@@ -5,7 +5,7 @@
  * GET  /panel/kayit → showForm()
  * POST /panel/kayit → register()
  *
- * v97 (kullanıcı kararı): başvuru Ön Kayıt Taslakları'na düşer (OnKayitFormController::webShow/webSubmit) ve
+ * v98 (kullanıcı kararı): başvuru Ön Kayıt Taslakları'na düşer (OnKayitFormController::webShow/webSubmit) ve
  * personel onaylayınca öğrenci kaydı açılır. Aşağıdaki «pasif öğrenci» yolu yalnız «on_kayit» migrasyon kartı
  * çalışmamış kurulumlar içindir.
  */

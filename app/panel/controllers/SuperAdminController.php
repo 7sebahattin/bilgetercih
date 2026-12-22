@@ -466,7 +466,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin', 'onburo', 'on_kayit'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin', 'onburo', 'on_kayit', 'sms_batches'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -511,6 +511,7 @@ class SuperAdminController extends PanelController
                 'cash_ledger'            => CashLedger::apply($db),
                 'trash_bin'              => TrashBin::apply($db),
                 'onburo'                 => OnburoSetup::apply($db),
+                'sms_batches'            => SmsBatches::apply($db),
             };
 
             SchemaCache::forget(); // yeni tablo/kolonlar bir sonraki istekte hemen görülsün
@@ -1918,6 +1919,7 @@ class SuperAdminController extends PanelController
             $this->onKayitCard($db),
             $this->trashBinCard($db),
             $this->onburoCard($db),
+            $this->smsBatchesCard($db),
         ];
     }
 
@@ -2112,6 +2114,19 @@ class SuperAdminController extends PanelController
             'key'         => 'onburo',
             'title'       => 'Önbüro Rolü, Duyuru Hedefleri & Hazır SMS Şablonları (v95)',
             'description' => '«Muhasebe» rolünün adını «Önbüro» yapar ve bu role günlük işlerin yetkilerini verir. Silme ve tahsilat iptali yetkilerini Önbüro\'dan kaldırır, müdüre (Yönetici) verir. Maaş, ayarlar, kasa devri / kapanmış günü açma, gizli rehberlik notu ve bursluluk Excel yükleme yetkilerine dokunmaz (Roller & Yetkiler\'den siz açarsınız). Duyuruda birden çok rol ve sınıf seçilmesini sağlar, hazır SMS şablonlarını ekler. Kayıt silmez; rol ve yetki adımı bir kez uygulanır.',
+            'applied'     => $missing === [],
+            'detail'      => $missing ? 'Eksik: ' . implode(', ', $missing) . '.' : 'Hazır.',
+        ];
+    }
+
+    /** SMS / WhatsApp gönderim geçmişi kartı (v97, core/SmsBatches.php). */
+    private function smsBatchesCard(PDO $db): array
+    {
+        $missing = SmsBatches::missing($db);
+        return [
+            'key'         => 'sms_batches',
+            'title'       => 'SMS / WhatsApp Gönderim Geçmişi (v97)',
+            'description' => 'Her toplu gönderimi tek satır olarak tutar (kim, ne zaman, kaç kişiye, sonuç), alıcı listesini gösterir ve «Başarısızlara tekrar gönder» düğmesini açar. Mesajları öğrenci kartına bağlar. Kayıt silmez; bugüne kadar gönderilen mesajlar «Tüm mesajlar» listesinde kalır.',
             'applied'     => $missing === [],
             'detail'      => $missing ? 'Eksik: ' . implode(', ', $missing) . '.' : 'Hazır.',
         ];

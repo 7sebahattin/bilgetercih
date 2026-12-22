@@ -9110,10 +9110,11 @@ $runSection(76, 'Önbüro: Anasayfa, silme yetkisi müdürde, işaretlemeli duyu
     return ['errors' => $errors, 'note' => 'Yetki dağıtımı, tutar içermeyen Anasayfa kutuları, duyuru hedefleri, kişiye özel SMS, mesaj kapatma, bildirim silme ve tek satır düğmeler denetlendi'];
 });
 
+
 // =========================================================================
 // 77. Ön Kayıt (v96, kullanıcı kararı)
 // =========================================================================
-$runSection(77, 'Ön Kayıt: tek kullanımlık link, form doğrulama, resmi kayda çevirme, web başvurusu (v96–v97)', function (): array {
+$runSection(77, 'Ön Kayıt: tek kullanımlık link, form doğrulama, resmi kayda çevirme, web başvurusu (v96, v98)', function (): array {
     $errors = [];
     $eq = static function (string $what, mixed $got, mixed $want) use (&$errors): void {
         if ($got !== $want) {
@@ -9210,7 +9211,7 @@ $runSection(77, 'Ön Kayıt: tek kullanımlık link, form doğrulama, resmi kayd
         $errors[] = '/on-kayit/{jeton} yönlendirmesi ve önizleme görseli olmalı.';
     }
 
-    // ── Web sitesindeki kayıt formu → taslak (v97) ──────────────
+    // ── Web sitesindeki kayıt formu → taslak (v98) ──────────────
     $pub = $read('app/panel/controllers/PublicRegistrationController.php');
     foreach (['showForm' => 'webShow', 'register' => 'webSubmit'] as $m => $to) {
         if (!preg_match('/function ' . $m . '\(.*?\n    \}/s', $pub, $b) || !str_contains($b[0], "->{$to}()")) {
@@ -9239,6 +9240,93 @@ $runSection(77, 'Ön Kayıt: tek kullanımlık link, form doğrulama, resmi kayd
     }
 
     return ['errors' => $errors, 'note' => 'link durumları, zorunlu alanlar, KVKK, yetki/CSRF, transaction sırası ve web başvurusunun taslağa düşmesi denetlendi'];
+});
+
+// 78. SMS Aşama 1-2 (v97)
+$runSection(78, 'SMS gönderim özeti, alıcı seçimi, gönderim geçmişi ve başarısızlara tekrar gönderme', function (): array {
+    $errors = [];
+    $src = static fn (string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
+    $eq  = static function ($got, $want, string $what) use (&$errors): void {
+        if ($got !== $want) {
+            $errors[] = $what . ': beklenen ' . json_encode($want, JSON_UNESCAPED_UNICODE) . ', gelen ' . json_encode($got, JSON_UNESCAPED_UNICODE);
+        }
+    };
+    foreach (['SmsTemplates', 'SmsBatches', 'SmsAudience'] as $c) {
+        require_once APP_ROOT . "/core/{$c}.php";
+    }
+
+    // 1. Alıcı seçimi
+    $sel = SmsAudience::parse(['who' => 'students', 'roles' => ['veli', 'ogretmen', 'admin'], 'students' => '5,7,5,x,0', 'classes' => ['3', ['4']]]);
+    $eq([$sel['who'], $sel['roles'], $sel['students'], $sel['classes']], ['students', ['veli'], [5, 7], [3]], 'Seçim ayıklanır; öğrenci seçerken öğretmen düşer');
+    $eq(count(SmsAudience::parse(['who' => 'students', 'students' => implode(',', range(1, 1500))])['students']), 1500, '1000\'den çok öğrenci kesilmez');
+    $eq(SmsAudience::parse(['who' => 'hepsi'])['who'], '', 'Bilinmeyen seçim kabul edilmez');
+    $eq(SmsAudience::problem(SmsAudience::parse(['who' => 'classes', 'roles' => ['veli']])), 'En az bir sınıf işaretleyin.', 'Sınıfsız gönderim herkese gitmez');
+    $eq(SmsAudience::problem(SmsAudience::parse(['who' => 'all'])), 'Veli, öğrenci ya da öğretmenden en az birini işaretleyin.', 'Rol zorunlu');
+    $eq(SmsAudience::problem(SmsAudience::parse(['who' => 'manual', 'manual_phones' => '532'])), null, 'Elle numarada rol istenmez');
+    $m = SmsAudience::manual("0532 111 22 33\n5321112233, 12345");
+    $eq([array_column($m['rows'], 'phone'), $m['bad']], [['5321112233'], ['12345']], 'Elle numara tekilleşir, hatalı ayrılır');
+    $stu = [['id' => 1, 'name' => 'ALİ', 'phone' => '', 'class_name' => '9-A'], ['id' => 2, 'name' => 'CAN', 'phone' => '05420000001', 'class_name' => '9-B'], ['id' => 3, 'name' => 'ECE', 'phone' => null, 'class_name' => null]];
+    $g   = static fn (int $id, string $n, string $p): array => ['id' => $id, 'first_name' => $n, 'last_name' => 'ÖZ', 'phone' => $p];
+    $gs  = [1 => [$g(11, 'AYŞE', '5320000001'), $g(12, 'VELİ', '5320000002')], 2 => [$g(11, 'AYŞE', '5320000001')]];
+    $r   = SmsAudience::fromStudents($stu, $gs, ['ogrenci', 'veli'], true);
+    $eq([array_column($r['rows'], 'user_id'), $r['no_phone']], [[11, 11, 2], ['ALİ', 'ECE (veli)', 'ECE']], 'Öncelikli veli + öğrenci; telefonu olmayanlar listelenir');
+    $eq(count(SmsAudience::fromStudents($stu, $gs, ['veli'], false)['rows']), 3, 'Öncelikli işaretsizse bütün veliler');
+
+    // 2. Mesajlar öğrenciye bağlanır; iki çocuğa ortak tek mesaj öğrencisiz kalır
+    $b = SmsTemplates::messages('Merhaba {ad}', SmsAudience::fromStudents($stu, $gs, ['veli'], true)['rows'], []);
+    $eq([count($b['messages']), $b['messages'][0]['student_id'], $b['messages'][0]['user_id']], [1, null, 11], 'Ortak mesaj bir kez gider');
+    $b = SmsTemplates::messages('{ogrenci}', SmsAudience::fromStudents($stu, $gs, ['veli'], true)['rows'], []);
+    $eq(array_column($b['messages'], 'student_id'), [1, 2], 'Kişiye özel mesaj öğrencisine bağlı');
+    $b = SmsTemplates::messages('Sayın {veli}', $r['rows'], []);
+    $eq([$b['skipped'], $b['skipped_names'], $b['blank']], [1, ['CAN'], ['veli']], 'Veli adı boş kalan öğrenci atlanır ve adı gösterilir');
+    $eq(SmsTemplates::readable('Merhaba {ad}'), 'Merhaba (Alıcının adı)', 'Geçmişte kod görünmez');
+
+    // 3. Durumlar ve tekrar gönderme
+    $log  = static fn (string $st, string $resp = '{"status":false}', ?string $re = null): array => ['status' => $st, 'api_response' => $resp, 'retried_at' => $re];
+    $logs = [$log('sent'), $log('failed'), $log('failed', '{"status":false,"uncertain":true}'), $log('failed', '{}', '2026-12-22 10:00:00')];
+    $rt   = SmsBatches::retryable($logs);
+    $eq([count($rt['sure']), count($rt['maybe'])], [1, 1], 'Gönderilen ve daha önce tekrarlanan yeniden gitmez; belirsiz ayrı');
+    $eq(array_map(static fn (array $l): string => SmsBatches::statusLabel($l)[0], $logs), ['Gönderildi', 'Gönderilemedi', 'Belirsiz', 'Tekrar gönderildi'], 'Durum adları');
+    $now = strtotime('2026-12-22 12:00:00');
+    $bt  = static fn (?string $fin, int $s, int $f): string => SmsBatches::batchLabel(['created_at' => '2026-12-22 11:00:00', 'finished_at' => $fin, 'sent' => $s, 'failed' => $f], $now)[0];
+    $eq([$bt('x', 3, 0), $bt('x', 2, 1), $bt('x', 0, 3), $bt(null, 0, 0)], ['Tamam', 'Eksik gitti', 'Gönderilemedi', 'Yarıda kaldı'], 'Gönderim durumu');
+    $eq(SmsBatches::phoneForms(['05321112233', '5321112233', 'x']), ['5321112233', '05321112233'], 'Eski ve yeni telefon yazımı');
+
+    // 4. Uçlar: yetki, CSRF, çift gönderim, özet anahtarı
+    $ctl  = $src('app/panel/controllers/SmsController.php');
+    $body = static function (string $fn) use ($ctl): string {
+        $i = (int) strpos($ctl, "function {$fn}(");
+        return substr($ctl, $i, (int) strpos($ctl, "\n    }\n", $i) - $i);
+    };
+    foreach (['send' => ["requirePermission('sms_send')", 'CSRF::verifyOrFail()', 'SubmitGuard::once()', "hash_equals(\$p['key']", 'closedReason(', "AuditService::log('SMS_SEND'"],
+        'retry' => ["requirePermission('sms_send')", 'CSRF::verifyOrFail()', 'SubmitGuard::once()', 'closedReason(', 'requireBatch('],
+        'preview' => ["requirePermission('sms_send')", 'CSRF::verifyOrFail()'], 'batch' => ["requirePermission('sms_read')", 'requireBatch('],
+        'studentList' => ["requirePermission('sms_send')", 'SmsAudience::lists()'], 'logs' => ["requirePermission('sms_read')", 'TeacherScope::applies()']] as $fn => $needs) {
+        foreach ($needs as $n) {
+            if (!str_contains($body($fn), $n)) $errors[] = "SmsController::{$fn} içinde {$n} olmalı.";
+        }
+    }
+    if (str_contains($body('preview'), 'SmsBatches::run') || str_contains($body('preview'), 'sendBulk')) $errors[] = 'Özet mesaj göndermemeli.';
+    foreach (SmsAudience::LISTS as $k => [$l, $perm]) {
+        if (!isset(PermissionCatalog::EFFECTIVE[$perm])) $errors[] = "Hazır liste {$k}: yetki {$perm} tanınmıyor.";
+    }
+    foreach (["'/panel/sms/gonder/onizle'", "'/panel/sms/gonder/liste'", "'/panel/sms/loglar/{id}'", "'/panel/sms/loglar/{id}/tekrar'"] as $r2) {
+        if (!str_contains($src('config/routes.php'), $r2)) $errors[] = "Rota yok: {$r2}";
+    }
+
+    // 5. API şifresi ekrana basılmaz, boş kutu eskisini korur; Anasayfa'dan gelen listelerde tutar yok
+    if (preg_match('/value="[^"]*sms_api_password/', $src('app/panel/views/sms/settings.php'))) $errors[] = 'API şifresi sayfaya yazılmamalı.';
+    if (!str_contains($body('saveSettings'), "\$key === 'sms_api_password'")) $errors[] = 'Boş API şifresi eskisini silmemeli.';
+
+    // 6. Kart, öğrenci kartı sekmesi, SMS kaydı eski şemada da çalışır
+    if (substr_count($src('app/panel/controllers/SuperAdminController.php'), "'sms_batches'") < 3) $errors[] = 'sms_batches migrasyon kartı bağlı değil.';
+    if (!str_contains($src('app/panel/controllers/StudentController.php'), "\$tabs['mesajlar']") || !str_contains($src('app/panel/views/students/show.php'), "\$tab === 'mesajlar'")) $errors[] = 'Öğrenci kartında Mesajlar sekmesi olmalı.';
+    $svc = $src('core/SmsService.php');
+    if (!str_contains($svc, 'SmsBatches::ready($db)') || !str_contains($svc, "'uncertain' => true")) $errors[] = 'SmsService kart yokken eski kolonlara yazmalı ve belirsiz sonucu ayırmalı.';
+    if (preg_match('/DROP |DELETE FROM|TRUNCATE/', $src('core/SmsBatches.php'))) $errors[] = 'Gönderim geçmişi veri silmemeli.';
+    if (!str_contains($src('assets/panel/js/sms-compose.js'), '/panel/sms/gonder/onizle')) $errors[] = 'Gönderim ekranı önce özet göstermeli.';
+
+    return ['errors' => $errors, 'note' => 'Alıcı seçimi, özet anahtarı, öğrenciye bağlama, durumlar, tekrar gönderme, yetkiler ve API şifresi gizliliği doğrulandı'];
 });
 
 // =========================================================================

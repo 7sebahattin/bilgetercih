@@ -13,6 +13,7 @@
  *   $sms->getBalance();
  */
 require_once __DIR__ . '/Phone.php';
+require_once __DIR__ . '/SmsBatches.php';
 
 class SmsService
 {
@@ -27,6 +28,9 @@ class SmsService
 
     /** Toplu gönderimde tek API çağrısındaki en fazla alıcı (Aşama 4). */
     private const BULK_CHUNK = 250;
+
+    /** Sunucuya ulaşmadan biten bağlantı hataları (vekil/ad çözümleme/bağlantı/TLS). */
+    private const NOT_SENT_ERRNO = [5, 6, 7, 35, 60, 77];
 
     // ----------------------------------------------------------------
     // SINGLETON
@@ -87,9 +91,10 @@ class SmsService
      * @param string      $phone   05xxxxxxxxx formatında
      * @param string      $message Mesaj metni
      * @param string|null $type    'normal' (160 kar) veya 'turkce' (155 kar)
+     * @param array       $who     kayıt için isteğe bağlı: batch_id, student_id, user_id
      * @return array       ['success' => bool, 'message' => string, 'raw' => mixed]
      */
-    public function send(string $phone, string $message, ?string $type = null): array
+    public function send(string $phone, string $message, ?string $type = null, array $who = []): array
     {
         if (!$this->smsEnabled) {
             return ['success' => false, 'message' => 'SMS servisi devre dışı.', 'raw' => null];
@@ -121,7 +126,7 @@ class SmsService
         $success = isset($result['status']) && $result['status'] === true;
 
         // Log
-        $this->log($phone, $message, 'sms', $success, $result);
+        $this->log($phone, $message, 'sms', $success, $result, $who);
 
         return [
             'success' => $success,
@@ -137,7 +142,7 @@ class SmsService
     /**
      * Farklı kişilere farklı mesajlar gönder.
      *
-     * @param array $recipients [['phone' => '05xx', 'message' => 'Mesaj'], ...]
+     * @param array $recipients [['phone' => '05xx', 'message' => 'Mesaj'], ...] (kayıt için isteğe bağlı: batch_id, student_id, user_id)
      * @return array ['success' => bool, 'sent' => int, 'failed' => int, 'raw' => mixed]
      */
     public function sendBulk(array $recipients): array
@@ -147,10 +152,12 @@ class SmsService
         }
 
         $payload = [];
+        $who     = []; // yalnız bizim kaydımız için; sağlayıcıya gönderilmez
         foreach ($recipients as $r) {
             $phone = $this->normalizePhone($r['phone'] ?? '');
             if (!$phone) continue;
             $payload[] = ['mesaj' => $r['message'], 'telefon' => $phone];
+            $who[]     = $r;
         }
 
         if (empty($payload)) {
@@ -163,7 +170,7 @@ class SmsService
 
         $sent    = 0;
         $results = [];
-        foreach (array_chunk($payload, self::BULK_CHUNK) as $chunk) {
+        foreach (array_chunk($payload, self::BULK_CHUNK) as $n => $chunk) {
             $result = $this->apiCall('ntonsms', [
                 'apiUsername'  => $this->apiUsername,
                 'apiPassword'  => $this->apiPassword,
@@ -176,7 +183,7 @@ class SmsService
                 $sent += count($chunk);
             }
             $results[] = $result;
-            $this->logMany($chunk, 'sms', $ok, $result);
+            $this->logMany($chunk, 'sms', $ok, $result, array_slice($who, $n * self::BULK_CHUNK, self::BULK_CHUNK));
         }
 
         return [
@@ -225,7 +232,7 @@ class SmsService
      * @param string $message Mesaj metni
      * @return array
      */
-    public function sendWhatsApp(string $phone, string $message): array
+    public function sendWhatsApp(string $phone, string $message, array $who = []): array
     {
         if (!$this->wpEnabled) {
             return ['success' => false, 'message' => 'WhatsApp servisi devre dışı.', 'raw' => null];
@@ -248,7 +255,7 @@ class SmsService
         ]);
 
         $success = isset($result['status']) && $result['status'] === true;
-        $this->log($phone, $message, 'whatsapp', $success, $result);
+        $this->log($phone, $message, 'whatsapp', $success, $result, $who);
 
         return [
             'success' => $success,
@@ -273,7 +280,7 @@ class SmsService
         $result = $this->apiCall('kullanicibilgi', [
             'apiUsername' => $this->apiUsername,
             'apiPassword' => $this->apiPassword,
-        ]);
+        ], 10);
 
         return [
             'success'    => isset($result['status']) && $result['status'] === true,
@@ -337,7 +344,7 @@ class SmsService
     /**
      * ilksms API çağrısı yap.
      */
-    private function apiCall(string $endpoint, array $data): array
+    private function apiCall(string $endpoint, array $data, int $timeout = 30): array
     {
         $url = $this->baseUrl . $endpoint;
 
@@ -347,7 +354,7 @@ class SmsService
             CURLOPT_POST           => true,
             CURLOPT_POSTFIELDS     => http_build_query($data),
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 30,
+            CURLOPT_TIMEOUT        => $timeout,
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_HTTPHEADER     => [
                 'Content-Type: application/x-www-form-urlencoded',
@@ -358,66 +365,54 @@ class SmsService
         $response = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $error    = curl_error($ch);
+        $errno    = curl_errno($ch);
         curl_close($ch);
 
         if ($error) {
             error_log("SmsService API error ($endpoint): $error");
-            return ['status' => false, 'message' => 'API bağlantı hatası: ' . $error];
+            // Bağlantı hiç kurulamadıysa mesaj kesin gitmedi; yanıt beklenirken koptuysa gitmiş olabilir (v97)
+            return ['status' => false, 'message' => 'API bağlantı hatası: ' . $error] + (in_array($errno, self::NOT_SENT_ERRNO, true) ? [] : ['uncertain' => true]);
         }
 
         $decoded = json_decode($response, true);
         if ($decoded === null) {
             error_log("SmsService API invalid JSON ($endpoint): $response");
-            return ['status' => false, 'message' => 'Geçersiz API yanıtı.'];
+            return ['status' => false, 'message' => 'Geçersiz API yanıtı.', 'uncertain' => true];
         }
 
         return $decoded;
     }
 
-    /**
-     * SMS/WhatsApp logunu veritabanına kaydet.
-     */
-    private function log(string $phone, string $message, string $channel, bool $success, ?array $apiResponse = null): void
+    /** Tek mesajın kaydı. */
+    private function log(string $phone, string $message, string $channel, bool $success, ?array $apiResponse = null, array $who = []): void
     {
-        try {
-            $db = Database::getInstance()->getConnection();
-            $db->prepare("
-                INSERT INTO sms_logs (phone, message, channel, status, api_response, sent_by, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, NOW())
-            ")->execute([
-                $phone,
-                mb_substr($message, 0, 500),
-                $channel,
-                $success ? 'sent' : 'failed',
-                json_encode($apiResponse, JSON_UNESCAPED_UNICODE),
-                Auth::id(),
-            ]);
-        } catch (\Exception $e) {
-            error_log('SmsService::log error: ' . $e->getMessage());
-        }
+        $this->logMany([['telefon' => $phone, 'mesaj' => $message]], $channel, $success, $apiResponse, [$who]);
     }
 
-    /** Toplu gönderim logu: parça başına tek çok-satırlı INSERT (satır başına sorgu yerine). */
-    private function logMany(array $chunk, string $channel, bool $success, ?array $apiResponse = null): void
+    /** Gönderim kaydı: parça başına tek çok-satırlı INSERT. $who: satır sırasıyla batch_id / student_id / user_id. */
+    private function logMany(array $chunk, string $channel, bool $success, ?array $apiResponse = null, array $who = []): void
     {
         if (!$chunk) {
             return;
         }
         try {
             $db     = Database::getInstance()->getConnection();
+            $linked = SmsBatches::ready($db);
             $resp   = json_encode($apiResponse, JSON_UNESCAPED_UNICODE);
             $status = $success ? 'sent' : 'failed';
             $by     = Auth::id();
             $rows   = [];
             $vals   = [];
-            foreach ($chunk as $p) {
-                $rows[] = '(?, ?, ?, ?, ?, ?, NOW())';
-                array_push($vals, $p['telefon'], mb_substr($p['mesaj'], 0, 500), $channel, $status, $resp, $by);
+            foreach (array_values($chunk) as $i => $p) {
+                $rows[] = '(?, ?, ?, ?, ?, ?, NOW()' . ($linked ? ', ?, ?, ?' : '') . ')';
+                array_push($vals, $p['telefon'], $linked ? $p['mesaj'] : mb_substr($p['mesaj'], 0, 500), $channel, $status, $resp, $by);
+                if ($linked) {
+                    $w = $who[$i] ?? [];
+                    array_push($vals, $w['batch_id'] ?? null, $w['student_id'] ?? null, $w['user_id'] ?? null);
+                }
             }
-            $db->prepare("
-                INSERT INTO sms_logs (phone, message, channel, status, api_response, sent_by, created_at)
-                VALUES " . implode(', ', $rows)
-            )->execute($vals);
+            $db->prepare('INSERT INTO sms_logs (phone, message, channel, status, api_response, sent_by, created_at'
+                . ($linked ? ', batch_id, student_id, user_id' : '') . ') VALUES ' . implode(', ', $rows))->execute($vals);
         } catch (\Exception $e) {
             error_log('SmsService::logMany error: ' . $e->getMessage());
         }

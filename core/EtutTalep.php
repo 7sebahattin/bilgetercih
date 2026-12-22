@@ -1398,7 +1398,7 @@ final class EtutTalep
         }
 
         $text = self::absentSmsText($studentName, $date, $startTime, $endTime, $teacherName);
-        $res  = SmsService::getInstance()->send($phone, $text);
+        $res  = SmsService::getInstance()->send($phone, $text, null, ['student_id' => $studentId]);
         $ok   = !empty($res['success']);
         $msg  = (string) ($res['message'] ?? ($ok ? 'SMS gönderildi.' : 'SMS gönderilemedi.'));
         self::recordAbsentSmsResult($db, $requestId, $ok, $msg);
