@@ -68,14 +68,14 @@ $input = static function (string $name, string $label, array $attrs = [], string
 };
 
 /** Seçim kutusu; $options: değer => etiket. Seçenek yoksa alan hiç çizilmez. */
-$select = static function (string $name, string $label, array $options, string $class = '') use ($e, $val, $err): void {
+$select = static function (string $name, string $label, array $options, string $class = '', bool $required = false) use ($e, $val, $err, $req): void {
     if (!$options) return;
     $id  = 'ok-' . $name;
     $cur = $val($name);
     ?>
     <div class="form-group <?= $e($class) ?>">
-        <label class="form-label" for="<?= $id ?>"><?= $e($label) ?></label>
-        <select class="form-control" id="<?= $id ?>" name="<?= $e($name) ?>" aria-describedby="<?= $id ?>-hata">
+        <label class="form-label" for="<?= $id ?>"><?= $e($label) ?> <?= $required ? $req : '' ?></label>
+        <select class="form-control" id="<?= $id ?>" name="<?= $e($name) ?>"<?= $required ? ' required' : '' ?> aria-describedby="<?= $id ?>-hata">
             <option value="">Seçiniz</option>
             <?php foreach ($options as $v => $t): ?>
             <option value="<?= $e($v) ?>"<?= (string) $v === $cur ? ' selected' : '' ?>><?= $e($t) ?></option>
@@ -302,10 +302,10 @@ $steps   = [1 => 'Öğrenci', 2 => 'Okul', 3 => 'Veli', 4 => 'Onay'];
         <!-- 2. Okul -->
         <section class="adim" data-adim="2" aria-labelledby="ad2">
             <h2 id="ad2" tabindex="-1">Okul bilgileri</h2>
-            <p class="adim-aciklama">Bildiğiniz kadarını doldurmanız yeterli.</p>
+            <p class="adim-aciklama">Sınıf dışındakileri bildiğiniz kadar doldurmanız yeterli.</p>
             <div class="fields">
                 <?php
-                $select('school_grade', 'Okul sınıfı', array_combine($grades, $grades));
+                $select('school_grade', 'Okul sınıfı', array_combine($grades, $grades), '', true);
                 $select('department_field', 'Alan', $defOptions('alan_bolum_dal'));
                 $input('school_name', 'Okul adı', ['maxlength' => 150, 'data-okul-sec' => true, 'autocomplete' => 'off', 'autocapitalize' => 'characters', 'spellcheck' => 'false', 'enterkeyhint' => 'next'],
                     $okulListesi ? 'Birkaç harf yazın, listeden seçin. Okulunuz listede yoksa adını yazmanız yeterli.' : '', 'tam');

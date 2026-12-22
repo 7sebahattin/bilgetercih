@@ -358,10 +358,12 @@ final class OnKayit
 
     /**
      * Doğrulama: alan => mesaj (veli hataları 'guardians'). $data = collect() (+ korunan eski alanlar).
+     * $full false: kısa ön kayıt (ad, soyad, telefon, sınıf yeter; TC, doğum tarihi ve veli boş olabilir, yazıldıysa
+     * biçimi denetlenir). Sınıf her zaman zorunludur.
      * @param array<string,list<array{name:string}>>|null $defs StudentDefinitions::grouped(); yalnız halka açık formda
      * @return array<string,string>
      */
-    public static function validate(array $data, bool $public, array $post, ?array $defs = null): array
+    public static function validate(array $data, bool $public, array $post, ?array $defs = null, bool $full = true): array
     {
         $e = [];
         $v = static fn (string $k): string => is_string($data[$k] ?? null) ? $data[$k] : '';
@@ -373,7 +375,9 @@ final class OnKayit
             $e['last_name'] = 'Soyad zorunludur.';
         }
         if ($v('tc_no') === '') {
-            $e['tc_no'] = 'TC Kimlik No zorunludur.';
+            if ($full) {
+                $e['tc_no'] = 'TC Kimlik No zorunludur.';
+            }
         } elseif (!preg_match('/^\d{11}$/D', $v('tc_no'))) {
             $e['tc_no'] = 'TC Kimlik No 11 haneli olmalıdır.';
         }
@@ -382,7 +386,10 @@ final class OnKayit
         } elseif (!Phone::isValid($v('phone'))) {
             $e['phone'] = Phone::HINT . '.';
         }
-        if (($p = self::birthDateProblem($v('birth_date'))) !== null) {
+        if ($v('school_grade') === '') {
+            $e['school_grade'] = 'Sınıf zorunludur.';
+        }
+        if (($full || $v('birth_date') !== '') && ($p = self::birthDateProblem($v('birth_date'))) !== null) {
             $e['birth_date'] = $p;
         }
         if ($v('email') !== '' && !filter_var($v('email'), FILTER_VALIDATE_EMAIL)) {
@@ -403,7 +410,7 @@ final class OnKayit
         }
         $e += IlIlce::validate($v('city'), $v('district'));
 
-        if (($g = self::guardianProblem($data, $public)) !== null) {
+        if (($g = self::guardianProblem($data, $public, $full)) !== null) {
             $e['guardians'] = $g;
         }
 
@@ -416,6 +423,13 @@ final class OnKayit
             }
         }
         return $e;
+    }
+
+    /** Resmi kayıt için eksik ya da hatalı kalan bilgiler (pencerede gösterilir). @return list<string> */
+    public static function missingForRegistration(array $data): array
+    {
+        $labels = ['tc_no' => 'TC Kimlik No', 'birth_date' => 'doğum tarihi', 'guardians' => 'veli bilgileri'];
+        return array_values(array_intersect_key($labels, self::validate($data, false, [])));
     }
 
     public static function accepted(mixed $v): bool
@@ -441,12 +455,12 @@ final class OnKayit
         return preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $d, $m) === 1 && checkdate((int) $m[2], (int) $m[3], (int) $m[1]);
     }
 
-    private static function guardianProblem(array $data, bool $public): ?string
+    private static function guardianProblem(array $data, bool $public, bool $full = true): ?string
     {
         $at = static fn (string $k, int $i): string => (string) ($data[$k][$i] ?? '');
         $n  = is_array($data['veli_phone'] ?? null) ? count($data['veli_phone']) : 0;
         if ($n === 0) {
-            return '1. velinin yakınlık, ad, soyad ve telefon bilgileri zorunludur.';
+            return !$full ? null : '1. velinin yakınlık, ad, soyad ve telefon bilgileri zorunludur.';
         }
         $phones = $tcs = [];
         for ($i = 0; $i < $n; $i++) {
@@ -455,7 +469,7 @@ final class OnKayit
             if (!in_array($at('veli_relationship', $i), self::RELATIONS, true)) {
                 return $no . 'yakınlık seçilmeli.';
             }
-            if ($i === 0 || $public) {
+            if ($full && ($i === 0 || $public)) {
                 if ($at('veli_first_name', $i) === '') {
                     return $no . 'ad zorunludur.';
                 }
@@ -463,13 +477,13 @@ final class OnKayit
                     return $no . 'soyad zorunludur.';
                 }
             }
-            if ($phone === '') {
+            if ($phone === '' && $full) {
                 return $no . 'telefon zorunludur.';
             }
-            if (!Phone::isValid($phone)) {
+            if ($phone !== '' && !Phone::isValid($phone)) {
                 return $no . 'telefon 0 olmadan 10 rakam olmalı (5xx xxx xx xx).';
             }
-            if (in_array($phone, $phones, true)) {
+            if ($phone !== '' && in_array($phone, $phones, true)) {
                 return $no . 'aynı telefon iki veliye yazılamaz.';
             }
             $phones[] = $phone;

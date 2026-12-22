@@ -50,7 +50,34 @@ ob_start();
     <?php endif; ?>
 
     <section class="ok-meet-card">
-        <h4 class="ok-meet-title">Görüşme</h4>
+        <h4 class="ok-meet-title">Öğrenci ve görüşme</h4>
+        <div class="ok-quick">
+            <div class="form-group">
+                <label class="form-label" for="okFAd">Ad <span class="req">*</span></label>
+                <input type="text" name="first_name" id="okFAd" class="form-control cap-name" value="<?= $h($mo['first_name'] ?? '') ?>" maxlength="100" required autocomplete="off">
+                <?= $err('first_name') ?>
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="okFSoyad">Soyad <span class="req">*</span></label>
+                <input type="text" name="last_name" id="okFSoyad" class="form-control cap-name" value="<?= $h($mo['last_name'] ?? '') ?>" maxlength="100" required autocomplete="off">
+                <?= $err('last_name') ?>
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="okFTel">Telefon <span class="req">*</span></label>
+                <input type="tel" name="phone" id="okFTel" class="form-control" value="<?= $h($mo['phone'] ?? '') ?>" required autocomplete="off">
+                <?= $err('phone') ?>
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="okFSinif">Sınıfı <span class="req">*</span></label>
+                <select name="school_grade" id="okFSinif" class="form-control" required>
+                    <option value="">— Seçiniz —</option>
+                    <?php foreach (OnKayit::GRADES as $g): ?>
+                    <option value="<?= $h($g) ?>" <?= ($mo['school_grade'] ?? '') === $g ? 'selected' : '' ?>><?= $h($g) ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <?= $err('school_grade') ?>
+            </div>
+        </div>
         <div class="ok-meet-grid">
             <div class="ok-meet-fields">
                 <?php if ($isDone): ?>
@@ -129,6 +156,9 @@ if ($isDone && !empty($cur['converted_user_id'])) {
     $extra = '<a class="btn btn-success" href="' . $h($base . '/panel/ogrenci/' . (int) $cur['converted_user_id']) . '">Öğrenci kartına git</a>';
 }
 
+$missing  = $cur && !$isDone ? OnKayit::missingForRegistration($mo) : [];
+$moreErrs = array_diff_key($errs, array_flip(['first_name', 'last_name', 'phone', 'school_grade', 'general', 'durum', 'takip_tarihi', 'gorusulen_ucret', 'olumsuz_neden', 'new_note']));
+
 $nsOpt = [
     'action'    => $cur ? $listPath . '/' . $curId . '/guncelle' : $listPath . '/kaydet',
     'title'     => !$cur ? 'Yeni Ön Kayıt' : ($isDraft ? 'Ön Kayıt Taslağı — ' : 'Ön Kayıt — ') . $curName,
@@ -140,6 +170,12 @@ $nsOpt = [
     'close_url' => ($cur || !empty($openNewModal)) ? $listUrl : null,
     'guardian_required' => true,
     'login_card'    => false,
+    'quick'         => true,
+    'more_title'    => 'Diğer bilgiler (TC, veli, okul, adres)',
+    'more_hint'     => $isDone ? '' : ($missing
+        ? 'Resmi kayıt için eksik: ' . implode(', ', $missing) . '.'
+        : ($cur ? 'Resmi kayıt için gereken bilgiler tamam.' : 'İsteğe bağlı. Yıldızlı alanlar yalnız resmi kayıtta istenir.')),
+    'more_open'     => $isDraft || $isDone || $moreErrs,
     'footer_left'   => $footerLeft,
     'extra_buttons' => $extra,
     'readonly'      => $locked,

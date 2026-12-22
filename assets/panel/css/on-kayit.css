@@ -91,6 +91,7 @@
 .ok-warnings a { color: inherit; text-decoration: underline; font-weight: 700; }
 .ok-meet-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; padding: .85rem .95rem; }
 .ok-meet-title { margin: 0 0 .65rem; font-size: .9rem; font-weight: 700; }
+.ok-quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .65rem; margin-bottom: .85rem; padding-bottom: .85rem; border-bottom: 1px solid var(--border); }
 .ok-meet-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
 .ok-meet-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .65rem; align-content: start; }
 .ok-meet .form-group { margin: 0; min-width: 0; }
@@ -102,8 +103,23 @@
 .ok-history li { padding: .4rem 0 .4rem .7rem; border-left: 2px solid var(--border); }
 .ok-history-meta { font-size: .72rem; color: var(--text-muted); }
 .ok-history-text { font-size: .83rem; overflow-wrap: anywhere; }
-@container (max-width: 760px) { .ok-meet-grid { grid-template-columns: minmax(0, 1fr); } }
+@container (max-width: 760px) { .ok-meet-grid { grid-template-columns: minmax(0, 1fr); } .ok-quick { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 @container (max-width: 420px) { .ok-meet-fields { grid-template-columns: minmax(0, 1fr); } }
+
+/* ── Pencere: açılır kapanır «Diğer bilgiler» ──────────────── */
+.ns-more > summary {
+  display: flex; align-items: center; gap: .7rem; padding: .75rem .95rem; cursor: pointer; list-style: none;
+  background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; color: var(--text-primary);
+}
+.ns-more > summary::-webkit-details-marker { display: none; }
+.ns-more > summary:hover { background: var(--surface-2); }
+.ns-more > summary:focus-visible { outline: 3px solid var(--border-focus); outline-offset: 1px; }
+.ns-more[open] > summary { margin-bottom: .75rem; }
+.ns-more-ok { flex: 0 0 auto; color: var(--text-muted); transition: transform .18s ease; }
+.ns-more[open] .ns-more-ok { transform: rotate(90deg); }
+.ns-more-text { min-width: 0; }
+.ns-more-text strong { display: block; font-size: .9rem; }
+.ns-more-text small { font-size: .78rem; color: var(--text-secondary); }
 
 #newStudentWindow .ns-window-footer { flex-wrap: wrap; }
 @media (max-width: 767px) {
@@ -145,6 +161,7 @@
 .ok-share-foot [data-ok-new] { margin-right: auto; }
 
 @media (prefers-reduced-motion: reduce) {
+  .ns-more-ok { transition: none; }
   .ok-stat { transition: none; }
   .ok-spin { animation: none; }
 }

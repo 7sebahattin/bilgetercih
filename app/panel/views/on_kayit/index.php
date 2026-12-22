@@ -226,6 +226,8 @@ $filtered = $query !== [];
                 $gPhone = (string) ($r['guardian_phone'] ?? '');
                 $wa     = $gPhone !== '' ? Phone::intl($gPhone) : null;
                 $fee    = (float) ($r['quoted_fee'] ?? 0);
+                $sPhone = (string) ($r['phone'] ?? '');
+                $sWa    = $sPhone !== '' ? Phone::intl($sPhone) : null;
                 $sub    = implode(' · ', array_filter([$r['school_grade'] ?? '', $r['school_name'] ?? '']));
             ?>
                 <tr class="ok-row" data-href="<?= $h($openUrl((int) $r['id'])) ?>" tabindex="0" aria-label="<?= $h($name . ' ön kaydını aç') ?>">
@@ -233,6 +235,12 @@ $filtered = $query !== [];
                         <div class="ok-cell">
                             <strong><?= $h($name) ?></strong>
                             <?php if ($sub !== ''): ?><span class="ok-sub"><?= $h($sub) ?></span><?php endif; ?>
+                            <?php if ($sPhone !== ''): ?>
+                            <span class="ok-phone">
+                                <a href="tel:<?= $h(Phone::telHref($sPhone)) ?>"><?= $h(Phone::display($sPhone)) ?></a>
+                                <?php if ($sWa): ?><a class="ok-wa" href="https://wa.me/<?= $h($sWa) ?>" target="_blank" rel="noopener noreferrer" aria-label="<?= $h($name . ' ile WhatsApp') ?>">WhatsApp</a><?php endif; ?>
+                            </span>
+                            <?php endif; ?>
                         </div>
                     </td>
                     <td data-label="Veli">

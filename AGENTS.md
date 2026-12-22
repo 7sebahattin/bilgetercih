@@ -290,6 +290,6 @@ Biçim:
 - **Dokunma:** `core/SmsAudience.php`, `core/SmsBatches.php`, `core/SmsService.php` (Claude).
 
 ### 2026-12-22 — Claude — claude/confident-planck-u5gfwh (v98 web kayıt başvurusu taslağa düşer)
-- Ne yapıldı: `/panel/kayit` başvuruları pasif öğrenci açmak yerine Ön Kayıt Taslakları'na düşer; personel taslakta «Onayla ve Kaydı Aç» der. Bursluluk dosyalarına dokunulmadı.
+- Ne yapıldı: `/panel/kayit` başvuruları pasif öğrenci açmak yerine Ön Kayıt Taslakları'na düşer; personel taslakta «Onayla ve Kaydı Aç» der. Ön kayıt penceresinde yalnız ad, soyad, telefon, sınıf zorunlu; gerisi açılır bölümde (`_new_student_window.php` `quick` seçeneği, varsayılan kapalı). Bursluluk dosyalarına dokunulmadı.
 - Açık işler: Migrasyon yok (v96 «Ön Kayıt» kartı çalışmış olmalı).
 - Dokunma: Yok.
