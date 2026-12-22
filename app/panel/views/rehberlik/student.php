@@ -6,22 +6,30 @@ $catColors = ['akademik'=>'blue','psikolojik'=>'purple','kariyer'=>'green',
               'devamsizlik'=>'amber','diger'=>'gray'];
 $typeLabels = ['bireysel'=>'Bireysel','grup'=>'Grup',
                'veli_gorusmesi'=>'Veli Görüşmesi','telefon'=>'Telefon'];
+// v85: görüşme türü düğmeleri (renk sınıfı .rg-type-*, geçmişteki rozet rengi ve simge)
+$typeBadges = ['bireysel'=>'blue','grup'=>'amber','veli_gorusmesi'=>'green','telefon'=>'cyan'];
+$typeIcons = [
+    'bireysel'       => '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>',
+    'grup'           => '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 2.9-6 6.5-6s6.5 2.5 6.5 6"/><path d="M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.6c2.1.8 3.5 2.8 3.5 5.4"/>',
+    'veli_gorusmesi' => '<path d="M3 11l9-7 9 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M12 17.5l-2.3-2.2a1.5 1.5 0 0 1 2.3-1.9 1.5 1.5 0 0 1 2.3 1.9z"/>',
+    'telefon'        => '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>',
+];
+$hasLogo  = file_exists(APP_ROOT . '/assets/Logo.png');
 $initials = strtoupper(mb_substr($student['first_name'],0,1).mb_substr($student['last_name'],0,1));
 ?>
 
 <!-- Öğrenci Başlık -->
 <div class="card mb-4" style="background:linear-gradient(135deg,#4f46e5,#7c3aed);border:none;color:#fff">
     <div class="card-body d-flex align-center justify-between" style="flex-wrap:wrap;gap:1rem">
-        <div class="d-flex align-center" style="gap:1rem">
-            <?php if ($student['photo_path']): ?>
-                <img src="<?= htmlspecialchars($student['photo_path']) ?>"
-                     style="width:64px;height:64px;border-radius:50%;object-fit:cover;border:3px solid rgba(255,255,255,.3)" alt="">
+        <div class="d-flex align-center" style="gap:1rem;min-width:0">
+            <!-- Öğrenci kartıyla (students/show.php) aynı resim: fotoğraf → kurum logosu → baş harfler -->
+            <?php if (!empty($student['photo_path'])): ?>
+                <img class="sp-avatar rg-avatar" style="cursor:default"
+                     src="<?= $base ?>/<?= htmlspecialchars($student['photo_path']) ?>" alt="">
+            <?php elseif ($hasLogo): ?>
+                <img class="sp-avatar sp-avatar-logo rg-avatar" src="<?= $base ?>/assets/Logo.png" alt="Bilge Tercih">
             <?php else: ?>
-                <div style="width:64px;height:64px;border-radius:50%;background:rgba(255,255,255,.2);
-                            display:flex;align-items:center;justify-content:center;
-                            font-size:1.5rem;font-weight:700;flex-shrink:0">
-                    <?= $initials ?>
-                </div>
+                <div class="sp-avatar rg-avatar"><?= htmlspecialchars($initials) ?></div>
             <?php endif; ?>
             <div>
                 <div style="font-size:1.25rem;font-weight:700">
@@ -34,17 +42,26 @@ $initials = strtoupper(mb_substr($student['first_name'],0,1).mb_substr($student[
                 </div>
             </div>
         </div>
-        <div class="d-flex" style="gap:.625rem">
-            <a href="<?= $base ?>/panel/ogrenci/<?= $student['id'] ?>" style="color:rgba(255,255,255,.85);text-decoration:none;font-size:.875rem">
-                Tam Profil →
-            </a>
+        <div class="rg-actions">
+            <a href="<?= $base ?>/panel/ogrenci/<?= $student['id'] ?>" class="rg-profile-link">Tam Profil →</a>
+            <?php if ($canEdit): ?>
+            <div class="rg-types" role="group" aria-label="Yeni görüşme notu ekle">
+                <?php foreach ($typeLabels as $tv => $tl): ?>
+                <button type="button" class="rg-type rg-type-<?= $tv ?>" title="Yeni görüşme notu: <?= $tl ?>"
+                        data-modal-open="guidanceNoteModal" data-rg-type="<?= $tv ?>" data-rg-label="<?= $tl ?>">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><?= $typeIcons[$tv] ?></svg>
+                    <?= $tl ?>
+                </button>
+                <?php endforeach; ?>
+            </div>
+            <?php endif; ?>
         </div>
     </div>
 </div>
 
 <div class="grid-2" style="gap:1rem;align-items:start">
 
-    <!-- Sol: Özet + Yeni Not Formu -->
+    <!-- Sol: Özet -->
     <div style="display:flex;flex-direction:column;gap:1rem">
 
         <!-- Devamsızlık Özeti -->
@@ -121,87 +138,6 @@ $initials = strtoupper(mb_substr($student['first_name'],0,1).mb_substr($student[
             <?php endforeach; ?>
         </div>
         <?php endif; ?>
-
-        <!-- Yeni Görüşme Formu -->
-        <?php if ($canEdit): ?>
-        <div class="card">
-            <div class="card-header"><h2 class="card-title">Yeni Görüşme Notu</h2></div>
-            <div class="card-body">
-                <form method="POST" action="<?= $base ?>/panel/rehberlik/not/kaydet">
-                    <?= CSRF::field() ?>
-                    <input type="hidden" name="student_id" value="<?= $student['id'] ?>">
-
-                    <div class="form-row cols-2">
-                        <div class="form-group">
-                            <label class="form-label">Görüşme Tarihi</label>
-                            <input type="date" name="session_date" class="form-control"
-                                   value="<?= date('Y-m-d') ?>">
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">Görüşme Türü</label>
-                            <select name="session_type" class="form-control">
-                                <option value="bireysel">Bireysel</option>
-                                <option value="grup">Grup</option>
-                                <option value="veli_gorusmesi">Veli Görüşmesi</option>
-                                <option value="telefon">Telefon</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div class="form-group">
-                        <label class="form-label">Kategori</label>
-                        <div class="d-flex" style="gap:.5rem;flex-wrap:wrap">
-                            <?php foreach ($catLabels as $cv => $cl):
-                                $cc = $catColors[$cv];
-                            ?>
-                            <label style="cursor:pointer">
-                                <input type="radio" name="category" value="<?= $cv ?>"
-                                       <?= $cv === 'diger' ? 'checked' : '' ?>
-                                       style="position:absolute;opacity:0;width:0"
-                                       class="cat-radio">
-                                <span class="badge badge-<?= $cc ?> no-dot cat-label"
-                                      style="cursor:pointer;opacity:.4;transition:opacity .1s;padding:.375rem .75rem">
-                                    <?= $cl ?>
-                                </span>
-                            </label>
-                            <?php endforeach; ?>
-                        </div>
-                    </div>
-
-                    <div class="form-group">
-                        <label class="form-label">Görüşme Notu <span class="req">*</span></label>
-                        <textarea name="note" class="form-control" rows="4" required
-                                  placeholder="Görüşme detayları, öğrencinin durumu..."></textarea>
-                    </div>
-
-                    <div class="form-group">
-                        <label class="form-label">Alınan Önlem / Aksiyon</label>
-                        <textarea name="action_taken" class="form-control" rows="2"
-                                  placeholder="Yapılan yönlendirme, alınan kararlar..."></textarea>
-                    </div>
-
-                    <div class="form-row cols-2">
-                        <div class="form-group">
-                            <label class="form-label">Takip Tarihi</label>
-                            <input type="date" name="follow_up_date" class="form-control">
-                        </div>
-                        <div class="form-group d-flex align-center" style="gap:.5rem;padding-top:1.75rem">
-                            <input type="checkbox" name="is_confidential" id="isConfidential"
-                                   value="1" checked style="width:18px;height:18px">
-                            <label for="isConfidential" class="form-label" style="margin:0;cursor:pointer;font-size:.8rem">
-                                Gizli not
-                            </label>
-                        </div>
-                    </div>
-
-                    <button type="submit" class="btn btn-primary w-100">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
-                        Görüşme Notunu Kaydet
-                    </button>
-                </form>
-            </div>
-        </div>
-        <?php endif; ?>
     </div>
 
     <!-- Sağ: Görüşme Geçmişi -->
@@ -227,7 +163,7 @@ $initials = strtoupper(mb_substr($student['first_name'],0,1).mb_substr($student[
             <div class="d-flex align-center justify-between" style="margin-bottom:.5rem;flex-wrap:wrap;gap:.375rem">
                 <div class="d-flex align-center" style="gap:.375rem;flex-wrap:wrap">
                     <span class="badge badge-<?= $cc ?> no-dot"><?= htmlspecialchars($catLabels[$n['category']] ?? $n['category']) ?></span>
-                    <span class="badge badge-blue no-dot"><?= htmlspecialchars($typeLabels[$n['session_type']] ?? $n['session_type']) ?></span>
+                    <span class="badge badge-<?= $typeBadges[$n['session_type']] ?? 'gray' ?> no-dot"><?= htmlspecialchars($typeLabels[$n['session_type']] ?? $n['session_type']) ?></span>
                     <?php if ($n['is_confidential']): ?>
                     <span class="badge badge-red no-dot" style="font-size:.65rem">Gizli</span>
                     <?php endif; ?>
@@ -288,13 +224,79 @@ $initials = strtoupper(mb_substr($student['first_name'],0,1).mb_substr($student[
 
 </div><!-- /grid-2 -->
 
+<?php if ($canEdit): ?>
+<!-- Yeni Görüşme Notu penceresi: üstteki görüşme türü düğmeleriyle açılır, tür düğmeden gelir -->
+<div class="modal-backdrop" id="guidanceNoteModal" data-static-backdrop="1" role="dialog" aria-modal="true" aria-labelledby="guidanceNoteTitle">
+    <div class="modal" style="max-width:640px">
+        <form method="POST" action="<?= $base ?>/panel/rehberlik/not/kaydet">
+            <?= CSRF::field() ?>
+            <input type="hidden" name="student_id" value="<?= (int) $student['id'] ?>">
+            <input type="hidden" name="session_type" value="bireysel" id="rgTypeInput">
+            <div class="modal-header">
+                <h3 id="guidanceNoteTitle" class="rg-modal-title">
+                    Yeni Görüşme Notu
+                    <span class="rg-type rg-type-bireysel" id="rgTypeTag">Bireysel</span>
+                </h3>
+                <button type="button" class="modal-close" data-modal-close aria-label="Kapat">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-row cols-2">
+                    <div class="form-group">
+                        <label class="form-label" for="rgDate">Görüşme Tarihi</label>
+                        <input type="date" name="session_date" id="rgDate" class="form-control" value="<?= date('Y-m-d') ?>">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="rgFollow">Takip Tarihi</label>
+                        <input type="date" name="follow_up_date" id="rgFollow" class="form-control">
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <span class="form-label">Kategori</span>
+                    <div class="rg-cats">
+                        <?php foreach ($catLabels as $cv => $cl): ?>
+                        <label class="rg-cat">
+                            <input type="radio" name="category" value="<?= $cv ?>"<?= $cv === 'diger' ? ' checked' : '' ?>>
+                            <span class="badge badge-<?= $catColors[$cv] ?> no-dot"><?= $cl ?></span>
+                        </label>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="rgNote">Görüşme Notu <span class="req">*</span></label>
+                    <textarea name="note" id="rgNote" class="form-control" rows="5" required
+                              placeholder="Görüşme detayları, öğrencinin durumu..."></textarea>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="rgAction">Alınan Önlem / Aksiyon</label>
+                    <textarea name="action_taken" id="rgAction" class="form-control" rows="2"
+                              placeholder="Yapılan yönlendirme, alınan kararlar..."></textarea>
+                </div>
+
+                <label class="d-flex align-center" style="gap:.5rem;cursor:pointer;font-size:.875rem">
+                    <input type="checkbox" name="is_confidential" value="1" checked style="width:18px;height:18px">
+                    Gizli not
+                </label>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-modal-close>Vazgeç</button>
+                <button type="submit" class="btn btn-primary">Görüşme Notunu Kaydet</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <script>
-// Kategori radio butonları
-document.querySelectorAll('.cat-radio').forEach(r => {
-    r.addEventListener('change', function() {
-        document.querySelectorAll('.cat-label').forEach(l => l.style.opacity = '.4');
-        this.nextElementSibling.style.opacity = '1';
+// Görüşme türü düğmesi: pencereyi panel.js açar, burada tür forma ve başlığa yazılır
+document.querySelectorAll('[data-rg-type]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+        var tag = document.getElementById('rgTypeTag');
+        document.getElementById('rgTypeInput').value = btn.dataset.rgType;
+        tag.className = 'rg-type rg-type-' + btn.dataset.rgType;
+        tag.textContent = btn.dataset.rgLabel;
     });
-    if (r.checked) r.nextElementSibling.style.opacity = '1';
 });
 </script>
+<?php endif; ?>

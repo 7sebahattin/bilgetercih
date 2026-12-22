@@ -8284,6 +8284,30 @@ $runSection(70, 'Birebir / Etüt: öğrenci kutusu yazılabilir ve listeden seç
 });
 
 // =========================================================================
+// 71. Rehberlik öğrenci sayfası: görüşme türü düğmeleri & not penceresi
+// =========================================================================
+$runSection(71, 'Rehberlik: görüşme türü düğmeleri Yeni Görüşme Notu penceresini açar', function (): array {
+    $errors = [];
+    $view = (string) file_get_contents(APP_ROOT . '/app/panel/views/rehberlik/student.php');
+    $css  = (string) file_get_contents(APP_ROOT . '/assets/panel/css/panel.css');
+    foreach (['data-modal-open="guidanceNoteModal"', 'id="guidanceNoteModal"', 'type="hidden" name="session_type"', "<?= \$base ?>/<?= htmlspecialchars(\$student['photo_path'])", 'assets/Logo.png'] as $needle) {
+        if (!str_contains($view, $needle)) {
+            $errors[] = "rehberlik/student.php: {$needle} eksik.";
+        }
+    }
+    if (str_contains($view, '<select name="session_type"')) {
+        $errors[] = 'Pencerede görüşme türü ikinci kez sorulmamalı.';
+    }
+    foreach (['bireysel', 'grup', 'veli_gorusmesi', 'telefon'] as $type) {
+        if (!str_contains($css, ".rg-type-{$type} {")) {
+            $errors[] = "panel.css: .rg-type-{$type} rengi eksik.";
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'Düğmeler, pencere, öğrenci resmi ve renkler denetlendi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";
