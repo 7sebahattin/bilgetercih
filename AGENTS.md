@@ -333,3 +333,8 @@ Biçim:
 - Ne yapıldı: Dört ekranda (Ders Programı › Ayarlar, Etüt ayarları, Süper Admin › Yedek, Finans › SMS Hatırlatma) cron satırı tek parça yerine cPanel formu gibi iki adım: zaman (Common Settings adı + 5 kutu) ve yıldızsız komut, ayrı Kopyala düğmeleri (`core/CronLine.php`, `views/partials/_cron_box.php`). Bursluluk dosyalarına dokunulmadı.
 - Açık işler: Migrasyon yok. Kullanıcı mevcut cron görevlerini yeni biçimle cPanel'de düzeltir.
 - Dokunma: Yok. Yeni cron betiği eklerseniz aynı kutuyu kullanın (`CronLine::build`).
+
+### 2026-12-22 — Claude — claude/keen-sagan-ccyhql (v106 yerleşme biçimini toplu uygulama)
+- Ne yapıldı: Ders Programı › Dersler penceresinden yerleşme biçimi bütün sınıf derslerine uygulanabiliyor (op `bicim_uygula`). Bursluluk dosyalarına dokunulmadı.
+- Açık işler: Migrasyon yok.
+- Ortak dosyalar: `scripts/test_all.php` (87. bölüm). Dokunma: Yok.

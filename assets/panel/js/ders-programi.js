@@ -484,6 +484,13 @@
             ${field('HDS', `<input class="form-control" name="hours" type="number" min="0" max="40" step="1" inputmode="numeric" value="${cur ? cur.hours : ''}"${dis}>`, 'Haftalık ders saati')}
           </div>
           ${field('Yerleşme Biçimi', `<input class="form-control dp-mono" name="pattern" maxlength="20" value="${esc(cur ? cur.pattern : '')}" data-buyuk-harf="hayir"${dis}>`, 'Örn. 2+2+1. Toplamı HDS kadar olur; boş bırakılabilir.')}
+          ${CAN ? `
+          <div class="dp-bulk">
+            <span class="dp-field-label">Sınıflardaki derslere toplu uygula</span>
+            <button type="button" class="btn btn-secondary btn-sm" data-bulk="ders"${cur && !cur.removed ? '' : ' disabled'}>Bu dersin biçimini tüm sınıflara uygula</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-bulk="ikili">1'erli bütün dersleri 2'li yap</button>
+            <span class="dp-field-hint">«Kaydet» yalnız ders tanımını değiştirir; bu düğmeler sınıflara verilmiş dersleri de değiştirir. Geri al ile dönülür.</span>
+          </div>` : ''}
           ${field('Grubu', `<input class="form-control" name="group" maxlength="40" value="${esc(cur ? cur.group : '')}"${dis}>`)}
           ${cur && cur.removed ? '<div class="dp-form-note">Bu ders programdan çıkarılmış. Geri almak için «Programa geri al».</div>' : ''}
           <button type="submit" hidden></button>
@@ -503,8 +510,36 @@
     form.code.addEventListener('input', () => { u.codeTouched = true; });
     form.addEventListener('submit', (e) => { e.preventDefault(); act('dersler', 'save'); });
     b.querySelector('[data-show-removed]')?.addEventListener('change', (e) => { u.removed = e.target.checked; render('dersler'); });
+    b.querySelectorAll('[data-bulk]').forEach((btn) => btn.addEventListener('click', () => applyPattern(btn.dataset.bulk, cur, form)));
     bindList(b, 'dersler', (id, edit) => pick('dersler', id, edit));
     bindActs(b, 'dersler');
+  }
+
+  /** Yerleşme biçimini sınıflara verilmiş derslere toplu uygular (tek geri alınabilir adım). */
+  async function applyPattern(scope, cur, form) {
+    if (!CAN) return;
+    let fields = { scope, course_id: cur ? cur.id : 0 };
+    if (scope === 'ders') {
+      if (!cur) return;
+      const pattern = form.pattern.value.replace(/\s+/g, '');
+      if (!pattern) { toast('Önce Yerleşme Biçimi yazın (örn. 2+2).', 'warning'); form.pattern.focus(); return; }
+      if (form.name.value !== cur.name || form.code.value !== cur.code || form.hours.value !== String(cur.hours) || form.group.value !== cur.group) {
+        toast('Dersin öteki alanlarında kaydedilmemiş değişiklik var; önce Kaydet deyin.', 'warning');
+        return;
+      }
+      const count = (S.lessons || []).filter((l) => l.course === cur.id).length;
+      if (!window.confirm(`${cur.name}: «${pattern}» biçimi, bu dersi okuyan ${count} sınıf dersine uygulansın mı? Haftalık saati uymayanlar atlanır.`)) return;
+      fields = { ...fields, pattern };
+    } else {
+      if (!leaveForm('dersler')) return;
+      if (!window.confirm('1\'er saat dağılan bütün dersler (tüm sınıflar) 2\'li bloklara çevrilsin mi? Örnek: 4 saat → 2+2, 3 saat → 2+1. Elle verdiğiniz 2\'li ve 3\'lü biçimler değişmez.')) return;
+    }
+    const j = await post('bicim_uygula', fields);
+    if (!j) return;
+    ui.dersler.dirty = false;
+    render('dersler');
+    // Atlanan / yerleşmiş ders bilgisi kısa bildirimde kaybolmasın
+    if (/Atlanan|Programa yerleşmiş/.test(j.message || '')) window.alert(j.message);
   }
 
   // ── Sınıflar ──────────────────────────────────────────────────

@@ -10414,6 +10414,27 @@ $runSection(86, 'Ders Programı Sürükle-Bırak, Branş Kuralı & Teneffüslü 
 });
 
 // =========================================================================
+// 87. Ders Programı: Yerleşme Biçimini Toplu Uygulama (v106)
+// =========================================================================
+$runSection(87, 'Ders Programı: Yerleşme Biçimini Toplu Uygulama (v106)', function (): array {
+    $errors = [];
+    if (!class_exists('DersProgrami', false)) require_once APP_ROOT . '/core/DersProgrami.php';
+    foreach ([1 => '1', 2 => '2', 3 => '2+1', 4 => '2+2', 5 => '2+2+1', 6 => '2+2+2'] as $h => $want) {
+        if (DersProgrami::pairPattern($h) !== $want) $errors[] = "pairPattern({$h}) «{$want}» olmalı.";
+    }
+    if (DersProgrami::pairPattern(0) !== '') $errors[] = 'pairPattern(0) boş olmalı.';
+    $ctrl = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/DersProgramiController.php');
+    $js   = (string) file_get_contents(APP_ROOT . '/assets/panel/js/ders-programi.js');
+    foreach (["'bicim_uygula'   => 'opPatternBulk'", 'private function opPatternBulk(', 'SELECT COUNT(DISTINCT lesson_id) FROM dp_placements'] as $m) {
+        if (!str_contains($ctrl, $m)) $errors[] = "Denetleyici: «{$m}» yok.";
+    }
+    foreach (['data-bulk="ders"', 'data-bulk="ikili"', "post('bicim_uygula'", 'window.confirm'] as $m) {
+        if (!str_contains($js, $m)) $errors[] = "Dersler penceresi: «{$m}» yok.";
+    }
+    return ['errors' => $errors, 'note' => '2\'li blok biçimi, toplu uygulama ucu ve Dersler penceresi düğmeleri'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";
