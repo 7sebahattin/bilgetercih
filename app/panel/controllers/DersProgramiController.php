@@ -634,7 +634,19 @@ class DersProgramiController extends PanelController
                     DersProgrami::set($db, 'teacher_branches', ['user_id' => $id, 'course_id' => (int) $cid], [], $ops);
                 }
             }
-            return ['label' => 'Öğretmen düzenlendi: ' . $full, 'message' => 'Öğretmen kaydedildi.', 'select' => $id];
+            $off = [];
+            if ($branchesOk && isset($_POST['branches_sent'])) {
+                foreach ($this->lessonRows($db, $tid, 'l.teacher_id = ?', [$id]) as $r) {
+                    if (!in_array($r['course'], $branchIds, true)) {
+                        $off[$r['course_name']] = true;
+                    }
+                }
+            }
+            return [
+                'label'   => 'Öğretmen düzenlendi: ' . $full,
+                'message' => 'Öğretmen kaydedildi.' . ($off ? ' Dikkat: branşı dışında kalan dersler öğretmende duruyor: ' . implode(', ', array_keys($off)) . '.' : ''),
+                'select'  => $id,
+            ];
         }
 
         // Yeni öğretmen hesabı (Öğretmenler sayfasıyla aynı kurallar)
@@ -803,6 +815,11 @@ class DersProgramiController extends PanelController
             throw new DersProgramiInput($errs[$no], "periods[{$no}]");
         }
 
+        // Saatler hesaplanırken kullanılan ders süresi Ayarlar'daki değerle aynı kalsın
+        if ((string) ($_POST['lesson_minutes'] ?? '') !== '') {
+            $lesson = $this->intField('lesson_minutes', DersProgrami::MIN_LESSON, DersProgrami::MAX_LESSON, 'Ders süresi');
+            DersProgrami::set($db, 'dp_tables', ['id' => $tid], ['lesson_minutes' => $lesson], $ops);
+        }
         foreach ($dayVals as $no => $v) {
             if (isset($ids['gun'][$no])) {
                 DersProgrami::set($db, 'dp_periods', ['id' => $ids['gun'][$no]], $v, $ops);
@@ -1182,6 +1199,16 @@ class DersProgramiController extends PanelController
         $members = $this->lessonMembers($db, $tid, $lesson);
         if ($lesson['teacher'] === $uid) {
             return ['label' => '', 'message' => 'Bu ders zaten ' . $tname . ' öğretmeninde.', 'select' => $lesson['id']];
+        }
+        // Öğretmen yalnız branşındaki dersi alır (branş tablosu kurulmadıysa kural uygulanmaz)
+        if (TeacherAccounts::ready($db)) {
+            $branches = TeacherAccounts::branchesFor($db, [$uid])[$uid] ?? [];
+            if (!$branches) {
+                throw new DersProgramiInput("{$tname} için branş seçilmemiş; önce Öğretmenler penceresinden branşını ekleyin.");
+            }
+            if (!isset($branches[$lesson['course']])) {
+                throw new DersProgramiInput("{$lesson['course_name']} dersi {$tname} öğretmeninin branşında değil (branşı: " . implode(', ', $branches) . ').');
+            }
         }
         $this->noPlacements($db, array_map(static fn ($m) => $m['id'], $members));
         // Öğretmenin boş yeri: Top. + bu ders ≤ açık kutu
@@ -2359,6 +2386,7 @@ class DersProgramiController extends PanelController
     {
         return '<script src="' . $this->asset('assets/panel/js/dp-otomat.js') . '"></script>'
             . '<script src="' . $this->asset('assets/panel/js/dp-cikti.js') . '"></script>'
+            . '<script src="' . $this->asset('assets/panel/js/dp-saat.js') . '"></script>'
             . '<script src="' . $this->asset('assets/panel/js/ders-programi.js') . '"></script>';
     }
 }
