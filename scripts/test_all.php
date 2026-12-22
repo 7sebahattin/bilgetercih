@@ -10227,6 +10227,146 @@ $runSection(84, 'Çoklu Öncelikli Veli SMS, Ödeme İkazı Tiki & WhatsApp API 
 });
 
 // =========================================================================
+// 85. Şube Sınıf Seviyesi Filtresi, Tek Şube Garantisi & Toplu İşlemler
+// =========================================================================
+$runSection(85, 'Şube sınıf seviyesi filtresi, tek şube kaydı & toplu işlem', function (): array {
+    $errors = [];
+    $read = static fn (string $rel): string => (string) file_get_contents(APP_ROOT . '/' . $rel);
+    require_once APP_ROOT . '/core/ClassGrade.php';
+
+    $eq = function ($got, $exp, string $label) use (&$errors): void {
+        if ($got !== $exp) {
+            $errors[] = "{$label}: beklenen=" . json_encode($exp, JSON_UNESCAPED_UNICODE)
+                . ' gelen=' . json_encode($got, JSON_UNESCAPED_UNICODE);
+        }
+    };
+
+    // 85.1 normalize & matches & findMismatched
+    $eq(ClassGrade::normalize('10'), '10. Sınıf', '10 -> 10. Sınıf');
+    $eq(ClassGrade::normalize('10. SINIF'), '10. Sınıf', '10. SINIF -> 10. Sınıf');
+    $eq(ClassGrade::normalize('MEZUN'), 'Mezun', 'MEZUN -> Mezun');
+    $eq(ClassGrade::normalize(''), null, 'boş -> null');
+    $eq(ClassGrade::normalize('Geçersiz'), null, 'geçersiz sınıf -> null');
+
+    $eq(ClassGrade::matches(null, '10. Sınıf'), true, 'şube sınıfı boşsa her öğrenci uygun');
+    $eq(ClassGrade::matches('10. Sınıf', '10. SINIF'), true, 'aynı sınıf (farklı büyük/küçük) uygun');
+    $eq(ClassGrade::matches('10. Sınıf', '11. Sınıf'), false, 'farklı sınıf reddedilmeli');
+    $eq(ClassGrade::matches('10. Sınıf', null), false, 'sınıfı boş öğrenci filtreli şubede reddedilmeli');
+
+    $mismatch = ClassGrade::findMismatched([
+        ['id' => 1, 'name' => 'ALİ', 'school_grade' => '10. Sınıf'],
+        ['id' => 2, 'name' => 'VELİ', 'school_grade' => '11. Sınıf'],
+        ['id' => 3, 'name' => 'AYŞE', 'school_grade' => null],
+    ], '10. Sınıf');
+    $eq(array_column($mismatch, 'id'), [2, 3], 'uyumsuz öğrenciler doğru bulunmalı');
+
+    // 85.2 SQLite bellek içi DB: migrasyon + tek şube garantisi + farklı dönem korunması
+    if (in_array('sqlite', \PDO::getAvailableDrivers(), true)) {
+        $pdo = new \PDO('sqlite::memory:');
+        $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        $pdo->exec("
+            CREATE TABLE classes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                academic_year TEXT,
+                capacity INTEGER DEFAULT 0,
+                is_active INTEGER DEFAULT 1,
+                term_id INTEGER DEFAULT NULL
+            );
+            CREATE TABLE class_enrollments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                class_id INTEGER DEFAULT NULL,
+                term_id INTEGER DEFAULT NULL,
+                student_id INTEGER NOT NULL,
+                enrolled_at TEXT,
+                left_at TEXT DEFAULT NULL,
+                UNIQUE (class_id, student_id)
+            );
+        ");
+
+        $eq(ClassGrade::ready($pdo), false, 'migrasyon öncesi school_grade olmamalı');
+        ClassGrade::apply($pdo);
+        $eq(ClassGrade::ready($pdo), true, 'migrasyon sonrası school_grade olmalı');
+        $eq(ClassGrade::apply($pdo), 'classes.school_grade kolonu zaten mevcut.', 'migrasyon tekrar çalıştırılabilir olmalı');
+
+        // 2 şube aynı dönem (term_id=5), 1 şube gelecek dönem (term_id=6)
+        $pdo->exec("
+            INSERT INTO classes (id, name, academic_year, term_id, school_grade) VALUES
+                (1, '101', '2026-2027', 5, '10. Sınıf'),
+                (2, '102', '2026-2027', 5, '10. Sınıf'),
+                (3, '201', '2027-2028', 6, '11. Sınıf');
+            INSERT INTO class_enrollments (class_id, term_id, student_id, enrolled_at) VALUES
+                (2, 5, 100, '2026-09-01'),
+                (3, 6, 100, '2026-12-01');
+        ");
+
+        // activeOtherClassesMap: şube 1 için öğrenci 100 aynı dönemdeki 102'de görünmeli, 201 görünmemeli
+        $otherMap = ClassGrade::activeOtherClassesMap($pdo, 1, 5, '2026-2027');
+        $eq($otherMap[100]['class_name'] ?? null, '102', 'aynı dönemdeki mevcut şube 102 görünmeli');
+
+        // Transfer: öğrenci 100 şube 1'e eklenince 102 kapanmalı, 201 (farklı dönem) AÇIK kalmalı
+        $wasTransfer = ClassGrade::enrollStudent($pdo, 100, 1, 5, '2026-2027', '2026-12-22');
+        $eq($wasTransfer, true, 'mevcut şubesi olan öğrenci transfer=true dönmeli');
+
+        $activeForTerm5 = $pdo->query("SELECT class_id FROM class_enrollments WHERE student_id=100 AND term_id=5 AND left_at IS NULL")->fetchAll(\PDO::FETCH_COLUMN);
+        $eq(array_map('intval', $activeForTerm5), [1], 'aynı dönemde yalnız 1 aktif şube olmalı');
+
+        $activeForTerm6 = $pdo->query("SELECT class_id FROM class_enrollments WHERE student_id=100 AND term_id=6 AND left_at IS NULL")->fetchAll(\PDO::FETCH_COLUMN);
+        $eq(array_map('intval', $activeForTerm6), [3], 'farklı dönem erken kayıt şubesi korunmalı');
+
+        // Tekrar 102'ye geri transfer (UNIQUE constraint re-enroll senaryosu)
+        $reTransfer = ClassGrade::enrollStudent($pdo, 100, 2, 5, '2026-2027', '2026-12-23');
+        $eq($reTransfer, true, 'geri transfer de true dönmeli');
+        $activeAfterBack = $pdo->query("SELECT class_id FROM class_enrollments WHERE student_id=100 AND term_id=5 AND left_at IS NULL")->fetchAll(\PDO::FETCH_COLUMN);
+        $eq(array_map('intval', $activeAfterBack), [2], 'geri transfer sonrası yalnız 102 aktif olmalı');
+
+        // Şubesiz yeni öğrenci (101) → transfer=false
+        $fresh = ClassGrade::enrollStudent($pdo, 101, 1, 5, '2026-2027', '2026-12-23');
+        $eq($fresh, false, 'şubesiz öğrenci için transfer=false dönmeli');
+    }
+
+    // 85.3 Statik kontroller: sıra, tıklanabilirlik, toplu seçim, geniş modal, migrasyon ve rota
+    $showView = $read('app/panel/views/classes/show.php');
+    $posProg  = strpos($showView, '<!-- Ders Programı');
+    $posStu   = strpos($showView, '<!-- Öğrenci Listesi');
+    if ($posProg === false || $posStu === false || $posProg > $posStu) {
+        $errors[] = 'classes/show.php içinde Ders Programı kartı Öğrenciler kartının üstünde olmalı.';
+    }
+    foreach ([
+        'student-row-clickable'  => 'tıklanabilir öğrenci satırı',
+        'toggleStudentSelectBtn' => 'üstte silme/seçim aktif etme butonu',
+        'bulkStudentForm'        => 'toplu işlem formu',
+        'bulkTargetClass'        => 'toplu şube değiştirme seçimi',
+        'modal-enroll'           => 'PC için geniş öğrenci ekle penceresi',
+        'ce-sube-badge'          => 'kayıtlı öğrencinin şube rozeti',
+        'ce-transfer-badge'      => 'seçilince görünen transfer etiketi',
+        'name="school_grade"'    => 'şube ayarlarında sınıf seçimi',
+    ] as $needle => $desc) {
+        if (!str_contains($showView, $needle)) {
+            $errors[] = "classes/show.php eksik ({$desc}): {$needle}";
+        }
+    }
+
+    $ctl = $read('app/panel/controllers/ClassController.php');
+    foreach (['ClassGrade::findMismatched', 'ClassGrade::enrollStudent', 'function bulkAction', 'SubmitGuard::once()'] as $needle) {
+        if (!str_contains($ctl, $needle)) {
+            $errors[] = "ClassController.php eksik: {$needle}";
+        }
+    }
+    if (!str_contains($read('config/routes.php'), '/panel/sinif/{id}/ogrenci-toplu')) {
+        $errors[] = 'config/routes.php içinde /panel/sinif/{id}/ogrenci-toplu rotası eksik.';
+    }
+    if (!str_contains($read('app/panel/controllers/SuperAdminController.php'), "'class_school_grade'")) {
+        $errors[] = 'SuperAdminController.php içinde class_school_grade migrasyon kartı eksik.';
+    }
+    if (!str_contains($read('panel/index.php'), "core/ClassGrade.php")) {
+        $errors[] = 'panel/index.php içinde core/ClassGrade.php yüklemesi eksik.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Şube sınıf seviyesi filtresi, tek şube garantisi, transfer rozeti, toplu işlem ve kart sıralaması doğrulandı'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";
