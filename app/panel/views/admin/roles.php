@@ -587,6 +587,10 @@ function closeCreateRoleModal() {
   /* ── Tekil checkbox → toggle'ları güncelle ── */
   document.querySelectorAll('.row-cb').forEach(function (cb) {
     cb.addEventListener('change', function () {
+      // Ekran açılmadan işlem yapılamaz: işlem açılınca «Gör» de açılır
+      const row  = document.querySelectorAll('.row-cb[data-module="' + this.dataset.module + '"]');
+      const read = Array.from(row).find(function (x) { return x.dataset.action === 'read'; });
+      if (read && this !== read && this.checked) read.checked = true;
       syncRowToggles();
       syncColToggles();
     });

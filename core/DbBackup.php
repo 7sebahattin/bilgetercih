@@ -1024,7 +1024,7 @@ final class DbBackup
     /** Kullanıcı bu pencereyi görebilecek rolde mi? (özel roller taban rolüyle) */
     public static function windowRole(): bool
     {
-        return Auth::check() && Auth::roleGate(self::WINDOW_ROLES);
+        return Auth::check() && Auth::hasRole(self::WINDOW_ROLES); // kimlik: rehberlik/öğretmen yok (kullanıcı kararı)
     }
 
     /** Bugün herhangi biri ana yedeği indirdi mi? */

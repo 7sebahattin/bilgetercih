@@ -4,6 +4,9 @@ class OgretmenController extends PanelController
     public function index(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'ogretmen']);
+        if (!Auth::hasRole(['admin', 'yonetici', 'ogretmen'])) {
+            $this->redirect('/panel'); // muhasebe/rehberliğin panosu ayrı
+        }
         $db        = Database::getInstance()->getConnection();
         $teacherId = Auth::id();
 

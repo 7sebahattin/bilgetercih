@@ -518,6 +518,7 @@ class TeacherAccounts
      * - Süper Admin (admin) herkese paylaşabilir.
      * - Yönetici ve kurucu ailesi yalnızca öğretmen, rehberlik, muhasebe, öğrenci ve veli hesaplarına paylaşabilir
      *   (Süper Admin, yönetici ve kurucu hesapları hariç).
+     * - Yetki verilen öteki personel (v91) yalnızca öğretmen, öğrenci ve veli hesaplarına paylaşabilir.
      */
     public static function shareDenyReason(string $actorFamily, string $targetFamily, bool $isSelf, string $targetStatus): ?string
     {
@@ -530,10 +531,13 @@ class TeacherAccounts
         if ($actorFamily === 'admin') {
             return null;
         }
-        if (!in_array($actorFamily, ['yonetici', 'kurucu'], true)) {
+        if (!in_array($actorFamily, Auth::STAFF_FAMILIES, true)) {
             return 'Şifre paylaşma yetkiniz yok.';
         }
-        if (!in_array($targetFamily, ['ogretmen', 'rehberlik', 'muhasebe', 'ogrenci', 'veli'], true)) {
+        $targets = in_array($actorFamily, ['yonetici', 'kurucu'], true)
+            ? ['ogretmen', 'rehberlik', 'muhasebe', 'ogrenci', 'veli']
+            : ['ogretmen', 'ogrenci', 'veli'];
+        if (!in_array($targetFamily, $targets, true)) {
             return 'Bu hesabın şifresini yalnızca Süper Admin paylaşabilir.';
         }
         return null;

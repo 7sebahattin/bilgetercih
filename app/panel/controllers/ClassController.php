@@ -20,7 +20,7 @@ class ClassController extends PanelController
         [$ayFrag, $ayBind] = TermIsolation::classScope(
             $db, 'classes', 'c', TermController::activeTermId(), TermController::academicYear()
         );
-        $ayFilter = 'WHERE 1=1' . $ayFrag;
+        $ayFilter = 'WHERE 1=1' . $ayFrag . TeacherScope::andClasses('c.id'); // öğretmen: dersine girdiği şubeler (v91)
 
         $stmt = $db->prepare("
             SELECT c.*,
@@ -170,11 +170,20 @@ class ClassController extends PanelController
     }
 
     // ── Şube adı ve kontenjan güncelle ───────────────────────────────
+    /** Yetki verilen öğretmen yalnız dersine girdiği şubede işlem yapar (v91). */
+    private function guardScope(int $classId): void
+    {
+        if (TeacherScope::applies() && !TeacherScope::canSeeClass(Database::getInstance()->getConnection(), (int) Auth::id(), $classId)) {
+            Auth::denyAccess();
+        }
+    }
+
     public function updateSettings(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('classes_update');
         CSRF::verifyOrFail();
+        $this->guardScope((int) ($params['id'] ?? 0));
 
         $classId  = (int) ($params['id'] ?? 0);
         $name     = trim($_POST['name'] ?? '');
@@ -199,6 +208,7 @@ class ClassController extends PanelController
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('classes_update');
         CSRF::verifyOrFail();
+        $this->guardScope((int) ($params['id'] ?? 0));
 
         $classId    = (int) ($params['id'] ?? 0);
         $studentIds = array_values(array_unique(array_filter(
@@ -346,6 +356,7 @@ class ClassController extends PanelController
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('classes_delete');
         CSRF::verifyOrFail();
+        $this->guardScope((int) ($params['id'] ?? 0));
 
         $classId = (int) ($params['id'] ?? 0);
         if ($classId <= 0) {
@@ -458,6 +469,7 @@ class ClassController extends PanelController
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('classes_update');
         CSRF::verifyOrFail();
+        $this->guardScope((int) ($params['id'] ?? 0));
 
         $classId   = (int) $params['id'];
         $studentId = (int) $params['sid'];
@@ -478,6 +490,7 @@ class ClassController extends PanelController
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('schedule_create');
         CSRF::verifyOrFail();
+        $this->guardScope((int) ($params['id'] ?? 0));
         if (DersProgramiYayin::legacyLocked(Database::getInstance()->getConnection())) {
             $this->flash('error', DersProgramiYayin::LEGACY_LOCK_MESSAGE);
             $this->redirect('/panel/sinif/' . (int) ($params['id'] ?? 0));
@@ -638,6 +651,7 @@ class ClassController extends PanelController
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('schedule_delete');
         CSRF::verifyOrFail();
+        $this->guardScope((int) ($params['id'] ?? 0));
         if (DersProgramiYayin::legacyLocked(Database::getInstance()->getConnection())) {
             $this->flash('error', DersProgramiYayin::LEGACY_LOCK_MESSAGE);
             $this->redirect('/panel/sinif/' . (int) ($params['id'] ?? 0));

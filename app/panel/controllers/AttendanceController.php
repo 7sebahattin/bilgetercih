@@ -19,7 +19,7 @@ class AttendanceController extends PanelController
 
     public function index(array $params = []): void
     {
-        Auth::requireRole(['admin', 'ogretmen']);
+        Auth::requireRole(['admin', 'yonetici', 'ogretmen']);
         Auth::requirePermission('attendance_read');
         $db = Database::getInstance()->getConnection();
 
@@ -48,8 +48,8 @@ class AttendanceController extends PanelController
             $this->redirect('/panel/yoklama');
         }
 
-        // Yalnızca kendi dersi mi? (admin hariç; v74: geçici girilen ders kuralla açılır)
-        $isSubstitute = !Auth::hasRole(['admin']) && (int) $schedule['teacher_id'] !== Auth::id();
+        // Yalnızca kendi dersi mi? (Süper Admin ve yetkili idari personel hariç, v91; v74: geçici girilen ders kuralla açılır)
+        $isSubstitute = TeacherScope::applies() && (int) $schedule['teacher_id'] !== Auth::id();
         if ($isSubstitute) {
             $this->requireSubstitute($db, $scheduleId, (string) $date, false);
         }
@@ -127,7 +127,7 @@ class AttendanceController extends PanelController
 
     public function substitute(array $params = []): void
     {
-        Auth::requireRole(['admin', 'ogretmen']);
+        Auth::requireRole(['admin', 'yonetici', 'ogretmen']);
         Auth::requirePermission('attendance_create');
         if (!TeacherScope::applies()) {
             $this->redirect('/panel/yoklama');
@@ -284,7 +284,7 @@ class AttendanceController extends PanelController
 
     public function store(array $params = []): void
     {
-        Auth::requireRole(['admin', 'ogretmen']);
+        Auth::requireRole(['admin', 'yonetici', 'ogretmen']);
         Auth::requirePermission('attendance_create');
         CSRF::verifyOrFail();
         SubmitGuard::once();
@@ -311,7 +311,7 @@ class AttendanceController extends PanelController
             $this->flash('error', 'Ders programı bulunamadı.');
             $this->redirect('/panel/yoklama');
         }
-        $isSubstitute = !Auth::hasRole(['admin']) && (int) $schedule['teacher_id'] !== Auth::id();
+        $isSubstitute = TeacherScope::applies() && (int) $schedule['teacher_id'] !== Auth::id();
         if ($isSubstitute) {
             $this->requireSubstitute($db, $scheduleId, $date, true);
         }
@@ -496,7 +496,7 @@ class AttendanceController extends PanelController
             $dailyWhere[]       = "ast.class_id = :dcid";
             $dailyBinds[':dcid'] = $classId;
         }
-        $dailyWhereStr = 'WHERE ' . implode(' AND ', $dailyWhere);
+        $dailyWhereStr = 'WHERE ' . implode(' AND ', $dailyWhere) . TeacherScope::andClasses('ast.class_id', 'td'); // öğretmen: kendi şubeleri (v91)
 
         $dailyStmt = $db->prepare("
             SELECT ar.id AS record_id, ar.status, ar.late_minutes, ar.note,
@@ -556,7 +556,7 @@ class AttendanceController extends PanelController
             $binds[':cid'] = $classId;
         }
 
-        $whereStr = 'WHERE ' . implode(' AND ', $where);
+        $whereStr = 'WHERE ' . implode(' AND ', $where) . TeacherScope::andClasses('ast.class_id', 'tw');
 
         // Önce öğrenci başına toplanır, sonra ad/şube eklenir: iki açık şube kaydı sayıları katlamaz (v82)
         $stmt = $db->prepare("
@@ -590,7 +590,7 @@ class AttendanceController extends PanelController
         $atRisk = array_filter($students, fn($s) => $s['absent_days'] >= $threshold);
 
         // Sınıf listesi (filtre için)
-        $classes = $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll();
+        $classes = $db->query("SELECT id, name FROM classes WHERE is_active=1" . TeacherScope::andClasses('classes.id') . " ORDER BY name")->fetchAll();
 
         // Genel istatistik
         $totals = [
@@ -668,6 +668,9 @@ class AttendanceController extends PanelController
             $this->redirect($redirectUrl);
         }
         $studentId   = (int) $record['student_id'];
+        if (TeacherScope::applies() && !TeacherScope::canSeeStudent($db, (int) Auth::id(), $studentId)) {
+            Auth::denyAccess();
+        }
         $sessionDate = (string) $record['session_date'];
         $status      = (string) $record['status'];
         $courseName  = trim((string) ($record['course_name'] ?? '')) ?: 'Ders';
@@ -831,7 +834,7 @@ class AttendanceController extends PanelController
     private function showPendingList(\PDO $db, string $date): void
     {
         $teacherId   = Auth::id();
-        $isAdmin     = Auth::hasRole(['admin']);
+        $isAdmin     = !TeacherScope::applies(); // yetkili idari personel tüm dersleri görür (v91)
         $selectedDow = (int) date('N', strtotime($date) ?: time());
 
         // Seçili çalışma döneminin (arşiv seçildiyse o dönemin, aksi halde aktif dönemin) dersleri listelenir;
@@ -1025,7 +1028,7 @@ class AttendanceController extends PanelController
             'scheduledDays'         => $scheduledDays,
             'otherTermNames'        => $otherTermNames,
             'unpublishedDraftCount' => $unpublishedDraftCount,
-            'canOpenDp'             => Auth::hasRole(['admin', 'yonetici']) && Auth::can('dp_read'),
+            'canOpenDp'             => Auth::roleGate(['admin', 'yonetici']) && Auth::can('dp_read'),
         ]);
     }
 }

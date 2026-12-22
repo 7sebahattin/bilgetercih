@@ -51,12 +51,13 @@ final class CashLedger
         if (!Auth::check()) {
             return 'accountant';
         }
-        if (Auth::family() === 'kurucu') {
-            // Kurucuya devir ya da ay kapatma yetkisi verildiyse (v88) müdür görünümü; düğmeleri kendi yetkileri açar
-            return Auth::can('finance_cash_handover') || Auth::can('finance_cash_month') ? 'manager' : 'founder';
-        }
-        if (Auth::roleGate(['admin', 'yonetici'])) {
+        // Devir ya da ay kapatma yetkisi verilen her rol (v91) müdür görünümünü alır; düğmeleri kendi yetkileri açar
+        if (Auth::role() === 'admin' || Auth::family() === 'yonetici'
+            || Auth::can('finance_cash_handover') || Auth::can('finance_cash_month')) {
             return 'manager';
+        }
+        if (Auth::family() === 'kurucu') {
+            return 'founder';
         }
         return 'accountant';
     }

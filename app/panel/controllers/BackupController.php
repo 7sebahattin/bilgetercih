@@ -22,6 +22,9 @@ class BackupController extends PanelController
     private function guard(): PDO
     {
         Auth::requireRole(DbBackup::WINDOW_ROLES);
+        if (!DbBackup::windowRole()) {
+            Auth::denyAccess();
+        }
         $db = Database::getInstance()->getConnection();
         if (!DbBackup::ready($db)) {
             $this->json(['success' => false, 'error' => 'Yedekleme kurulumu yapılmamış (Migrasyon › Otomatik Veritabanı Yedeği).'], 409);

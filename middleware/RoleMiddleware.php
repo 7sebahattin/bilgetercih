@@ -23,9 +23,9 @@ class RoleMiddleware
 
         $allowed = Auth::roleGate($allowedRoles);
 
-        // Özel (Süper Admin'in oluşturduğu) roller base_role ailesi sayesinde rol kapısından geçer;
-        // modül bazlı granüler yetki (role_permissions + kullanıcıya özel istisnalar) burada zorunlu tutulur.
-        if ($allowed && Auth::isCustomRole() && !in_array(Auth::role(), $allowedRoles, true)) {
+        // Listede adı geçmeyen rol (özel rol ya da v91: yönetici kapısından geçen öteki personel) kapıdan
+        // yetkisiyle geçer; modül bazlı granüler yetki burada zorunlu tutulur.
+        if ($allowed && Auth::role() !== 'admin' && !in_array(Auth::role(), $allowedRoles, true)) {
             $needed = self::modulePermission(self::currentPath());
             if ($needed !== null && !Auth::can($needed)) {
                 $allowed = false;
@@ -58,8 +58,8 @@ class RoleMiddleware
     }
 
     /**
-     * Özel roller için yol ön eki → gereken yetki eşlemesi (ilk eşleşen kazanır).
-     * Yerleşik roller bu tablodan etkilenmez.
+     * Yol ön eki → gereken yetki eşlemesi (ilk eşleşen kazanır). Rotanın listesinde adı geçen yerleşik
+     * rol bu tablodan etkilenmez (yetkiyi denetleyici arar).
      */
     public static function modulePermission(string $path): ?string
     {

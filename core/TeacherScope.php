@@ -51,6 +51,22 @@ final class TeacherScope
         ];
     }
 
+    /** Hazır WHERE eki (v91): öğretmende « AND …», öteki rollerde boş. Kimlik tam sayı olarak gömülür. */
+    public static function andStudents(\PDO $db, string $col, string $tag = 'ts'): string
+    {
+        return self::applies() ? ' AND ' . self::inline(self::studentCondition($db, $col, (int) Auth::id(), $tag)) : '';
+    }
+
+    public static function andClasses(string $col, string $tag = 'tc'): string
+    {
+        return self::applies() ? ' AND ' . self::inline(self::classCondition($col, (int) Auth::id(), $tag)) : '';
+    }
+
+    private static function inline(array $cond): string
+    {
+        return strtr($cond[0], array_map('strval', $cond[1]));
+    }
+
     public static function canSeeStudent(\PDO $db, int $teacherId, int $studentId): bool
     {
         [$sql, $binds] = self::studentCondition($db, 'u.id', $teacherId);

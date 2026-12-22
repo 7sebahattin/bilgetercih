@@ -2259,7 +2259,8 @@ $runSection(17, 'Toplu Öğretmen Ekleme & Şifre Paylaş (v23)', function (): a
     foreach (['admin', 'yonetici', 'kurucu'] as $fam) {
         $eq(TeacherAccounts::shareDenyReason('yonetici', $fam, false, 'active') !== null, true, "yönetici → {$fam} engellenmeli");
     }
-    $eq(TeacherAccounts::shareDenyReason('ogretmen', 'ogrenci', false, 'active') !== null, true, 'öğretmen paylaşamaz');
+    $eq(TeacherAccounts::shareDenyReason('ogretmen', 'muhasebe', false, 'active') !== null, true, 'öğretmen muhasebeye paylaşamaz (yetki verilse de)');
+    $eq(TeacherAccounts::shareDenyReason('ogrenci', 'ogrenci', false, 'active') !== null, true, 'öğrenci paylaşamaz');
     $eq(TeacherAccounts::roleFamily('ozel_rol', null), 'yonetici', 'bilinmeyen özel rol temkinli aile');
     $eq(TeacherAccounts::roleFamily('ozel_ogretmen', 'ogretmen'), 'ogretmen', 'özel rol base_role ailesi');
 
@@ -8350,13 +8351,13 @@ $runSection(71, 'Roller & Yetkiler Tutarlılığı: Rota × Rol × Yetki × Men�
             $cache[$ctrl] ??= $methods(APP_ROOT . "/app/panel/controllers/{$ctrl}.php");
             $own   = $cache[$ctrl][$method] ?? '';
             $roles = array_values(array_intersect($families, Router::rolesFor($r['path'], $verb) ?: $families));
-            $roles = array_values(array_intersect($families, Auth::expandRoles($roles)));
+            $roles = array_values(array_intersect($families, Auth::gateRoles($roles)));
             // PrintController rolleri `type`'a göre ayırır; alt sınıra girmez
             $branching = $ctrl === 'PrintController';
             if (!$branching && preg_match_all("/Auth::requireRole\((\[[^\]]*\]|'\w+')\)/s", $own, $q)) {
                 foreach ($q[1] as $list) {
                     preg_match_all("/'(\w+)'/", $list, $w);
-                    $roles = array_values(array_intersect($roles, Auth::expandRoles($w[1])));
+                    $roles = array_values(array_intersect($roles, Auth::gateRoles($w[1])));
                 }
             }
             if (!$branching && preg_match_all("/(?:requirePermission|requireNew)\('([a-z_]+)'/", $own, $p)) {
@@ -8386,13 +8387,13 @@ $runSection(71, 'Roller & Yetkiler Tutarlılığı: Rota × Rol × Yetki × Men�
         }
     }
     // Yetkiyi denetleyici değil çekirdek sınıf / görünüm okuyor
-    foreach (['yonetici', 'muhasebe', 'kurucu'] as $role) $max['students_history'][$role] = true;
+    foreach (Auth::STAFF_FAMILIES as $role) $max['students_history'][$role] = true;
     $max['exams_read']['ogrenci'] = true;
     foreach ([['core/StudentHistory.php', 'students_history'], ['app/panel/views/ogrenci/dashboard.php', 'exams_read']] as [$file, $slug]) {
         if (!str_contains($src($file), "'{$slug}'")) $errors[] = "{$file} artık {$slug} okumuyor; EFFECTIVE listesini güncelleyin.";
     }
     foreach (PermissionCatalog::EFFECTIVE as $slug => $list) {
-        $list = Auth::expandRoles($list);
+        $list = Auth::gateRoles($list);
         foreach (array_diff(array_keys($min[$slug] ?? []), $list) as $role) {
             $errors[] = "PermissionCatalog::EFFECTIVE['{$slug}'] «{$role}» içermeli ({$min[$slug][$role]} bu yetkiyi istiyor).";
         }
@@ -8408,9 +8409,21 @@ $runSection(71, 'Roller & Yetkiler Tutarlılığı: Rota × Rol × Yetki × Men�
         if (empty(PermissionCatalog::ACTION_LABELS[$act])) $errors[] = "ACTION_LABELS «{$act}» içermiyor.";
     }
 
-    // 2b. Kurucu yöneticinin her kapısından geçer (v88): yöneticide çalışan her yetki kurucuda da çalışır
+    // 2b. Yöneticide çalışan her yetki bütün personel rollerinde çalışır (v91, kullanıcı kararı); öğrenci/veliye açılmaz
     foreach (PermissionCatalog::EFFECTIVE as $slug => $list) {
-        if (in_array('yonetici', $list, true) && !PermissionCatalog::isEffective($slug, 'kurucu')) $errors[] = "«{$slug}» kurucuda da çalışmalı.";
+        foreach (Auth::STAFF_FAMILIES as $fam) {
+            if (in_array('yonetici', $list, true) && !PermissionCatalog::isEffective($slug, $fam)) $errors[] = "«{$slug}» {$fam} rolünde de çalışmalı.";
+        }
+        foreach (['ogrenci', 'veli'] as $fam) {
+            if (PermissionCatalog::isEffective($slug, $fam) && !in_array($fam, $list, true)) $errors[] = "«{$slug}» {$fam} rolüne açılmamalı.";
+        }
+    }
+    $eq(array_diff(Auth::gateRoles(['admin', 'yonetici']), ['admin', ...Auth::STAFF_FAMILIES]), [], 'Kapı yalnız personele açılır');
+    $eq(Auth::gateRoles(['admin']), ['admin'], 'Süper Admin kapısı kimseye açılmaz');
+    $eq(Auth::gateRoles(['admin', 'ogrenci']), ['admin', 'ogrenci'], 'Öğrenci kapısı personele açılmaz');
+    $eq(TeacherAccounts::shareDenyReason('muhasebe', 'ogrenci', false, 'active'), null, 'Yetkili muhasebe öğrenciye şifre paylaşır');
+    foreach (['yonetici', 'kurucu', 'muhasebe', 'rehberlik', 'admin'] as $fam) {
+        if (TeacherAccounts::shareDenyReason('muhasebe', $fam, false, 'active') === null) $errors[] = "Muhasebe {$fam} şifresi paylaşamamalı.";
     }
     $eq(Auth::expandRoles(['admin', 'yonetici']), ['admin', 'yonetici', 'kurucu'], 'Yönetici kapısı kurucuya açık');
     $eq(Auth::expandRoles(['admin', 'rehberlik']), ['admin', 'rehberlik'], 'Rehberlik kapısı kurucuya açılmaz');
@@ -8469,6 +8482,20 @@ $runSection(71, 'Roller & Yetkiler Tutarlılığı: Rota × Rol × Yetki × Men�
             $eq(nav_landing($role, $portalOf($family), $home), $home, "{$role} tam yetkiyle kendi panosuna gider");
         }
     }
+    // Kapı açılır ama kimlik değişmez (v91): müdür kasası, yedek penceresi, öğretmen kapsamı
+    $as('muhasebe', '', 'idareci', ['classes_read' => true]);
+    $eq([Auth::roleGate(['admin', 'yonetici']), Auth::hasRole(['admin', 'yonetici']), Auth::roleGate('admin'), Auth::roleGate(['admin', 'veli'])], [true, false, false, false], 'Muhasebe yönetici kapısından geçer, yönetici sayılmaz');
+    $eq(CashLedger::mode(), 'accountant', 'Muhasebe kasada muhasebeci kalır');
+    $extra = array_values(array_filter(get_navigation('muhasebe', 'idareci'), static fn(array $x): bool => $x['section'] === 'Ek Yetkiler'));
+    $eq(array_column($extra[0]['items'] ?? [], 'url'), ['/panel/siniflar'], 'Ek yetkinin ekranı menüye gelir');
+    $as('muhasebe', '', 'idareci', ['finance_cash_handover' => true]);
+    $eq(CashLedger::mode(), 'manager', 'Kasa devri yetkisi muhasebeye verilirse çalışır');
+    $as('rehberlik', '', 'idareci', $allPerms);
+    $eq([DbBackup::windowRole(), TeacherScope::applies(), Auth::isOffice()], [false, false, true], 'Rehberlik: yedek penceresi yok');
+    $as('ogretmen', '', 'ogretmen', $allPerms);
+    $eq([DbBackup::windowRole(), TeacherScope::applies(), Auth::isOffice()], [false, true, false], 'Öğretmen tam yetkiyle de kendi kapsamında');
+    $as('ogrenci', '', 'ogrenci', $allPerms);
+    $eq(Auth::roleGate(['admin', 'yonetici']), false, 'Öğrenci personel ekranına giremez');
     // Panosu kapatılan rol «yetkisiz»de kalmaz
     $as('muhasebe', '', 'idareci', ['expenses_read' => true]);
     $eq(nav_landing('muhasebe', 'idareci', '/panel/muhasebe'), '/panel/giderler', 'finance_read olmayan muhasebe açabildiği ilk ekrana gider');

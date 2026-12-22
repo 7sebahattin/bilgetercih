@@ -19,9 +19,9 @@ class AssignmentController extends PanelController
         Auth::requirePermission('assignments_read');
         $db       = Database::getInstance()->getConnection();
         $userId    = Auth::id();
-        $isTeacher = Auth::hasRole(['admin', 'yonetici', 'ogretmen']);
-        $canSeeAll = Auth::hasRole(['admin', 'yonetici']);
-        $canCreate = Auth::hasRole(['admin', 'yonetici', 'ogretmen']) && Auth::can('assignments_create');
+        $isTeacher = Auth::roleGate(['admin', 'yonetici', 'ogretmen']);
+        $canSeeAll = Auth::isOffice();
+        $canCreate = Auth::roleGate(['admin', 'yonetici', 'ogretmen']) && Auth::can('assignments_create');
         $pag       = $this->paginate(25);
 
         $classId = (int) $this->query('sinif', 0);
@@ -311,8 +311,8 @@ class AssignmentController extends PanelController
         $assignment = $stmt->fetch();
         if (!$assignment) $this->redirect('/panel/odevler');
 
-        $isTeacher = Auth::hasRole(['admin', 'yonetici', 'ogretmen']);
-        $canManage = Auth::hasRole(['admin', 'yonetici']) || ((int) $assignment['teacher_id'] === $userId);
+        $isTeacher = Auth::roleGate(['admin', 'yonetici', 'ogretmen']);
+        $canManage = Auth::isOffice() || ((int) $assignment['teacher_id'] === $userId);
 
         // Öğrenci rolü yalnızca aktif kayıtlı olduğu sınıfın ödevini görebilir (IDOR koruması)
         if (!$isTeacher && !$this->isStudentEnrolled($db, (int) $assignment['class_id'], $userId)) {
@@ -492,7 +492,7 @@ class AssignmentController extends PanelController
             $this->redirect('/panel/odevler');
         }
 
-        if (!Auth::hasRole(['admin', 'yonetici']) && (int) $assignment['teacher_id'] !== Auth::id()) {
+        if (!Auth::isOffice() && (int) $assignment['teacher_id'] !== Auth::id()) {
             $this->redirect('/panel/yetkisiz');
         }
 
@@ -625,7 +625,7 @@ class AssignmentController extends PanelController
             $this->redirect('/panel/odevler');
         }
 
-        if (!Auth::hasRole(['admin', 'yonetici']) && (int) $assignment['teacher_id'] !== Auth::id()) {
+        if (!Auth::isOffice() && (int) $assignment['teacher_id'] !== Auth::id()) {
             $this->redirect('/panel/yetkisiz');
         }
 
@@ -701,7 +701,7 @@ class AssignmentController extends PanelController
             $this->redirect('/panel/odevler');
         }
 
-        if (!Auth::hasRole(['admin', 'yonetici']) && (int) $assignment['teacher_id'] !== Auth::id()) {
+        if (!Auth::isOffice() && (int) $assignment['teacher_id'] !== Auth::id()) {
             $this->redirect('/panel/yetkisiz');
         }
 
