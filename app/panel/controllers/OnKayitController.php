@@ -75,7 +75,7 @@ class OnKayitController extends PanelController
             'page'             => $page,
             'perPage'          => self::PER_PAGE,
             'terms'            => TermController::allTerms(),
-            'classes'          => $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll(),
+            'classes'          => TermIsolation::classFormOptions($db, TermController::allTerms()),
             'studentDefs'      => StudentDefinitions::grouped($db, true),
             'teachers'         => StudentDefinitions::teachers($db),
             'parentNamesReady' => StudentContract::ready($db),

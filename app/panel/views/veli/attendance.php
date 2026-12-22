@@ -56,9 +56,9 @@ $periodLabel = $selectedMonth === 'tumu'
         <div class="stat-card-sub">Geç katılım kaydı</div>
     </div>
     <div class="stat-card blue">
-        <div class="stat-card-label">Mazeretli</div>
-        <div class="stat-card-value" style="color:var(--primary)"><?= (int) $summary['excused'] ?></div>
-        <div class="stat-card-sub">İzinli / raporlu</div>
+        <div class="stat-card-label">Devamsızlık Gün Sayısı</div>
+        <div class="stat-card-value"><?= (int) ($summary['absent_days'] ?? 0) ?></div>
+        <div class="stat-card-sub">En az 1 dersten yok yazılan gün</div>
     </div>
 </div>
 

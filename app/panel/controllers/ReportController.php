@@ -74,9 +74,7 @@ class ReportController extends PanelController
         }
 
         $base    = defined('APP_BASE') ? APP_BASE : '';
-        $classes = $db->query(
-            "SELECT id, name FROM classes WHERE is_active = 1 ORDER BY name"
-        )->fetchAll();
+        $classes = TermIsolation::classOptions($db, TermController::activeTermId(), TermController::academicYear());
 
         $tabData = [];
         switch ($tab) {

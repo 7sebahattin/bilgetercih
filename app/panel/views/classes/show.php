@@ -56,7 +56,10 @@ $otherClasses   = $otherClasses ?? [];
     <div class="card">
         <div class="card-header">
             <h2 class="card-title">Ders Programı</h2>
-            <span class="badge badge-gray no-dot"><?= count($schedule) ?> ders</span>
+            <div class="d-flex align-center" style="gap:.5rem;flex-wrap:wrap">
+                <span class="badge badge-gray no-dot"><?= count($schedule) ?> ders</span>
+                <?php if (!empty($schedule)): ?><?= ScheduleGrid::shareButton() ?><?php endif; ?>
+            </div>
         </div>
         <?php if (empty($schedule)): ?>
             <div class="empty-state">
@@ -65,55 +68,26 @@ $otherClasses   = $otherClasses ?? [];
                 <p>Sağ üstteki "Ders Ekle" butonuyla program oluşturun.</p>
             </div>
         <?php else: ?>
-        <div class="table-wrap">
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th>Gün</th>
-                        <th>Ders</th>
-                        <th>Öğretmen</th>
-                        <th>Saat</th>
-                        <th>Derslik</th>
-                        <th style="width:60px"></th>
-                    </tr>
-                </thead>
-                <tbody>
-                <?php
-                $dayNames = [1=>'Pazartesi',2=>'Salı',3=>'Çarşamba',4=>'Perşembe',5=>'Cuma',6=>'Cumartesi',7=>'Pazar'];
-                foreach ($schedule as $row): ?>
-                    <tr>
-                        <td class="fw-600"><?= $dayNames[(int)$row['day_of_week']] ?? $row['day_of_week'] ?></td>
-                        <td>
-                            <div class="d-flex align-center" style="gap:.5rem">
-                                <?php if (!empty($row['color_hex'])): ?>
-                                    <span style="width:4px;height:20px;background:<?= htmlspecialchars($row['color_hex']) ?>;border-radius:2px;display:inline-block;flex-shrink:0"></span>
-                                <?php endif; ?>
-                                <?= htmlspecialchars($row['course_name']) ?>
-                            </div>
-                        </td>
-                        <td class="text-muted"><?= $row['t_first'] ? htmlspecialchars($row['t_first'] . ' ' . $row['t_last']) : '—' ?></td>
-                        <td class="nowrap text-sm">
-                            <span class="badge badge-blue no-dot">
-                                <?= date('H:i', strtotime($row['time_start'])) ?>–<?= date('H:i', strtotime($row['time_end'])) ?>
-                            </span>
-                        </td>
-                        <td class="text-muted"><?= htmlspecialchars($row['classroom'] ?? '—') ?></td>
-                        <td>
-                            <?php if ($canScheduleDel): ?>
-                            <form method="POST" action="<?= $base ?>/panel/sinif/<?= $class['id'] ?>/program/<?= $row['id'] ?>/sil"
-                                  onsubmit="return confirm('Bu dersi programdan kaldırmak istiyor musunuz?')">
-                                <?= CSRF::field() ?>
-                                <button type="submit" class="btn btn-sm cs-btn-danger" title="Sil">
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
-                                </button>
-                            </form>
-                            <?php endif; ?>
-                        </td>
-                    </tr>
-                <?php endforeach; ?>
-                </tbody>
-            </table>
-        </div>
+        <?php
+        $byDay = [];
+        foreach ($schedule as $row) {
+            $byDay[(int) $row['day_of_week']][] = $row;
+        }
+        $gridOpt = [
+            'mode'   => 'class',
+            'title'  => (string) $class['name'] . ' Sınıfı',
+            'sub'    => (string) ($class['academic_year'] ?? ''),
+            'inst'   => ScheduleGrid::institution(),
+            'today'  => (int) date('N'),
+            'delete' => !$canScheduleDel ? null : static fn (int $rid): string =>
+                '<form method="POST" action="' . htmlspecialchars($base . '/panel/sinif/' . (int) $class['id'] . '/program/' . $rid . '/sil') . '" class="sg-del"'
+                . ' onsubmit="return confirm(\'Bu dersi programdan kaldırmak istiyor musunuz?\')">' . CSRF::field()
+                . '<button type="submit" title="Sil" aria-label="Dersi sil">✕</button></form>',
+        ];
+        ?>
+        <?= ScheduleGrid::html($byDay, $gridOpt) ?>
+        <?= ScheduleGrid::listHtml($byDay, $gridOpt) ?>
+        <?= ScheduleGrid::script((string) $base) ?>
         <?php endif; ?>
     </div>
 

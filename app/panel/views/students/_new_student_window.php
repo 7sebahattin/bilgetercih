@@ -173,11 +173,9 @@ $nsOpt = ($nsOpt ?? []) + [
                                         <div id="nsTcRenewBox" style="padding:.75rem;border:1px solid var(--t-blue-bd);background:var(--t-blue-bg);border-radius:8px;font-size:.82rem">
                                             <div id="nsTcRenewMsg" style="margin-bottom:.5rem"></div>
                                             <div class="d-flex" style="gap:.5rem;flex-wrap:wrap;align-items:center">
-                                                <select name="class_id" form="nsTcRenewForm" class="form-control form-control-sm" style="max-width:190px">
+                                                <select name="class_id" form="nsTcRenewForm" data-sube-donem="term_id" data-varsayilan-donem="<?= (int) TermController::activeTermId() ?>" class="form-control form-control-sm" style="max-width:190px">
                                                     <option value="0">Şube seçmeden</option>
-                                                    <?php foreach ($classes as $c): ?>
-                                                    <option value="<?= (int) $c['id'] ?>"><?= htmlspecialchars($c['name']) ?></option>
-                                                    <?php endforeach; ?>
+                                                    <?= TermIsolation::classOptionTags($formClasses ?? $classes) ?>
                                                 </select>
                                                 <label style="display:flex;align-items:center;gap:.25rem;margin:0;font-size:.8rem">
                                                     <input type="checkbox" name="bump_grade" value="1" form="nsTcRenewForm" checked> Sınıf seviyesini +1 yükselt
@@ -322,13 +320,9 @@ $nsOpt = ($nsOpt ?? []) + [
                                     <?php endif; ?>
                                     <div class="form-group">
                                         <label class="form-label">Kurum Şubesi</label>
-                                        <select name="class_id" class="form-control">
+                                        <select name="class_id" class="form-control" data-sube-donem="term_id" data-varsayilan-donem="<?= (int) TermController::findTermByDate() ?>">
                                             <option value="0">— Atanmamış —</option>
-                                            <?php foreach ($classes as $c): ?>
-                                            <option value="<?= (int) $c['id'] ?>" <?= (int) ($mOld['class_id'] ?? 0) === (int) $c['id'] ? 'selected' : '' ?>>
-                                                <?= htmlspecialchars($c['name']) ?>
-                                            </option>
-                                            <?php endforeach; ?>
+                                            <?= TermIsolation::classOptionTags($formClasses ?? $classes, (int) ($mOld['class_id'] ?? 0)) ?>
                                         </select>
                                     </div>
                                     <div class="form-group">
@@ -925,3 +919,4 @@ $nsOpt = ($nsOpt ?? []) + [
     <?php endif; ?>
 })();
 </script>
+<script src="<?= $base ?>/assets/panel/js/class-term.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/class-term.js') ?>"></script>

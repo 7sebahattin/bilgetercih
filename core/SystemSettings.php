@@ -27,7 +27,7 @@ final class SystemSettings
         'guvenlik' => ['Güvenlik', 'Giriş denemesi sınırı, PIN kilidi süresi ve «Beni hatırla» süresi.'],
         'mail'     => ['E-posta (SMTP)', 'Sistemin e-posta gönderebilmesi için SMTP hesabı ve bildirim adresi.'],
         'push'     => ['Anlık Bildirim (Web Push)', 'Panel bildirimlerinin telefona/bilgisayara da düşmesi.'],
-        'yoklama'  => ['Yoklama', 'Veliye otomatik bildirim ve alınmayan yoklama hatırlatmaları.'],
+        'yoklama'  => ['Yoklama', 'Alınmayan yoklama hatırlatmaları.'],
     ];
 
     private static ?array $rows = null;
@@ -203,11 +203,6 @@ final class SystemSettings
             ],
 
             // ── Yoklama ─────────────────────────────────────────────
-            'attendance_auto_sms' => [
-                'group' => 'yoklama', 'type' => 'toggle', 'label' => 'Yoklamada veli SMS kutusu işaretli gelsin',
-                'default' => '0',
-                'help' => 'Açıkken yoklama formundaki «velilere SMS gönder» kutusu işaretli gelir; öğretmen kaldırmazsa «gelmedi» ve «geç» öğrencilerin velisine SMS gider (SMS servisi açık olmalı).',
-            ],
             'attendance_reminders' => [
                 'group' => 'yoklama', 'type' => 'toggle', 'label' => 'Alınmayan yoklama bildirimleri',
                 'default' => '1',
@@ -228,6 +223,9 @@ final class SystemSettings
         }
         if ($g === 'bursluluk' || str_starts_with($key, 'bursluluk_')) {
             return 'bursluluk';
+        }
+        if ($key === 'attendance_auto_sms') {
+            return 'kaldirildi'; // v110: yoklama SMS'i her zaman gider, ayar yok; eski satır listelenmez
         }
         if ($key === 'academic_year') {
             return 'donem';

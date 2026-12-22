@@ -129,7 +129,7 @@ class ContractController extends PanelController
             $this->redirect('/panel/sozlesmeler');
         }
 
-        $classes = $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll();
+        $classes = TermIsolation::classOptions($db, TermController::activeTermId(), TermController::academicYear());
 
         $this->view('finance/contracts/form', [
             'page_title' => 'Yeni Sözleşme',
@@ -324,7 +324,7 @@ class ContractController extends PanelController
         }
         unset($inst);
 
-        $classes = $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll();
+        $classes = TermIsolation::classOptions($db, TermController::activeTermId(), TermController::academicYear());
         $canCancel = Auth::roleGate(['admin', 'yonetici']) && Auth::can('finance_delete');
 
         $this->view('finance/contracts/show', [

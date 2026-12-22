@@ -27,6 +27,7 @@
     var contentEl     = document.getElementById('schContent');
     var subtitleEl    = document.getElementById('schSubtitle');
     var addBtnEl      = document.getElementById('schAddBtn');
+    var shareBtnEl    = document.getElementById('schShareBtn');
     var addFormClass  = document.querySelector('#addForm input[name="class_id"]');
 
     var classes  = Array.isArray(data.classes)  ? data.classes  : [];
@@ -226,15 +227,12 @@
             '</form>';
         }
         if (mobile === 'cell') {
-            return '<form method="POST" action="' + action + '" style="display:inline;position:absolute;top:2px;right:2px" onsubmit="return confirm(\'Bu dersi programdan çıkarmak istediğinize emin misiniz?\')">' +
+            return '<form method="POST" action="' + action + '" class="sg-del" onsubmit="return confirm(\'Bu dersi programdan çıkarmak istediğinize emin misiniz?\')">' +
                 '<input type="hidden" name="_csrf_token" value="' + token + '">' +
-                '<button type="submit" style="background:none;border:none;cursor:pointer;color:var(--text-muted);font-size:.7rem;padding:2px;line-height:1" title="Dersi kaldır">✕</button>' +
+                '<button type="submit" title="Dersi kaldır" aria-label="Dersi kaldır">✕</button>' +
             '</form>';
         }
-        return '<form method="POST" action="' + action + '" onsubmit="return confirm(\'Bu dersi programdan çıkarmak istiyor musunuz?\')">' +
-            '<input type="hidden" name="_csrf_token" value="' + token + '">' +
-            '<button type="submit" class="btn btn-secondary btn-sm sch-delete-btn">Kaldır</button>' +
-        '</form>';
+        return '';
     }
 
     function renderSchedule() {
@@ -243,6 +241,7 @@
         var isTeacher  = state.tab === 'teacher';
 
         if (!activeItem) {
+            if (shareBtnEl) shareBtnEl.hidden = true;
             contentEl.innerHTML =
                 '<div class="card"><div class="empty-state">' +
                     '<h3>' + (isTeacher ? 'Aktif öğretmen bulunamadı' : 'Aktif şube bulunamadı') + '</h3>' +
@@ -252,7 +251,6 @@
         }
 
         var byDay = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 7: [] };
-        var slotsMap = {};
         var total = 0;
 
         for (var i = 0; i < allRows.length; i++) {
@@ -263,9 +261,9 @@
             if (d < 1 || d > 7) continue;
             byDay[d].push(r);
             total++;
-            var key = r.time_start + '–' + r.time_end;
-            if (!slotsMap[key]) slotsMap[key] = [r.time_start, r.time_end];
         }
+
+        if (shareBtnEl) shareBtnEl.hidden = total === 0;
 
         if (total === 0) {
             contentEl.innerHTML =
@@ -281,7 +279,6 @@
             return;
         }
 
-        var slotKeys = Object.keys(slotsMap).sort();
         var todayDay = parseInt(data.todayDay, 10) || 1;
         var activeDay = (state.day >= 1 && state.day <= 7) ? state.day : todayDay;
 
@@ -312,7 +309,8 @@
                     var s = lessons[k];
                     var bg = safeHex(s.color_hex);
                     var courseLabel = s.course_name || 'Ders belirtilmemiş';
-                    var meta = isTeacher ? (s.class_name || '') : (s.teacher_name || '');
+                    var cardTop = isTeacher ? (s.class_name || '—') : courseLabel;
+                    var meta = isTeacher ? courseLabel : window.btScheduleGrid.shortName(s.teacher_name);
                     mobHtml.push(
                         '<div class="card sch-mobile-card mb-2" style="border-left:4px solid ' + esc(bg) + '">' +
                             '<div class="sch-mobile-card-inner">' +
@@ -321,7 +319,7 @@
                                         '<span class="badge no-dot sch-time-badge" style="background:' + esc(bg) + '18;color:' + esc(bg) + '">' + esc(s.time_start) + ' – ' + esc(s.time_end) + '</span>' +
                                         (s.classroom ? '<span class="text-xs text-muted">🚪 ' + esc(s.classroom) + '</span>' : '') +
                                     '</div>' +
-                                    '<div class="sch-mobile-course sch-course-title" style="color:' + esc(bg) + '">' + esc(courseLabel) + '</div>' +
+                                    '<div class="sch-mobile-course sch-course-title" style="color:' + esc(bg) + '">' + esc(cardTop) + '</div>' +
                                     (meta ? '<div class="text-xs text-muted">' + esc(meta) + '</div>' : '') +
                                 '</div>' +
                                 buildDeleteForm(s.id, 'mobile') +
@@ -334,95 +332,17 @@
         }
         mobHtml.push('</div>');
 
-        // 3) Masaüstü haftalık tablo
-        var deskHtml = [
-            '<div class="sch-desktop-grid"><div class="card" style="overflow-x:auto"><table class="schedule-table" style="width:100%;border-collapse:collapse;min-width:780px"><thead><tr>' +
-            '<th style="width:90px;padding:.625rem .75rem;background:var(--surface-2);border-bottom:2px solid var(--border);font-size:.75rem;text-align:left;color:var(--text-muted)">Saat</th>'
-        ];
-        for (var d3 = 1; d3 <= 7; d3++) {
-            var isToday = (d3 === todayDay);
-            deskHtml.push(
-                '<th style="padding:.625rem .75rem;background:var(--surface-2);border-bottom:2px solid var(--border);font-size:.8125rem;font-weight:600;text-align:center;' + (isToday ? 'color:var(--primary)' : '') + '">' +
-                    esc(dayNames[d3]) +
-                    (isToday ? '<div style="font-size:.65rem;color:var(--primary);font-weight:400">Bugün</div>' : '') +
-                '</th>'
-            );
-        }
-        deskHtml.push('</tr></thead><tbody>');
+        // 3) Masaüstü haftalık tablo: saatler üstte, günler solda (core/ScheduleGrid.php ile aynı çıktı)
+        var grid = window.btScheduleGrid.html(byDay, {
+            mode: isTeacher ? 'teacher' : 'class',
+            title: isTeacher ? activeItem.name : activeItem.name + ' Sınıfı',
+            sub: data.academicYear || '',
+            inst: data.institution || '',
+            today: todayDay,
+            del: data.canDelete ? function (id) { return buildDeleteForm(id, 'cell'); } : null
+        });
 
-        for (var si = 0; si < slotKeys.length; si++) {
-            var pair = slotsMap[slotKeys[si]];
-            var tStart = pair[0], tEnd = pair[1];
-            deskHtml.push(
-                '<tr style="border-bottom:1px solid var(--border)">' +
-                '<td style="padding:.5rem .75rem;font-size:.75rem;font-weight:600;color:var(--text-muted);white-space:nowrap;vertical-align:top">' +
-                    esc(tStart) + '<div style="font-size:.65rem">' + esc(tEnd) + '</div>' +
-                '</td>'
-            );
-            for (var d4 = 1; d4 <= 7; d4++) {
-                deskHtml.push('<td style="padding:.375rem .5rem;vertical-align:top;border-left:1px solid var(--border)">');
-                var dayList = byDay[d4];
-                var found = false;
-                for (var li = 0; li < dayList.length; li++) {
-                    var ls = dayList[li];
-                    if (ls.time_start === tStart && ls.time_end === tEnd) {
-                        found = true;
-                        var cBg = safeHex(ls.color_hex);
-                        var cLabel = ls.course_name || 'Ders belirtilmemiş';
-                        deskHtml.push(
-                            '<div class="schedule-cell" style="background:' + esc(cBg) + '18;border-left:3px solid ' + esc(cBg) + ';border-radius:.375rem;padding:.375rem .5rem;font-size:.75rem;position:relative">' +
-                                '<div class="sch-course-title" style="font-weight:700;color:' + esc(cBg) + '">' + esc(cLabel) + '</div>' +
-                                (isTeacher && ls.class_name ? '<div style="color:var(--text-muted);font-size:.65rem">' + esc(ls.class_name) + '</div>' : '') +
-                                (!isTeacher && ls.teacher_name ? '<div style="color:var(--text-muted);font-size:.65rem">' + esc(ls.teacher_name) + '</div>' : '') +
-                                (ls.classroom ? '<div style="color:var(--text-muted);font-size:.65rem">🚪 ' + esc(ls.classroom) + '</div>' : '') +
-                                buildDeleteForm(ls.id, 'cell') +
-                            '</div>'
-                        );
-                    }
-                }
-                if (!found) {
-                    deskHtml.push('<div style="min-height:52px"></div>');
-                }
-                deskHtml.push('</td>');
-            }
-            deskHtml.push('</tr>');
-        }
-        deskHtml.push('</tbody></table></div></div>');
-
-        // 4) Masaüstü Ders Listesi tablosu
-        var listHtml = [
-            '<div class="card mt-4 sch-desktop-list">' +
-                '<div class="card-header"><h3 class="card-title">Ders Listesi</h3></div>' +
-                '<div class="table-wrap"><table class="table bt-responsive-table"><thead><tr>' +
-                    '<th>Gün</th><th>Saat</th><th>Ders</th>' +
-                    (isTeacher ? '<th>Sınıf</th>' : '<th>Öğretmen</th>') +
-                    '<th>Derslik</th>' +
-                    (data.canDelete ? '<th></th>' : '') +
-                '</tr></thead><tbody>'
-        ];
-        for (var d5 = 1; d5 <= 7; d5++) {
-            var dRows = byDay[d5];
-            for (var ri = 0; ri < dRows.length; ri++) {
-                var row = dRows[ri];
-                var rBg = safeHex(row.color_hex);
-                var rLabel = row.course_name || 'Ders belirtilmemiş';
-                listHtml.push(
-                    '<tr>' +
-                        '<td data-label="Gün" style="font-weight:600">' + esc(dayNames[d5]) + '</td>' +
-                        '<td data-label="Saat" class="text-sm nowrap">' + esc(row.time_start) + ' – ' + esc(row.time_end) + '</td>' +
-                        '<td data-label="Ders"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + esc(rBg) + ';margin-right:.375rem;vertical-align:middle"></span>' + esc(rLabel) + '</td>' +
-                        (isTeacher
-                            ? '<td data-label="Sınıf" class="text-sm text-muted">' + esc(row.class_name || '—') + '</td>'
-                            : '<td data-label="Öğretmen" class="text-sm text-muted">' + esc(row.teacher_name || '—') + '</td>') +
-                        '<td data-label="Derslik" class="text-sm text-muted">' + esc(row.classroom || '—') + '</td>' +
-                        (data.canDelete ? '<td data-label="">' + buildDeleteForm(row.id, 'table') + '</td>' : '') +
-                    '</tr>'
-                );
-            }
-        }
-        listHtml.push('</tbody></table></div></div>');
-
-        contentEl.innerHTML = tabsHtml.join('') + mobHtml.join('') + deskHtml.join('') + listHtml.join('');
+        contentEl.innerHTML = tabsHtml.join('') + mobHtml.join('') + grid;
 
         // Aktif gün sekmesini telefonda ortala
         var tabsEl = document.getElementById('schDayTabs');

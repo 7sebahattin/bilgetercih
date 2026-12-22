@@ -29,6 +29,29 @@ $safeHex = static function ($hex, string $fallback = '#0d6efd'): string {
     return $fallback;
 };
 $assetVer = defined('APP_VERSION') ? APP_VERSION : '1';
+
+// Öğretmen programında sınıf üstte ders altta; sınıf programında ders üstte öğretmen kısaltması altta
+$gridMode  = (!empty($ownView) || (!$studentView && $activeTab === 'teacher')) ? 'teacher' : 'class';
+$gridTitle = trim((string) ($gridTitle ?? ''));
+if ($gridTitle === '') {
+    $gridTitle = $studentView ? (string) ($studentClassName ?? '') : $selectedItemName;
+    if ($gridTitle !== '' && $gridMode === 'class') {
+        $gridTitle .= ' Sınıfı';
+    }
+}
+$gridInst = ScheduleGrid::institution();
+$gridOpt  = [
+    'mode'   => $gridMode,
+    'title'  => $gridTitle,
+    'sub'    => (string) $academicYear,
+    'inst'   => $gridInst,
+    'today'  => (int) date('N'),
+    'delete' => empty($canDelete) ? null : static fn (int $id): string =>
+        '<form method="POST" action="' . htmlspecialchars((defined('APP_BASE') ? APP_BASE : '') . '/panel/program/' . $id . '/sil') . '" class="sg-del"'
+        . ' onsubmit="return confirm(\'Bu dersi programdan çıkarmak istediğinize emin misiniz?\')">' . CSRF::field()
+        . '<button type="submit" title="Dersi kaldır" aria-label="Dersi kaldır">✕</button></form>',
+];
+$canShareGrid = $totalLessons > 0;
 ?>
 
 <div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
@@ -54,9 +77,14 @@ $assetVer = defined('APP_VERSION') ? APP_VERSION : '1';
         </div>
         <?php endif; ?>
     </div>
-    <?php if (!empty($canCreate) && !$isPersonalView): ?>
-    <button type="button" class="btn btn-primary btn-sm" id="schAddBtn" onclick="openAddModal()"<?= ($activeTab === 'class' && $classId > 0) ? '' : ' hidden' ?>>+ Ders Ekle</button>
-    <?php endif; ?>
+    <div class="d-flex align-center" style="gap:.5rem;flex-wrap:wrap">
+        <?php if ($canShareGrid || !$isPersonalView): ?>
+        <?= ScheduleGrid::shareButton(!$canShareGrid) ?>
+        <?php endif; ?>
+        <?php if (!empty($canCreate) && !$isPersonalView): ?>
+        <button type="button" class="btn btn-primary btn-sm" id="schAddBtn" onclick="openAddModal()"<?= ($activeTab === 'class' && $classId > 0) ? '' : ' hidden' ?>>+ Ders Ekle</button>
+        <?php endif; ?>
+    </div>
 </div>
 
 <?php if ($studentView && !empty($pendingVersion['applies'])): ?>
@@ -245,20 +273,7 @@ $selectedCnt  = $totalLessons;
 
 <?php else: ?>
 
-<!-- Haftalık Program Tablosu -->
 <?php
-// Tüm saatleri topla → sıralı HH:MM time slot listesi
-$allSlots = [];
-foreach ($schedule as $daySlots) {
-    foreach ($daySlots as $s) {
-        $tStartKey = substr((string) ($s['time_start'] ?? ''), 0, 5);
-        $tEndKey   = substr((string) ($s['time_end'] ?? ''), 0, 5);
-        $slot = $tStartKey . '–' . $tEndKey;
-        $allSlots[$slot] = [$tStartKey, $tEndKey];
-    }
-}
-ksort($allSlots);
-
 // Tüm günler (Pazartesi–Pazar)
 $activeDays = range(1, 7);
 $shortDays = [
@@ -323,17 +338,8 @@ if (!in_array($todayDay, $activeDays, true)) {
                 $classroom   = trim((string) ($s['classroom'] ?? ''));
                 $tStartDisp  = substr((string) ($s['time_start'] ?? ''), 0, 5);
                 $tEndDisp    = substr((string) ($s['time_end'] ?? ''), 0, 5);
-                $metaParts   = [];
-                if (!$classId && $className !== '') {
-                    $metaParts[] = $className;
-                }
-                if (!$teacherId && $teacherName !== '') {
-                    $metaParts[] = $teacherName;
-                }
-                if (empty($metaParts) && !$studentView) {
-                    if ($className !== '')   $metaParts[] = $className;
-                    if ($teacherName !== '') $metaParts[] = $teacherName;
-                }
+                [$cardTop, $cardSub] = ScheduleGrid::lines(
+                    ['class' => $className, 'course' => $courseLabel, 'teacher' => $teacherName], $gridMode);
             ?>
             <div class="card sch-mobile-card mb-2" style="border-left:4px solid <?= htmlspecialchars($bg) ?>">
                 <div class="sch-mobile-card-inner">
@@ -347,11 +353,11 @@ if (!in_array($todayDay, $activeDays, true)) {
                             <?php endif; ?>
                         </div>
                         <div class="sch-mobile-course sch-course-title" style="color:<?= htmlspecialchars($bg) ?>">
-                            <?= htmlspecialchars($courseLabel) ?>
+                            <?= htmlspecialchars($cardTop) ?>
                         </div>
-                        <?php if (!empty($metaParts)): ?>
+                        <?php if ($cardSub !== ''): ?>
                         <div class="text-xs text-muted">
-                            <?= htmlspecialchars(implode(' · ', $metaParts)) ?>
+                            <?= htmlspecialchars($cardSub) ?>
                         </div>
                         <?php endif; ?>
                     </div>
@@ -371,157 +377,8 @@ if (!in_array($todayDay, $activeDays, true)) {
     <?php endforeach; ?>
 </div>
 
-<div class="sch-desktop-grid">
-<div class="card" style="overflow-x:auto">
-    <table class="schedule-table" style="width:100%;border-collapse:collapse;min-width:780px">
-        <thead>
-            <tr>
-                <th style="width:90px;padding:.625rem .75rem;background:var(--surface-2,#f8fafc);border-bottom:2px solid var(--border);font-size:.75rem;text-align:left;color:var(--text-muted)">Saat</th>
-                <?php foreach ($activeDays as $d): ?>
-                <th style="padding:.625rem .75rem;background:var(--surface-2,#f8fafc);border-bottom:2px solid var(--border);font-size:.8125rem;font-weight:600;text-align:center;
-                    <?= $d === (int)date('N') ? 'color:var(--primary)' : '' ?>">
-                    <?= $dayNames[$d] ?>
-                    <?php if ($d === (int)date('N')): ?><div style="font-size:.65rem;color:var(--primary);font-weight:400">Bugün</div><?php endif; ?>
-                </th>
-                <?php endforeach; ?>
-            </tr>
-        </thead>
-        <tbody>
-        <?php if (empty($allSlots)): ?>
-            <tr>
-                <td colspan="<?= count($activeDays)+1 ?>" style="text-align:center;padding:2rem;color:var(--text-muted)">
-                    Bu <?= $classId ? 'sınıfın' : 'öğretmenin' ?> programında henüz ders yok.
-                </td>
-            </tr>
-        <?php else: ?>
-        <?php foreach ($allSlots as $slotKey => [$tStart, $tEnd]): ?>
-            <tr style="border-bottom:1px solid var(--border)">
-                <td style="padding:.5rem .75rem;font-size:.75rem;font-weight:600;color:var(--text-muted);white-space:nowrap;vertical-align:top">
-                    <?= htmlspecialchars(substr((string) $tStart, 0, 5)) ?>
-                    <div style="font-size:.65rem"><?= htmlspecialchars(substr((string) $tEnd, 0, 5)) ?></div>
-                </td>
-                <?php foreach ($activeDays as $d): ?>
-                <td style="padding:.375rem .5rem;vertical-align:top;border-left:1px solid var(--border)">
-                    <?php
-                    $found = false;
-                    if (isset($schedule[$d])) {
-                        foreach ($schedule[$d] as $s) {
-                            $sStart = substr((string) ($s['time_start'] ?? ''), 0, 5);
-                            $sEnd   = substr((string) ($s['time_end'] ?? ''), 0, 5);
-                            if ($sStart === $tStart && $sEnd === $tEnd):
-                                $found       = true;
-                                $bg          = $safeHex($s['color_hex'] ?? null, '#0d6efd');
-                                $courseName  = trim((string) ($s['course_name'] ?? ''));
-                                $courseLabel = $courseName !== '' ? $courseName : 'Ders belirtilmemiş';
-                                $teacherName = trim((string) ($s['teacher_name'] ?? ''));
-                                $className   = trim((string) ($s['class_name'] ?? ''));
-                                $classroom   = trim((string) ($s['classroom'] ?? ''));
-                    ?>
-                    <div class="schedule-cell" style="
-                        background:<?= htmlspecialchars($bg) ?>18;
-                        border-left:3px solid <?= htmlspecialchars($bg) ?>;
-                        border-radius:.375rem;
-                        padding:.375rem .5rem;
-                        font-size:.75rem;
-                        position:relative
-                    ">
-                        <div class="sch-course-title" style="font-weight:700;color:<?= htmlspecialchars($bg) ?>">
-                            <?= htmlspecialchars($courseLabel) ?>
-                        </div>
-                        <?php if (!$classId && $className !== ''): ?>
-                        <div style="color:var(--text-muted);font-size:.65rem"><?= htmlspecialchars($className) ?></div>
-                        <?php endif; ?>
-                        <?php if (!$teacherId && $teacherName !== ''): ?>
-                        <div style="color:var(--text-muted);font-size:.65rem"><?= htmlspecialchars($teacherName) ?></div>
-                        <?php endif; ?>
-                        <?php if ($classroom !== ''): ?>
-                        <div style="color:var(--text-muted);font-size:.65rem">🚪 <?= htmlspecialchars($classroom) ?></div>
-                        <?php endif; ?>
-                        <?php if (!empty($canDelete)): ?>
-                        <form method="POST" action="<?= $base ?>/panel/program/<?= $s['id'] ?>/sil" style="display:inline;position:absolute;top:2px;right:2px" onsubmit="return confirm('Bu dersi programdan çıkarmak istediğinize emin misiniz?')">
-                            <?= CSRF::field() ?>
-                            <button type="submit" style="background:none;border:none;cursor:pointer;color:var(--text-muted);font-size:.7rem;padding:2px;line-height:1" title="Dersi kaldır">✕</button>
-                        </form>
-                        <?php endif; ?>
-                    </div>
-                    <?php
-                            endif;
-                        }
-                    }
-                    if (!$found): ?>
-                    <div style="min-height:52px"></div>
-                    <?php endif; ?>
-                </td>
-                <?php endforeach; ?>
-            </tr>
-        <?php endforeach; ?>
-        <?php endif; ?>
-        </tbody>
-    </table>
-</div>
-</div>
-
-<!-- Ders listesi (masaüstü tablo görünümü — telefonda üstte gün sekmeleri olduğu için gizli) -->
-<?php if (!empty($schedule)): ?>
-<div class="card mt-4 sch-desktop-list">
-    <div class="card-header"><h3 class="card-title">Ders Listesi</h3></div>
-    <div class="table-wrap">
-        <table class="table bt-responsive-table">
-            <thead>
-                <tr>
-                    <th>Gün</th>
-                    <th>Saat</th>
-                    <th>Ders</th>
-                    <?php if (!$teacherId): ?><th>Öğretmen</th><?php endif; ?>
-                    <?php if (!$classId): ?><th>Sınıf</th><?php endif; ?>
-                    <th>Derslik</th>
-                    <?php if (!empty($canDelete)): ?><th></th><?php endif; ?>
-                </tr>
-            </thead>
-            <tbody>
-            <?php
-            foreach ($dayNames as $d => $dName) {
-                if (!isset($schedule[$d])) continue;
-                foreach ($schedule[$d] as $s):
-                    $bg          = $safeHex($s['color_hex'] ?? null, '#0d6efd');
-                    $courseName  = trim((string) ($s['course_name'] ?? ''));
-                    $courseLabel = $courseName !== '' ? $courseName : 'Ders belirtilmemiş';
-                    $teacherName = trim((string) ($s['teacher_name'] ?? ''));
-                    $className   = trim((string) ($s['class_name'] ?? ''));
-                    $classroom   = trim((string) ($s['classroom'] ?? ''));
-                    $tStartDisp  = substr((string) ($s['time_start'] ?? ''), 0, 5);
-                    $tEndDisp    = substr((string) ($s['time_end'] ?? ''), 0, 5);
-            ?>
-            <tr>
-                <td data-label="Gün" style="font-weight:600"><?= $dName ?></td>
-                <td data-label="Saat" class="text-sm nowrap"><?= htmlspecialchars($tStartDisp) ?> – <?= htmlspecialchars($tEndDisp) ?></td>
-                <td data-label="Ders">
-                    <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:<?= htmlspecialchars($bg) ?>;margin-right:.375rem;vertical-align:middle"></span>
-                    <?= htmlspecialchars($courseLabel) ?>
-                </td>
-                <?php if (!$teacherId): ?>
-                <td data-label="Öğretmen" class="text-sm text-muted"><?= htmlspecialchars($teacherName !== '' ? $teacherName : '—') ?></td>
-                <?php endif; ?>
-                <?php if (!$classId): ?>
-                <td data-label="Sınıf" class="text-sm text-muted"><?= htmlspecialchars($className !== '' ? $className : '—') ?></td>
-                <?php endif; ?>
-                <td data-label="Derslik" class="text-sm text-muted"><?= htmlspecialchars($classroom !== '' ? $classroom : '—') ?></td>
-                <?php if (!empty($canDelete)): ?>
-                <td data-label="">
-                    <form method="POST" action="<?= $base ?>/panel/program/<?= $s['id'] ?>/sil"
-                          onsubmit="return confirm('Bu dersi programdan çıkarmak istiyor musunuz?')">
-                        <?= CSRF::field() ?>
-                        <button type="submit" class="btn btn-secondary btn-sm" style="color:#ef4444">Kaldır</button>
-                    </form>
-                </td>
-                <?php endif; ?>
-            </tr>
-            <?php endforeach; } ?>
-            </tbody>
-        </table>
-    </div>
-</div>
-<?php endif; ?>
+<!-- Haftalık tablo: saatler üstte, günler solda (telefonda yukarıdaki gün listesi görünür) -->
+<?= ScheduleGrid::html($schedule, $gridOpt) ?>
 
 <?php endif; // end schedule/empty-state branch ?>
 
@@ -548,7 +405,6 @@ if (!in_array($todayDay, $activeDays, true)) {
     :where(.sch-day-tabs) { display: flex; }
     :where(.sch-mobile-list) { display: block; }
     :where(.sch-desktop-grid) { display: none; }
-    .sch-desktop-list { display: none; }
 }
 :where(.sch-day-tab) {
     flex: 1 0 auto;
@@ -585,7 +441,6 @@ if (!in_array($todayDay, $activeDays, true)) {
     background: rgba(255, 255, 255, .24);
     color: #fff;
 }
-.schedule-cell + .schedule-cell { margin-top: .25rem; }
 [data-theme="dark"] .sch-course-title { color: var(--text-primary) !important; }
 [data-theme="dark"] .sch-time-badge {
     background: var(--surface-3) !important;
@@ -627,6 +482,8 @@ if (!in_array($todayDay, $activeDays, true)) {
     color: #ef4444;
 }
 </style>
+
+<?= ScheduleGrid::script((string) ($base ?? '')) ?>
 
 <?php if ($isPersonalView): ?>
 <script>
@@ -677,6 +534,7 @@ $adminPayload = [
     'canCreate'        => !empty($canCreate),
     'canDelete'        => !empty($canDelete),
     'csrfToken'        => (!empty($canDelete) && class_exists('CSRF')) ? CSRF::token() : '',
+    'institution'      => $gridInst,
     'dayNames'         => $dayNames,
     'shortDays'        => [1 => 'Pzt', 2 => 'Sal', 3 => 'Çar', 4 => 'Per', 5 => 'Cum', 6 => 'Cmt', 7 => 'Paz'],
     'classes'          => $adminCatalog['classes']  ?? $classes,

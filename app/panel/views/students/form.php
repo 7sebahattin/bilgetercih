@@ -130,11 +130,9 @@ $sdRenderOpts = static function (array $list, string $selected): string {
                     <div id="tcRenewBox" class="sf-renew" style="display:none;grid-column:1/-1">
                         <div id="tcRenewMsg" style="margin-bottom:.5rem"></div>
                         <div class="d-flex" style="gap:.5rem;flex-wrap:wrap;align-items:center">
-                            <select name="class_id" form="tcRenewForm" class="form-control form-control-sm" style="max-width:200px">
+                            <select name="class_id" form="tcRenewForm" data-sube-donem="term_id" data-varsayilan-donem="<?= (int) TermController::activeTermId() ?>" class="form-control form-control-sm" style="max-width:200px">
                                 <option value="0">Şube seçmeden</option>
-                                <?php foreach ($classes as $c): ?>
-                                <option value="<?= (int) $c['id'] ?>"><?= htmlspecialchars($c['name']) ?></option>
-                                <?php endforeach; ?>
+                                <?= TermIsolation::classOptionTags($classes) ?>
                             </select>
                             <label style="display:flex;align-items:center;gap:.25rem;margin:0">
                                 <input type="checkbox" name="bump_grade" value="1" form="tcRenewForm" checked> Sınıf seviyesini +1 yükselt
@@ -245,13 +243,9 @@ $sdRenderOpts = static function (array $list, string $selected): string {
                     </div>
                     <div class="form-group">
                         <label class="form-label">Kurum Şubesi</label>
-                        <select name="class_id" class="form-control">
+                        <select name="class_id" class="form-control" data-sube-donem="term_id" data-varsayilan-donem="<?= (int) TermController::findTermByDate() ?>">
                             <option value="0">— Atanmamış —</option>
-                            <?php foreach ($classes as $c): ?>
-                            <option value="<?= (int) $c['id'] ?>" <?= (int) ($o['class_id'] ?? $enrolled0) === (int) $c['id'] ? 'selected' : '' ?>>
-                                <?= htmlspecialchars($c['name']) ?>
-                            </option>
-                            <?php endforeach; ?>
+                            <?= TermIsolation::classOptionTags($classes, (int) ($o['class_id'] ?? $enrolled0)) ?>
                         </select>
                     </div>
                     <div class="form-group">
@@ -753,3 +747,4 @@ window.lookupGuardian     = lookupGuardian;
     if (tcInput.value.replace(/\D/g, '').length === 11) lookup();
 })();
 </script>
+<script src="<?= $base ?>/assets/panel/js/class-term.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/class-term.js') ?>"></script>

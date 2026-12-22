@@ -157,6 +157,72 @@ final class TermIsolation
         return ['', []];
     }
 
+    // ── Şube seçim kutuları (v110) ──────────────────────────────────
+
+    /**
+     * Bir dönemin aktif şubeleri (liste süzgeçleri). Şube adları dönemden döneme aynı olduğu için dönemsiz
+     * liste aynı şubeyi iki kez gösterir. $extra yalnız sabit SQL parçasıdır (TeacherScope::andClasses('classes.id')).
+     * @return array<int,array{id:int|string,name:string}>
+     */
+    public static function classOptions(\PDO $db, ?int $termId, ?string $academicYear, string $extra = ''): array
+    {
+        [$sql, $binds] = self::classScope($db, 'classes', 'classes', $termId, $academicYear, 'co');
+        $st = $db->prepare("SELECT id, name FROM classes WHERE is_active = 1{$sql}{$extra} ORDER BY name");
+        $st->execute($binds);
+        return $st->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Öğrenci formları: bütün dönemlerin aktif şubeleri, her biri dönemiyle. Formdaki «Dönem» kutusuna göre
+     * class-term.js süzer (erken kayıtta sonraki dönemin şubesi seçilebilsin diye liste baştan kesilmez).
+     * @param array<int,array{id:int|string,name:string}> $terms
+     * @return array<int,array{id:int,name:string,term_id:int,term_name:string}>
+     */
+    public static function classFormOptions(\PDO $db, array $terms): array
+    {
+        $names = $byYear = [];
+        foreach ($terms as $t) {
+            $names[(int) $t['id']] = (string) $t['name'];
+            if (preg_match('/(\d{4}-\d{4})/', (string) $t['name'], $m)) {
+                $byYear[$m[1]][] = (int) $t['id'];
+            }
+        }
+        $col = self::has($db, 'classes') ? 'term_id' : 'NULL AS term_id';
+        $out = [];
+        foreach ($db->query("SELECT id, name, academic_year, {$col} FROM classes WHERE is_active = 1 ORDER BY name, id")->fetchAll(\PDO::FETCH_ASSOC) as $c) {
+            $tid = (int) $c['term_id'];
+            // Dönemi damgalanmamış şube akademik yıldan bulunur; yılda birden çok dönem varsa belirsiz kalır (0)
+            $year = $byYear[(string) $c['academic_year']] ?? [];
+            if (!$tid && count($year) === 1) {
+                $tid = $year[0];
+            }
+            $out[] = ['id' => (int) $c['id'], 'name' => (string) $c['name'], 'term_id' => $tid, 'term_name' => $names[$tid] ?? ''];
+        }
+        return $out;
+    }
+
+    /** Öğrenci formundaki şube seçenekleri (class-term.js öznitelikleriyle). */
+    public static function classOptionTags(array $classes, int $selected = 0): string
+    {
+        $h   = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES);
+        $out = '';
+        foreach ($classes as $c) {
+            $term = (string) ($c['term_name'] ?? '');
+            $out .= '<option value="' . (int) $c['id'] . '" data-donem="' . (int) ($c['term_id'] ?? 0) . '" data-ad="' . $h((string) $c['name'])
+                . '" data-donem-adi="' . $h($term) . '"' . ($selected === (int) $c['id'] ? ' selected' : '') . '>'
+                . $h($c['name'] . ($term !== '' ? ' (' . $term . ')' : '')) . '</option>';
+        }
+        return $out;
+    }
+
+    /** Yeni seçilen şube seçilen döneme mi ait? Dönemi bilinmeyen şube ya da dönem sorun sayılmaz. */
+    public static function classTermProblem(\PDO $db, int $classId, int $termId): ?string
+    {
+        $own = self::classTermId($db, $classId);
+        return $own !== null && $termId > 0 && $own !== $termId
+            ? 'Seçilen kurum şubesi başka bir döneme ait. Seçili dönemin şubesini seçin.' : null;
+    }
+
     // ── Backfill SQL üretimi (saf fonksiyon — test edilebilir) ──────
 
     private const TERM_BY_YEAR = "(SELECT tm.id FROM terms tm

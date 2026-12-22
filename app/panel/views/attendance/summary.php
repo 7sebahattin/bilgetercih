@@ -178,10 +178,12 @@
         <div class="stat-card-label">Geç Geliş</div>
         <div class="stat-card-value"><?= $totals['late'] ?></div>
     </div>
+    <?php if ((int) $totals['excused'] > 0): /* v110: yalnız eski kayıtlarda */ ?>
     <div class="stat-card blue">
         <div class="stat-card-label">Mazeretli</div>
         <div class="stat-card-value"><?= $totals['excused'] ?></div>
     </div>
+    <?php endif; ?>
 </div>
 
 <?php if (!empty($atRisk)): ?>

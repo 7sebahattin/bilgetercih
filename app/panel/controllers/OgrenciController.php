@@ -199,6 +199,8 @@ class OgrenciController extends PanelController
                 $summary[$rec['status']]++;
             }
         }
+        // En az bir dersten «gelmedi» yazıldığı farklı gün (v110)
+        $summary['absent_days'] = count(array_unique(array_column(array_filter($records, static fn (array $r): bool => $r['status'] === 'absent'), 'session_date')));
         $rate           = attendance_rate($summary['present'], $summary['late'], $summary['total']);
         $attendanceRate = $rate === null ? '—' : '%' . $rate;
 

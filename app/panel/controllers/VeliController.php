@@ -623,6 +623,8 @@ class VeliController extends PanelController
                 $summary[$st]++;
             }
         }
+        // En az bir dersten «gelmedi» yazıldığı farklı gün (v110)
+        $summary['absent_days'] = count(array_unique(array_column(array_filter($records, static fn (array $r): bool => $r['status'] === 'absent'), 'session_date')));
         if ($summary['total'] > 0) {
             $summary['rate'] = attendance_rate($summary['present'], $summary['late'], $summary['total']);
         }

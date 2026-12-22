@@ -101,6 +101,12 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-22 — Claude — claude/festive-carson-kdszgp (v110)
+- Ne yapıldı: Haftalık program tablosu (saat üstte, gün solda) + resimle paylaşma, sade yoklama formu ve mesaj kuralları, öğrenci kartında Ders Programı sekmesi, derse giden SMS ve ders bazlı devamsızlık, şube listelerinin döneme göre süzülmesi. `test_all.php` 91. bölüm.
+- Bursluluk alanı: `BurslulukController::convertForm` (Kesin Kayda Aktar) şube listesini `TermIsolation::classFormOptions` ile alır; başka bursluluk dosyasına dokunulmadı.
+- Açık işler: yok.
+- Dokunma: yok.
+
 ### 2026-12-22 — Claude — claude/epic-archimedes-8plu1q (v107)
 - Ne yapıldı: Kullanıcı kararıyla kurucu ve öteki idari personel «Derse de giriyor» işaretlenip branş verilerek ders programına, yoklamaya ve etüde girebilir (rolü ve yetkileri değişmez). Öğretmen listeleri `Roles::teacherSql()`, kendi dersi/etüdü denetimi `TeacherScope::ownOnly()/requireOwnOr()` ile. `EtutController` yetki çağrıları `requireEtut()` oldu; `test_all.php` 48, 60 ve 71. bölümler buna göre güncellendi, 88. bölüm eklendi. Bursluluk dosyalarına dokunulmadı.
 - Açık işler: canlıya alma kullanıcı onayı bekliyor.

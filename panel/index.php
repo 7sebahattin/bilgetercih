@@ -165,6 +165,7 @@ require_once APP_ROOT . '/core/CronLine.php';
 require_once APP_ROOT . '/core/SecurityV65.php';
 require_once APP_ROOT . '/core/TeacherScope.php';
 require_once APP_ROOT . '/core/SubstituteAttendance.php';
+require_once APP_ROOT . '/core/ScheduleGrid.php';
 require_once APP_ROOT . '/core/AttendanceReminders.php';
 require_once APP_ROOT . '/core/FrontDesk.php';
 require_once APP_ROOT . '/core/AttendanceNotify.php';

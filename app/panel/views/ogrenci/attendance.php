@@ -10,7 +10,6 @@ $totalLessons   = (int) ($summary['total'] ?? 0);
 $presentCount   = (int) ($summary['present'] ?? 0);
 $absentCount    = (int) ($summary['absent'] ?? 0);
 $lateCount      = (int) ($summary['late'] ?? 0);
-$excusedCount   = (int) ($summary['excused'] ?? 0);
 $pctNumeric     = attendance_rate($presentCount, $lateCount, $totalLessons);
 $periodLabel    = $selectedMonth === 'tumu'
     ? 'Tüm Dönem'
@@ -72,9 +71,9 @@ $periodLabel    = $selectedMonth === 'tumu'
         <div class="stat-card-sub"><?= $totalLessons > 0 ? '%' . round($lateCount / $totalLessons * 100) . ' oran' : '—' ?></div>
     </div>
     <div class="stat-card blue">
-        <div class="stat-card-label">Mazeretli</div>
-        <div class="stat-card-value"><?= $excusedCount ?></div>
-        <div class="stat-card-sub"><?= $totalLessons > 0 ? '%' . round($excusedCount / $totalLessons * 100) . ' oran' : '—' ?></div>
+        <div class="stat-card-label">Devamsızlık Gün Sayısı</div>
+        <div class="stat-card-value"><?= (int) ($summary['absent_days'] ?? 0) ?></div>
+        <div class="stat-card-sub">En az 1 dersten yok yazılan gün</div>
     </div>
 </div>
 
