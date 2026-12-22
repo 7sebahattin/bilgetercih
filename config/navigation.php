@@ -273,6 +273,20 @@ function get_navigation(string $role, ?string $portalType = null): array
 
         // ── KURUCU (Ortak / Yatırımcı ile aynı rol) ───────────────
         'kurucu' => [
+            // Yönetici ekranları (bu ve alttaki bölümler): yalnız kurucuya yetkisi verilenler görünür (v88)
+            [
+                'section' => 'Akademik',
+                'items'   => [
+                    ['label' => 'Öğrenciler',   'url' => '/panel/ogrenciler',      'icon' => 'users',    'perm' => 'students_read'],
+                    ['label' => 'Öğretmenler',  'url' => '/panel/ogretmenler',     'icon' => 'user',     'perm' => 'teachers_read'],
+                    ['label' => 'Şubeler',      'url' => '/panel/siniflar',        'icon' => 'class',    'perm' => 'classes_read'],
+                    ['label' => 'Devamsızlık',  'url' => '/panel/devamsizlik',     'icon' => 'attendance', 'perm' => 'attendance_read'],
+                    ['label' => 'Alınmayan Yoklamalar', 'url' => '/panel/yoklama/alinmayan', 'icon' => 'attendance', 'perm' => 'attendance_missing'],
+                    ['label' => 'Ödevler',      'url' => '/panel/odevler',         'icon' => 'assignment', 'perm' => 'assignments_read'],
+                    ['label' => 'Birebir / Etüt','url' => '/panel/etut',           'icon' => 'calendar',   'perm' => 'etut_read'],
+                    ['label' => 'Rehberlik',    'url' => '/panel/rehberlik',       'icon' => 'guidance',   'perm' => 'guidance_read'],
+                ],
+            ],
             [
                 'section' => 'Analiz',
                 'items'   => [
@@ -290,30 +304,11 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Finans Ayarları','url' => '/panel/finans/ayarlar',    'icon' => 'settings', 'perm' => 'finance_settings'],
                 ],
             ],
-            // Yönetici ekranları: yalnız kurucuya yetkisi verilenler görünür (v88)
-            [
-                'section' => 'Öğrenci & Öğretmen',
-                'items'   => [
-                    ['label' => 'Öğrenciler',   'url' => '/panel/ogrenciler',      'icon' => 'users',    'perm' => 'students_read'],
-                    ['label' => 'Öğretmenler',  'url' => '/panel/ogretmenler',     'icon' => 'user',     'perm' => 'teachers_read'],
-                    ['label' => 'Şubeler',      'url' => '/panel/siniflar',        'icon' => 'class',    'perm' => 'classes_read'],
-                ],
-            ],
             [
                 'section' => 'Ders Programı',
                 'items'   => [
                     ['label' => 'Ders Programı Menüsü', 'url' => '/panel/ders-programi', 'icon' => 'calendar', 'perm' => 'dp_read'],
                     ['label' => 'Haftalık Program',     'url' => '/panel/program',       'icon' => 'class',    'perm' => 'schedule_read'],
-                ],
-            ],
-            [
-                'section' => 'Akademik',
-                'items'   => [
-                    ['label' => 'Devamsızlık',  'url' => '/panel/devamsizlik',     'icon' => 'attendance', 'perm' => 'attendance_read'],
-                    ['label' => 'Alınmayan Yoklamalar', 'url' => '/panel/yoklama/alinmayan', 'icon' => 'attendance', 'perm' => 'attendance_missing'],
-                    ['label' => 'Ödevler',      'url' => '/panel/odevler',         'icon' => 'assignment', 'perm' => 'assignments_read'],
-                    ['label' => 'Birebir / Etüt','url' => '/panel/etut',           'icon' => 'calendar',   'perm' => 'etut_read'],
-                    ['label' => 'Rehberlik',    'url' => '/panel/rehberlik',       'icon' => 'guidance',   'perm' => 'guidance_read'],
                 ],
             ],
             [
@@ -611,14 +606,15 @@ function nav_extra_items(array $source, array $seen, string $role): array
 
 /**
  * Sonradan verilen ekranları konusuna göre yerleştirir (v92): aynı konudaki başlık varsa onun içine, yoksa yöneticideki
- * adıyla yeni başlığa. Ayrı bir «Ek Yetkiler» başlığı açılmaz (kullanıcı kararı). Rolün ilk başlığı en üstte kalır.
+ * adıyla yeni başlığa. Ayrı bir «Ek Yetkiler» başlığı açılmaz (kullanıcı kararı).
  */
 function nav_merge_extra(array $own, array $extra, array $source): array
 {
     $itemOrder = array_flip(array_column(array_merge(...array_column($source, 'items')), 'url'));
     $names     = array_column($own, 'section');
     foreach ($extra as $title => $items) {
-        $title = $title === 'Genel' ? 'Öğrenci & Öğretmen' : $title;
+        // Öğrenci/öğretmen/şube ile akademik ekranlar tek «Akademik» başlığında (v93, kullanıcı kararı)
+        $title = $title === 'Genel' && !in_array('Genel', $names, true) ? 'Akademik' : $title;
         // Öğretmen/rehberlikte menü uzamasın: ders programı ekranları Akademik altında
         if ($title === 'Ders Programı' && array_intersect(['Derslerim', 'Rehberlik'], $names)) {
             $title = 'Akademik';
@@ -648,9 +644,13 @@ function nav_merge_extra(array $own, array $extra, array $source): array
         usort($rows, static fn(array $a, array $b): int => $a[0] <=> $b[0]);
         $own[$at]['items'] = array_column($rows, 1);
     }
-    $rank  = array_flip(['Öğrenci & Öğretmen', 'Ders Programı', 'Akademik', 'Finans', 'Bursluluk', 'İletişim', 'Ayarlar']);
+    $rank  = array_flip(['Akademik', 'Ders Programı', 'Finans', 'Bursluluk', 'İletişim', 'Ayarlar']);
     $first = array_shift($own);
     usort($own, static fn(array $a, array $b): int => ($rank[$a['section']] ?? -1) <=> ($rank[$b['section']] ?? -1));
+    // Akademik en üstte; yalnız öğretmen ve rehberlikte kendi ana başlığı önce gelir
+    if (($own[0]['section'] ?? '') === 'Akademik' && !in_array($first['section'], ['Genel', 'Derslerim', 'Rehberlik'], true)) {
+        return [array_shift($own), $first, ...$own];
+    }
     return [$first, ...$own];
 }
 
