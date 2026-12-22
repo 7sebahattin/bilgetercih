@@ -466,7 +466,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'bursluluk_checkin', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin', 'onburo', 'on_kayit', 'sms_batches', 'student_admin_notes', 'class_school_grade'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'bursluluk_checkin', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin', 'onburo', 'on_kayit', 'sms_batches', 'student_admin_notes', 'class_school_grade'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -481,7 +481,6 @@ class SuperAdminController extends PanelController
                 'full_permissions'       => $this->applyFullPermissionsMigration($db),
                 'audit_extended'         => $this->applyAuditExtendedMigration($db),
                 'soft_delete'            => $this->applySoftDeleteMigration($db),
-                'attendance_sms_setting' => $this->applyAttendanceSmsSettingMigration($db),
                 'etut_system'            => $this->applyEtutSystemMigration($db),
                 'etut_talep'             => EtutTalep::apply($db),
                 'on_kayit'               => OnKayit::apply($db),
@@ -1608,24 +1607,6 @@ class SuperAdminController extends PanelController
                 ? 'Hedef tablolar bulunamadı.'
                 : 'Eksik sütunlar: ' . implode('; ', $softMissing));
 
-        // 5. attendance_sms_setting
-        $smsSettingVal = null;
-        $smsApplied    = false;
-        try {
-            $sStmt = $db->prepare("SELECT setting_value FROM system_settings WHERE setting_key = 'attendance_auto_sms' LIMIT 1");
-            $sStmt->execute();
-            $fetched = $sStmt->fetchColumn();
-            if ($fetched !== false) {
-                $smsApplied    = true;
-                $smsSettingVal = (string) $fetched;
-            }
-        } catch (\Throwable $e) {
-            $smsApplied = false;
-        }
-        $smsDetail = $smsApplied
-            ? 'system_settings.attendance_auto_sms tanımlı (değer: ' . ($smsSettingVal === '1' ? '1 — Aktif' : '0 — Pasif') . ').'
-            : "system_settings tablosunda 'attendance_auto_sms' kaydı henüz yok.";
-
         // 6. etut_system
         $hasEtutSlots    = $this->tableExists($db, 'etut_slots');
         $hasEtutBookings = $this->tableExists($db, 'etut_bookings');
@@ -1819,13 +1800,6 @@ class SuperAdminController extends PanelController
                 'description' => 'announcements, guidance_notes, expenses, exams ve contracts tablolarına deleted_at ve deleted_by sütunlarını ekler.',
                 'applied'     => $softApplied,
                 'detail'      => $softDetail,
-            ],
-            [
-                'key'         => 'attendance_sms_setting',
-                'title'       => 'Yoklama Otomatik Veli SMS Ayarı',
-                'description' => "system_settings tablosuna varsayılan '0' değeriyle attendance_auto_sms ayarını ekler.",
-                'applied'     => $smsApplied,
-                'detail'      => $smsDetail,
             ],
             [
                 'key'         => 'etut_system',
@@ -2823,45 +2797,6 @@ class SuperAdminController extends PanelController
             BurslulukInternal::resetCache();
         }
         return !empty($actions) ? implode(', ', $actions) . '.' : 'Kurum içi öğrenci sütunları zaten mevcut.';
-    }
-
-    private function applyAttendanceSmsSettingMigration(PDO $db): string
-    {
-        $chk = $db->prepare("SELECT COUNT(*) FROM system_settings WHERE setting_key = 'attendance_auto_sms'");
-        $chk->execute();
-        if ((int) $chk->fetchColumn() > 0) {
-            return "'attendance_auto_sms' ayarı zaten kayıtlı.";
-        }
-
-        $cols   = $this->getTableColumns($db, 'system_settings');
-        $values = [
-            'setting_key'   => 'attendance_auto_sms',
-            'setting_value' => '0',
-            'setting_group' => 'yoklama',
-            'label'         => 'Yoklama Otomatik Veli SMS',
-            'description'   => 'Yoklamada gelmedi olarak işaretlenen öğrencilerin velilerine otomatik SMS gönderir (1=Açık, 0=Kapalı).',
-            'input_type'    => 'checkbox',
-            'is_secret'     => 0,
-        ];
-
-        $insertCols = [];
-        $insertVals = [];
-        foreach ($values as $col => $val) {
-            if (in_array($col, $cols, true)) {
-                $insertCols[] = "`{$col}`";
-                $insertVals[] = $val;
-            }
-        }
-
-        if (empty($insertCols)) {
-            throw new \RuntimeException('system_settings tablo sütunları okunamadı.');
-        }
-
-        $placeholders = implode(', ', array_fill(0, count($insertCols), '?'));
-        $sql = 'INSERT IGNORE INTO system_settings (' . implode(', ', $insertCols) . ") VALUES ({$placeholders})";
-        $db->prepare($sql)->execute($insertVals);
-
-        return "'attendance_auto_sms' = '0' kaydı eklendi.";
     }
 
     private function applyEtutSystemMigration(PDO $db): string

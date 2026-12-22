@@ -81,28 +81,6 @@ class OgretmenController extends PanelController
         ");
         $myAssignments->execute([$teacherId]);
 
-        // Haftalık ders saati (aktif ders programı oturumu sayısı)
-        $weeklyStmt = $db->prepare("
-            SELECT COUNT(*)
-            FROM class_schedules cs
-            WHERE cs.teacher_id = :tid
-              AND cs.is_active = 1
-              {$csFrag}
-        ");
-        $weeklyStmt->execute([':tid' => $teacherId] + $csBinds);
-        $weeklyLessonCount = (int) $weeklyStmt->fetchColumn();
-
-        // Bu ay alınan yoklama oturumu sayısı (puantaj özeti)
-        $monthlyStmt = $db->prepare("
-            SELECT COUNT(*)
-            FROM attendance_sessions ast
-            WHERE ast.teacher_id = ?
-              AND ast.session_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
-              AND ast.session_date <= LAST_DAY(CURDATE())
-        ");
-        $monthlyStmt->execute([$teacherId]);
-        $monthlySessionsDone = (int) $monthlyStmt->fetchColumn();
-
         // Öğretmenin şubelerindeki aktif öğrenciler (rehberliğe hızlı gözlem notu için)
         $myStudentsStmt = $db->prepare("
             SELECT DISTINCT u.id, u.first_name, u.last_name,
@@ -124,8 +102,6 @@ class OgretmenController extends PanelController
             'todaySchedule'       => $todaySchedule->fetchAll(),
             'pendingAttendance'   => $pendingAttendance->fetchAll(),
             'myAssignments'       => $myAssignments->fetchAll(),
-            'weeklyLessonCount'   => $weeklyLessonCount,
-            'monthlySessionsDone' => $monthlySessionsDone,
             'myStudents'          => $myStudents,
             'dayName'             => ['', 'Pazartesi','Salı','Çarşamba','Perşembe','Cuma','Cumartesi','Pazar'][$dayOfWeek],
         ]);

@@ -20,60 +20,6 @@
     </div>
 </div>
 
-<!-- Aylık Ders / Puantaj Özeti -->
-<?php
-$weeklyCnt    = (int) ($weeklyLessonCount ?? 0);
-$monthlyDone  = (int) ($monthlySessionsDone ?? 0);
-$estMonthly   = $weeklyCnt * 4;
-$puantajPct   = $estMonthly > 0 ? min(100, (int) round($monthlyDone / $estMonthly * 100)) : 0;
-$studentTotal = count($myStudents ?? []);
-?>
-<div class="card mb-4">
-    <div class="card-header d-flex align-center justify-between" style="flex-wrap:wrap;gap:.5rem">
-        <div>
-            <h2 class="card-title" style="margin:0">Aylık Ders / Puantaj Özeti</h2>
-            <div class="text-xs text-muted"><?= date_tr('F Y') ?> dönemi ders yükü ve yoklama takibi</div>
-        </div>
-        <?php if ($canNote): ?>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="openTeacherGuidanceModal()">
-            + Rehberliğe Hızlı Gözlem Notu Bırak
-        </button>
-        <?php endif; ?>
-    </div>
-    <div class="card-body">
-        <div class="stats-grid stats-grid-4" style="margin-bottom:.75rem">
-            <div class="stat-card blue">
-                <div class="stat-card-label">Haftalık Ders Saati</div>
-                <div class="stat-card-value"><?= $weeklyCnt ?></div>
-            </div>
-            <div class="stat-card green">
-                <div class="stat-card-label">Bu Ay İşlenen Oturum</div>
-                <div class="stat-card-value"><?= $monthlyDone ?></div>
-            </div>
-            <div class="stat-card amber">
-                <div class="stat-card-label">Aylık Tahmini Hedef</div>
-                <div class="stat-card-value"><?= $estMonthly ?></div>
-            </div>
-            <div class="stat-card purple">
-                <div class="stat-card-label">Şubelerimdeki Öğrenci</div>
-                <div class="stat-card-value"><?= $studentTotal ?></div>
-            </div>
-        </div>
-        <?php if ($estMonthly > 0): ?>
-        <div>
-            <div class="d-flex justify-between text-xs text-muted" style="margin-bottom:.25rem">
-                <span>Aylık puantaj gerçekleşme oranı (yoklaması alınan dersler)</span>
-                <strong>%<?= $puantajPct ?> (<?= $monthlyDone ?> / ~<?= $estMonthly ?> oturum)</strong>
-            </div>
-            <div class="progress">
-                <div class="progress-bar <?= $puantajPct >= 75 ? 'green' : ($puantajPct >= 40 ? 'blue' : 'amber') ?>"
-                     style="width:<?= $puantajPct ?>%"></div>
-            </div>
-        </div>
-        <?php endif; ?>
-    </div>
-</div>
-
 <div class="grid-2" style="gap:1rem">
 
     <!-- Bugünkü Dersler -->

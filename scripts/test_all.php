@@ -4773,7 +4773,7 @@ $runSection(41, 'Öğrenci Kartı Sekmeleri: Büyük Düğme, Kayan Hap & Hızl�
               "'bt_sp_tab'", 'prerenderingchange', "'speculationrules'", "prefers-reduced-motion: reduce", 'pageshow'] as $n) {
         if (strpos($show, $n) === false) $errors[] = "show.php içinde «{$n}» yok.";
     }
-    foreach (['genel', 'devamsizlik', 'odevler', 'sinavlar', 'rehberlik', 'finans', 'sozlesme', 'gecmis'] as $k) {
+    foreach (['genel', 'devamsizlik', 'program', 'odevler', 'sinavlar', 'rehberlik', 'finans', 'sozlesme', 'gecmis'] as $k) {
         if (!preg_match("/'{$k}'\s*=>\s*'</", $show)) $errors[] = "show.php: «{$k}» sekmesinin simgesi yok.";
     }
     // İçerik kabı sekme içeriğinin tamamını sarmalı, Düzenle penceresi dışarıda kalmalı (kayan kap fixed pencereyi bozmasın)
@@ -5706,13 +5706,6 @@ $runSection(52, 'Yüksek Öncelikli Güvenlik Düzeltmeleri: XSS, IDOR, Mesaj, Y
         if (($want === null) !== ($got === null) || ($want !== null && !str_starts_with((string) $got, $want))) {
             $errors[] = 'AttendanceController::dateProblem(' . json_encode($d) . ') beklenen sonucu vermedi: ' . json_encode($got);
         }
-    }
-    if (AttendanceController::normLateMinutes('late', '9999') !== AttendanceController::MAX_LATE_MINUTES
-        || AttendanceController::normLateMinutes('late', '-5') !== 0
-        || AttendanceController::normLateMinutes('present', '15') !== 0
-        || AttendanceController::normLateMinutes('late', ['x']) !== 0
-        || AttendanceController::normLateMinutes('late', '12') !== 12) {
-        $errors[] = 'normLateMinutes() yalnız «geç» durumunda 0–' . AttendanceController::MAX_LATE_MINUTES . ' arası değer vermeli.';
     }
     if (AttendanceController::normStatus('hacked') !== 'present' || AttendanceController::normStatus('absent') !== 'absent') {
         $errors[] = 'normStatus() bilinmeyen durumu present yapmalı.';
@@ -7423,6 +7416,12 @@ $runSection(64, 'Kasa Defteri — Müdüre Devir & Aylık Döküm', function ():
 // 65. Öğrenci & Veli Ders Programı kararlılık testleri
 // =========================================================================
 $runSection(65, 'Öğrenci & Veli Ders Programı: dönem/şube çözümü, kapsam, boş hücreler, tema ve mobil', function (): array {
+    require_once APP_ROOT . '/core/ScheduleGrid.php';
+    // Kurum adı veritabanından okunmasın
+    require_once APP_ROOT . '/core/SystemSettings.php';
+    $ssRows = new \ReflectionProperty(SystemSettings::class, 'rows');
+    $ssRows->setAccessible(true);
+    $ssRows->setValue(null, []);
     $errors = [];
     require_once APP_ROOT . '/app/panel/controllers/ScheduleController.php';
     require_once APP_ROOT . '/core/DersProgramiYayin.php';
@@ -7548,15 +7547,14 @@ $runSection(65, 'Öğrenci & Veli Ders Programı: dönem/şube çözümü, kapsa
             $errors[] = 'Öğrenci görünümünde «Ders Programım» başlığı ve bekleyen yayın tarihi bandı olmalı.';
         }
         $gPos = strpos($stuHtml, 'class="sch-desktop-grid"');
-        $lPos = strpos($stuHtml, 'Ders Listesi');
-        if ($gPos === false || $lPos === false || substr_count(substr($stuHtml, $gPos, $lPos - $gPos), 'class="schedule-cell"') !== 3) {
+        if ($gPos === false || str_contains($stuHtml, 'Ders Listesi') || substr_count($stuHtml, 'class="schedule-cell"') !== 3) {
             $errors[] = 'Masaüstü tabloda 09:00:00 ve 09:00 biçimli tüm ders hücreleri (3 adet) görünmeli.';
         }
         if (str_contains($stuHtml, 'background:18') || str_contains($stuHtml, '#f0018')) {
             $errors[] = 'Boş veya 3 haneli color_hex bozuk CSS üretmemeli.';
         }
-        if (!str_contains($stuHtml, 'sch-desktop-list') || !str_contains($stuHtml, '[data-theme="dark"] .sch-course-title')) {
-            $errors[] = 'schedule/index.php telefonda Ders Listesi gizleme ve koyu tema kontrast kurallarını içermeli.';
+        if (!str_contains($stuHtml, '[data-theme="dark"] .sch-course-title')) {
+            $errors[] = 'schedule/index.php koyu tema kontrast kuralını içermeli.';
         }
 
         // Şubesiz ve boş program durumları
@@ -7578,12 +7576,11 @@ $runSection(65, 'Öğrenci & Veli Ders Programı: dönem/şube çözümü, kapsa
             'academicYear' => '2025-2026', 'pendingVersion' => ['applies' => '01.02.2027'],
         ]);
         $vgPos = strpos($veliHtml, 'class="sch-desktop-grid"');
-        $vlPos = strpos($veliHtml, 'Tüm Haftalık Dersler');
-        if ($vgPos === false || $vlPos === false || substr_count(substr($veliHtml, $vgPos, $vlPos - $vgPos), 'border-left:3px solid') !== 3) {
+        if ($vgPos === false || str_contains($veliHtml, 'Tüm Haftalık Dersler') || substr_count($veliHtml, 'class="schedule-cell"') !== 3) {
             $errors[] = 'Veli masaüstü tablosunda 3 ders hücresinin tamamı görünmeli.';
         }
-        if (!str_contains($veliHtml, '01.02.2027') || !str_contains($veliHtml, 'sch-desktop-list') || !str_contains($veliHtml, '[data-theme="dark"] .sch-course-title')) {
-            $errors[] = 'veli/schedule.php bekleyen yayın bandı, mobil liste gizleme ve koyu tema kontrast kurallarını içermeli.';
+        if (!str_contains($veliHtml, '01.02.2027') || !str_contains($veliHtml, '[data-theme="dark"] .sch-course-title')) {
+            $errors[] = 'veli/schedule.php bekleyen yayın bandı ve koyu tema kontrast kurallarını içermeli.';
         }
     } finally {
         restore_error_handler();
@@ -8039,19 +8036,20 @@ $runSection(68, 'Devamsızlık: yinelenmeyen bildirim, doğru sayım, sekme gizl
     };
     $subj = AttendanceNotify::subject('ALİ ŞAHİN', '2026-12-22', '09:00:00', 'MATEMATİK');
     $eq('konu', $subj, 'ALİ ŞAHİN, 22.12.2026 09:00 MATEMATİK');
-    foreach (['absent' => 'absent', 'late' => 'late', 'present' => 'ok', 'excused' => 'ok'] as $st => $kind) {
-        $eq("SMS türü {$st}", AttendanceNotify::kindOf(AttendanceNotify::smsText(AttendanceNotify::message('ALİ ŞAHİN', $subj, $st, 12)['body'])), $kind);
+    foreach (['absent', 'late'] as $st) {
+        $eq("SMS türü {$st}", AttendanceNotify::kindOf(AttendanceNotify::smsText(AttendanceNotify::message('ALİ ŞAHİN', $subj, $st)['body'])), $st);
     }
+    $eq('SMS türü (v110 öncesi düzeltme)', AttendanceNotify::kindOf('Sayın Veli, ALİ ŞAHİN, 22.12.2026 09:00 MATEMATİK ders kaydı düzeltildi: derse katılmıştır.'), 'ok');
     // Bildirim: yalnız durum değişince
-    foreach ([[null, 'absent', true], ['absent', 'absent', false], ['late', 'late', false], ['late', 'absent', true], ['absent', 'present', true],
-              ['absent', 'excused', true], [null, 'present', false], ['present', 'excused', false]] as [$o, $n, $w]) {
+    foreach ([[null, 'absent', true], ['absent', 'absent', false], ['late', 'late', false], ['late', 'absent', true], ['absent', 'present', false],
+              ['absent', 'excused', false], ['excused', 'absent', true], [null, 'present', false], ['present', 'excused', false]] as [$o, $n, $w]) {
         $eq('bildirim ' . ($o ?? '-') . "→{$n}", AttendanceNotify::needsNotice($o, $n), $w);
     }
-    // SMS: aynı durum bir kez; gitmemiş SMS yeniden denenir; düzeltme yalnız SMS gitmişse
-    foreach ([[null, 'absent', true], ['absent', 'absent', false], ['ok', 'absent', true], ['absent', 'present', true], [null, 'present', false], ['ok', 'present', false]] as [$l, $n, $w]) {
+    // SMS: aynı durum bir kez; gitmemiş SMS yeniden denenir; «katıldı» için hiç gitmez (v110)
+    foreach ([[null, 'absent', true], ['absent', 'absent', false], ['ok', 'absent', true], ['late', 'absent', true], ['absent', 'present', false], [null, 'present', false], [null, 'excused', false]] as [$l, $n, $w]) {
         $eq('sms ' . ($l ?? '-') . "→{$n}", AttendanceNotify::needsSms($l, $n), $w);
     }
-    $sms = AttendanceNotify::smsText(AttendanceNotify::message('ALİ ŞAHİN', $subj, 'absent', 0)['body']);
+    $sms = AttendanceNotify::smsText(AttendanceNotify::message('ALİ ŞAHİN', $subj, 'absent')['body']);
     $log = [['phone' => '05321234567', 'message' => $sms, 'created_at' => '2026-12-22 09:15:00']];
     $eq('son SMS (aynı ders)', AttendanceNotify::lastSent($log, '5321234567', $subj)['created_at'] ?? null, '2026-12-22 09:15:00');
     $eq('son SMS (aynı adlı öteki ders)', AttendanceNotify::lastSent($log, '5321234567', AttendanceNotify::subject('ALİ ŞAHİN', '2026-12-22', '10:40:00', 'MATEMATİK')), null);
@@ -8062,8 +8060,8 @@ $runSection(68, 'Devamsızlık: yinelenmeyen bildirim, doğru sayım, sekme gizl
     $eq('oran kayıtsız', attendance_rate(0, 0, 0), null);
     // Kayıt mesajı ulaşılamayan veliyi gizlemez
     $msg = AttendanceController::saveMessage(['present' => 3, 'absent' => 2, 'late' => 0, 'excused' => 1],
-        ['notified' => 1, 'sms' => 0, 'sms_wanted' => 1, 'no_phone' => 1, 'no_guardian' => 1, 'reason' => 'Servis kapalı.'], true);
-    foreach (['3 katıldı', '2 gelmedi', '1 mazeretli', '1 SMS gönderilemedi (Servis kapalı)', 'geçerli cep telefonu yok', 'aktif velisi yok'] as $needle) {
+        ['notified' => 1, 'sms' => 0, 'sms_wanted' => 1, 'no_phone' => ['ALİ ŞAHİN'], 'no_guardian' => ['AYŞE KAYA'], 'reason' => 'Servis kapalı.']);
+    foreach (['3 katıldı', '2 gelmedi', '1 mazeretli', '1 SMS gönderilemedi (Servis kapalı)', 'cep telefonu kayıtlı değil: ALİ ŞAHİN', 'aktif velisi yok: AYŞE KAYA'] as $needle) {
         if (!str_contains($msg, $needle)) {
             $errors[] = "Kayıt mesajında «{$needle}» yok: {$msg}";
         }
@@ -8088,7 +8086,7 @@ $runSection(68, 'Devamsızlık: yinelenmeyen bildirim, doğru sayım, sekme gizl
             $errors[] = "{$f}: {$why}.";
         }
     }
-    return ['errors' => $errors, 'note' => 'Bildirim/SMS tekrar kuralı, düzeltme bildirimi, oran, kayıt mesajı ve gizlilik denetlendi'];
+    return ['errors' => $errors, 'note' => 'Bildirim/SMS tekrar kuralı, oran, kayıt mesajı ve gizlilik denetlendi'];
 });
 
 // =========================================================================
@@ -10546,6 +10544,105 @@ $runSection(90, 'Ders Programı: Shift ile Tek Saat (v109)', function (): array 
     $c = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/DersProgramiController.php');
     if (!str_contains($c, "\$single = !empty(\$_POST['tek']);")) $errors[] = 'opPlace «tek» parametresini okumuyor.';
     return ['errors' => $errors, 'note' => 'Shift ile bloktan tek saat konur, kalan bloklar doğru'];
+});
+
+// =========================================================================
+// 91. Program Tablosu & Paylaş, Sade Yoklama, Dönemin Şubeleri, Derse Giden SMS (v110)
+// =========================================================================
+$runSection(91, 'Program Tablosu & Paylaş, Sade Yoklama, Dönemin Şubeleri, Derse Giden SMS (v110)', function (): array {
+    $errors = [];
+    foreach (['SystemSettings', 'ScheduleGrid', 'SchemaCache', 'TermIsolation', 'AttendanceNotify'] as $c) {
+        if (!class_exists($c, false)) require_once APP_ROOT . "/core/{$c}.php";
+    }
+    $src = static fn (string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
+    $eq  = static function (mixed $got, mixed $want, string $what) use (&$errors): void {
+        if ($got !== $want) $errors[] = $what . ': beklenen ' . json_encode($want, JSON_UNESCAPED_UNICODE) . ', gelen ' . json_encode($got, JSON_UNESCAPED_UNICODE);
+    };
+
+    // 1. Program tablosu: saat üstte, gün solda; öğretmende sınıf üstte; sınıfta öğretmen kısaltması
+    foreach (['BURAK KUTLU' => 'B. KUTLU', 'AYŞE NUR YILMAZ' => 'A. N. YILMAZ', 'İREM ŞAHİN' => 'İ. ŞAHİN', 'TEK' => 'TEK', '' => ''] as $full => $short) {
+        $eq(ScheduleGrid::shortName((string) $full), $short, "Kısaltma «{$full}»");
+    }
+    $rows = [
+        1 => [['id' => 5, 'time_start' => '09:00:00', 'time_end' => '09:40:00', 'course_name' => 'MATEMATİK "1"', 'class_name' => '101', 'teacher_name' => 'BURAK KUTLU', 'classroom' => 'A<1', 'color_hex' => '#f0A']],
+        3 => [['id' => 6, 'time_start' => '08:00:00', 'time_end' => '08:40:00', 'course_name' => 'FİZİK', 'class_name' => '102', 'teacher_name' => '', 'classroom' => null, 'color_hex' => null],
+              ['id' => 7, 'time_start' => '09:00', 'time_end' => '09:40', 'course_name' => 'KİMYA', 'class_name' => '103', 'teacher_name' => 'AYŞE NUR YILMAZ', 'classroom' => '', 'color_hex' => 'bozuk']],
+    ];
+    $cls = ScheduleGrid::html($rows, ['mode' => 'class', 'title' => '101', 'sub' => '2026-2027', 'inst' => 'BİLGE & TERCİH', 'today' => 3]);
+    $tch = ScheduleGrid::html($rows, ['mode' => 'teacher', 'title' => 'BURAK KUTLU', 'today' => 0]);
+    $head = substr($cls, 0, (int) strpos($cls, '</thead>'));
+    if (!str_contains($head, '08:00') || strpos($head, '08:00') > strpos($head, '09:00') || str_contains($head, 'Pazartesi')) $errors[] = 'Saatler üst satırda ve sıralı olmalı, günler olmamalı.';
+    if (substr_count($cls, 'class="sg-day" scope="row"') !== 7) $errors[] = 'Yedi gün sol sütunda olmalı.';
+    if (!str_contains($cls, '>B. KUTLU<') || str_contains(strip_tags($cls), 'BURAK KUTLU')) $errors[] = 'Sınıf programında öğretmen adı kısaltılmalı.';
+    if (!preg_match('~sg-top[^>]*>101</div><div class="sg-bottom">MATEMATİK~u', $tch)) $errors[] = 'Öğretmen programında sınıf üstte, ders altta olmalı.';
+    $node = trim((string) shell_exec('command -v node 2>/dev/null'));
+    if ($node !== '') {
+        foreach (['class' => $cls, 'teacher' => $tch] as $mode => $php) {
+            $opt = $mode === 'class' ? ['mode' => 'class', 'title' => '101', 'sub' => '2026-2027', 'inst' => 'BİLGE & TERCİH', 'today' => 3] : ['mode' => 'teacher', 'title' => 'BURAK KUTLU', 'today' => 0];
+            $code = 'process.stdout.write(require(' . json_encode(APP_ROOT . '/assets/panel/js/schedule-grid.js') . ').html(' . json_encode($rows) . ',' . json_encode($opt) . '))';
+            if ((string) shell_exec(escapeshellarg($node) . ' -e ' . escapeshellarg($code) . ' 2>&1') !== $php) $errors[] = "schedule-grid.js ({$mode}) PHP tablosuyla aynı çıktıyı vermiyor.";
+        }
+    }
+    foreach (['app/panel/views/schedule/index.php', 'app/panel/views/classes/show.php', 'app/panel/views/veli/schedule.php', 'app/panel/views/students/show.php'] as $f) {
+        $v = $src($f);
+        foreach (['ScheduleGrid::html(', 'ScheduleGrid::shareButton('] as $n) if (!str_contains($v, $n)) $errors[] = "{$f}: «{$n}» yok.";
+        if (str_contains($v, 'Ders Listesi')) $errors[] = "{$f}: «Ders Listesi» kaldırılmalı.";
+    }
+
+    // 2. Yoklama formu: üç durum, Gelmedi en sağda, yalnız liste, kaydet altta sabit
+    $form = $src('app/panel/views/attendance/form.php');
+    if (!str_contains($form, "\$statDef = ['present' => 'Katıldı', 'late' => 'Geç', 'absent' => 'Gelmedi'];")) $errors[] = 'Yoklama seçenekleri Katıldı · Geç · Gelmedi olmalı.';
+    foreach (['send_parent_sms', 'late_minutes[', 'student_note', 'name="topic"', 'name="notes"', 'Ders Bilgisi'] as $n) if (str_contains($form, $n)) $errors[] = "Yoklama formunda «{$n}» kalmamalı.";
+    if (!preg_match('/\.att-savebar \{\s*position: sticky; bottom: 0;/', $form) || !str_contains($form, 'var(--bn-height)')) $errors[] = 'Kaydet çubuğu altta sabit olmalı.';
+    foreach (['present', 'late', 'absent'] as $st) if (!str_contains($form, ".student-row[data-status=\"{$st}\"]")) $errors[] = "Kart rengi {$st} için tanımlı değil.";
+    $ctl = $src('app/panel/controllers/AttendanceController.php');
+    foreach (['send_parent_sms', "'student_note'", "_POST['late_minutes']"] as $n) if (str_contains($ctl, $n)) $errors[] = "AttendanceController «{$n}» okumamalı.";
+    if (!preg_match('/note\s+= IF\(status = VALUES\(status\), note, NULL\),\s+status\s+= VALUES\(status\)/', $ctl)) $errors[] = 'Eski not/dakika durum değişmedikçe korunmalı (status en sonda).';
+    if (isset(SystemSettings::catalog()['attendance_auto_sms'])) $errors[] = 'attendance_auto_sms ayarı kaldırılmalı.';
+    $eq(AttendanceController::unreached(['sms' => 1, 'sms_wanted' => 1, 'no_phone' => [], 'no_guardian' => [], 'reason' => '']), false, 'Herkese ulaşıldı');
+    $eq(AttendanceController::unreached(['sms' => 0, 'sms_wanted' => 0, 'no_phone' => ['ALİ'], 'no_guardian' => [], 'reason' => '']), true, 'Telefonsuz veli uyarısı');
+
+    // 3. Öğrenci kartı: derse giden SMS (kardeş ve öteki ders karışmaz)
+    $txt = static fn (string $n, string $t, string $st): string => AttendanceNotify::smsText(AttendanceNotify::message($n, AttendanceNotify::subject($n, '2026-12-22', $t, 'MATEMATİK'), $st)['body']);
+    $logs = [
+        ['id' => 4, 'message' => $txt('ALİ KAYA', '09:00:00', 'absent'), 'status' => 'sent', 'student_id' => 1],
+        ['id' => 3, 'message' => $txt('ALİ KAYA', '10:00:00', 'absent'), 'status' => 'sent', 'student_id' => 1],
+        ['id' => 2, 'message' => $txt('CAN KAYA', '09:00:00', 'absent'), 'status' => 'sent', 'student_id' => null],
+        ['id' => 1, 'message' => $txt('ALİ KAYA', '09:00:00', 'late'), 'status' => 'failed', 'student_id' => null],
+    ];
+    $eq(array_column(AttendanceNotify::forLesson($logs, 1, 'ALİ KAYA', '2026-12-22', '09:00:00', 'MATEMATİK'), 'id'), [4, 1], 'Derse giden SMS');
+    $show = $src('app/panel/views/students/show.php');
+    foreach (['Veliye giden SMS', 'data-att-sms', 'SMS gitmedi', 'Devamsızlık Gün Sayısı'] as $n) if (!str_contains($show, $n)) $errors[] = "students/show.php: «{$n}» yok.";
+    if (!str_contains($src('app/panel/controllers/StudentController.php'), "COUNT(DISTINCT s.session_date) FROM attendance_records")) $errors[] = 'Devamsızlık gün sayısı farklı günleri saymalı.';
+
+    require_once APP_ROOT . '/app/panel/controllers/StudentController.php';
+    $eq(StudentController::absenceByCourse([['course_id' => 1, 'course_name' => 'MATEMATİK'], ['course_id' => 1, 'course_name' => 'MATEMATİK'], ['course_id' => 2, 'course_name' => 'FİZİK']],
+        [['course_id' => 1, 'name' => 'MATEMATİK', 'n' => 2], ['course_id' => 9, 'name' => 'KİMYA', 'n' => 1]]),
+        [['name' => 'MATEMATİK', 'count' => 2], ['name' => 'KİMYA', 'count' => 1], ['name' => 'FİZİK', 'count' => 0]], 'Ders bazlı devamsızlık');
+
+    // 4. Kurum Şubesi: aynı adlı şube iki dönemde → liste dönemine göre
+    $db = new \PDO('sqlite::memory:');
+    $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+    $db->exec("CREATE TABLE classes (id INTEGER PRIMARY KEY, name TEXT, academic_year TEXT, is_active INT, term_id INT);
+        INSERT INTO classes VALUES (1,'101','2025-2026',1,1),(2,'101','2026-2027',1,2),(3,'102','2026-2027',1,NULL),(4,'103','2026-2027',0,2)");
+    $cache = new \ReflectionProperty(TermIsolation::class, 'colCache');
+    $cache->setAccessible(true);
+    $old = $cache->getValue();
+    $cache->setValue(null, ['classes.term_id' => true]);
+    try {
+        $eq(array_map('intval', array_column(TermIsolation::classOptions($db, 2, '2026-2027'), 'id')), [2, 3], 'Dönemin şubeleri');
+        $opts = TermIsolation::classFormOptions($db, [['id' => 1, 'name' => '2025-2026 Dönemi'], ['id' => 2, 'name' => '2026-2027 Dönemi']]);
+        $eq(array_column($opts, 'term_id', 'id'), [1 => 1, 2 => 2, 3 => 2], 'Form şubelerinin dönemi');
+        $eq(TermIsolation::classTermProblem($db, 1, 1), null, 'Kendi döneminin şubesi');
+        if (TermIsolation::classTermProblem($db, 1, 2) === null) $errors[] = 'Başka dönemin şubesi reddedilmeli.';
+    } finally {
+        $cache->setValue(null, $old);
+    }
+    foreach (glob(APP_ROOT . '/app/panel/controllers/*.php') as $f) {
+        if (preg_match('/FROM classes WHERE is_active\s*=\s*1(?! AND)/', (string) file_get_contents($f))) $errors[] = basename($f) . ': şube listesi dönemsiz (TermIsolation::classOptions/classFormOptions kullanın).';
+    }
+    if (str_contains($src('app/panel/views/ogretmen/dashboard.php'), 'Puantaj')) $errors[] = 'Öğretmen ekranında puantaj kartı kalmamalı.';
+    return ['errors' => $errors, 'note' => 'tablo (PHP = JS), kısaltma, paylaş, yoklama formu ve mesaj kuralları, dönem şubeleri, derse giden SMS denetlendi'];
 });
 
 // =========================================================================

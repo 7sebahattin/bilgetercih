@@ -77,6 +77,9 @@ $initials = strtoupper(mb_substr($student['first_name'],0,1).mb_substr($student[
                         ['Geç Geldi',  $attendance['late']    ?? 0, 'amber'],
                         ['Mazeretli',  $attendance['excused'] ?? 0, 'blue'],
                     ];
+                    if ((int) $attItems[3][1] === 0) {
+                        unset($attItems[3]); // v110: «mazeretli» yalnız eski kayıtlarda
+                    }
                     foreach ($attItems as [$lbl, $val, $clr]):
                     ?>
                     <div style="text-align:center;padding:.625rem;border-radius:var(--r-md);background:var(--content-bg)">

@@ -521,7 +521,7 @@ class RehberlikController extends PanelController
         $stmt->execute();
         $notes = $stmt->fetchAll();
 
-        $classes    = $db->query("SELECT id, name FROM classes WHERE is_active=1" . TeacherScope::andClasses('classes.id') . " ORDER BY name")->fetchAll();
+        $classes    = TermIsolation::classOptions($db, TermController::activeTermId(), TermController::academicYear(), TeacherScope::andClasses('classes.id'));
         $totalPages = (int) ceil($total / $pag['limit']);
 
         $this->view('rehberlik/notes_list', [

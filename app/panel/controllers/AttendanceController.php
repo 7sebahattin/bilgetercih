@@ -103,9 +103,6 @@ class AttendanceController extends PanelController
         $alreadySaved = ($session && $session['completed_at']);
         $dayNames     = ['', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 
-        // Sistem Ayarları › Yoklama: SMS kutusu varsayılan işaretli mi?
-        $autoSmsDefault = SystemSettings::get('attendance_auto_sms') === '1';
-
         $this->view('attendance/form', [
             'page_title'     => 'Yoklama Al — ' . $schedule['course_name'],
             'schedule'       => $schedule,
@@ -116,7 +113,6 @@ class AttendanceController extends PanelController
             'date'           => $date,
             'alreadySaved'   => $alreadySaved,
             'dayNames'       => $dayNames,
-            'autoSmsDefault' => $autoSmsDefault,
             'isSubstitute'   => $isSubstitute,
             'takenBy'        => $takenBy,
             'copyFrom'       => $session ? null : $this->nextAttendance($db, $scheduleId, (string) $date),
@@ -174,13 +170,12 @@ class AttendanceController extends PanelController
         if (empty($next['session_id'])) {
             return null;
         }
-        $st = $db->prepare("SELECT student_id, status, late_minutes, note FROM attendance_records WHERE session_id = ?");
+        $st = $db->prepare("SELECT student_id, status FROM attendance_records WHERE session_id = ?");
         $st->execute([(int) $next['session_id']]);
         $rows = [];
         foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
-            $rows[(int) $r['student_id']] = [
-                'status' => self::normStatus($r['status']), 'late' => (int) $r['late_minutes'], 'note' => (string) $r['note'],
-            ];
+            $status = self::normStatus($r['status']);
+            $rows[(int) $r['student_id']] = $status === 'excused' ? 'absent' : $status; // v110: formda «mazeretli» yok
         }
         return $rows ? ['label' => AttendanceReminders::label([$next]), 'rows' => $rows] : null;
     }
@@ -295,8 +290,6 @@ class AttendanceController extends PanelController
         $text       = static fn (string $k): string => is_string($_POST[$k] ?? null) ? trim($_POST[$k]) : '';
         $scheduleId = (int) $text('schedule_id');
         $date       = $text('session_date') ?: date('Y-m-d');
-        $topic      = mb_substr($text('topic'), 0, 255) ?: null;
-        $notes      = mb_substr($text('notes'), 0, 2000) ?: null;
 
         if (!$scheduleId) {
             $this->flash('error', 'Geçersiz ders programı.');
@@ -350,8 +343,6 @@ class AttendanceController extends PanelController
         // yazılır; başka şubenin öğrencisine devamsızlık ve veli bildirimi düşülemez
         $rosterIds = self::rosterIds($db, (int) $schedule['class_id'], $date, $sessionId);
         $statuses  = is_array($_POST['status'] ?? null) ? $_POST['status'] : [];
-        $lateMin   = is_array($_POST['late_minutes'] ?? null) ? $_POST['late_minutes'] : [];
-        $noteArr   = is_array($_POST['student_note'] ?? null) ? $_POST['student_note'] : [];
         $rows      = [];
         $skipped   = 0;
         foreach ($statuses as $studentId => $status) {
@@ -360,14 +351,7 @@ class AttendanceController extends PanelController
                 $skipped++;
                 continue;
             }
-            $status = self::normStatus($status);
-            $rows[$studentId] = [
-                'status'       => $status,
-                'late_minutes' => self::normLateMinutes($status, $lateMin[$studentId] ?? 0),
-                // «Katıldı»da not kutusu görünmez: önceki durumdan kalan not kaydedilmez
-                'note'         => $status !== 'present' && is_string($noteArr[$studentId] ?? null)
-                    ? (mb_substr(trim($noteArr[$studentId]), 0, 500) ?: null) : null,
-            ];
+            $rows[$studentId] = ['status' => self::normStatus($status)];
         }
         if (!$rows) {
             $this->flash('error', 'Kaydedilecek öğrenci yok; yoklama alınmadı.');
@@ -383,26 +367,30 @@ class AttendanceController extends PanelController
             }
             $db->beginTransaction();
             if ($sessionId) {
-                $db->prepare("UPDATE attendance_sessions SET topic=?, notes=?, completed_at=NOW() WHERE id=?")
-                    ->execute([$topic, $notes, $sessionId]);
+                $db->prepare("UPDATE attendance_sessions SET completed_at=NOW() WHERE id=?")->execute([$sessionId]);
             } else {
                 $db->prepare("
                     INSERT INTO attendance_sessions
-                        (schedule_id, class_id, teacher_id, session_date, topic, notes, completed_at)
-                    VALUES (?, ?, ?, ?, ?, ?, NOW())
-                ")->execute([$scheduleId, $schedule['class_id'], Auth::id(), $date, $topic, $notes]);
+                        (schedule_id, class_id, teacher_id, session_date, completed_at)
+                    VALUES (?, ?, ?, ?, NOW())
+                ")->execute([$scheduleId, $schedule['class_id'], Auth::id(), $date]);
                 $sessionId = (int) $db->lastInsertId();
                 $sessionTermId = TermIsolation::termForDate($db, $date)
                     ?? (!empty($schedule['term_id']) ? (int) $schedule['term_id'] : TermController::activeTermId());
                 TermIsolation::stamp($db, 'attendance_sessions', $sessionId, $sessionTermId);
             }
+            // v110: formda not ve dakika yok. Eski kayıttaki not/dakika, durum değişmedikçe korunur
+            // (status en sonda: önceki kolonlar eski durumu görür).
             $recStmt = $db->prepare("
                 INSERT INTO attendance_records (session_id, student_id, status, late_minutes, note)
-                VALUES (?, ?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE status=VALUES(status), late_minutes=VALUES(late_minutes), note=VALUES(note)
+                VALUES (?, ?, ?, 0, NULL)
+                ON DUPLICATE KEY UPDATE
+                    late_minutes = IF(status = VALUES(status), late_minutes, 0),
+                    note         = IF(status = VALUES(status), note, NULL),
+                    status       = VALUES(status)
             ");
             foreach ($rows as $studentId => $r) {
-                $recStmt->execute([$sessionId, $studentId, $r['status'], $r['late_minutes'], $r['note']]);
+                $recStmt->execute([$sessionId, $studentId, $r['status']]);
             }
             $db->commit();
         } catch (\Throwable $e) {
@@ -415,10 +403,9 @@ class AttendanceController extends PanelController
         $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
 
         // Veli bildirimleri kayıttan sonra; buradaki bir hata kaydı geri almaz
-        $sendParentSms = ($_POST['send_parent_sms'] ?? '') === '1';
-        $sent = ['notified' => 0, 'sms' => 0, 'sms_wanted' => 0, 'no_phone' => 0, 'no_guardian' => 0, 'reason' => ''];
+        $sent = ['notified' => 0, 'sms' => 0, 'sms_wanted' => 0, 'no_phone' => [], 'no_guardian' => [], 'reason' => ''];
         try {
-            $sent = AttendanceNotify::dispatch($db, $oldStatuses, $rows, $date, (string) $schedule['time_start'], (string) $schedule['course_name'], $sendParentSms);
+            $sent = AttendanceNotify::dispatch($db, $oldStatuses, $rows, $date, (string) $schedule['time_start'], (string) $schedule['course_name']);
         } catch (\Throwable $e) {
             $this->errorDetail($e, 'yoklama_bildirim');
             $sent['reason'] = 'Veli bildirimi gönderilirken hata oluştu.';
@@ -437,17 +424,22 @@ class AttendanceController extends PanelController
             'excused'         => $counts['excused'],
             'changed'         => count(array_filter($oldStatuses, static fn (string $s, int $sid): bool =>
                 isset($rows[$sid]) && $rows[$sid]['status'] !== $s, ARRAY_FILTER_USE_BOTH)),
-            'send_parent_sms' => $sendParentSms,
             'notified_count'  => $sent['notified'],
             'sms_sent_count'  => $sent['sms'],
         ]);
 
-        $this->flash('success', self::saveMessage($counts, $sent, $sendParentSms, $skipped));
+        $this->flash(self::unreached($sent) ? 'warning' : 'success', self::saveMessage($counts, $sent, $skipped));
         $this->redirect($formUrl);
     }
 
-    /** Kayıt sonrası mesaj: durum sayıları + ulaşılan / ulaşılamayan veliler. */
-    public static function saveMessage(array $counts, array $sent, bool $smsAsked, int $skipped = 0): string
+    /** Mesajı ulaşmayan veli var mı? (kayıt mesajı uyarı renginde çıkar) */
+    public static function unreached(array $sent): bool
+    {
+        return $sent['sms_wanted'] > $sent['sms'] || $sent['no_phone'] || $sent['no_guardian'] || $sent['reason'] !== '';
+    }
+
+    /** Kayıt sonrası mesaj: durum sayıları + ulaşılan / ulaşılamayan veliler (adlarıyla). */
+    public static function saveMessage(array $counts, array $sent, int $skipped = 0): string
     {
         $parts = [];
         foreach (['present' => 'katıldı', 'absent' => 'gelmedi', 'late' => 'geç geldi', 'excused' => 'mazeretli'] as $k => $label) {
@@ -455,18 +447,21 @@ class AttendanceController extends PanelController
                 $parts[] = $counts[$k] . ' ' . $label;
             }
         }
-        $msg = 'Yoklama kaydedildi: ' . implode(', ', $parts) . '.';
-        if ($smsAsked && $sent['sms'] > 0) {
+        $names = static fn (array $n): string => implode(', ', array_slice($n, 0, 5)) . (count($n) > 5 ? ' ve ' . (count($n) - 5) . ' öğrenci daha' : '');
+        $msg   = 'Yoklama kaydedildi: ' . implode(', ', $parts) . '.';
+        if ($sent['sms'] > 0) {
             $msg .= " {$sent['sms']} veli SMS'i gönderildi.";
         }
-        if ($smsAsked && $sent['sms_wanted'] > $sent['sms']) {
+        if ($sent['sms_wanted'] > $sent['sms']) {
             $msg .= ' ' . ($sent['sms_wanted'] - $sent['sms']) . " SMS gönderilemedi" . ($sent['reason'] !== '' ? ' (' . rtrim($sent['reason'], '.') . ')' : '') . '.';
+        } elseif ($sent['reason'] !== '') {
+            $msg .= ' ' . $sent['reason'];
         }
-        if ($smsAsked && $sent['no_phone'] > 0) {
-            $msg .= " {$sent['no_phone']} öğrencinin velisinde geçerli cep telefonu yok.";
+        if ($sent['no_phone']) {
+            $msg .= ' SMS gitmedi, velisinin cep telefonu kayıtlı değil: ' . $names($sent['no_phone']) . '.';
         }
-        if ($sent['no_guardian'] > 0) {
-            $msg .= " {$sent['no_guardian']} öğrencinin aktif velisi yok, kimseye bildirim gitmedi.";
+        if ($sent['no_guardian']) {
+            $msg .= ' SMS gitmedi, aktif velisi yok: ' . $names($sent['no_guardian']) . '.';
         }
         if ($skipped > 0) {
             $msg .= " {$skipped} öğrenci bu şubeye kayıtlı olmadığı için yazılmadı.";
@@ -595,7 +590,7 @@ class AttendanceController extends PanelController
         $atRisk = array_filter($students, fn($s) => $s['absent_days'] >= $threshold);
 
         // Sınıf listesi (filtre için)
-        $classes = $db->query("SELECT id, name FROM classes WHERE is_active=1" . TeacherScope::andClasses('classes.id') . " ORDER BY name")->fetchAll();
+        $classes = TermIsolation::classOptions($db, TermController::activeTermId(), TermController::academicYear(), TeacherScope::andClasses('classes.id'));
 
         // Genel istatistik
         $totals = [
@@ -652,10 +647,10 @@ class AttendanceController extends PanelController
             'esik'      => max(1, (int) ($post('esik') ?: 3)),
         ]);
 
-        // v64/v82: bildirim gerçek bir devamsızlık / geç kaydına dayanır; öğrenci, ders ve dakika kayıttan okunur.
+        // v64/v82: bildirim gerçek bir devamsızlık / geç kaydına dayanır; öğrenci ve ders kayıttan okunur.
         // record_id: aynı gün birden çok ders kaçırıldığında tıklanan satırın dersi gider.
         $recStmt = $db->prepare("
-            SELECT r.student_id, r.status, r.late_minutes, s.session_date, cs.time_start, co.name AS course_name,
+            SELECT r.student_id, r.status, s.session_date, cs.time_start, co.name AS course_name,
                    u.first_name, u.last_name
             FROM attendance_records r
             JOIN attendance_sessions s ON s.id = r.session_id
@@ -686,8 +681,7 @@ class AttendanceController extends PanelController
             $this->flash('warning', 'Bu öğrenciye bağlı aktif veli kaydı bulunamadı.');
             $this->redirect($redirectUrl);
         }
-        $msg = AttendanceNotify::message($studentName, AttendanceNotify::subject($studentName, $sessionDate, (string) $record['time_start'], $courseName),
-            $status, self::normLateMinutes($status, $record['late_minutes'] ?? 0));
+        $msg = AttendanceNotify::message($studentName, AttendanceNotify::subject($studentName, $sessionDate, (string) $record['time_start'], $courseName), $status);
         $notifCount = AttendanceNotify::notice($db, $guardians, $studentId, $msg, $sessionDate);
 
         $target = AttendanceNotify::smsGuardian($guardians);
@@ -721,9 +715,6 @@ class AttendanceController extends PanelController
     // DOĞRULAMA YARDIMCILARI (v64)
     // ────────────────────────────────────────────────────────────────
 
-    /** Geç kalma dakikası üst sınırı (bir ders + teneffüs payı). */
-    public const MAX_LATE_MINUTES = 240;
-
     /** Yoklama tarihi sorunu: biçim / gerçek gün / ileri tarih. Sorun yoksa null. */
     public static function dateProblem(string $date, string $today): ?string
     {
@@ -739,15 +730,6 @@ class AttendanceController extends PanelController
     public static function normStatus(mixed $status): string
     {
         return in_array($status, ['present', 'absent', 'late', 'excused'], true) ? (string) $status : 'present';
-    }
-
-    /** Geç kalma dakikası yalnız «geç» durumunda, 0–MAX_LATE_MINUTES tam sayı. */
-    public static function normLateMinutes(string $status, mixed $raw): int
-    {
-        if ($status !== 'late' || !is_scalar($raw)) {
-            return 0;
-        }
-        return max(0, min(self::MAX_LATE_MINUTES, (int) $raw));
     }
 
     /** Y-m-d biçiminde gerçek gün; değilse $fallback (dizi parametre dahil). */

@@ -2,15 +2,16 @@
 require_once __DIR__ . '/Phone.php';
 
 /**
- * AttendanceNotify — yoklamadan veliye giden bildirim ve SMS (v82).
+ * AttendanceNotify — yoklamadan veliye giden bildirim ve SMS (v82, v110).
  *
- * Kurallar:
- *   - Uygulama içi bildirim (+ Web Push) tüm aktif velilere, yalnız öğrencinin durumu DEĞİŞTİĞİNDE gider;
- *     yoklama aynı durumla yeniden kaydedilirse bildirim yinelenmez.
- *   - SMS telefonu olan ilk veliye (birincil önce) gider. Aynı ders için aynı durum SMS'i bir kez gider;
- *     daha önce gönderilip gönderilmediği sms_logs'tan okunur (başarısız gönderim yeniden denenebilir).
- *   - «Gelmedi / Geç» sonradan «Katıldı / Mazeretli» olursa veliye düzeltme bildirimi, daha önce SMS
- *     gitmişse ve SMS kutusu işaretliyse düzeltme SMS'i gider.
+ * Kurallar (v110, kullanıcı kararı):
+ *   - Mesaj yalnız «gelmedi» ve «geç» için gider; «katıldı» için hiçbir mesaj (düzeltme dahil) gitmez.
+ *     Yoklamada «mazeretli» seçeneği yoktur; eski mazeretli kayıtlar durur, onlar için de mesaj gitmez.
+ *   - SMS her yoklama kaydında kendiliğinden gider, formda seçenek yoktur. Metin kısadır (dakika / not yok).
+ *   - Uygulama içi bildirim (+ Web Push) tüm aktif velilere, yalnız öğrencinin durumu DEĞİŞTİĞİNDE gider.
+ *   - Aynı ders için aynı durum SMS'i bir kez gider (sms_logs'tan okunur; başarısız gönderim yeniden denenir).
+ *   - Geçmiş günün yoklaması düzeltilirken yalnız durumu DEĞİŞEN öğrencinin velisine SMS gider: SMS'siz dönemden
+ *     kalan kayıt yeniden kaydedilince haftalar öncesinin mesajı toplu gitmesin.
  */
 final class AttendanceNotify
 {
@@ -22,14 +23,11 @@ final class AttendanceNotify
     }
 
     /** @return array{title:string,body:string} */
-    public static function message(string $student, string $subject, string $status, int $lateMinutes): array
+    public static function message(string $student, string $subject, string $status): array
     {
         return match ($status) {
-            'absent' => ['title' => "Devamsızlık Bildirimi: {$student}", 'body' => "{$subject} dersine katılmamıştır."],
-            'late'   => ['title' => "Geç Katılım Bildirimi: {$student}",
-                         'body'  => "{$subject} dersine" . ($lateMinutes > 0 ? " {$lateMinutes} dakika" : '') . ' geç katılmıştır.'],
-            'excused' => ['title' => "Yoklama Düzeltmesi: {$student}", 'body' => "{$subject} dersi yoklaması düzeltildi: mazeretli sayılmıştır."],
-            default  => ['title' => "Yoklama Düzeltmesi: {$student}", 'body' => "{$subject} dersi yoklaması düzeltildi: derse katılmıştır."],
+            'late'  => ['title' => "Geç Katılım Bildirimi: {$student}", 'body' => "{$subject} dersine geç katılmıştır."],
+            default => ['title' => "Devamsızlık Bildirimi: {$student}", 'body' => "{$subject} dersine katılmamıştır."],
         };
     }
 
@@ -38,30 +36,57 @@ final class AttendanceNotify
         return "Sayın Veli, {$body} Bilginize sunarız.";
     }
 
-    /** Gönderilmiş SMS metninin bildirdiği durum: absent | late | ok (düzeltme). */
+    /** Gönderilmiş SMS metninin bildirdiği durum: absent | late | ok (v110 öncesi düzeltme mesajı). */
     public static function kindOf(string $smsText): string
     {
-        if (str_contains($smsText, 'düzeltildi')) {
-            return 'ok';
-        }
-        return str_contains($smsText, 'katılmamıştır') ? 'absent' : 'late';
+        return match (true) {
+            str_contains($smsText, 'düzeltildi')    => 'ok',
+            str_contains($smsText, 'katılmamıştır') => 'absent',
+            default                                 => 'late',
+        };
     }
 
-    private static function alert(?string $status): bool
+    /** Veliye mesaj giden durumlar. */
+    public static function alert(?string $status): bool
     {
         return $status === 'absent' || $status === 'late';
     }
 
-    /** Uygulama içi bildirim: durum önceki kayda göre değişti mi? */
+    /** Uygulama içi bildirim: mesaj giden bir duruma YENİ mi geçti? */
     public static function needsNotice(?string $old, string $new): bool
     {
-        return self::alert($new) ? $old !== $new : self::alert($old);
+        return self::alert($new) && $old !== $new;
     }
 
     /** SMS: bu ders için gönderilen son SMS'in durumu ($last) ile şimdiki durum farklı mı? */
     public static function needsSms(?string $last, string $new): bool
     {
-        return self::alert($new) ? $last !== $new : self::alert($last);
+        return self::alert($new) && $last !== $new;
+    }
+
+    /**
+     * Öğrenci kartı › Devamsızlık: bir ders için veliye giden SMS'ler (en yeni önce, aynı metin bir kez).
+     * @param array<int,array> $logs SmsBatches::forStudent() satırları
+     * @return array<int,array>
+     */
+    public static function forLesson(array $logs, int $studentId, string $student, string $date, string $timeStart, string $course): array
+    {
+        $needle = self::subject('', $date, $timeStart, $course) . ' ders';
+        $out    = [];
+        foreach ($logs as $l) {
+            $text = (string) ($l['message'] ?? '');
+            if (!str_starts_with($text, 'Sayın Veli, ') || !str_contains($text, $needle)) {
+                continue;
+            }
+            // Kardeşler aynı veli numarasını paylaşır: öğrenci kimliği yoksa ad tutmalı
+            $sid = (int) ($l['student_id'] ?? 0);
+            if ($sid > 0 ? $sid !== $studentId : !str_starts_with($text, 'Sayın Veli, ' . $student . ',')) {
+                continue;
+            }
+            $key = $text . '|' . ($l['status'] ?? '');
+            $out[$key] ??= $l;
+        }
+        return array_values($out);
     }
 
     // ── Veritabanı ──────────────────────────────────────────────────
@@ -225,14 +250,14 @@ final class AttendanceNotify
     }
 
     /**
-     * Kaydedilen yoklamanın bildirimleri.
+     * Kaydedilen yoklamanın bildirimleri. no_phone / no_guardian: mesaj gidemeyen öğrencilerin adları.
      * @param array<int,string> $old önceki durumlar (ilk kayıtta boş)
-     * @param array<int,array{status:string,late_minutes:int}> $new kaydedilen durumlar
-     * @return array{notified:int,sms:int,sms_wanted:int,no_phone:int,no_guardian:int,reason:string}
+     * @param array<int,array{status:string}> $new kaydedilen durumlar
+     * @return array{notified:int,sms:int,sms_wanted:int,no_phone:string[],no_guardian:string[],reason:string}
      */
-    public static function dispatch(\PDO $db, array $old, array $new, string $date, string $timeStart, string $course, bool $sendSms): array
+    public static function dispatch(\PDO $db, array $old, array $new, string $date, string $timeStart, string $course): array
     {
-        $out  = ['notified' => 0, 'sms' => 0, 'sms_wanted' => 0, 'no_phone' => 0, 'no_guardian' => 0, 'reason' => ''];
+        $out  = ['notified' => 0, 'sms' => 0, 'sms_wanted' => 0, 'no_phone' => [], 'no_guardian' => [], 'reason' => ''];
         $ids  = array_keys(array_filter($new, static fn (array $r, int $sid): bool =>
             self::alert($r['status']) || self::alert($old[$sid] ?? null), ARRAY_FILTER_USE_BOTH));
         if (!$ids) {
@@ -245,40 +270,39 @@ final class AttendanceNotify
         foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $u) {
             $names[(int) $u['id']] = trim($u['first_name'] . ' ' . $u['last_name']);
         }
-        $guardians   = self::guardians($db, $ids);
-        $smsTargets  = [];
-        $allPhones   = [];
-        foreach ($guardians as $sid => $list) {
-            $picked = self::smsGuardians($list);
-            $smsTargets[$sid] = $picked;
-            foreach ($picked as $pg) {
-                $allPhones[] = (string) ($pg['phone'] ?? '');
-            }
-        }
-        $log   = $sendSms ? self::sentLog($db, $allPhones, $date) : [];
-        $items = [];
+        $guardians  = self::guardians($db, $ids);
+        $smsTargets = array_map([self::class, 'smsGuardians'], $guardians);
+        $allPhones  = array_map('strval', array_column(array_merge([], ...array_values($smsTargets)), 'phone'));
+        $log        = self::sentLog($db, $allPhones, $date);
+        $isToday    = $date === date('Y-m-d');
+        $items      = [];
         foreach ($ids as $sid) {
             $status  = $new[$sid]['status'];
+            $changed = ($old[$sid] ?? null) !== $status;
             $name    = $names[$sid] ?? 'Öğrenci';
             $subject = self::subject($name, $date, $timeStart, $course);
-            $msg     = self::message($name, $subject, $status, (int) $new[$sid]['late_minutes']);
-            if (self::needsNotice($old[$sid] ?? null, $status)) {
+            if ($changed) {
                 self::retire($db, $guardians[$sid] ?? [], $subject);
+            }
+            if (!self::alert($status)) {
+                continue; // «Katıldı»: mesaj yok
+            }
+            $msg = self::message($name, $subject, $status);
+            if (self::needsNotice($old[$sid] ?? null, $status)) {
                 $out['notified'] += self::notice($db, $guardians[$sid] ?? [], $sid, $msg, $date);
             }
+            if (!$changed && !$isToday) {
+                continue;
+            }
             if (empty($guardians[$sid])) {
-                $out['no_guardian'] += self::alert($status) ? 1 : 0;
+                $out['no_guardian'][] = $name;
                 continue;
             }
-            if (!$sendSms) {
+            if (empty($smsTargets[$sid])) {
+                $out['no_phone'][] = $name;
                 continue;
             }
-            $targets = $smsTargets[$sid] ?? [];
-            if (!$targets) {
-                $out['no_phone'] += self::alert($status) ? 1 : 0;
-                continue;
-            }
-            foreach ($targets as $tg) {
+            foreach ($smsTargets[$sid] as $tg) {
                 $phone = (string) ($tg['phone'] ?? '');
                 $last  = self::lastSent($log, $phone, $subject);
                 if (self::needsSms($last ? self::kindOf($last['message']) : null, $status)) {

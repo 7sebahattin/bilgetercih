@@ -273,7 +273,7 @@ class StudentController extends PanelController
 
         $classes    = $teacherScoped
             ? TeacherScope::classes($db, (int) Auth::id())
-            : $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll();
+            : TermIsolation::classOptions($db, TermController::activeTermId(), TermController::academicYear());
         $totalPages = (int) ceil($total / $pag['limit']);
 
         $modalErrors  = $_SESSION['form_errors'] ?? [];
@@ -290,6 +290,7 @@ class StudentController extends PanelController
             'students'           => $students,
             'guardiansByStudent' => $guardiansByStudent,
             'classes'            => $classes,
+            'formClasses'        => TermIsolation::classFormOptions($db, TermController::allTerms()),
             'terms'              => $terms,
             'studentDefs'        => $studentDefs,
             'parentNamesReady'   => StudentContract::ready($db),
@@ -519,6 +520,9 @@ class StudentController extends PanelController
             if (!$termId) {
                 $termId = TermController::findTermByDate();
             }
+            if ($classId > 0 && ($termProblem = TermIsolation::classTermProblem($db, $classId, (int) $termId)) !== null) {
+                throw new \DomainException($termProblem);
+            }
             if ($classId > 0) {
                 $db->prepare("
                     INSERT INTO class_enrollments (student_id, class_id, term_id, enrolled_at)
@@ -628,7 +632,7 @@ class StudentController extends PanelController
             $this->redirect('/panel/ogrenciler');
         }
 
-        if (!in_array($tab, ['devamsizlik', 'odevler', 'sinavlar', 'rehberlik', 'mesajlar'], true)) {
+        if (!in_array($tab, ['devamsizlik', 'program', 'odevler', 'sinavlar', 'rehberlik', 'mesajlar'], true)) {
             $tab = 'genel';
         }
         // v82: kartta gösterilmeyen sekme adres yazılarak da açılamaz (muhasebe/kurucu rehberlik notunu görüyordu)
@@ -638,6 +642,7 @@ class StudentController extends PanelController
 
         $tabData = match ($tab) {
             'devamsizlik' => $this->fetchAttendance($db, $id),
+            'program'     => $this->fetchSchedule($db, $id),
             'odevler'     => $this->fetchAssignments($db, $id),
             'sinavlar'    => $this->fetchExamResults($db, $id),
             'rehberlik'   => $this->fetchGuidanceNotes($db, $id),
@@ -814,13 +819,14 @@ class StudentController extends PanelController
             $tabs = [
                 'genel'       => ['Genel Bilgiler', '?sekme=genel'],
                 'devamsizlik' => ['Devamsızlık', '?sekme=devamsizlik'],
+                'program'     => ['Ders Programı', '?sekme=program'],
                 'odevler'     => ['Ödevler', '?sekme=odevler'],
                 'sinavlar'    => ['Sınav Sonuçları', '?sekme=sinavlar'],
                 'rehberlik'   => ['Rehberlik', '?sekme=rehberlik'],
             ];
             // Muhasebe ve kurucuda bu sekmeler ayrıca kendi modülünün «Gör» yetkisini ister (v91)
             if (in_array(Auth::family(), ['muhasebe', 'kurucu'], true)) {
-                foreach (['devamsizlik' => 'attendance_read', 'odevler' => 'assignments_read', 'sinavlar' => 'reports_read', 'rehberlik' => 'guidance_read'] as $key => $perm) {
+                foreach (['devamsizlik' => 'attendance_read', 'program' => 'schedule_read', 'odevler' => 'assignments_read', 'sinavlar' => 'reports_read', 'rehberlik' => 'guidance_read'] as $key => $perm) {
                     if (!Auth::can($perm)) {
                         unset($tabs[$key]);
                     }
@@ -1245,7 +1251,7 @@ class StudentController extends PanelController
             'finClose'    => $this->finCloseData($db, $id),
             'student'     => $student,
             'profile'     => $student,
-            'classes'     => $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll(),
+            'classes'     => TermIsolation::classFormOptions($db, TermController::allTerms()),
             'terms'       => TermController::allTerms(),
             'studentDefs' => StudentDefinitions::grouped($db, true),
             'parentNamesReady' => StudentContract::ready($db),
@@ -1260,7 +1266,7 @@ class StudentController extends PanelController
     }
 
     /** Pencere açılan sekmeler (v49): «Düzenle» penceresinden kayıt sonrası / hata halinde aynı sekmeye dönülür. */
-    public const EDIT_WINDOW_TABS = ['genel', 'devamsizlik', 'odevler', 'sinavlar', 'rehberlik', 'mesajlar', 'finans', 'sozlesme', 'gecmis'];
+    public const EDIT_WINDOW_TABS = ['genel', 'devamsizlik', 'program', 'odevler', 'sinavlar', 'rehberlik', 'mesajlar', 'finans', 'sozlesme', 'gecmis'];
 
     /** Öğrenci kartında bir sekmenin adresi (ör. genel → /panel/ogrenci/12, finans → /panel/ogrenci/12/finans). */
     public static function cardTabPath(int $id, string $tab, bool $openEdit = false): string
@@ -2632,10 +2638,16 @@ class StudentController extends PanelController
             $y0 = (int) date('n') >= 8 ? $y : $y - 1;
             $academicYear = $y0 . '-' . ($y0 + 1);
         }
-        $stmt = $db->prepare("SELECT id FROM classes WHERE LOWER(name) = LOWER(?) AND academic_year = ? AND is_active = 1 LIMIT 1");
-        $stmt->execute([trim($className), $academicYear]);
-        $id = $stmt->fetchColumn();
-        return $id ? (int) $id : null;
+        return self::classIdInTerm($db, trim($className), $academicYear);
+    }
+
+    /** Adı verilen aktif şube, çalışılan dönemde (aynı yılda iki dönem varsa ötekinin aynı adlı şubesi dönmez, v110). */
+    private static function classIdInTerm(\PDO $db, string $className, string $academicYear): ?int
+    {
+        [$sql, $binds] = TermIsolation::classScope($db, 'classes', 'classes', TermController::activeTermId(), $academicYear);
+        $stmt = $db->prepare("SELECT id FROM classes WHERE LOWER(name) = LOWER(:cname) AND is_active = 1{$sql} ORDER BY id LIMIT 1");
+        $stmt->execute([':cname' => $className] + $binds);
+        return ((int) $stmt->fetchColumn()) ?: null;
     }
 
     /**
@@ -2731,6 +2743,22 @@ class StudentController extends PanelController
         $stmt->execute([$id]);
         $records = $stmt->fetchAll();
 
+        // v110: her ders için veliye giden SMS (metin tıklanınca açılır)
+        try {
+            $nm = $db->prepare('SELECT first_name, last_name FROM users WHERE id = ?');
+            $nm->execute([$id]);
+            $u    = $nm->fetch() ?: ['first_name' => '', 'last_name' => ''];
+            $name = trim($u['first_name'] . ' ' . $u['last_name']);
+            $logs = SmsBatches::forStudent($db, $id, 1000);
+            foreach ($records as &$r) {
+                $r['sms'] = AttendanceNotify::forLesson($logs, $id, $name, (string) $r['session_date'], (string) $r['time_start'], (string) ($r['course_name'] ?? 'Ders'));
+            }
+            unset($r);
+        } catch (\Throwable $e) {
+            unset($r);
+            $this->errorDetail($e, 'devamsizlik_sms');
+        }
+
         $summary = ['present' => 0, 'absent' => 0, 'excused' => 0, 'late' => 0];
         // Kartlar listedeki son 60 kaydı değil tüm kayıtları sayar (v82)
         $sum = $db->prepare("SELECT status, COUNT(*) FROM attendance_records WHERE student_id = ? GROUP BY status");
@@ -2740,7 +2768,61 @@ class StudentController extends PanelController
                 $summary[$status] = (int) $n;
             }
         }
-        return ['attendanceSummary' => $summary, 'attendance' => $records];
+        // Devamsızlık gün sayısı: en az bir dersten «gelmedi» yazıldığı farklı gün (v110)
+        $days = $db->prepare("SELECT COUNT(DISTINCT s.session_date) FROM attendance_records ar JOIN attendance_sessions s ON s.id = ar.session_id
+            WHERE ar.student_id = ? AND ar.status = 'absent'");
+        $days->execute([$id]);
+        $summary['absent_days'] = (int) $days->fetchColumn();
+
+        // Ders bazlı devamsızlık: programdaki her ders (0 dahil) + programdan kalkmış ama devamsızlığı olan dersler.
+        // Toplamı «Devamsızlık» kartıyla aynıdır.
+        $by = $db->prepare("SELECT cs.course_id, c.name, COUNT(*) AS n FROM attendance_records ar JOIN attendance_sessions s ON s.id = ar.session_id
+            LEFT JOIN class_schedules cs ON cs.id = s.schedule_id LEFT JOIN courses c ON c.id = cs.course_id
+            WHERE ar.student_id = ? AND ar.status = 'absent' GROUP BY cs.course_id, c.name");
+        $by->execute([$id]);
+        $byCourse = self::absenceByCourse(array_merge(...array_values($this->fetchSchedule($db, $id)['scheduleByDay'])), $by->fetchAll());
+
+        return ['attendanceSummary' => $summary, 'attendance' => $records, 'absenceByCourse' => $byCourse];
+    }
+
+    /**
+     * @param array<int,array> $schedule program satırları (course_id, course_name)
+     * @param array<int,array> $absences ders başına devamsızlık (course_id, name, n)
+     * @return array<int,array{name:string,count:int}> çok devamsızlıktan aza, sonra ada göre
+     */
+    public static function absenceByCourse(array $schedule, array $absences): array
+    {
+        $out = [];
+        foreach ($schedule as $r) {
+            $out[(int) $r['course_id']] ??= ['name' => (string) ($r['course_name'] ?: 'Ders belirtilmemiş'), 'count' => 0];
+        }
+        foreach ($absences as $a) {
+            $cid = (int) $a['course_id'];
+            $out[$cid] ??= ['name' => (string) ($a['name'] ?: 'Ders belirtilmemiş'), 'count' => 0];
+            $out[$cid]['count'] += (int) $a['n'];
+        }
+        usort($out, static fn (array $a, array $b): int => $b['count'] <=> $a['count'] ?: strcmp($a['name'], $b['name']));
+        return $out;
+    }
+
+    /** Ders Programı sekmesi (v110): öğrencinin çalışılan dönemdeki şubesinin yayındaki programı. */
+    private function fetchSchedule(\PDO $db, int $id): array
+    {
+        if (!class_exists('ScheduleController', false)) {
+            require_once __DIR__ . '/ScheduleController.php';
+        }
+        $termId = TermController::activeTermId();
+        $enr    = ScheduleController::resolveStudentClass($db, $id, $termId);
+        $rows   = [];
+        if ($enr) {
+            $termId = $enr['term_id'] ?: $termId;
+            $rows   = ScheduleController::studentRows($db, $enr['class_id'], $termId, TermController::academicYear($termId) ?: ($enr['academic_year'] ?: null));
+        }
+        $byDay = [];
+        foreach ($rows as $r) {
+            $byDay[(int) $r['day_of_week']][] = $r;
+        }
+        return ['scheduleByDay' => $byDay, 'scheduleClass' => $enr['class_name'] ?? '', 'scheduleTerm' => (string) (TermController::termById((int) $termId)['name'] ?? '')];
     }
 
     private function fetchAssignments(\PDO $db, int $id): array
@@ -3239,19 +3321,18 @@ class StudentController extends PanelController
         if (isset($found[$memoKey])) return $found[$memoKey];
 
         // İsme göre bul (case-insensitive) — yalnızca aynı akademik yılın şubesi (eski yılın aynı adlısı dönmez)
-        $stmt = $db->prepare("SELECT id FROM classes WHERE LOWER(name) = LOWER(?) AND academic_year = ? AND is_active = 1 LIMIT 1");
-        $stmt->execute([$className, $academicYear]);
-        $id = $stmt->fetchColumn();
-        if ($id) return $found[$memoKey] = (int)$id;
+        $id = self::classIdInTerm($db, $className, $academicYear);
+        if ($id) return $found[$memoKey] = $id;
 
         // Oluştur
         $db->prepare("
             INSERT INTO classes (name, academic_year, capacity, is_active, created_at)
             VALUES (?, ?, 30, 1, NOW())
         ")->execute([TrUpper::text($className), $academicYear]);
-        TermIsolation::stamp($db, 'classes', (int) $db->lastInsertId(), TermController::activeTermId());
+        $newId = (int) $db->lastInsertId(); // stamp() UPDATE çalıştırır; kimlik ondan önce okunur
+        TermIsolation::stamp($db, 'classes', $newId, TermController::activeTermId());
 
-        return (int)$db->lastInsertId();
+        return $newId;
     }
 
     /**
@@ -3311,6 +3392,12 @@ class StudentController extends PanelController
                 $db->prepare("UPDATE class_enrollments SET term_id=? WHERE id=?")->execute([$tid, $row['id']]);
                 return;
             }
+        }
+
+        // Yeni seçilen şube başka dönemin şubesi olamaz (v110). Eskiden öyle kaydedilmiş öğrenci yukarıda döner, engellenmez.
+        $problem = $tid !== null ? TermIsolation::classTermProblem($db, $classId, $tid) : null;
+        if ($problem !== null) {
+            throw new \DomainException($problem);
         }
 
         // Yalnızca aynı dönemin (ve dönemsiz eski) aktif kayıtlarını kapat — diğer dönemlere dokunma

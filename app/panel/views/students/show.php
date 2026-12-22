@@ -4,6 +4,7 @@
 $cardTabs = $cardTabs ?? [
     'genel'       => ['Genel Bilgiler', '?sekme=genel'],
     'devamsizlik' => ['Devamsızlık', '?sekme=devamsizlik'],
+    'program'     => ['Ders Programı', '?sekme=program'],
     'odevler'     => ['Ödevler', '?sekme=odevler'],
     'sinavlar'    => ['Sınav Sonuçları', '?sekme=sinavlar'],
     'rehberlik'   => ['Rehberlik', '?sekme=rehberlik'],
@@ -154,6 +155,7 @@ $hasLogo   = file_exists(APP_ROOT . '/assets/Logo.png');
 $spTabIcons = [
     'genel'       => '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>',
     'devamsizlik' => '<rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M10 13.5l4 4M14 13.5l-4 4"/>',
+    'program'     => '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M9 4v16M15 4v16M3 14.75h18"/>',
     'odevler'     => '<rect x="5" y="3.5" width="14" height="18" rx="2"/><path d="M9 3.5h6v3H9zM8.5 12l2 2 4.5-4.5M8.5 17.5h7"/>',
     'sinavlar'    => '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
     'rehberlik'   => '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
@@ -553,10 +555,25 @@ if (photoInput) {
 <!-- Özet Kartlar -->
 <div class="stats-grid stats-grid-4" style="margin-bottom:1rem">
     <div class="stat-card green"><div class="stat-card-label">Katıldı</div><div class="stat-card-value"><?= $attendanceSummary['present'] ?></div></div>
-    <div class="stat-card red"><div class="stat-card-label">Devamsız</div><div class="stat-card-value"><?= $attendanceSummary['absent'] ?></div></div>
-    <div class="stat-card amber"><div class="stat-card-label">Mazeretli</div><div class="stat-card-value"><?= $attendanceSummary['excused'] ?></div></div>
+    <div class="stat-card red"><div class="stat-card-label">Devamsızlık</div><div class="stat-card-value"><?= $attendanceSummary['absent'] ?></div><div class="stat-card-sub">Gelmediği toplam ders</div></div>
+    <div class="stat-card amber"><div class="stat-card-label">Devamsızlık Gün Sayısı</div><div class="stat-card-value"><?= $attendanceSummary['absent_days'] ?></div><div class="stat-card-sub">En az 1 dersten yok yazıldığı gün</div></div>
     <div class="stat-card blue"><div class="stat-card-label">Geç Geldi</div><div class="stat-card-value"><?= $attendanceSummary['late'] ?></div></div>
 </div>
+
+<?php if ($absenceByCourse): ?>
+<!-- Ders bazlı devamsızlık (v110) -->
+<div class="card card-head-color head-burgundy" style="margin-bottom:1rem">
+    <div class="card-header"><h2 class="card-title">Derslere Göre Devamsızlık</h2><span class="text-sm text-muted">Gelmediği ders sayısı</span></div>
+    <div class="att-courses">
+        <?php foreach ($absenceByCourse as $c): ?>
+        <div class="att-course<?= $c['count'] > 0 ? ' has-absence' : '' ?>">
+            <span><?= htmlspecialchars($c['name']) ?></span>
+            <strong><?= $c['count'] ?></strong>
+        </div>
+        <?php endforeach; ?>
+    </div>
+</div>
+<?php endif; ?>
 
 <div class="card card-head-color head-navy">
     <div class="card-header"><h2 class="card-title">Yoklama Kayıtları</h2><span class="text-sm text-muted">Son 60 kayıt</span></div>
@@ -565,7 +582,7 @@ if (photoInput) {
     <?php else: ?>
     <div class="table-wrap">
         <table class="table">
-            <thead><tr><th>Tarih</th><th>Ders</th><th>Sınıf</th><th>Saat</th><th>Durum</th><th>Not</th></tr></thead>
+            <thead><tr><th>Tarih</th><th>Ders</th><th>Sınıf</th><th>Saat</th><th>Durum</th><th>Veliye giden SMS</th></tr></thead>
             <tbody>
             <?php
             $attMap = [
@@ -574,7 +591,9 @@ if (photoInput) {
                 'excused' => ['Mazeretli','amber'],
                 'late'    => ['Geç Geldi','blue'],
             ];
-            foreach ($attendance as $r):
+            foreach ($attendance as $ri => $r):
+                $smsList = $r['sms'] ?? [];
+                $note    = trim((string) ($r['note'] ?? ''));
                 [$al, $ac] = $attMap[$r['status']] ?? ['—','gray'];
             ?>
                 <tr>
@@ -583,12 +602,68 @@ if (photoInput) {
                     <td><?= htmlspecialchars($r['class_name'] ?? '—') ?></td>
                     <td class="nowrap text-sm text-muted"><?= !empty($r['time_start']) ? substr($r['time_start'], 0, 5) . '–' . substr((string) $r['time_end'], 0, 5) : '—' ?></td>
                     <td><span class="badge badge-<?= $ac ?> no-dot"><?= $al ?><?= $r['status'] === 'late' && !empty($r['late_minutes']) ? ' (' . (int) $r['late_minutes'] . ' dk)' : '' ?></span></td>
-                    <td class="text-muted text-sm"><?= htmlspecialchars($r['note'] ?? '') ?></td>
+                    <td class="text-sm">
+                        <?php if ($smsList): [$sl, $sc] = SmsBatches::statusLabel($smsList[0]); ?>
+                        <button type="button" class="att-sms-btn" aria-expanded="false" aria-controls="attSms<?= $ri ?>" data-att-sms>
+                            <span class="badge badge-<?= $sc ?> no-dot"><?= $sl ?></span>
+                            <span class="nowrap"><?= dt_tr($smsList[0]['created_at']) ?></span>
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                        </button>
+                        <?php elseif (in_array($r['status'], ['absent', 'late'], true)): ?>
+                        <span class="text-muted">SMS gitmedi</span>
+                        <?php endif; ?>
+                        <?php if ($note !== ''): ?><div class="text-xs text-muted">Not: <?= htmlspecialchars($note) ?></div><?php endif; ?>
+                    </td>
                 </tr>
+                <?php if ($smsList): ?>
+                <tr class="att-sms-row" id="attSms<?= $ri ?>" hidden>
+                    <td colspan="6">
+                        <?php foreach ($smsList as $m): [$sl] = SmsBatches::statusLabel($m); ?>
+                        <p><span class="text-xs text-muted"><?= dt_tr($m['created_at']) ?> · <?= $sl ?></span><br><?= htmlspecialchars((string) $m['message']) ?></p>
+                        <?php endforeach; ?>
+                    </td>
+                </tr>
+                <?php endif; ?>
             <?php endforeach; ?>
             </tbody>
         </table>
     </div>
+    <?php endif; ?>
+</div>
+
+<script>
+document.querySelectorAll('[data-att-sms]').forEach(function (b) {
+    b.addEventListener('click', function () {
+        var row = document.getElementById(b.getAttribute('aria-controls'));
+        row.hidden = !row.hidden;
+        b.setAttribute('aria-expanded', row.hidden ? 'false' : 'true');
+    });
+});
+</script>
+
+<!-- ═══════════════════════════════════════════════════════
+     SEKME: DERS PROGRAMI (v110)
+═══════════════════════════════════════════════════════ -->
+<?php elseif ($tab === 'program'): ?>
+<div class="card card-head-color head-navy">
+    <div class="card-header">
+        <h2 class="card-title">Ders Programı<?= $scheduleClass !== '' ? ' — ' . htmlspecialchars($scheduleClass) : '' ?></h2>
+        <?php if ($scheduleByDay): ?><?= ScheduleGrid::shareButton() ?><?php endif; ?>
+    </div>
+    <?php if (!$scheduleByDay): ?>
+        <div class="empty-state"><p><?= $scheduleClass === '' ? 'Öğrenci bir kurum şubesine kayıtlı değil.' : 'Bu şubenin yayında ders programı yok.' ?></p></div>
+    <?php else:
+        $gridOpt = [
+            'mode'  => 'class',
+            'title' => $scheduleClass . ' Sınıfı',
+            'sub'   => $scheduleTerm,
+            'inst'  => ScheduleGrid::institution(),
+            'today' => (int) date('N'),
+        ];
+    ?>
+        <?= ScheduleGrid::html($scheduleByDay, $gridOpt) ?>
+        <?= ScheduleGrid::listHtml($scheduleByDay, $gridOpt) ?>
+        <?= ScheduleGrid::script((string) $base) ?>
     <?php endif; ?>
 </div>
 

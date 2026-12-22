@@ -181,6 +181,7 @@ class ScheduleController extends PanelController
         $this->view('schedule/index', [
             'page_title'       => ($ownView || $studentView) ? 'Ders Programım' : 'Ders Programı',
             'ownView'          => $ownView,
+            'gridTitle'        => $ownView ? trim((string) (Auth::user()['first_name'] ?? '') . ' ' . (string) (Auth::user()['last_name'] ?? '')) : '',
             'ownUrl'           => $this->mine ? '/panel/derslerim' : '/panel/program',
             'studentView'      => $studentView,
             'studentClassName' => $studentClassName,

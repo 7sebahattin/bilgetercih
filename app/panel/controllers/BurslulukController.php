@@ -1815,7 +1815,7 @@ class BurslulukController extends PanelController
             'kayitTuru'     => $kayitTuru,
             'fees'          => $fees,
             'activeTerm'    => TermController::activeTerm(),
-            'classes'       => $mainDb->query("SELECT id, name FROM classes WHERE is_active = 1 ORDER BY name")->fetchAll(),
+            'classes'       => TermIsolation::classFormOptions($mainDb, TermController::allTerms()),
             'terms'         => TermController::allTerms(),
             'studentDefs'   => StudentDefinitions::grouped($mainDb, true),
             'parentNamesReady' => StudentContract::ready($mainDb),

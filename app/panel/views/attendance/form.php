@@ -1,8 +1,8 @@
 <?php /* Yoklama Alma Formu */ ?>
 <?php
 $totalStudents = count($students);
-$savedPresent  = count(array_filter($students, fn($s) => $s['saved_status'] === 'present'));
-$savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 'absent'));
+// «Gelmedi» en sağda. Eski «mazeretli» kayıtlarda hiçbiri seçili gelmez; öğretmen seçmedikçe kayıt değişmez.
+$statDef = ['present' => 'Katıldı', 'late' => 'Geç', 'absent' => 'Gelmedi'];
 ?>
 
 <!-- Başlık Kartı -->
@@ -38,49 +38,11 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
 </div></div>
 <?php endif; ?>
 
-<!-- Hızlı Sayım Özeti -->
-<?php if ($alreadySaved): ?>
-<div class="stats-grid stats-grid-4" style="margin-bottom:1rem">
-    <?php
-    $statusCounts = ['present'=>0,'absent'=>0,'late'=>0,'excused'=>0];
-    foreach ($students as $s) {
-        if (isset($statusCounts[$s['saved_status']])) {
-            $statusCounts[$s['saved_status']]++;
-        }
-    }
-    ?>
-    <div class="stat-card green"><div class="stat-card-label">Katıldı</div><div class="stat-card-value"><?= $statusCounts['present'] ?></div></div>
-    <div class="stat-card red"><div class="stat-card-label">Gelmedi</div><div class="stat-card-value"><?= $statusCounts['absent'] ?></div></div>
-    <div class="stat-card amber"><div class="stat-card-label">Geç Geldi</div><div class="stat-card-value"><?= $statusCounts['late'] ?></div></div>
-    <div class="stat-card blue"><div class="stat-card-label">Mazeretli</div><div class="stat-card-value"><?= $statusCounts['excused'] ?></div></div>
-</div>
-<?php endif; ?>
-
 <form method="POST" action="<?= $base ?>/panel/yoklama/kaydet" id="attendanceForm">
     <?= CSRF::field() ?>
     <input type="hidden" name="schedule_id"   value="<?= $schedule['id'] ?>">
     <input type="hidden" name="session_date"  value="<?= htmlspecialchars($date) ?>">
     <input type="hidden" name="session_version" value="<?= htmlspecialchars($sessionVersion ?? '') ?>">
-
-    <!-- Ders Konusu -->
-    <div class="card mb-4">
-        <div class="card-header"><h2 class="card-title">Ders Bilgisi</h2></div>
-        <div class="card-body">
-            <div class="form-row cols-2">
-                <div class="form-group" style="grid-column:1/-1">
-                    <label class="form-label">Ders Konusu</label>
-                    <input type="text" name="topic" class="form-control" maxlength="255"
-                           value="<?= htmlspecialchars($session['topic'] ?? '') ?>"
-                           placeholder="Bu derste işlenen konu...">
-                </div>
-                <div class="form-group" style="grid-column:1/-1">
-                    <label class="form-label">Notlar</label>
-                    <textarea name="notes" class="form-control" rows="2"
-                              placeholder="Öğretmen notu..."><?= htmlspecialchars($session['notes'] ?? '') ?></textarea>
-                </div>
-            </div>
-        </div>
-    </div>
 
     <?php if (!empty($copyFrom)): ?>
     <!-- v75: aynı sınıfın sonraki dersinin yoklaması -->
@@ -105,14 +67,14 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
     </div>
 
     <!-- Öğrenci Listesi -->
-    <div class="card mb-4">
+    <div class="att-list">
         <?php if (empty($students)): ?>
-            <div class="empty-state"><p>Bu sınıfa kayıtlı öğrenci yok.</p></div>
+            <div class="card empty-state"><p>Bu sınıfa kayıtlı öğrenci yok.</p></div>
         <?php else: foreach ($students as $idx => $s):
             $defaultStatus = $s['saved_status'] ?? 'present';
             $stats         = $statsMap[$s['id']] ?? ['absent'=>0,'late'=>0,'present'=>0];
         ?>
-        <div class="list-item student-row">
+        <div class="student-row" data-status="<?= htmlspecialchars($defaultStatus) ?>">
             <!-- Avatar + Ad -->
             <div class="d-flex align-center att-student-info">
                 <?php if ($s['photo_path']): ?>
@@ -125,186 +87,88 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
                 <?php endif; ?>
                 <div style="min-width:0;flex:1">
                     <div class="fw-600 text-sm" style="word-break:break-word"><?= htmlspecialchars($s['first_name'].' '.$s['last_name']) ?></div>
-                    <?php if ($stats['absent'] > 0 || $stats['late'] > 0): ?>
-                    <div class="text-xs" style="color:var(--warning)">
-                        <?= $stats['absent'] ?> devamsız · <?= $stats['late'] ?> geç
+                    <?php if ($defaultStatus === 'excused' || $stats['absent'] > 0 || $stats['late'] > 0): ?>
+                    <div class="text-xs att-past">
+                        <?= $defaultStatus === 'excused' ? 'Mazeretli kayıtlı · ' : '' ?><?= (int) $stats['absent'] ?> devamsız · <?= (int) $stats['late'] ?> geç
                     </div>
                     <?php endif; ?>
                 </div>
             </div>
 
-            <!-- Durum Butonları -->
-            <div class="att-controls">
-                <?php
-                $statDef = [
-                    'present' => ['Katıldı','green'],
-                    'absent'  => ['Gelmedi','red'],
-                    'late'    => ['Geç','amber'],
-                    'excused' => ['Mazeretli','blue'],
-                ];
-                foreach ($statDef as $sv => [$sl, $sc]):
-                ?>
-                <label class="att-status-opt">
+            <div class="att-controls" role="radiogroup" aria-label="<?= htmlspecialchars($s['first_name'] . ' ' . $s['last_name']) ?>">
+                <?php foreach ($statDef as $sv => $sl): ?>
+                <label class="att-status-opt" data-value="<?= $sv ?>">
                     <input type="radio" name="status[<?= $s['id'] ?>]" value="<?= $sv ?>"
                            class="status-radio" data-student="<?= $s['id'] ?>"
                            <?= $defaultStatus === $sv ? 'checked' : '' ?>>
-                    <span class="badge badge-<?= $sc ?> no-dot status-label"
-                          data-value="<?= $sv ?>"
-                          style="opacity:<?= $defaultStatus === $sv ? '1' : '.35' ?>">
-                        <?= $sl ?>
-                    </span>
+                    <span class="status-label"><?= $sl ?></span>
                 </label>
                 <?php endforeach; ?>
-
-                <!-- Geç dakikası (sadece 'late' seçilince görünür) -->
-                <input type="number" name="late_minutes[<?= $s['id'] ?>]"
-                       class="form-control late-input"
-                       data-student="<?= $s['id'] ?>"
-                       placeholder="dk" min="1" max="<?= AttendanceController::MAX_LATE_MINUTES ?>"
-                       <?= $defaultStatus === 'late' ? '' : 'disabled' ?>
-                       value="<?= (int)($s['late_minutes'] ?? 0) ?: '' ?>"
-                       style="display:<?= $defaultStatus === 'late' ? 'block' : 'none' ?>">
-
-                <!-- Not alanı -->
-                <input type="text" name="student_note[<?= $s['id'] ?>]"
-                       class="form-control att-note-input" maxlength="500" placeholder="Not (veli görür)" title="Bu notu veli ve öğrenci de görür"
-                       value="<?= htmlspecialchars($s['saved_note'] ?? '') ?>"
-                       style="display:<?= $defaultStatus !== 'present' ? 'block' : 'none' ?>"
-                       data-note-for="<?= $s['id'] ?>">
             </div>
         </div>
         <?php endforeach; endif; ?>
     </div>
 
-    <!-- Veli SMS Onay Kutusu -->
-    <div class="card mb-3" style="padding:.875rem 1.25rem">
-        <label class="d-flex align-center" style="gap:.625rem;cursor:pointer;margin:0">
-            <input type="checkbox" name="send_parent_sms" value="1" <?= !empty($autoSmsDefault) ? 'checked' : '' ?>
-                   style="width:18px;height:18px;accent-color:var(--primary);flex-shrink:0">
-            <span>
-                <span class="fw-600 text-sm">Devamsız / geç kalan öğrencilerin öncelikli velilerine SMS gönder</span>
-                <span class="text-xs text-muted" style="display:block;margin-top:.125rem">
-                    Aynı ders için aynı SMS ikinci kez gitmez. Uygulama içi veli bildirimi kutudan bağımsız, durum değiştiğinde gider.
-                </span>
-            </span>
-        </label>
-    </div>
-
-    <!-- Kaydet -->
-    <div class="d-flex justify-between align-center" style="flex-wrap:wrap;gap:.75rem">
-        <a href="<?= $base ?>/panel/yoklama" class="btn btn-secondary">İptal</a>
+    <!-- Kaydet: ekranın altında hep görünür -->
+    <div class="att-savebar">
+        <span class="att-savebar-count" id="saveCount" aria-live="polite"></span>
         <button type="submit" class="btn btn-primary" id="saveBtn" <?= empty($students) ? 'disabled' : '' ?>>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
             <?= $alreadySaved ? 'Yoklamayı Güncelle' : 'Yoklamayı Kaydet' ?>
-            <span id="saveCount" class="text-xs" style="opacity:.8;margin-left:.25rem"></span>
         </button>
     </div>
 </form>
 
 <style>
+/* Kart ve seçili düğme, seçilen duruma göre renk alır */
+.att-list { display: flex; flex-direction: column; gap: .5rem; }
 .student-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: .625rem .875rem;
-    padding: .875rem 1.25rem;
-    border-bottom: 1px solid var(--border);
+    --att-bg: var(--card-bg); --att-bd: var(--border); --att-fg: var(--text-primary);
+    display: flex; align-items: center; justify-content: space-between; gap: .625rem .875rem;
+    padding: .625rem 1rem; border-radius: var(--r-md);
+    background: var(--att-bg); border: 1px solid var(--att-bd); border-left: 5px solid var(--att-fg);
+    transition: background .15s ease, border-color .15s ease;
 }
-.student-row:last-child { border-bottom: none; }
-.att-student-info {
-    gap: .625rem;
-    flex: 1 1 200px;
-    min-width: 0;
-}
-.att-controls {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: .375rem;
-    max-width: 100%;
-}
-.att-status-opt {
-    position: relative;
-    display: inline-flex;
-    cursor: pointer;
-    margin: 0;
-}
-.att-status-opt .status-radio {
-    position: absolute;
-    opacity: 0;
-    width: 0;
-    height: 0;
-    pointer-events: none;
-}
+.student-row[data-status="present"] { --att-bg: var(--t-green-bg); --att-bd: var(--t-green-bd); --att-fg: var(--t-green-fg); }
+.student-row[data-status="late"]    { --att-bg: var(--t-amber-bg); --att-bd: var(--t-amber-bd); --att-fg: var(--t-amber-fg); }
+.student-row[data-status="absent"]  { --att-bg: var(--t-red-bg);   --att-bd: var(--t-red-bd);   --att-fg: var(--t-red-fg); }
+.student-row[data-status="excused"] { --att-bg: var(--t-blue-bg);  --att-bd: var(--t-blue-bd);  --att-fg: var(--t-blue-fg); }
+.att-student-info { gap: .625rem; flex: 1 1 200px; min-width: 0; }
+.att-past { color: var(--text-secondary); }
+.att-controls { display: grid; grid-template-columns: repeat(3, 104px); gap: .375rem; }
+.att-status-opt { position: relative; display: flex; margin: 0; cursor: pointer; }
+.att-status-opt .status-radio { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
 .att-controls .status-label {
-    min-height: 38px;
-    padding: .375rem .75rem;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: .8125rem;
-    cursor: pointer;
-    user-select: none;
-    transition: opacity .12s ease;
+    flex: 1; min-height: 44px; padding: .375rem .5rem; border-radius: 10px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--card-bg); border: 1px solid var(--border); color: var(--text-secondary);
+    font-size: .875rem; font-weight: 600; user-select: none;
 }
-.att-controls .late-input {
-    width: 76px;
-    min-height: 38px;
-    padding: .375rem .5rem;
-    font-size: .875rem;
+.status-radio:checked + .status-label { background: var(--att-fg); border-color: var(--att-fg); color: var(--card-bg); }
+.status-radio:focus-visible + .status-label { outline: 3px solid var(--border-focus); outline-offset: 2px; }
+.att-savebar {
+    position: sticky; bottom: 0; z-index: 20; margin-top: .75rem; padding: .625rem .875rem;
+    display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+    background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--r-md);
+    box-shadow: 0 -6px 18px rgba(15, 23, 42, .10);
 }
-.att-controls .att-note-input {
-    width: 150px;
-    min-height: 38px;
-    padding: .375rem .625rem;
-    font-size: .875rem;
+.att-savebar-count { font-size: .8125rem; color: var(--text-secondary); min-width: 0; }
+.att-savebar .btn { min-height: 44px; flex-shrink: 0; }
+/* Yüzen alt menünün üstünde durur */
+@media (max-width: 1023px) {
+    .att-savebar { bottom: calc(var(--bn-height) + max(10px, env(safe-area-inset-bottom, 0px)) + 8px); }
 }
-@media (max-width: 768px) {
-    .student-row {
-        padding: .875rem 1rem;
-    }
-    .att-student-info {
-        flex: 1 1 100%;
-    }
-    .att-controls {
-        flex: 1 1 100%;
-        width: 100%;
-    }
-    .att-controls .att-note-input {
-        flex: 1 1 140px;
-        width: auto;
-        max-width: 100%;
-    }
+@media (max-width: 640px) {
+    .student-row { flex-direction: column; align-items: stretch; padding: .625rem .75rem; }
+    .att-student-info { flex: none; }
+    .att-controls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 </style>
 
 <script>
-// Durum butonları görsel güncelleme
 document.querySelectorAll('.status-radio').forEach(radio => {
     radio.addEventListener('change', function() {
-        const sid     = this.dataset.student;
-        const val     = this.value;
-        const row     = this.closest('.student-row');
-
-        // Badge opaklığı
-        row.querySelectorAll('.status-label').forEach(lbl => {
-            lbl.style.opacity = lbl.dataset.value === val ? '1' : '.35';
-        });
-
-        // Geç dakikası
-        const lateInput = row.querySelector('.late-input');
-        if (lateInput) {
-            lateInput.style.display = val === 'late' ? 'block' : 'none';
-            lateInput.disabled = val !== 'late'; // gizli kutudaki değer tarayıcı denetimine takılıp kaydı engellemesin
-        }
-
-        // Not alanı (katıldı dışındaki durumlar)
-        const noteInput = row.querySelector('[data-note-for]');
-        if (noteInput) {
-            noteInput.style.display = val !== 'present' ? 'block' : 'none';
-        }
-
+        this.closest('.student-row').dataset.status = this.value;
         updateCounter();
     });
 });
@@ -312,18 +176,16 @@ document.querySelectorAll('.status-radio').forEach(radio => {
 function setAll(status) {
     document.querySelectorAll(`.status-radio[value="${status}"]`).forEach(r => {
         r.checked = true;
-        r.dispatchEvent(new Event('change'));
+        r.closest('.student-row').dataset.status = status;
     });
+    updateCounter();
 }
 
 // v75: sonraki dersin yoklamasını forma doldurur; kaydı öğretmen kontrol edip yapar
 document.getElementById('copyNextBtn')?.addEventListener('click', function() {
-    for (const [sid, r] of Object.entries(JSON.parse(this.dataset.rows))) {
-        const radio = document.querySelector(`.status-radio[data-student="${sid}"][value="${r.status}"]`);
+    for (const [sid, status] of Object.entries(JSON.parse(this.dataset.rows))) {
+        const radio = document.querySelector(`.status-radio[data-student="${sid}"][value="${status}"]`);
         if (!radio) continue;
-        const row = radio.closest('.student-row');
-        row.querySelector('.late-input').value = r.late || '';
-        row.querySelector('.att-note-input').value = r.note;
         radio.checked = true;
         radio.dispatchEvent(new Event('change'));
     }
@@ -331,12 +193,9 @@ document.getElementById('copyNextBtn')?.addEventListener('click', function() {
 });
 
 function updateCounter() {
-    const absent  = document.querySelectorAll('.status-radio[value="absent"]:checked').length;
-    const present = document.querySelectorAll('.status-radio[value="present"]:checked').length;
-    const late    = document.querySelectorAll('.status-radio[value="late"]:checked').length;
-    const excused = document.querySelectorAll('.status-radio[value="excused"]:checked').length;
+    const n = v => document.querySelectorAll(`.status-radio[value="${v}"]:checked`).length;
     document.getElementById('saveCount').textContent =
-        `(${present} katıldı, ${absent} gelmedi${late ? `, ${late} geç` : ''}${excused ? `, ${excused} mazeretli` : ''})`;
+        `${n('present')}\u00a0katıldı · ${n('late')}\u00a0geç · ${n('absent')}\u00a0gelmedi`;
 }
 
 document.getElementById('attendanceForm').addEventListener('submit', function() {
@@ -345,5 +204,7 @@ document.getElementById('attendanceForm').addEventListener('submit', function() 
         '<span class="spinner"></span> Kaydediliyor...';
 });
 
+// Geri tuşuyla dönülünce tarayıcı seçimleri korur: kart renkleri seçimle eşlensin
+document.querySelectorAll('.status-radio:checked').forEach(r => { r.closest('.student-row').dataset.status = r.value; });
 updateCounter();
 </script>

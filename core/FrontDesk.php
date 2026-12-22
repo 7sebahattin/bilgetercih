@@ -185,7 +185,7 @@ final class FrontDesk
         $count = static fn (string $k): int => count(array_filter($rows, static fn (array $r): bool => $r[$k] > 0));
         return [
             'count' => $count('absent'), 'more' => '/panel/devamsizlik?gun=' . date('Y-m-d'),
-            'sub'   => "Gelmeyen {$count('absent')} · Geç kalan {$count('late')} · Mazeretli {$count('excused')} öğrenci",
+            'sub'   => "Gelmeyen {$count('absent')} · Geç kalan {$count('late')}" . ($count('excused') > 0 ? " · Mazeretli {$count('excused')}" : '') . ' öğrenci',
             'rows'  => array_map(static fn (array $r): array => [
                 'title' => $r['name'], 'sub' => implode(' · ', array_filter([$r['class_name'], self::absenceText($r)])),
                 'badge' => $r['absent'] > 0 ? 'Gelmedi' : ($r['late'] > 0 ? 'Geç' : 'Mazeretli'),

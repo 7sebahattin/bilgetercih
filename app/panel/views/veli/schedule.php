@@ -32,18 +32,6 @@ $safeHex = static function ($hex, string $fallback = '#2563eb'): string {
     }
     return $fallback;
 };
-
-// Tüm zaman dilimlerini topla ve sırala (HH:MM)
-$allSlots = [];
-foreach ($schedule as $daySlots) {
-    foreach ($daySlots as $s) {
-        $tStartKey = substr((string) ($s['time_start'] ?? ''), 0, 5);
-        $tEndKey   = substr((string) ($s['time_end'] ?? ''), 0, 5);
-        $slot = $tStartKey . '–' . $tEndKey;
-        $allSlots[$slot] = [$tStartKey, $tEndKey];
-    }
-}
-ksort($allSlots);
 ?>
 
 <div class="d-flex align-center justify-between mb-4" style="flex-wrap:wrap;gap:.75rem">
@@ -61,7 +49,10 @@ ksort($allSlots);
             <?php endif; ?>
         </div>
     </div>
-    <a href="<?= $base ?>/panel/veli/ogrenci/<?= $sid ?>" class="btn btn-secondary btn-sm">&larr; Öğrenci Özeti</a>
+    <div class="d-flex align-center" style="gap:.5rem;flex-wrap:wrap">
+        <?php if (!empty($student['class_id']) && !empty($schedule)): ?><?= ScheduleGrid::shareButton() ?><?php endif; ?>
+        <a href="<?= $base ?>/panel/veli/ogrenci/<?= $sid ?>" class="btn btn-secondary btn-sm">&larr; Öğrenci Özeti</a>
+    </div>
 </div>
 
 <?php if (!empty($pendingVersion['applies'])): ?>
@@ -145,7 +136,7 @@ ksort($allSlots);
                     <?= htmlspecialchars($courseLabel) ?>
                 </div>
                 <?php if ($teacherName !== ''): ?>
-                <div class="text-xs text-muted"><?= htmlspecialchars($teacherName) ?></div>
+                <div class="text-xs text-muted"><?= htmlspecialchars(ScheduleGrid::shortName($teacherName)) ?></div>
                 <?php endif; ?>
             </div>
             <?php endforeach; ?>
@@ -155,113 +146,15 @@ ksort($allSlots);
     <?php endforeach; ?>
 </div>
 
-<!-- Masaüstü 7 Günlük Haftalık Grid -->
-<div class="sch-desktop-grid">
-    <div class="card" style="overflow-x:auto">
-        <table class="schedule-table" style="width:100%;border-collapse:collapse;min-width:780px">
-            <thead>
-                <tr>
-                    <th style="width:92px;padding:.625rem .75rem;background:var(--content-bg);border-bottom:2px solid var(--border);font-size:.75rem;text-align:left;color:var(--text-muted)">Saat</th>
-                    <?php foreach ($activeDays as $d): ?>
-                    <th style="padding:.625rem .75rem;background:var(--content-bg);border-bottom:2px solid var(--border);font-size:.8125rem;font-weight:600;text-align:center;<?= $d === $todayDay ? 'color:var(--primary)' : '' ?>">
-                        <?= htmlspecialchars($dayNames[$d]) ?>
-                        <?php if ($d === $todayDay): ?>
-                        <div style="font-size:.65rem;color:var(--primary);font-weight:500">Bugün</div>
-                        <?php endif; ?>
-                    </th>
-                    <?php endforeach; ?>
-                </tr>
-            </thead>
-            <tbody>
-            <?php foreach ($allSlots as [$tStart, $tEnd]): ?>
-                <tr style="border-bottom:1px solid var(--border)">
-                    <td style="padding:.5rem .75rem;font-size:.75rem;font-weight:600;color:var(--text-muted);white-space:nowrap;vertical-align:top">
-                        <?= htmlspecialchars(substr((string) $tStart, 0, 5)) ?>
-                        <div style="font-size:.65rem"><?= htmlspecialchars(substr((string) $tEnd, 0, 5)) ?></div>
-                    </td>
-                    <?php foreach ($activeDays as $d): ?>
-                    <td style="padding:.375rem .5rem;vertical-align:top;border-left:1px solid var(--border)">
-                        <?php
-                        $found = false;
-                        foreach ($schedule[$d] ?? [] as $s):
-                            $sStart = substr((string) ($s['time_start'] ?? ''), 0, 5);
-                            $sEnd   = substr((string) ($s['time_end'] ?? ''), 0, 5);
-                            if ($sStart === $tStart && $sEnd === $tEnd):
-                                $found       = true;
-                                $bg          = $safeHex($s['color_hex'] ?? null, '#2563eb');
-                                $courseName  = trim((string) ($s['course_name'] ?? ''));
-                                $courseLabel = $courseName !== '' ? $courseName : 'Ders belirtilmemiş';
-                                $teacherName = trim((string) ($s['teacher_name'] ?? ''));
-                                $classroom   = trim((string) ($s['classroom'] ?? ''));
-                        ?>
-                        <div style="background:<?= htmlspecialchars($bg) ?>18;border-left:3px solid <?= htmlspecialchars($bg) ?>;border-radius:.375rem;padding:.375rem .5rem;font-size:.75rem;margin-bottom:.25rem">
-                            <div class="sch-course-title" style="font-weight:700;color:<?= htmlspecialchars($bg) ?>"><?= htmlspecialchars($courseLabel) ?></div>
-                            <?php if ($teacherName !== ''): ?>
-                            <div style="color:var(--text-muted);font-size:.6875rem"><?= htmlspecialchars($teacherName) ?></div>
-                            <?php endif; ?>
-                            <?php if ($classroom !== ''): ?>
-                            <div style="color:var(--text-muted);font-size:.6875rem">Derslik: <?= htmlspecialchars($classroom) ?></div>
-                            <?php endif; ?>
-                        </div>
-                        <?php
-                            endif;
-                        endforeach;
-                        if (!$found):
-                        ?>
-                        <div style="min-height:46px"></div>
-                        <?php endif; ?>
-                    </td>
-                    <?php endforeach; ?>
-                </tr>
-            <?php endforeach; ?>
-            </tbody>
-        </table>
-    </div>
-</div>
-
-<!-- Ders Listesi Tablosu (masaüstü — telefonda üstte gün sekmeleri olduğu için gizli) -->
-<div class="card mt-4 sch-desktop-list">
-    <div class="card-header">
-        <h3 class="card-title">Tüm Haftalık Dersler</h3>
-        <span class="text-sm text-muted"><?= (int) $totalLessons ?> ders</span>
-    </div>
-    <div class="table-wrap">
-        <table class="table bt-responsive-table">
-            <thead>
-                <tr>
-                    <th>Gün</th>
-                    <th>Saat</th>
-                    <th>Ders</th>
-                    <th>Öğretmen</th>
-                    <th>Derslik</th>
-                </tr>
-            </thead>
-            <tbody>
-            <?php foreach ($activeDays as $d):
-                foreach ($schedule[$d] ?? [] as $s):
-                    $bg          = $safeHex($s['color_hex'] ?? null, '#2563eb');
-                    $courseName  = trim((string) ($s['course_name'] ?? ''));
-                    $courseLabel = $courseName !== '' ? $courseName : 'Ders belirtilmemiş';
-                    $teacherName = trim((string) ($s['teacher_name'] ?? ''));
-                    $classroom   = trim((string) ($s['classroom'] ?? ''));
-                    $tStartDisp  = substr((string) ($s['time_start'] ?? ''), 0, 5);
-                    $tEndDisp    = substr((string) ($s['time_end'] ?? ''), 0, 5);
-            ?>
-                <tr>
-                    <td data-label="Gün" style="font-weight:600"><?= htmlspecialchars($dayNames[$d]) ?></td>
-                    <td data-label="Saat" class="text-sm nowrap"><?= htmlspecialchars($tStartDisp) ?> – <?= htmlspecialchars($tEndDisp) ?></td>
-                    <td data-label="Ders">
-                        <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:<?= htmlspecialchars($bg) ?>;margin-right:.375rem;vertical-align:middle"></span>
-                        <?= htmlspecialchars($courseLabel) ?>
-                    </td>
-                    <td data-label="Öğretmen" class="text-sm text-muted"><?= htmlspecialchars($teacherName !== '' ? $teacherName : '—') ?></td>
-                    <td data-label="Derslik" class="text-sm text-muted"><?= htmlspecialchars($classroom !== '' ? $classroom : '—') ?></td>
-                </tr>
-            <?php endforeach; endforeach; ?>
-            </tbody>
-        </table>
-    </div>
-</div>
+<!-- Masaüstü haftalık tablo: saatler üstte, günler solda -->
+<?= ScheduleGrid::html($schedule, [
+    'mode'  => 'class',
+    'title' => trim((string) ($student['class_name'] ?? '')) !== '' ? (string) $student['class_name'] . ' Sınıfı' : 'Ders Programı',
+    'sub'   => (string) ($academicYear ?? ''),
+    'inst'  => ScheduleGrid::institution(),
+    'today' => $todayDay,
+]) ?>
+<?= ScheduleGrid::script($base) ?>
 
 <style>
 .veli-sch-day-panel { display: none; }
@@ -282,9 +175,6 @@ ksort($allSlots);
 [data-theme="dark"] .sch-time-badge {
     background: var(--surface-3) !important;
     color: var(--text-primary) !important;
-}
-@media (max-width: 767px) {
-    .sch-desktop-list { display: none; }
 }
 </style>
 

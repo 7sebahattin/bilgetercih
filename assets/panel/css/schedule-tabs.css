@@ -198,10 +198,6 @@
     min-width: 0;
 }
 
-.sch-delete-btn {
-    color: var(--t-red-fg);
-}
-
 /* Mobil aranabilir açılır kutu (masaüstünde gizli) */
 .sch-mobile-picker {
     display: none;
