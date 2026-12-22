@@ -77,7 +77,8 @@ final class UserPurge
         'dp_changes' => 'Ders programı işlem geçmişi', 'dp_versions' => 'Ders programı sürümleri',
         'users' => 'Başka kullanıcı kayıtları', 'user_permissions' => 'Verdiği yetkiler',
         'terms' => 'Dönemler', 'courses' => 'Dersler', 'gallery' => 'Galeri', 'schools' => 'Okul listesi',
-        'student_profiles' => 'Öğrenci profilleri (danışman)', 'bursluluk_applications' => 'Bursluluk başvuruları',
+        'student_profiles' => 'Öğrenci profilleri (danışman)', 'student_admin_notes' => 'Öğrenci idareci notları',
+        'bursluluk_applications' => 'Bursluluk başvuruları',
         'interviews' => 'Görüşmeler',
     ];
 

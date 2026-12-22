@@ -9302,6 +9302,135 @@ $runSection(78, 'SMS gönderim özeti, alıcı seçimi, gönderim geçmişi ve b
 });
 
 // =========================================================================
+// 79. Öğrenci Kartı — İdareci Notları (v98)
+// =========================================================================
+$runSection(79, 'Öğrenci Kartı — İdareci Notları (erişim, doğrulama, çöp kutusu, geçmiş)', function (): array {
+    $errors = [];
+    $src = static fn(string $rel): string => (string) file_get_contents(APP_ROOT . '/' . $rel);
+    require_once APP_ROOT . '/core/StudentNotes.php';
+    require_once APP_ROOT . '/core/TrashBin.php';
+    require_once APP_ROOT . '/core/TrUpper.php';
+    require_once APP_ROOT . '/core/UserPurge.php';
+    require_once APP_ROOT . '/core/StudentHistory.php';
+
+    $eq = static function ($got, $want, string $what) use (&$errors): void {
+        if ($got !== $want) {
+            $errors[] = "{$what}: beklenen " . json_encode($want, JSON_UNESCAPED_UNICODE) . ', gelen ' . json_encode($got, JSON_UNESCAPED_UNICODE);
+        }
+    };
+
+    // 1. Rol ailesi kapısı: yalnız Süper Admin, Müdür, Kurucu, Önbüro
+    foreach (['admin', 'yonetici', 'kurucu', 'muhasebe'] as $okFam) {
+        $eq(StudentNotes::isAllowedFamily($okFam), true, "{$okFam} idareci notu ailesinde olmalı");
+    }
+    foreach (['rehberlik', 'ogretmen', 'ogrenci', 'veli', '', 'ozel_bilinmeyen'] as $noFam) {
+        $eq(StudentNotes::isAllowedFamily($noFam), false, "{$noFam} idareci notu görmemeli");
+    }
+
+    // 2. Oturum + yetki matrisi (özel roller dahil)
+    $oldSess = $_SESSION ?? null;
+    $cacheProp = new ReflectionProperty(Auth::class, '_permCache');
+    $cacheProp->setAccessible(true);
+    $oldCache = $cacheProp->getValue();
+    $setUser = static function (string $role, ?string $base, string $portal, array $perms) use ($cacheProp): void {
+        $_SESSION = ['auth' => ['id' => 991, 'role_name' => $role, 'base_role' => $base, 'portal_type' => $portal, 'checked_at' => time()]];
+        $cacheProp->setValue(null, [991 => $perms]);
+    };
+    $allStudent = ['students_read' => true, 'students_update' => true, 'students_delete' => true];
+    $onburoPerm = ['students_read' => true, 'students_update' => true, 'students_delete' => false];
+
+    $setUser('admin', null, 'super_admin', []);
+    $eq([StudentNotes::canView(), StudentNotes::canCreate(), StudentNotes::canUpdate(), StudentNotes::canDelete()], [true, true, true, true], 'Süper Admin tam yetkili');
+
+    $setUser('yonetici', null, 'idareci', $allStudent);
+    $eq([StudentNotes::canView(), StudentNotes::canCreate(), StudentNotes::canUpdate(), StudentNotes::canDelete()], [true, true, true, true], 'Müdür tam yetkili');
+
+    $setUser('muhasebe', null, 'idareci', $onburoPerm);
+    $eq([StudentNotes::canView(), StudentNotes::canCreate(), StudentNotes::canUpdate(), StudentNotes::canDelete()], [true, true, true, false], 'Önbüro görür/ekler/düzenler, silme yetkisi kapalı');
+
+    $setUser('kurucu', null, 'idareci', ['students_read' => true]);
+    $eq([StudentNotes::canView(), StudentNotes::canCreate(), StudentNotes::canUpdate(), StudentNotes::canDelete()], [true, false, false, false], 'Kurucu salt okuma ile yalnız görür');
+
+    $setUser('ozel_idare', 'yonetici', 'idareci', $onburoPerm);
+    $eq([StudentNotes::canView(), StudentNotes::canCreate(), StudentNotes::canDelete()], [true, true, false], 'Yönetici tabanlı özel rol yetkisiyle erişir');
+
+    foreach ([['rehberlik', null, 'idareci'], ['ogretmen', null, 'ogretmen'], ['ozel_rehb', 'rehberlik', 'idareci'], ['ozel_ogr', 'ogretmen', 'ogretmen'], ['ogrenci', null, 'ogrenci'], ['veli', null, 'veli']] as [$r, $b, $p]) {
+        $setUser($r, $b, $p, $allStudent);
+        $eq([StudentNotes::canView(), StudentNotes::canCreate(), StudentNotes::canUpdate(), StudentNotes::canDelete()], [false, false, false, false], "{$r} öğrenci yetkisi olsa bile notu görmemeli");
+    }
+
+    $_SESSION = $oldSess;
+    $cacheProp->setValue(null, $oldCache);
+
+    // 3. Normalizasyon & doğrulama (Türkçe BÜYÜK HARF + satır sonu koruma + sınırlar)
+    $eq(StudentNotes::normalize("  veli ile  görüşüldü\nısparta / istanbul  "), "VELİ İLE GÖRÜŞÜLDÜ\nISPARTA / İSTANBUL", 'Türkçe BÜYÜK HARF ve satır sonu korunur');
+    $eq(StudentNotes::validate(''), 'Not metni boş olamaz.', 'Boş not reddedilir');
+    $eq(StudentNotes::validate(str_repeat('A', StudentNotes::MAX_LENGTH)), null, 'Üst sınır kabul edilir');
+    if (StudentNotes::validate(str_repeat('A', StudentNotes::MAX_LENGTH + 1)) === null) {
+        $errors[] = 'Üst sınırı aşan not reddedilmeli.';
+    }
+
+    // 4. Satır biçimleme & Çöp Kutusu başlığı
+    $fmt = StudentNotes::formatRow([
+        'id' => 12, 'student_id' => 55, 'note' => 'VELİ ARANDI',
+        'created_by' => 3, 'updated_by' => 4,
+        'author_first' => 'AHMET', 'author_last' => 'YILMAZ',
+        'editor_first' => 'AYŞE', 'editor_last' => 'KAYA',
+        'created_at' => '2026-12-22 10:30:00', 'updated_at' => '2026-12-22 11:45:00',
+    ]);
+    $eq([$fmt['id'], $fmt['author_name'], $fmt['editor_name'], $fmt['is_edited']], [12, 'AHMET YILMAZ', 'AYŞE KAYA', true], 'formatRow alanları');
+    $tTitle = StudentNotes::trashTitle('ELİF ÖNER', str_repeat('NOT ', 30));
+    if (!str_starts_with($tTitle, 'ELİF ÖNER — ') || !str_ends_with($tTitle, '…')) {
+        $errors[] = 'trashTitle uzun notu kısaltmalı: ' . $tTitle;
+    }
+
+    // 5. Şema & sistem entegrasyonları
+    $ddl = StudentNotes::schemaSql();
+    foreach (['CREATE TABLE IF NOT EXISTS student_admin_notes', 'student_id', 'note', 'created_by', 'updated_by', 'created_at', 'updated_at'] as $tok) {
+        if (!str_contains($ddl, $tok)) $errors[] = "schemaSql eksik: {$tok}";
+    }
+    if (!isset(TrashBin::MODULES[StudentNotes::TRASH_MODULE])) $errors[] = 'TrashBin::MODULES ogrenci_idareci_not içermeli.';
+    if (($tgt = TrUpper::DB_TARGETS[StudentNotes::TABLE] ?? null) !== ['note' => true]) $errors[] = 'TrUpper::DB_TARGETS student_admin_notes içermeli.';
+    if (!isset(UserPurge::LABELS[StudentNotes::TABLE])) $errors[] = 'UserPurge::LABELS student_admin_notes içermeli.';
+
+    foreach (['STUDENT_ADMIN_NOTE_CREATE', 'STUDENT_ADMIN_NOTE_UPDATE', 'STUDENT_ADMIN_NOTE_DELETE'] as $act) {
+        if (!isset(StudentHistory::ACTIONS[$act])) $errors[] = "StudentHistory::ACTIONS {$act} içermeli.";
+    }
+    $descAdd = StudentHistory::describe(['action' => 'STUDENT_ADMIN_NOTE_CREATE', 'new_values' => json_encode(['note' => 'DENEME']), 'created_at' => '2026-12-22 12:00:00']);
+    $eq($descAdd['lines'], ['Not: DENEME'], 'StudentHistory ekleme satırı');
+    $descUpd = StudentHistory::describe(['action' => 'STUDENT_ADMIN_NOTE_UPDATE', 'old_values' => json_encode(['note' => 'ESKİ']), 'new_values' => json_encode(['note' => 'YENİ']), 'created_at' => '2026-12-22 12:00:00']);
+    $eq($descUpd['lines'], ['Not: ESKİ → YENİ'], 'StudentHistory düzenleme satırı');
+    $descDel = StudentHistory::describe(['action' => 'STUDENT_ADMIN_NOTE_DELETE', 'old_values' => json_encode(['note' => 'SİL']), 'created_at' => '2026-12-22 12:00:00']);
+    $eq($descDel['lines'], ['Silinen not: SİL'], 'StudentHistory silme satırı');
+
+    // 6. Rotalar, denetleyici, görünüm ve migrasyon kartı kontrolleri
+    $routes = $src('config/routes.php');
+    foreach ([
+        "'/panel/ogrenci/{id}/not/ekle'",
+        "'/panel/ogrenci/{id}/not/{nid}/guncelle'",
+        "'/panel/ogrenci/{id}/not/{nid}/sil'",
+    ] as $path) {
+        if (!str_contains($routes, $path)) $errors[] = "config/routes.php eksik: {$path}";
+    }
+    if (!str_contains($src('panel/index.php'), "/core/StudentNotes.php")) $errors[] = 'panel/index.php StudentNotes.php yüklemeli.';
+    $sa = $src('app/panel/controllers/SuperAdminController.php');
+    foreach (["'student_admin_notes'", 'StudentNotes::apply($db)', 'studentAdminNotesCard'] as $tok) {
+        if (!str_contains($sa, $tok)) $errors[] = "SuperAdminController migrasyon kartı eksik: {$tok}";
+    }
+    $sc = $src('app/panel/controllers/StudentController.php');
+    foreach (['function storeAdminNote', 'function updateAdminNote', 'function deleteAdminNote', 'StudentNotes::requireManager()', 'SubmitGuard::once("/panel/ogrenci/{$id}")', "Auth::requirePermission('students_delete')"] as $tok) {
+        if (!str_contains($sc, $tok)) $errors[] = "StudentController eksik: {$tok}";
+    }
+    if (!str_contains($src('app/panel/views/students/show.php'), "_admin_notes.php")) $errors[] = 'students/show.php _admin_notes.php içermeli.';
+    $view = $src('app/panel/views/students/_admin_notes.php');
+    foreach (['spAdminNoteAddForm', 'data-anote-edit-form', 'data-anote-delete-form', 'CSRF::field()', 'student-notes.js'] as $tok) {
+        if (!str_contains($view, $tok)) $errors[] = "_admin_notes.php eksik: {$tok}";
+    }
+
+    return ['errors' => $errors, 'note' => 'İdareci notu rol ailesi/yetki matrisi, BÜYÜK HARF doğrulama, Çöp Kutusu, İşlem Geçmişi ve migrasyon kartı denetlendi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

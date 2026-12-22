@@ -68,6 +68,7 @@ final class TrUpper
         'student_profiles'       => ['school_name' => false, 'sube' => false, 'city' => false, 'district' => false,
                                      'address' => true, 'health_notes' => true, 'notes' => true,
                                      'anne_adi' => false, 'baba_adi' => false],
+        'student_admin_notes'    => ['note' => true],
         'classes'                => ['name' => false],
         'class_schedules'        => ['classroom' => false],
         'courses'                => ['name' => false, 'code' => false, 'group_name' => false],

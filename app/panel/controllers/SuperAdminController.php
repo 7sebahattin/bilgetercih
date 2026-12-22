@@ -466,7 +466,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin', 'onburo', 'on_kayit', 'sms_batches'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin', 'onburo', 'on_kayit', 'sms_batches', 'student_admin_notes'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -512,6 +512,7 @@ class SuperAdminController extends PanelController
                 'trash_bin'              => TrashBin::apply($db),
                 'onburo'                 => OnburoSetup::apply($db),
                 'sms_batches'            => SmsBatches::apply($db),
+                'student_admin_notes'    => StudentNotes::apply($db),
             };
 
             SchemaCache::forget(); // yeni tablo/kolonlar bir sonraki istekte hemen görülsün
@@ -1920,6 +1921,7 @@ class SuperAdminController extends PanelController
             $this->trashBinCard($db),
             $this->onburoCard($db),
             $this->smsBatchesCard($db),
+            $this->studentAdminNotesCard($db),
         ];
     }
 
@@ -2129,6 +2131,19 @@ class SuperAdminController extends PanelController
             'description' => 'Her toplu gönderimi tek satır olarak tutar (kim, ne zaman, kaç kişiye, sonuç), alıcı listesini gösterir ve «Başarısızlara tekrar gönder» düğmesini açar. Mesajları öğrenci kartına bağlar. Kayıt silmez; bugüne kadar gönderilen mesajlar «Tüm mesajlar» listesinde kalır.',
             'applied'     => $missing === [],
             'detail'      => $missing ? 'Eksik: ' . implode(', ', $missing) . '.' : 'Hazır.',
+        ];
+    }
+
+    /** Öğrenci kartı idareci notları kartı (v98, core/StudentNotes.php). */
+    private function studentAdminNotesCard(PDO $db): array
+    {
+        $ready = StudentNotes::ready($db);
+        return [
+            'key'         => 'student_admin_notes',
+            'title'       => 'Öğrenci Kartı — İdareci Notları (v98)',
+            'description' => 'student_admin_notes tablosunu kurar. Öğrenci kartındaki «Genel Bilgiler» sekmesinde Kişisel Bilgiler kartının altında doğrudan eklenebilen, düzenlenebilen ve silinebilen çoklu idareci notları açılır. Yalnız Süper Admin, Müdür (Yönetici), Kurucu ve Önbüro rolleri görebilir; Rehberlik ve Öğretmen görmez. Silinen notlar Çöp Kutusu\'nda 30 gün saklanır. Mevcut verilere dokunmaz; tekrar çalıştırılabilir.',
+            'applied'     => $ready,
+            'detail'      => $ready ? 'student_admin_notes tablosu hazır.' : 'student_admin_notes tablosu yok.',
         ];
     }
 

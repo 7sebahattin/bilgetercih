@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-22 — Antigravity — antigravity/ogrenci-idareci-notlari (PR #84, v98)
+- Ne yapıldı: Kullanıcı isteği ve 2 kararının onayıyla öğrenci profili «Genel Bilgiler» sekmesinde Kişisel Bilgiler kartının altına doğrudan eklenebilen, satır içinde düzenlenebilen ve silinebilen çoklu **İdareci Notları** eklendi (`core/StudentNotes.php`, `app/panel/controllers/StudentController.php` `storeAdminNote`/`updateAdminNote`/`deleteAdminNote`, `app/panel/views/students/_admin_notes.php`, `app/panel/views/students/show.php`, `assets/panel/js/student-notes.js`, `assets/panel/css/panel.css`, `config/routes.php`, `panel/index.php`). Erişim yalnız Süper Admin (`admin`), Müdür (`yonetici`), Kurucu (`kurucu`) ve Önbüro (`muhasebe`) rol ailelerine (bunların özel rolleri dahil) açıktır; Rehberlik ve Öğretmen göremez/işlem yapamaz (`StudentNotes::requireManager()` + `students_read` / `students_update` / `students_delete`, v95 kuralı gereği Önbüro'da silme kapalı kalabilir). Notlar Türkçe BÜYÜK HARF (`TrUpper`) kaydedilir, silinen notlar Çöp Kutusu'na (`TrashBin`, `ogrenci_idareci_not`) 30 gün gider, ekleme/düzenleme/silme İşlem Geçmişi'ne (`StudentHistory`) yazılır ve idareci olmayan ailelerden gizlenir. Migrasyon kartı `student_admin_notes` (`student_admin_notes` tablosu; kart çalışana kadar güvenli geri dönüş). `scripts/test_all.php` 79. bölüm eklendi; kullanıcı «canlıya al» talimatıyla `v98` olarak `main`'e birleştirildi.
+- Açık işler: Canlıda Süper Admin › Migrasyon Merkezi › «Öğrenci Kartı — İdareci Notları (v98)» (`student_admin_notes`) kartı çalıştırılmalı.
+- Dokunma: Yok.
+
 ### 2026-12-22 — Claude — claude/epic-archimedes-8plu1q (v93 Akademik başlığı)
 - Ne yapıldı: Muhasebe, kurucu, rehberlik ve öğretmen menüsünde «Öğrenci & Öğretmen» ile «Akademik» tek «Akademik» başlığında birleşti; muhasebe ve kurucuda en üstte.
 - Açık işler: Yok.

@@ -47,6 +47,7 @@ final class TrashBin
         'sms_kural'         => 'SMS Hatırlatma Kuralları',
         'sms_sablon'        => 'SMS Şablonları',
         'ogrenci_tanim'     => 'Öğrenci Tanımları',
+        'ogrenci_idareci_not' => 'Öğrenci İdareci Notları',
         'dp_surum'          => 'Ders Programı Yedekleri',
         'website'           => 'Web Sitesi İçerikleri',
         // Bursluluk (Antigravity bağlar; bkz. AGENTS.md › Devir notları)
