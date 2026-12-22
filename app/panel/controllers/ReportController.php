@@ -15,6 +15,20 @@ class ReportController extends PanelController
     /** Ekranda sayfa başına satır (Aşama 4). Excel indir her zaman tüm satırları verir. */
     private const PAGE_SIZE = 100;
 
+    /**
+     * Görünen sekmeler (saf, v85): kasa ve alacaklar finans verisidir (`finance_read`); Kasa Defteri açıkken
+     * muhasebeci geçmiş kasa toplamını görmez (v78 kuralı).
+     * @return list<string>
+     */
+    public static function visibleTabs(bool $canFinance, bool $ledgerLimited): array
+    {
+        return array_values(array_filter(self::VALID_TABS, static fn (string $t): bool => match ($t) {
+            'kasa'      => $canFinance && !$ledgerLimited,
+            'alacaklar' => $canFinance,
+            default     => true,
+        }));
+    }
+
     /** ?sayfa= → [page, offset] */
     private function pageParams(): array
     {
@@ -49,8 +63,8 @@ class ReportController extends PanelController
         Auth::requirePermission('reports_read');
         $db  = Database::getInstance()->getConnection();
 
-        $tab = in_array($_GET['tab'] ?? '', self::VALID_TABS)
-               ? $_GET['tab'] : 'kasa';
+        $tabs = self::visibleTabs(Auth::can('finance_read'), CashLedger::limited($db));
+        $tab  = in_array($_GET['tab'] ?? '', $tabs, true) ? $_GET['tab'] : $tabs[0];
 
         // CSV export isteği
         if (isset($_GET['export']) && $_GET['export'] === 'csv') {
@@ -73,7 +87,7 @@ class ReportController extends PanelController
         }
 
         $this->view('reports/index', array_merge(
-            compact('tab', 'base', 'classes'),
+            compact('tab', 'tabs', 'base', 'classes'),
             $tabData
         ));
     }

@@ -31,7 +31,7 @@ class PermissionCatalog
         'website'       => 'Web Sitesi',
         'users'         => 'Kullanıcı Yönetimi',
         'roles'         => 'Rol Yönetimi',
-        'settings'      => 'Sistem Ayarları',
+        'settings'      => 'Dönem Yönetimi',
     ];
 
     /** Kullanıcı yetki istisnaları modalı için modül ikonları */
@@ -84,6 +84,9 @@ class PermissionCatalog
         'cash_close'     => 'Gün Sonu Kapat',
         'cash_reopen'    => 'Gün Sonu Aç',
         'close'          => 'Kayıt Kapat',
+        'cash_handover'  => 'Kasa Devri & Kör Sayım',
+        'cash_month'     => 'Kasa Ayını Kapat / Aç',
+        'missing'        => 'Alınmayan Yoklamalar',
         'settings'       => 'Ayarlar',
     ];
 
@@ -104,10 +107,13 @@ class PermissionCatalog
         ['bursluluk',  'export',         'Bursluluk — Başvuruları Dışa Aktar'],
         ['bursluluk',  'convert',        'Bursluluk — Kesin Kayda Çevir'],
         ['attendance', 'sms',            'Yoklama — Veliye SMS Gönder'],
+        ['attendance', 'missing',        'Yoklama — Alınmayan Yoklamalar & Öğretmeni Uyar'],
         ['guidance',   'confidential',   'Rehberlik — Gizli Notları Gör'],
         ['finance',    'receipt',        'Finans — Makbuz Oluştur / Yazdır'],
         ['finance',    'close',          'Finans — Öğrenci Hesabı / Sözleşme Kapat'],
         ['finance',    'export',         'Finans — Kasa / Borçlu / Tahsilat Dışa Aktar'],
+        ['finance',    'cash_handover',  'Finans — Kasa Devrini Teslim Al / Kör Sayım Ayarı'],
+        ['finance',    'cash_month',     'Finans — Kasa Ayını Kapat / Yeniden Aç'],
         ['reports',    'export',         'Raporlar — Dışa Aktar'],
         ['sms',        'read',           'SMS / WhatsApp — Logları Görüntüle'],
         ['sms',        'send',           'SMS / WhatsApp — Mesaj Gönder'],
@@ -140,7 +146,196 @@ class PermissionCatalog
         'reports_export'          => ['yonetici', 'muhasebe', 'kurucu'],
         'guidance_confidential'   => ['rehberlik'],
         'attendance_sms'          => ['yonetici'],
+        'attendance_missing'      => ['yonetici', 'muhasebe'],
+        'finance_cash_handover'   => ['yonetici'],
+        'finance_cash_month'      => ['yonetici'],
     ];
+
+    /**
+     * Var olan bir ekranın yetkisi SONRADAN ayrıldıysa eski kural (v85): yetki => [rol ailesi => o ailede eskiden aranan
+     * yetki; null = yalnız rol yeterdi]. İki işi vardır: (1) kart çalışıp yetki satırı oluşana kadar allows() eski
+     * kuralı uygular, (2) satır oluşurken yalnız o gün erişimi olan rollere (klonlanan özel roller dahil) verilir;
+     * böylece kart kimseden erişim almaz, kimseye yeni erişim açmaz.
+     */
+    public const SPLIT_FROM = [
+        'attendance_missing'    => ['yonetici' => 'attendance_read', 'muhasebe' => null],
+        'finance_cash_handover' => ['yonetici' => 'finance_read'],
+        'finance_cash_month'    => ['yonetici' => 'finance_read'],
+    ];
+
+    private const ALL_FAMILIES = ['yonetici', 'muhasebe', 'kurucu', 'rehberlik', 'ogretmen', 'ogrenci', 'veli'];
+    private const FIN3  = ['yonetici', 'muhasebe', 'kurucu'];
+    private const BURS5 = ['yonetici', 'muhasebe', 'rehberlik', 'ogretmen', 'kurucu'];
+
+    /**
+     * Yetki hangi rol ailesinde GERÇEKTEN bir şey açar? (v85) Ekranların rol kapısı yetkiden önce gelir: ör.
+     * rehberliğe `classes_read` vermek hiçbir ekran açmaz. Boş liste = kodda hiçbir ekran bu yetkiyi okumaz.
+     * Roller ekranı ve kullanıcı istisnaları etkisiz kutuları buradan işaretler. Listede olmayan yetki
+     * (bilinmeyen) etkili sayılır. test_all.php 68. bölüm listeyi route'lar + denetleyicilerle karşılaştırır.
+     */
+    public const EFFECTIVE = [
+        'students_read' => ['yonetici', 'rehberlik', 'ogretmen', 'muhasebe', 'kurucu', 'veli'],
+        'students_create' => ['yonetici', 'muhasebe'],
+        'students_update' => ['yonetici', 'muhasebe'],
+        'students_delete' => [],
+        'students_export' => ['yonetici'],
+        'students_import' => ['yonetici'],
+        'students_history' => self::FIN3,
+        'teachers_read' => ['yonetici'], 'teachers_create' => ['yonetici'], 'teachers_update' => ['yonetici'],
+        'teachers_delete' => [],
+        'teachers_password_share' => ['yonetici'],
+        'classes_read' => ['yonetici', 'ogretmen', 'ogrenci'],
+        'classes_create' => ['yonetici'], 'classes_update' => ['yonetici'], 'classes_delete' => ['yonetici'],
+        'schedule_read' => ['yonetici', 'ogretmen', 'ogrenci', 'veli'],
+        'schedule_create' => ['yonetici'], 'schedule_delete' => ['yonetici'],
+        'schedule_update' => [],
+        'dp_read' => ['yonetici'], 'dp_update' => ['yonetici'], 'dp_publish' => ['yonetici'],
+        'etut_read' => ['yonetici', 'rehberlik', 'ogretmen', 'ogrenci', 'veli', 'kurucu'],
+        'etut_create' => ['yonetici', 'rehberlik', 'ogretmen', 'ogrenci'],
+        'etut_update' => ['yonetici', 'rehberlik', 'ogretmen'],
+        'etut_delete' => ['yonetici', 'rehberlik', 'ogretmen', 'ogrenci'],
+        'etut_settings' => ['yonetici'],
+        'attendance_read' => ['yonetici', 'rehberlik', 'ogretmen', 'ogrenci', 'veli'],
+        'attendance_create' => ['ogretmen'],
+        'attendance_update' => [], 'attendance_delete' => [],
+        'attendance_sms' => ['yonetici', 'rehberlik'],
+        'attendance_missing' => ['yonetici', 'muhasebe'],
+        'assignments_read' => ['yonetici', 'ogretmen', 'ogrenci'],
+        'assignments_create' => ['yonetici', 'ogretmen'], 'assignments_update' => ['yonetici', 'ogretmen'],
+        'assignments_delete' => ['yonetici', 'ogretmen'],
+        'exams_read' => ['ogrenci'],
+        'exams_create' => [], 'exams_update' => [], 'exams_delete' => [],
+        'bursluluk_read' => self::BURS5, 'bursluluk_update' => self::BURS5, 'bursluluk_delete' => self::BURS5,
+        'bursluluk_import' => self::BURS5, 'bursluluk_export' => self::BURS5,
+        'bursluluk_create' => [],
+        'bursluluk_convert' => ['yonetici', 'muhasebe'],
+        'guidance_read' => ['yonetici', 'rehberlik', 'ogrenci', 'veli'],
+        'guidance_create' => ['yonetici', 'rehberlik', 'ogretmen'],
+        'guidance_update' => ['yonetici', 'rehberlik'], 'guidance_delete' => ['yonetici', 'rehberlik'],
+        'guidance_confidential' => ['yonetici', 'rehberlik', 'ogretmen'],
+        'finance_read' => ['yonetici', 'muhasebe', 'kurucu', 'veli'],
+        'finance_create' => self::FIN3, 'finance_update' => self::FIN3, 'finance_delete' => self::FIN3,
+        'finance_receipt' => self::FIN3, 'finance_close' => self::FIN3, 'finance_export' => self::FIN3,
+        'finance_price_edit' => self::FIN3, 'finance_payment_void' => self::FIN3, 'finance_refund' => self::FIN3,
+        'finance_cash_close' => self::FIN3, 'finance_cash_reopen' => self::FIN3,
+        'finance_cash_handover' => ['yonetici'], 'finance_cash_month' => ['yonetici'],
+        'finance_settings' => ['yonetici', 'muhasebe'], 'finance_sms' => self::FIN3,
+        'expenses_read' => self::FIN3, 'expenses_create' => self::FIN3, 'expenses_update' => self::FIN3, 'expenses_delete' => self::FIN3,
+        'salaries_read' => ['yonetici', 'muhasebe'], 'salaries_create' => ['yonetici', 'muhasebe'],
+        'salaries_update' => ['yonetici', 'muhasebe'], 'salaries_delete' => ['yonetici', 'muhasebe'],
+        'reports_read' => ['yonetici', 'muhasebe', 'kurucu', 'ogrenci'],
+        'reports_create' => [], 'reports_update' => [], 'reports_delete' => [],
+        'reports_export' => self::FIN3,
+        'announcements_read' => self::ALL_FAMILIES,
+        'announcements_create' => ['yonetici', 'ogretmen'], 'announcements_update' => ['yonetici', 'ogretmen'],
+        'announcements_delete' => ['yonetici'],
+        'messages_read' => self::ALL_FAMILIES, 'messages_create' => self::ALL_FAMILIES, 'messages_delete' => self::ALL_FAMILIES,
+        'messages_update' => [],
+        'sms_read' => ['yonetici'], 'sms_send' => ['yonetici'], 'sms_templates' => ['yonetici'], 'sms_settings' => ['yonetici'],
+        'website_read' => ['yonetici'], 'website_create' => ['yonetici'], 'website_update' => ['yonetici'], 'website_delete' => ['yonetici'],
+        // Kullanıcı ve rol yönetimi yalnız Süper Admin'dedir (v14): devredilemez
+        'users_read' => [], 'users_create' => [], 'users_update' => [], 'users_delete' => [],
+        'roles_read' => [], 'roles_create' => [], 'roles_update' => [], 'roles_delete' => [],
+        'settings_read' => ['yonetici'], 'settings_create' => ['yonetici'], 'settings_update' => ['yonetici'], 'settings_delete' => ['yonetici'],
+    ];
+
+    /** Kodda hiçbir ekranın okumadığı yetki mi? (ekranda gösterilmez, kayıtlı ataması korunur) */
+    public static function isUnused(string $slug): bool
+    {
+        return (self::EFFECTIVE[$slug] ?? null) === [];
+    }
+
+    public static function isEffective(string $slug, string $family): bool
+    {
+        return !isset(self::EFFECTIVE[$slug]) || in_array($family, self::EFFECTIVE[$slug], true);
+    }
+
+    /** Sonradan ayrılan yetki (SPLIT_FROM) var mı / kullanıcıda açık mı? Satır yokken eski kural geçerlidir. */
+    public static function allows(string $slug): bool
+    {
+        if (!isset(self::SPLIT_FROM[$slug]) || !Auth::check() || Auth::role() === 'admin' || self::exists($slug)) {
+            return Auth::can($slug);
+        }
+        return self::legacyAllows($slug, Auth::family(), static fn (string $p): bool => Auth::can($p));
+    }
+
+    /** Eski kural (saf; test edilir). @param callable(string):bool $can */
+    public static function legacyAllows(string $slug, string $family, callable $can): bool
+    {
+        if ($family === 'admin') {
+            return true;
+        }
+        $from = self::SPLIT_FROM[$slug] ?? [];
+        return array_key_exists($family, $from) && ($from[$family] === null || $can($from[$family]));
+    }
+
+    /** allows() değilse yetkisiz sayfası (AJAX'ta 403). */
+    public static function requireNew(string $slug): void
+    {
+        if (!self::allows($slug)) {
+            Auth::denyAccess();
+        }
+    }
+
+    /** Yetki satırı veritabanında var mı? Yalnız olumlu sonuç oturumda saklanır (kart çalışınca hemen görülür). */
+    private static function exists(string $slug): bool
+    {
+        if (!empty($_SESSION['perm_rows'][$slug])) {
+            return true;
+        }
+        static $rows = null;
+        if ($rows === null) {
+            $rows = [];
+            try {
+                $in = implode(',', array_fill(0, count(self::SPLIT_FROM), '?'));
+                $st = Database::getInstance()->getConnection()->prepare(
+                    "SELECT CONCAT(module, '_', action) FROM permissions WHERE CONCAT(module, '_', action) IN ({$in})"
+                );
+                $st->execute(array_keys(self::SPLIT_FROM));
+                $rows = array_flip($st->fetchAll(\PDO::FETCH_COLUMN));
+            } catch (\Throwable $e) {
+                $rows = [];
+            }
+        }
+        if (isset($rows[$slug])) {
+            $_SESSION['perm_rows'][$slug] = true;
+            return true;
+        }
+        return false;
+    }
+
+    /** Katalogda olup veritabanında olmayan yetkiler (yalnız okur; Roller ekranı uyarısı). @return string[] */
+    public static function missing(\PDO $db): array
+    {
+        try {
+            $have = array_flip($db->query("SELECT CONCAT(module, '_', action) FROM permissions")->fetchAll(\PDO::FETCH_COLUMN));
+        } catch (\Throwable $e) {
+            return [];
+        }
+        return array_values(array_filter(
+            array_map(static fn (array $c): string => $c[0] . '_' . $c[1], self::catalog()),
+            static fn (string $s): bool => !isset($have[$s])
+        ));
+    }
+
+    /**
+     * Sonradan ayrılan yetki ilk oluştuğunda hangi rollere verilir? (saf; test edilir)
+     * @param array<int,array{id:int|string,name:string,base_role?:?string,portal_type?:?string}> $roles
+     * @param array<string,string[]> $roleSlugs rol adı => yetki kodları
+     * @return int[] rol kimlikleri
+     */
+    public static function splitGrantRoles(string $slug, array $roles, array $roleSlugs): array
+    {
+        $ids = [];
+        foreach ($roles as $r) {
+            $name   = (string) $r['name'];
+            $family = Auth::familyOf($name, $r['base_role'] ?? null, $r['portal_type'] ?? null);
+            if ($family !== 'admin' && self::legacyAllows($slug, $family, static fn (string $p): bool => in_array($p, $roleSlugs[$name] ?? [], true))) {
+                $ids[] = (int) $r['id'];
+            }
+        }
+        return $ids;
+    }
 
     /** Personel temel yetkileri bir kez uygulandı işareti (system_settings). */
     public const STAFF_BASELINE_KEY = 'rbac_v65_staff_baseline';
@@ -163,6 +358,7 @@ class PermissionCatalog
             'bursluluk_import', 'bursluluk_export', 'bursluluk_convert',
             'guidance_read', 'guidance_create', 'guidance_update',
             'finance_read', 'finance_create', 'finance_update', 'finance_receipt', 'finance_close', 'finance_export',
+            'finance_cash_handover', 'finance_cash_month', 'attendance_missing',
             'expenses_read', 'expenses_create', 'expenses_update', 'expenses_delete',
             'salaries_read', 'salaries_create', 'salaries_update', 'salaries_delete',
             'reports_read', 'reports_export',
@@ -183,6 +379,7 @@ class PermissionCatalog
             'expenses_read', 'expenses_create', 'expenses_update', 'expenses_delete',
             'salaries_read', 'salaries_create', 'salaries_update',
             'reports_read', 'reports_export', 'announcements_read', 'messages_read', 'messages_create',
+            'attendance_missing',
         ],
         'rehberlik' => [
             'students_read', 'classes_read', 'schedule_read', 'attendance_read', 'exams_read',
@@ -319,7 +516,12 @@ class PermissionCatalog
                     $added++;
                     $find->execute([$mod, $act]);
                     $pid = (int) ($find->fetchColumn() ?: 0);
-                    if ($pid > 0 && !empty(self::NEW_PERM_DEFAULTS[$slug])) {
+                    if ($pid > 0 && isset(self::SPLIT_FROM[$slug])) {
+                        $roles = $db->query('SELECT * FROM roles')->fetchAll(\PDO::FETCH_ASSOC);
+                        foreach (self::splitGrantRoles($slug, $roles, self::roleSlugs($db)) as $rid) {
+                            $grant->execute([$rid, $pid]);
+                        }
+                    } elseif ($pid > 0 && !empty(self::NEW_PERM_DEFAULTS[$slug])) {
                         foreach (self::NEW_PERM_DEFAULTS[$slug] as $rName) {
                             if (!empty($roleIds[$rName])) {
                                 $grant->execute([$roleIds[$rName], $pid]);

@@ -187,13 +187,11 @@ class AttendanceController extends PanelController
     // ALINMAYAN YOKLAMALAR (v75): yönetici + muhasebe
     // ────────────────────────────────────────────────────────────────
 
-    /** Muhasebe bu ekranı kullanıcı kararıyla rolüyle görür; ötekilerde attendance_read aranır. */
+    /** Yetki «Alınmayan Yoklamalar» (attendance_missing, v85); yetki kaydı yokken eski kural (muhasebe rolüyle, ötekiler attendance_read). */
     private function requireMissingAccess(): void
     {
         Auth::requireRole(['admin', 'yonetici', 'muhasebe']);
-        if (!Auth::hasRole('muhasebe')) {
-            Auth::requirePermission('attendance_read');
-        }
+        PermissionCatalog::requireNew('attendance_missing');
     }
 
     /** O günün dersleri: çalışılan dönem değil, TARİHİN dönemi (v82); hiçbir döneme girmeyen günde ders yoktur. */

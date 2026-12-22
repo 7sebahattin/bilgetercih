@@ -237,6 +237,12 @@ class RehberlikController extends PanelController
             $this->redirect($redirectUrl);
         }
 
+        // Öğretmen yalnız kendi öğrencisi (dersine girdiği şube / danışmanlık) için not bırakır (v85)
+        if ($isTeacher && !TeacherScope::canSeeStudent(Database::getInstance()->getConnection(), (int) Auth::id(), $studentId)) {
+            $this->flash('error', 'Bu öğrenci derslerinize kayıtlı değil; not bırakamazsınız.');
+            $this->redirect($redirectUrl);
+        }
+
         if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $sessionDate, $sm) || !checkdate((int) $sm[2], (int) $sm[3], (int) $sm[1])) {
             $sessionDate = date('Y-m-d');
         }

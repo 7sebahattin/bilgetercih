@@ -61,8 +61,19 @@ class RoleMiddleware
      * Özel roller için yol ön eki → gereken yetki eşlemesi (ilk eşleşen kazanır).
      * Yerleşik roller bu tablodan etkilenmez.
      */
-    private static function modulePermission(string $path): ?string
+    public static function modulePermission(string $path): ?string
     {
+        // Yetkisi genel ön ekten farklı olan alt sayfalar (v85)
+        if ($path === '/panel/ogrenci') {
+            return null; // öğrencinin kendi ana sayfası (rol kapısı yeter)
+        }
+        if (preg_match('#^/panel/ogrenci/[^/]+/(finans|sozlesme)(/|$)#', $path)) {
+            return 'finance_read';
+        }
+        if (preg_match('#^/panel/ogrenci/[^/]+/gecmis$#', $path)
+            || in_array($path, ['/panel/yoklama/alinmayan', '/panel/yoklama/uyar'], true)) {
+            return null; // yetkiyi denetleyici arar (StudentHistory::canView / attendance_missing)
+        }
         static $map = [
             '/panel/bursluluk/excel-yukle'       => 'bursluluk_import',
             '/panel/bursluluk/kurum-ogrencileri' => 'bursluluk_update',
@@ -84,11 +95,15 @@ class RoleMiddleware
             '/panel/ogrenciler'                  => 'students_read',
             '/panel/ogrenci'                     => 'students_read',
             '/panel/siniflar'                    => 'classes_read',
+            '/panel/sinif'                       => 'classes_read',
             '/panel/sinifim'                     => 'classes_read',
             '/panel/program'                     => 'schedule_read',
             '/panel/odevler'                     => 'assignments_read',
+            '/panel/odev'                        => 'assignments_read',
             '/panel/duyurular'                   => 'announcements_read',
+            '/panel/duyuru'                      => 'announcements_read',
             '/panel/mesajlar'                    => 'messages_read',
+            '/panel/mesaj'                       => 'messages_read',
             '/panel/notlarim'                    => 'reports_read',
             '/panel/muhasebe'                    => 'finance_read',
             '/panel/sozlesme'                    => 'finance_read',
@@ -109,10 +124,6 @@ class RoleMiddleware
             '/panel/kullanici'                   => 'teachers_password_share', // şifre paylaş
             '/panel/ders-programi'               => 'dp_read',           // Ders Programı modülü
         ];
-        // Alınmayan yoklamalar: muhasebe ailesinde ek yetki aranmaz; denetleyici (requireMissingAccess) denetler
-        if (in_array($path, ['/panel/yoklama/alinmayan', '/panel/yoklama/uyar'], true)) {
-            return null;
-        }
         foreach ($map as $prefix => $perm) {
             if ($path === $prefix || str_starts_with($path, $prefix . '/')
                 || ($prefix === '/panel/maas' && str_starts_with($path, '/panel/maaslar'))

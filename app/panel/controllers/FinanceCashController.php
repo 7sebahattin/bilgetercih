@@ -105,7 +105,8 @@ class FinanceCashController extends PanelController
                 'mode'        => $mode,
                 'limited'     => $limited,
                 'blind'       => $limited && CashLedger::blindCount($db),
-                'blindSetting' => $ledger && $mode === 'manager' ? CashLedger::blindCount($db) : false,
+                'canHandover' => $ledger && $mode === 'manager' && PermissionCatalog::allows('finance_cash_handover'),
+            'blindSetting' => $ledger && $mode === 'manager' ? CashLedger::blindCount($db) : false,
                 'pending'     => $ledger && $mode === 'manager' ? CashLedger::pending($db) : null,
                 'handovers'   => $ledger && $mode !== 'accountant' ? CashLedger::recent($db, 8) : [],
             ];
@@ -535,6 +536,7 @@ class FinanceCashController extends PanelController
     {
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('finance_read');
+        PermissionCatalog::requireNew('finance_cash_handover');
         CSRF::verifyOrFail();
         SubmitGuard::once();
         $db = $this->guardReady();
@@ -572,6 +574,7 @@ class FinanceCashController extends PanelController
     {
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('finance_read');
+        PermissionCatalog::requireNew('finance_cash_handover');
         CSRF::verifyOrFail();
         $db = $this->guardReady();
         if (!CashLedger::ready($db)) {
@@ -621,6 +624,7 @@ class FinanceCashController extends PanelController
             'page_title'  => 'Aylık Kasa Dökümü',
             'ready'       => $ready,
             'isManager'   => $isMgr,
+            'canClose'    => $isMgr && PermissionCatalog::allows('finance_cash_month'),
             'lockedUntil' => $until,
             'saved'       => $saved,
             'months'      => $months,
@@ -659,6 +663,7 @@ class FinanceCashController extends PanelController
             'page_title'  => 'Aylık Kasa Dökümü · ' . CashLedger::monthLabel($ym),
             'ready'       => true,
             'isManager'   => $isMgr,
+            'canClose'    => $isMgr && PermissionCatalog::allows('finance_cash_month'),
             'lockedUntil' => $until,
             'saved'       => CashLedger::reports($db, !$isMgr),
             'months'      => [],
@@ -678,6 +683,7 @@ class FinanceCashController extends PanelController
     {
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('finance_read');
+        PermissionCatalog::requireNew('finance_cash_month');
         CSRF::verifyOrFail();
         SubmitGuard::once();
         $db = $this->guardReady();
@@ -705,6 +711,7 @@ class FinanceCashController extends PanelController
     {
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('finance_read');
+        PermissionCatalog::requireNew('finance_cash_month');
         CSRF::verifyOrFail();
         $db   = $this->guardReady();
         $ym   = (string) ($params['ym'] ?? '');

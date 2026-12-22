@@ -180,7 +180,7 @@ final class EtutTalep
             $st->execute();
             $pid = (int) ($st->fetchColumn() ?: 0);
             if ($pid <= 0) {
-                $db->prepare("INSERT INTO permissions (module, action, description) VALUES ('etut', 'settings', 'Birebir / Etüt — Ayarlar')")
+                $db->prepare("INSERT INTO permissions (module, action, label) VALUES ('etut', 'settings', 'Birebir / Etüt — Ayarlar')")
                    ->execute();
                 $pid = (int) $db->lastInsertId();
                 $done[] = 'etut_settings yetkisi eklendi';
@@ -189,7 +189,7 @@ final class EtutTalep
                 $chk = $db->prepare("SELECT COUNT(*) FROM role_permissions WHERE permission_id = ?");
                 $chk->execute([$pid]);
                 if ((int) $chk->fetchColumn() === 0 && class_exists('Roles')) {
-                    $yoneticiId = Roles::id($db, 'yonetici');
+                    $yoneticiId = Roles::id('yonetici', $db);
                     if ($yoneticiId > 0) {
                         $db->prepare("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)")
                            ->execute([$yoneticiId, $pid]);

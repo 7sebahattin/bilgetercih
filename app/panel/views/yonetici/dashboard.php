@@ -1,4 +1,7 @@
-<?php /* Yönetici Dashboard */ ?>
+<?php /* Yönetici Dashboard — öğrenci adları ve şube dolulukları yalnız ilgili yetkiyle (v85) */
+$canStudents = Auth::can('students_read');
+$canClasses  = Auth::can('classes_read');
+?>
 
 <div class="stats-grid">
     <div class="stat-card blue"><div class="stat-card-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div><div class="stat-card-label">Toplam Öğrenci</div><div class="stat-card-value"><?= $totalStudents ?></div><div class="stat-card-sub">Aktif kayıtlı</div></div>
@@ -8,6 +11,7 @@
 </div>
 
 <div class="grid-21" style="gap:1rem">
+    <?php if ($canStudents): ?>
     <!-- Son Kayıtlar -->
     <div class="card">
         <div class="card-header"><h2 class="card-title">Son Kayıtlı Öğrenciler</h2><a href="<?= $base ?>/panel/ogrenciler" class="btn btn-secondary btn-sm">Tüm Öğrenciler</a></div>
@@ -28,9 +32,13 @@
                 </tbody>
             </table>
         </div>
+        <?php if (Auth::can('students_create')): ?>
         <div class="card-footer"><a href="<?= $base ?>/panel/ogrenciler?yeni=1" class="btn btn-primary btn-sm">+ Yeni Öğrenci Ekle</a></div>
+        <?php endif; ?>
     </div>
+    <?php endif; ?>
 
+    <?php if ($canClasses): ?>
     <!-- Sınıf Doluluk -->
     <div class="card">
         <div class="card-header"><h2 class="card-title">Sınıf Dolulukları</h2></div>
@@ -52,4 +60,5 @@
         </div>
         <div class="card-footer"><a href="<?= $base ?>/panel/siniflar" class="btn btn-secondary btn-sm w-100">Sınıfları Yönet</a></div>
     </div>
+    <?php endif; ?>
 </div>

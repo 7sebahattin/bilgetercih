@@ -325,7 +325,7 @@ class ContractController extends PanelController
         unset($inst);
 
         $classes = $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll();
-        $canCancel = in_array(Auth::role(), ['admin', 'yonetici'], true) && Auth::can('finance_delete');
+        $canCancel = Auth::roleGate(['admin', 'yonetici']) && Auth::can('finance_delete');
 
         $this->view('finance/contracts/show', [
             'page_title'    => 'Sözleşme #' . $id,

@@ -171,7 +171,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'Akademik',
                 'items'   => [
                     ['label' => 'Devamsızlık',  'url' => '/panel/devamsizlik',     'icon' => 'attendance', 'perm' => 'attendance_read'],
-                    ['label' => 'Alınmayan Yoklamalar', 'url' => '/panel/yoklama/alinmayan', 'icon' => 'attendance', 'perm' => 'attendance_read'],
+                    ['label' => 'Alınmayan Yoklamalar', 'url' => '/panel/yoklama/alinmayan', 'icon' => 'attendance', 'perm' => 'attendance_missing'],
                     ['label' => 'Ödevler',      'url' => '/panel/odevler',         'icon' => 'assignment', 'perm' => 'assignments_read'],
                     ['label' => 'Birebir / Etüt','url' => '/panel/etut',           'icon' => 'calendar',   'perm' => 'etut_read'],
                     ['label' => 'Rehberlik',    'url' => '/panel/rehberlik',       'icon' => 'guidance',   'perm' => 'guidance_read'],
@@ -188,6 +188,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Sözleşmeler', 'url' => '/panel/sozlesmeler', 'icon' => 'contract',    'perm' => 'finance_read', 'fin' => 'legacy'],
                     ['label' => 'Taksitler',   'url' => '/panel/taksitler',   'icon' => 'installment', 'perm' => 'finance_read', 'fin' => 'legacy'],
                     ['label' => 'Giderler',    'url' => '/panel/giderler',    'icon' => 'expense',     'perm' => 'expenses_read'],
+                    ['label' => 'Maaşlar',     'url' => '/panel/maaslar',     'icon' => 'salary',      'perm' => 'salaries_read'],
                     ['label' => 'Raporlar',    'url' => '/panel/raporlar',    'icon' => 'report',      'perm' => 'reports_read'],
                     ['label' => 'Finans Ayarları', 'url' => '/panel/finans/ayarlar', 'icon' => 'settings', 'perm' => 'finance_settings'],
                 ],
@@ -218,6 +219,7 @@ function get_navigation(string $role, ?string $portalType = null): array
             [
                 'section' => 'Ayarlar',
                 'items'   => [
+                    ['label' => 'Dönemler',    'url' => '/panel/admin/donemler', 'icon' => 'calendar', 'perm' => 'settings_read'],
                     ['label' => 'Öğrenci Tanımları', 'url' => '/panel/admin/ogrenci-tanimlari', 'icon' => 'users', 'perm' => 'students_update'],
                     ['label' => 'SMS Ayarları','url' => '/panel/sms/ayarlar',   'icon' => 'settings', 'perm' => 'sms_settings'],
                     ['label' => 'Web Sitesi',  'url' => '/panel/website',       'icon' => 'globe',    'perm' => 'website_read'],
@@ -230,7 +232,7 @@ function get_navigation(string $role, ?string $portalType = null): array
             [
                 'section' => 'Finans',
                 'items'   => [
-                    ['label' => 'Dashboard',       'url' => '/panel/muhasebe',       'icon' => 'dashboard'],
+                    ['label' => 'Dashboard',       'url' => '/panel/muhasebe',       'icon' => 'dashboard', 'perm' => 'finance_read'],
                     ['label' => 'Kasa',            'url' => '/panel/kasa',              'icon' => 'finance',     'perm' => 'finance_read', 'fin' => 'v2', 'exact' => true],
                     ['label' => 'Tahsilatlar',     'url' => '/panel/finans/tahsilatlar', 'icon' => 'report',      'perm' => 'finance_read', 'fin' => 'v2'],
                     ['label' => 'Kasa Raporu',     'url' => '/panel/kasa/rapor', 'icon' => 'chart',       'perm' => 'finance_read', 'fin' => 'v2', 'ledger_hide' => true],
@@ -246,7 +248,17 @@ function get_navigation(string $role, ?string $portalType = null): array
             [
                 'section' => 'Yoklama',
                 'items'   => [
-                    ['label' => 'Alınmayan Yoklamalar', 'url' => '/panel/yoklama/alinmayan', 'icon' => 'attendance'],
+                    ['label' => 'Alınmayan Yoklamalar', 'url' => '/panel/yoklama/alinmayan', 'icon' => 'attendance', 'perm' => 'attendance_missing'],
+                ],
+            ],
+            [
+                'section' => 'Bursluluk',
+                'items'   => [
+                    ['label' => 'Online Başvurular','url' => '/panel/bursluluk/basvurular','icon' => 'log',       'perm' => 'bursluluk_read'],
+                    ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',      'icon' => 'users',     'perm' => 'bursluluk_read'],
+                    ['label' => 'Sınav Salonları',  'url' => '/panel/bursluluk/salonlar',  'icon' => 'class',     'perm' => 'bursluluk_read'],
+                    ['label' => 'Bursluluk Raporlar','url' => '/panel/bursluluk/raporlar','icon' => 'report',    'perm' => 'bursluluk_read'],
+                    ['label' => 'Bursluluk Özet',   'url' => '/panel/bursluluk',          'icon' => 'bursluluk', 'exact' => true, 'perm' => 'bursluluk_read'],
                 ],
             ],
             [
@@ -263,13 +275,14 @@ function get_navigation(string $role, ?string $portalType = null): array
             [
                 'section' => 'Analiz',
                 'items'   => [
-                    ['label' => 'Dashboard',    'url' => '/panel/kurucu',              'icon' => 'dashboard'],
+                    ['label' => 'Dashboard',    'url' => '/panel/kurucu',              'icon' => 'dashboard', 'perm' => 'finance_read'],
                     ['label' => 'Gelir / Gider','url' => '/panel/kurucu/gelir-gider',  'icon' => 'finance', 'perm' => 'finance_read'],
                     ['label' => 'Kasa',         'url' => '/panel/kasa',                'icon' => 'finance',     'perm' => 'finance_read', 'fin' => 'v2', 'exact' => true],
                     ['label' => 'Tahsilatlar',  'url' => '/panel/finans/tahsilatlar',  'icon' => 'report',      'perm' => 'finance_read', 'fin' => 'v2'],
                     ['label' => 'Kasa Raporu',  'url' => '/panel/kasa/rapor',  'icon' => 'chart',       'perm' => 'finance_read', 'fin' => 'v2'],
                     ['label' => 'Aylık Döküm',  'url' => '/panel/kasa/aylik',  'icon' => 'report',      'perm' => 'finance_read', 'fin' => 'v2', 'ledger' => true],
                     ['label' => 'Borçlular',    'url' => '/panel/finans/borclular',    'icon' => 'installment', 'perm' => 'finance_read', 'fin' => 'v2'],
+                    ['label' => 'Giderler',     'url' => '/panel/giderler',            'icon' => 'expense',     'perm' => 'expenses_read'],
                     ['label' => 'İstatistikler','url' => '/panel/kurucu/istatistikler','icon' => 'chart',   'perm' => 'reports_read'],
                     ['label' => 'Raporlar',     'url' => '/panel/raporlar',           'icon' => 'report',  'perm' => 'reports_read'],
                     ['label' => 'Birebir / Etüt','url' => '/panel/etut',              'icon' => 'calendar','perm' => 'etut_read'],
@@ -299,7 +312,7 @@ function get_navigation(string $role, ?string $portalType = null): array
             [
                 'section' => 'Rehberlik',
                 'items'   => [
-                    ['label' => 'Dashboard',      'url' => '/panel/rehberlik',        'icon' => 'dashboard'],
+                    ['label' => 'Dashboard',      'url' => '/panel/rehberlik',        'icon' => 'dashboard', 'perm' => 'guidance_read'],
                     ['label' => 'Öğrenciler',     'url' => '/panel/ogrenciler',       'icon' => 'users',      'perm' => 'students_read'],
                     ['label' => 'Devamsızlık',    'url' => '/panel/devamsizlik',      'icon' => 'attendance', 'perm' => 'attendance_read'],
                     ['label' => 'Görüşme Notları','url' => '/panel/rehberlik/notlar', 'icon' => 'guidance',   'perm' => 'guidance_read'],
@@ -409,6 +422,7 @@ function get_navigation(string $role, ?string $portalType = null): array
         $sections = $nav[$role];
     } else {
         $portalType = $portalType ?? Portal::forRole($role);
+        $home       = nav_role_home($role, $portalType);
         $sections = match ($portalType) {
             Portal::OGRETMEN => $nav['ogretmen'],
             Portal::OGRENCI  => $nav['ogrenci'],
@@ -417,7 +431,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 [
                     'section' => 'Genel',
                     'items'   => [
-                        ['label' => 'Dashboard',         'url' => Portal::defaultDashboard($role, $portalType), 'icon' => 'dashboard'],
+                        ['label' => 'Dashboard',         'url' => $home, 'icon' => 'dashboard', 'perm' => nav_home_perm($home)],
                         ['label' => 'Öğrenciler',        'url' => '/panel/ogrenciler',         'icon' => 'users',    'perm' => 'students_read'],
                         ['label' => 'Öğretmenler',       'url' => '/panel/ogretmenler',        'icon' => 'user',     'perm' => 'teachers_read'],
                         ['label' => 'Şubeler',           'url' => '/panel/siniflar',           'icon' => 'class',    'perm' => 'classes_read'],
@@ -435,7 +449,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                     'items'   => [
                         ['label' => 'Ödevler',         'url' => '/panel/odevler',          'icon' => 'assignment', 'perm' => 'assignments_read'],
                         ['label' => 'Devamsızlık',     'url' => '/panel/devamsizlik',      'icon' => 'attendance', 'perm' => 'attendance_read'],
-                        ['label' => 'Alınmayan Yoklamalar', 'url' => '/panel/yoklama/alinmayan', 'icon' => 'attendance', 'perm' => 'attendance_read'],
+                        ['label' => 'Alınmayan Yoklamalar', 'url' => '/panel/yoklama/alinmayan', 'icon' => 'attendance', 'perm' => 'attendance_missing'],
                         ['label' => 'Birebir / Etüt',  'url' => '/panel/etut',             'icon' => 'calendar',   'perm' => 'etut_read'],
                         ['label' => 'Rehberlik',       'url' => '/panel/rehberlik',        'icon' => 'guidance',   'perm' => 'guidance_read'],
                         ['label' => 'Görüşme Notları', 'url' => '/panel/rehberlik/notlar', 'icon' => 'guidance',   'perm' => 'guidance_read'],
@@ -457,10 +471,11 @@ function get_navigation(string $role, ?string $portalType = null): array
                 [
                     'section' => 'Finans',
                     'items'   => [
-                        ['label' => 'Gelir / Gider',   'url' => '/panel/kurucu/gelir-gider',   'icon' => 'finance',     'perm' => 'finance_read'],
+                        ['label' => 'Gelir / Gider',   'url' => '/panel/kurucu/gelir-gider',   'icon' => 'finance',     'perm' => 'finance_read', 'ledger_hide' => true],
                         ['label' => 'Kasa',            'url' => '/panel/kasa',                'icon' => 'finance',     'perm' => 'finance_read', 'fin' => 'v2', 'exact' => true],
                         ['label' => 'Tahsilatlar',     'url' => '/panel/finans/tahsilatlar',  'icon' => 'report',      'perm' => 'finance_read', 'fin' => 'v2'],
-                        ['label' => 'Kasa Raporu',     'url' => '/panel/kasa/rapor',  'icon' => 'chart',       'perm' => 'finance_read', 'fin' => 'v2'],
+                        ['label' => 'Kasa Raporu',     'url' => '/panel/kasa/rapor',  'icon' => 'chart',       'perm' => 'finance_read', 'fin' => 'v2', 'ledger_hide' => true],
+                        ['label' => 'Aylık Döküm',     'url' => '/panel/kasa/aylik',  'icon' => 'report',      'perm' => 'finance_read', 'fin' => 'v2', 'ledger' => true],
                         ['label' => 'Borçlular',       'url' => '/panel/finans/borclular',    'icon' => 'installment', 'perm' => 'finance_read', 'fin' => 'v2'],
                         ['label' => 'Sözleşmeler',     'url' => '/panel/sozlesmeler',         'icon' => 'contract',    'perm' => 'finance_read', 'fin' => 'legacy'],
                         ['label' => 'Taksitler',       'url' => '/panel/taksitler',           'icon' => 'installment', 'perm' => 'finance_read', 'fin' => 'legacy'],
@@ -504,16 +519,24 @@ function get_navigation(string $role, ?string $portalType = null): array
 
     // Diğer roller: 'perm' anahtarı varsa Auth::can() ile filtrele
     $filtered = [];
+    $seen     = [];
     foreach ($sections as $section) {
-        $items = array_values(array_filter(
-            $section['items'],
-            fn($item) => !isset($item['perm']) || Auth::can($item['perm'])
-        ));
+        $items = [];
+        foreach ($section['items'] as $item) {
+            // Aynı adres iki kez gösterilmez (ör. rehberlik tabanlı rolde Dashboard = Rehberlik)
+            if (!isset($seen[$item['url']]) && nav_allowed($item, $role)) {
+                $seen[$item['url']] = true;
+                $items[] = $item;
+            }
+        }
         if (!empty($items)) {
             $filtered[] = ['section' => $section['section'], 'items' => $items];
         }
     }
-    return $filtered;
+    // Hiç yetkisi olmayan rolde menü boş kalmasın
+    return $filtered ?: [['section' => 'Hesabım', 'items' => [
+        ['label' => 'Profilim', 'url' => '/panel/profil', 'icon' => 'profile'],
+    ]]];
 }
 
 // ── Bottom Navigation (mobil) ────────────────────────────────────
@@ -536,7 +559,7 @@ function get_bottom_nav(string $role, ?string $portalType = null): array
             ['label' => 'Bildirim',    'url' => '/panel/bildirimler', 'icon' => 'bell',       'badge' => true],
         ],
         'muhasebe'  => [
-            ['label' => 'Ana',      'url' => '/panel/muhasebe',    'icon' => 'dashboard',   'exact' => true],
+            ['label' => 'Ana',      'url' => '/panel/muhasebe',    'icon' => 'dashboard',   'exact' => true, 'perm' => 'finance_read'],
             ['label' => 'Kasa',     'url' => '/panel/kasa',              'icon' => 'finance',     'perm' => 'finance_read', 'fin' => 'v2', 'exact' => true],
             ['label' => 'Borçlu',   'url' => '/panel/finans/borclular',  'icon' => 'installment', 'perm' => 'finance_read', 'fin' => 'v2'],
             ['label' => 'Sözleşme', 'url' => '/panel/sozlesmeler', 'icon' => 'contract',    'perm' => 'finance_read', 'fin' => 'legacy'],
@@ -545,14 +568,14 @@ function get_bottom_nav(string $role, ?string $portalType = null): array
             ['label' => 'Bildirim', 'url' => '/panel/bildirimler', 'icon' => 'bell',        'badge' => true],
         ],
         'kurucu'    => [
-            ['label' => 'Ana',         'url' => '/panel/kurucu',               'icon' => 'dashboard', 'exact' => true],
+            ['label' => 'Ana',         'url' => '/panel/kurucu',               'icon' => 'dashboard', 'exact' => true, 'perm' => 'finance_read'],
             ['label' => 'Gelir/Gider', 'url' => '/panel/kurucu/gelir-gider',   'icon' => 'finance',   'perm' => 'finance_read'],
             ['label' => 'İstatistik',  'url' => '/panel/kurucu/istatistikler', 'icon' => 'chart',     'perm' => 'reports_read'],
             ['label' => 'Bursluluk',   'url' => '/panel/bursluluk',           'icon' => 'bursluluk', 'exact' => true, 'perm' => 'bursluluk_read'],
             ['label' => 'Bildirim',    'url' => '/panel/bildirimler',         'icon' => 'bell',      'badge' => true],
         ],
         'rehberlik' => [
-            ['label' => 'Ana',         'url' => '/panel/rehberlik',   'icon' => 'dashboard',  'exact' => true],
+            ['label' => 'Ana',         'url' => '/panel/rehberlik',   'icon' => 'dashboard',  'exact' => true, 'perm' => 'guidance_read'],
             ['label' => 'Öğrenci',     'url' => '/panel/ogrenciler',  'icon' => 'users',      'perm' => 'students_read'],
             ['label' => 'Devamsızlık', 'url' => '/panel/devamsizlik', 'icon' => 'attendance', 'perm' => 'attendance_read'],
             ['label' => 'Bursluluk',   'url' => '/panel/bursluluk',   'icon' => 'bursluluk',  'exact' => true, 'perm' => 'bursluluk_read'],
@@ -585,12 +608,13 @@ function get_bottom_nav(string $role, ?string $portalType = null): array
         $items = $bnav[$role];
     } else {
         $portalType = $portalType ?? Portal::forRole($role);
+        $home       = nav_role_home($role, $portalType);
         $items = match ($portalType) {
             Portal::OGRETMEN => $bnav['ogretmen'],
             Portal::OGRENCI  => $bnav['ogrenci'],
             Portal::VELI     => $bnav['veli'],
             default          => [
-                ['label' => 'Ana',      'url' => Portal::defaultDashboard($role, $portalType), 'icon' => 'dashboard', 'exact' => true],
+                ['label' => 'Ana',      'url' => $home, 'icon' => 'dashboard', 'exact' => true, 'perm' => nav_home_perm($home)],
                 ['label' => 'Öğrenci',   'url' => '/panel/ogrenciler',  'icon' => 'users',       'perm' => 'students_read'],
                 ['label' => 'Bursluluk', 'url' => '/panel/bursluluk',   'icon' => 'bursluluk',   'exact' => true, 'perm' => 'bursluluk_read'],
                 ['label' => 'Borçlu',    'url' => '/panel/finans/borclular', 'icon' => 'installment', 'perm' => 'finance_read', 'fin' => 'v2'],
@@ -607,8 +631,59 @@ function get_bottom_nav(string $role, ?string $portalType = null): array
 
     return array_values(array_filter(
         $items,
-        fn($item) => !isset($item['perm']) || Auth::can($item['perm'])
+        fn($item) => nav_allowed($item, $role)
     ));
+}
+
+// ── Öğe açılabilir mi? (v85) ─────────────────────────────────────
+// Menü, tıklayınca «yetkisiz» veren bağlantı göstermez: yetki + route'un rol kapısı birlikte aranır.
+// Rol kapısı route tablosundan okunur (Router::rolesFor), menüde ayrıca yazılmaz.
+function nav_allowed(array $item, string $role): bool
+{
+    $perm = $item['perm'] ?? null;
+    if ($perm !== null) {
+        $ok = class_exists('PermissionCatalog', false) ? PermissionCatalog::allows($perm) : Auth::can($perm);
+        if (!$ok) {
+            return false;
+        }
+    }
+    if (!class_exists('Router', false) || !Auth::check() || Auth::role() !== $role) {
+        return true;
+    }
+    $roles = Router::rolesFor((string) $item['url']);
+    return !$roles || Auth::roleGate($roles);
+}
+
+/** Özel rolün ana ekranı: klonlandığı rolün panosu (ör. muhasebe tabanlı rol → /panel/muhasebe). */
+function nav_role_home(string $role, ?string $portalType): string
+{
+    $family = Auth::check() && Auth::role() === $role ? Auth::family() : $role;
+    return Portal::defaultDashboard($family, $portalType);
+}
+
+/** Pano ekranının aradığı yetki (yoksa null). */
+function nav_home_perm(string $home): ?string
+{
+    return match ($home) {
+        '/panel/muhasebe', '/panel/kurucu' => 'finance_read',
+        '/panel/rehberlik'                 => 'guidance_read',
+        default                            => null,
+    };
+}
+
+/**
+ * Girişten sonra açılacak ekran: tercih edilen pano kullanıcıya açıksa o, değilse menüsündeki ilk ekran
+ * (hiç yetkisi yoksa menüde yalnız profil vardır). (Panosunun yetkisi kapatılan rol «yetkisiz» sayfasında kalmaz.)
+ */
+function nav_landing(string $role, ?string $portalType, string $preferred): string
+{
+    if ($role === 'admin') {
+        return $preferred;
+    }
+    if (nav_allowed(['url' => $preferred, 'perm' => nav_home_perm($preferred)], $role)) {
+        return $preferred;
+    }
+    return (string) get_navigation($role, $portalType)[0]['items'][0]['url'];
 }
 
 // ── Finans v2 menü sürümü (Aşama 5c) ────────────────────────────
@@ -637,7 +712,8 @@ function nav_fin_items(array $items): array
         if (!empty($item['ledger']) && !$ledger) {
             return false;
         }
-        if (!empty($item['ledger_hide']) && $ledger) {
+        // Kasa Defteri açıkken yalnız kısıtlı (muhasebe ailesi) görünümde gizlenir; müdür/kurucu tabanlı rol görür
+        if (!empty($item['ledger_hide']) && $ledger && CashLedger::mode() === 'accountant') {
             return false;
         }
         return true;

@@ -629,7 +629,7 @@ class AdminController extends PanelController
 
         // Kullanıcı bilgisi
         $uStmt = $db->prepare("
-            SELECT u.id, u.first_name, u.last_name,
+            SELECT r.*, u.id, u.first_name, u.last_name,
                    r.name AS role_name, r.label AS role_label
             FROM users u JOIN roles r ON r.id = u.role_id
             WHERE u.id = ? LIMIT 1
@@ -650,10 +650,15 @@ class AdminController extends PanelController
         $allPerms = $db->query(
             "SELECT id, module, action, label FROM permissions ORDER BY module, " . PermissionCatalog::actionOrderSql()
         )->fetchAll();
+        // Rolün ailesinde hiçbir ekran açmayan yetkiler «etkisiz» işaretlenir (v85)
+        $family = Auth::familyOf((string) $user['role_name'], $user['base_role'] ?? null, $user['portal_type'] ?? null);
         $groupedRaw = [];
         foreach ($allPerms as $perm) {
+            $slug = $perm['module'] . '_' . $perm['action'];
             $groupedRaw[$perm['module']][] = [
                 'id'     => (int)$perm['id'],
+                'unused' => PermissionCatalog::isUnused($slug),
+                'effective' => PermissionCatalog::isEffective($slug, $family),
                 'action' => $perm['action'],
                 'label'  => $perm['label'],
             ];
@@ -849,8 +854,8 @@ class AdminController extends PanelController
             require_once APP_ROOT . '/core/PermissionCatalog.php';
         }
 
-        // Eksik modül yetkilerini otomatik ekle
-        PermissionCatalog::syncMissing($db);
+        // Eksik yetki sayfa açılışında EKLENMEZ (GET'te yazma yok); ekran Migrasyon Merkezi kartına yönlendirir
+        $missingPerms = PermissionCatalog::missing($db);
 
         // Admin dışı tüm roller
         $roles = $db->query(
@@ -906,6 +911,7 @@ class AdminController extends PanelController
             'moduleLabels' => $moduleLabels,
             'actionLabels' => $actionLabels,
             'portals'      => $portals,
+            'missingPerms' => $missingPerms,
         ]);
     }
 

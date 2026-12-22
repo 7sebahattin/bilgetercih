@@ -32,8 +32,12 @@ class DashboardController extends PanelController
         $role        = (string) ($user['role_name'] ?? '');
         $destination = trim((string) ($user['dashboard'] ?? ''));
         if ($destination === '' || $destination === '/panel' || $destination === '/panel/') {
-            $destination = Portal::defaultDashboard($role, Auth::portal());
+            $destination = Portal::defaultDashboard(Auth::family(), Auth::portal());
         }
+
+        // Panosu kapalıysa (yetki/rol kapısı) kullanıcının açabildiği ilk ekrana gider (v85)
+        require_once APP_ROOT . '/config/navigation.php';
+        $destination = nav_landing($role, Auth::portal(), $destination);
 
         $this->redirect($destination);
     }
