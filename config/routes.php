@@ -482,6 +482,10 @@ Router::post('/panel/sms/test',              'SmsController@testSend',      ['au
 Router::get( '/panel/sms/bakiye',            'SmsController@balance',       ['auth', 'role:admin,yonetici']);
 Router::get( '/panel/sms/gonder',            'SmsController@compose',       ['auth', 'role:admin,yonetici']);
 Router::post('/panel/sms/gonder',            'SmsController@send',          ['auth', 'role:admin,yonetici']);
+Router::post('/panel/sms/gonder/onizle',     'SmsController@preview',       ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/sms/gonder/liste',      'SmsController@studentList',   ['auth', 'role:admin,yonetici']);
+Router::get( '/panel/sms/loglar/{id}',       'SmsController@batch',         ['auth', 'role:admin,yonetici']);
+Router::post('/panel/sms/loglar/{id}/tekrar', 'SmsController@retry',        ['auth', 'role:admin,yonetici']);
 Router::get( '/panel/sms/sablonlar',         'SmsController@templates',     ['auth', 'role:admin,yonetici']);
 Router::post('/panel/sms/sablon/kaydet',     'SmsController@saveTemplate',  ['auth', 'role:admin,yonetici']);
 Router::post('/panel/sms/sablon/{id}/sil',   'SmsController@deleteTemplate', ['auth', 'role:admin,yonetici']);

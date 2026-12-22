@@ -9,6 +9,7 @@ final class SmsTemplates
 {
     /** kod => [düğme adı, örnek değer, sistem doldurur mu] */
     public const VARS = [
+        'ad'      => ['Alıcının adı', 'AYŞE YILMAZ', true],
         'veli'    => ['Veli adı', 'AYŞE YILMAZ', true],
         'ogrenci' => ['Öğrenci adı', 'ALİ YILMAZ', true],
         'sinif'   => ['Sınıf', '12-A', true],
@@ -51,6 +52,12 @@ final class SmsTemplates
     public static function vars(string $slug = ''): array
     {
         return (self::SYSTEM[$slug] ?? []) + ($slug !== '' && isset(self::SYSTEM[$slug]) ? ['kurum' => self::VARS['kurum']] : self::VARS);
+    }
+
+    /** Kodu kullanıcıya okunur gösterir: «Merhaba {ad}» → «Merhaba (Alıcının adı)». */
+    public static function readable(string $text): string
+    {
+        return (string) preg_replace_callback('/\{([^{}\s]{1,30})\}/u', static fn (array $m): string => '(' . self::label($m[1]) . ')', $text);
     }
 
     /** Metindeki {alan} kodları. @return string[] */
@@ -110,36 +117,9 @@ final class SmsTemplates
     }
 
     /**
-     * Alıcı listesi: phone, veli, ogrenci, sinif. Aynı veli iki çocuğu için iki satır olur;
-     * aynı numaraya aynı metin messages() içinde teke iner.
-     * @param string $target all_parents | class_{id}
-     */
-    public static function audience(\PDO $db, string $target): array
-    {
-        $class = str_starts_with($target, 'class_') ? (int) substr($target, 6) : 0;
-        if ($target !== 'all_parents' && $class <= 0) {
-            return [];
-        }
-        $enr = $class
-            ? "JOIN class_enrollments ce ON ce.student_id = s.id AND ce.left_at IS NULL AND ce.class_id = {$class}"
-            : 'LEFT JOIN class_enrollments ce ON ce.id = (SELECT MAX(x.id) FROM class_enrollments x WHERE x.student_id = s.id AND x.left_at IS NULL)';
-        $join = $class ? 'JOIN' : 'LEFT JOIN';
-        return $db->query("
-            SELECT g.phone, CONCAT(g.first_name, ' ', g.last_name) AS veli,
-                   CONCAT(s.first_name, ' ', s.last_name) AS ogrenci, cl.name AS sinif
-            FROM users g
-            JOIN roles r ON r.id = g.role_id AND r.name = 'veli'
-            {$join} student_guardian_links sgl ON sgl.guardian_id = g.id
-            {$join} users s ON s.id = sgl.student_id AND s.status = 'active'
-            {$enr}
-            LEFT JOIN classes cl ON cl.id = ce.class_id
-            WHERE g.status = 'active' AND g.phone IS NOT NULL AND g.phone <> ''
-            ORDER BY g.first_name, g.last_name, g.id")->fetchAll(\PDO::FETCH_ASSOC);
-    }
-
-    /**
-     * Alıcı başına doldurulmuş mesajlar. Alanı doldurulamayan alıcı atlanır (yarım mesaj gitmez).
-     * @return array{messages:array<int,array{phone:string,message:string}>,skipped:int,blank:string[]}
+     * Alıcı başına doldurulmuş mesajlar (alıcılar SmsAudience::build). Alanı doldurulamayan alıcı atlanır (yarım mesaj gitmez).
+     * Alıcı satırında user_id / student_id varsa mesaja taşınır (iki çocuk için tek mesaj giderse student_id boş kalır).
+     * @return array{messages:array<int,array>,skipped:int,blank:string[],skipped_names:string[]}
      */
     public static function messages(string $text, array $audience, array $common): array
     {
@@ -147,21 +127,26 @@ final class SmsTemplates
         $phones = $bad = [];
         foreach ($audience as $a) {
             $values = array_merge($common, array_filter(
-                ['veli' => $a['veli'] ?? '', 'ogrenci' => $a['ogrenci'] ?? '', 'sinif' => $a['sinif'] ?? ''],
+                ['ad' => $a['ad'] ?? ($a['veli'] ?? ''), 'veli' => $a['veli'] ?? '', 'ogrenci' => $a['ogrenci'] ?? '', 'sinif' => $a['sinif'] ?? ''],
                 static fn ($v): bool => trim((string) $v) !== ''));
             $miss = self::missing($text, $values);
             if ($miss) {
                 $blank = array_merge($blank, $miss);
-                $bad[$a['phone']] = true;
+                $bad[$a['phone']] = (string) (($a['ad'] ?? '') ?: ($a['veli'] ?? '') ?: $a['phone']);
                 continue;
             }
             $msg = self::fill($text, $values);
             $phones[$a['phone']] = true;
-            if (!isset($seen[$a['phone'] . "\0" . $msg])) {
-                $seen[$a['phone'] . "\0" . $msg] = true;
-                $out[] = ['phone' => (string) $a['phone'], 'message' => $msg];
+            $key = $a['phone'] . "\0" . $msg;
+            $sid = $a['student_id'] ?? null;
+            if (!isset($seen[$key])) {
+                $seen[$key] = count($out);
+                $out[] = ['phone' => (string) $a['phone'], 'message' => $msg, 'student_id' => $sid, 'user_id' => $a['user_id'] ?? null];
+            } elseif ($out[$seen[$key]]['student_id'] !== $sid) {
+                $out[$seen[$key]]['student_id'] = null;
             }
         }
-        return ['messages' => $out, 'skipped' => count(array_diff_key($bad, $phones)), 'blank' => array_values(array_unique($blank))];
+        $bad = array_diff_key($bad, $phones);
+        return ['messages' => $out, 'skipped' => count($bad), 'blank' => array_values(array_unique($blank)), 'skipped_names' => array_values($bad)];
     }
 }

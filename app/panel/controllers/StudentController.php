@@ -588,7 +588,7 @@ class StudentController extends PanelController
             $this->redirect('/panel/ogrenciler');
         }
 
-        if (!in_array($tab, ['devamsizlik', 'odevler', 'sinavlar', 'rehberlik'], true)) {
+        if (!in_array($tab, ['devamsizlik', 'odevler', 'sinavlar', 'rehberlik', 'mesajlar'], true)) {
             $tab = 'genel';
         }
         // v82: kartta gösterilmeyen sekme adres yazılarak da açılamaz (muhasebe/kurucu rehberlik notunu görüyordu)
@@ -601,6 +601,7 @@ class StudentController extends PanelController
             'odevler'     => $this->fetchAssignments($db, $id),
             'sinavlar'    => $this->fetchExamResults($db, $id),
             'rehberlik'   => $this->fetchGuidanceNotes($db, $id),
+            'mesajlar'    => ['messages' => SmsBatches::forStudent($db, $id), 'canSendSms' => Auth::can('sms_send')],
             default       => $this->fetchGeneralData($db, $id),
         };
 
@@ -785,6 +786,9 @@ class StudentController extends PanelController
                     }
                 }
             }
+        }
+        if (isset($tabs['genel']) && Auth::can('sms_read')) {
+            $tabs['mesajlar'] = ['Mesajlar', '?sekme=mesajlar'];
         }
         if ($this->canSeeFinance()) {
             $tabs['finans']   = ['Finans', '/finans'];
@@ -990,7 +994,7 @@ class StudentController extends PanelController
     }
 
     /** Pencere açılan sekmeler (v49): «Düzenle» penceresinden kayıt sonrası / hata halinde aynı sekmeye dönülür. */
-    public const EDIT_WINDOW_TABS = ['genel', 'devamsizlik', 'odevler', 'sinavlar', 'rehberlik', 'finans', 'sozlesme', 'gecmis'];
+    public const EDIT_WINDOW_TABS = ['genel', 'devamsizlik', 'odevler', 'sinavlar', 'rehberlik', 'mesajlar', 'finans', 'sozlesme', 'gecmis'];
 
     /** Öğrenci kartında bir sekmenin adresi (ör. genel → /panel/ogrenci/12, finans → /panel/ogrenci/12/finans). */
     public static function cardTabPath(int $id, string $tab, bool $openEdit = false): string

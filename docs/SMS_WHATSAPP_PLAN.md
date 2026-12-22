@@ -1,6 +1,6 @@
 # SMS / WhatsApp Geliştirme Planı
 
-Tarih: 22.12.2026 · Sürüm: v95 · Durum: **plan** (aşağıdaki aşamalar henüz yapılmadı)
+Tarih: 22.12.2026 · Durum: **Aşama 1 ve 2 yapıldı (v96)**; Aşama 3, 4 ve 5 henüz yapılmadı. 1. ve 2. bölüm v95'teki durumu anlatır.
 
 ## 1. Bugünkü durum
 
@@ -27,14 +27,14 @@ Tarih: 22.12.2026 · Sürüm: v95 · Durum: **plan** (aşağıdaki aşamalar hen
 
 ## 3. Aşamalar
 
-### Aşama 1 — Güvenli ve anlaşılır gönderim (önce bu)
+### Aşama 1 — Güvenli ve anlaşılır gönderim — ✅ YAPILDI (v96)
 - Gönder düğmesinden önce özet penceresi: alıcı sayısı, eksik bilgi yüzünden atlanacaklar, SMS adedi, tahmini kredi, kalan bakiye, 3 örnek mesaj.
 - Çoklu alıcı: solda işaretlenen sınıflar (duyurudaki gibi) + veli / öğrenci / öğretmen + öğrenci arayıp tek tek ekleme.
 - Hazır listeler: ödemesi gecikenler, bugün gelmeyenler, çok devamsızlar (Anasayfa kutularıyla aynı kaynak: `FrontDesk`).
 - API şifresi ekrana basılmaz; boş bırakılırsa eskisi korunur.
 - Migrasyon gerekmez.
 
-### Aşama 2 — Gönderim geçmişi ve takip
+### Aşama 2 — Gönderim geçmişi ve takip — ✅ YAPILDI (v96; `provider_id` Aşama 4'e kaldı)
 - Yeni tablo `sms_batches` (kim, ne zaman, hangi şablon, kaç alıcı, sonuç); `sms_logs`'a `batch_id`, `student_id`, `user_id`, `provider_id` kolonları.
 - Her gönderim tek satır; tıklanınca alıcı listesi, «Başarısızlara tekrar gönder».
 - Öğrenci kartına «Mesajlar» bölümü: bu öğrencinin velisine giden SMS/WhatsApp'lar.
@@ -65,4 +65,4 @@ Tarih: 22.12.2026 · Sürüm: v95 · Durum: **plan** (aşağıdaki aşamalar hen
 
 ## 5. Öneri
 
-Aşama 1 ve 2 birlikte yapılmalı: günlük kullanımda en çok hissedilecek kısım (kime, kaç tane, gitti mi, gitmeyene tekrar). Aşama 3 WhatsApp toplu gönderimi kullanılacaksa öne alınmalı. Aşama 4, sağlayıcıdan gelecek cevaba göre planlanmalı.
+Aşama 1 ve 2 v96'da yapıldı. Aşama 3 WhatsApp toplu gönderimi kullanılacaksa öne alınmalı. Aşama 4, sağlayıcıdan gelecek cevaba göre planlanmalı.

@@ -124,7 +124,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Mesajlar',      'url' => '/panel/mesajlar',    'icon' => 'message', 'perm' => 'messages_read'],
                     ['label' => 'SMS / WhatsApp','url' => '/panel/sms/gonder',  'icon' => 'message'],
                     ['label' => 'SMS Şablonlar', 'url' => '/panel/sms/sablonlar','icon' => 'log'],
-                    ['label' => 'SMS Loglar',    'url' => '/panel/sms/loglar',  'icon' => 'report'],
+                    ['label' => 'Gönderim Geçmişi', 'url' => '/panel/sms/loglar',  'icon' => 'report'],
                 ],
             ],
             [
@@ -220,7 +220,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Duyurular',   'url' => '/panel/duyurular',     'icon' => 'bell',    'perm' => 'announcements_read'],
                     ['label' => 'SMS / WhatsApp','url' => '/panel/sms/gonder',  'icon' => 'message', 'perm' => 'sms_send'],
                     ['label' => 'SMS Şablonlar','url' => '/panel/sms/sablonlar','icon' => 'log',     'perm' => 'sms_templates'],
-                    ['label' => 'SMS Loglar',  'url' => '/panel/sms/loglar',    'icon' => 'report',  'perm' => 'sms_read'],
+                    ['label' => 'Gönderim Geçmişi', 'url' => '/panel/sms/loglar',    'icon' => 'report',  'perm' => 'sms_read'],
                 ],
             ],
             [
@@ -335,7 +335,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                     ['label' => 'Duyurular',   'url' => '/panel/duyurular',     'icon' => 'bell',    'perm' => 'announcements_read'],
                     ['label' => 'SMS / WhatsApp','url' => '/panel/sms/gonder',  'icon' => 'message', 'perm' => 'sms_send'],
                     ['label' => 'SMS Şablonlar','url' => '/panel/sms/sablonlar','icon' => 'log',     'perm' => 'sms_templates'],
-                    ['label' => 'SMS Loglar',  'url' => '/panel/sms/loglar',    'icon' => 'report',  'perm' => 'sms_read'],
+                    ['label' => 'Gönderim Geçmişi', 'url' => '/panel/sms/loglar',    'icon' => 'report',  'perm' => 'sms_read'],
                 ],
             ],
             [
@@ -530,7 +530,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                         ['label' => 'Duyurular',      'url' => '/panel/duyurular',     'icon' => 'bell',     'perm' => 'announcements_read'],
                         ['label' => 'SMS / WhatsApp', 'url' => '/panel/sms/gonder',    'icon' => 'message',  'perm' => 'sms_send'],
                         ['label' => 'SMS Şablonlar',  'url' => '/panel/sms/sablonlar', 'icon' => 'log',      'perm' => 'sms_templates'],
-                        ['label' => 'SMS Loglar',     'url' => '/panel/sms/loglar',    'icon' => 'report',   'perm' => 'sms_read'],
+                        ['label' => 'Gönderim Geçmişi', 'url' => '/panel/sms/loglar',    'icon' => 'report',   'perm' => 'sms_read'],
                     ],
                 ],
                 [

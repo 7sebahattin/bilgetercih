@@ -196,7 +196,7 @@ final class AttendanceNotify
             $sent   = 0;
             $reason = '';
             foreach ($items as $i) {
-                $res = $sms->sendWhatsApp($i['phone'], $i['message']);
+                $res = $sms->sendWhatsApp($i['phone'], $i['message'], $i);
                 if (!empty($res['success'])) {
                     $sent++;
                 } elseif ($reason === '') {
@@ -261,7 +261,7 @@ final class AttendanceNotify
             }
             $last = self::lastSent($log, $phone, $subject);
             if (self::needsSms($last ? self::kindOf($last['message']) : null, $status)) {
-                $items[] = ['phone' => $phone, 'message' => self::smsText($msg['body'])];
+                $items[] = ['phone' => $phone, 'message' => self::smsText($msg['body']), 'student_id' => $sid];
             }
         }
         $out['sms_wanted'] = count($items);
