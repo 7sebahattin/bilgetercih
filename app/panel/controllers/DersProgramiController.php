@@ -2032,7 +2032,8 @@ class DersProgramiController extends PanelController
         if (in_array((string) $v['status'], ['yayinda', 'bekliyor'], true)) {
             throw new DersProgramiInput('Yayındaki ya da tarihini bekleyen sürüm silinemez.');
         }
-        $db->prepare("DELETE FROM dp_versions WHERE id = ?")->execute([(int) $v['id']]);
+        $vTitle = (int) $v['version_no'] . '. SÜRÜM' . (trim((string) ($v['name'] ?? '')) !== '' ? ' — ' . trim((string) $v['name']) : '');
+        TrashBin::remove($db, 'dp_surum', $vTitle, [['dp_versions', 'id = ?', [(int) $v['id']]]], [], Auth::id());
         AuditService::log('DP_VERSION_DELETE', 'ders_programi', 'dp_table', $tid, ['surum' => (int) $v['version_no'], 'durum' => (string) $v['status']], null);
         return (int) $v['version_no'] . '. sürüm silindi.';
     }

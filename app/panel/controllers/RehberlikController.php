@@ -408,7 +408,10 @@ class RehberlikController extends PanelController
         $noteId = (int) ($params['id'] ?? 0);
         $db     = Database::getInstance()->getConnection();
 
-        $stmt = $db->prepare("SELECT student_id, counselor_id FROM guidance_notes WHERE id=? LIMIT 1");
+        $stmt = $db->prepare("SELECT g.student_id, g.counselor_id, g.category,
+                                     CONCAT(COALESCE(u.first_name,''), ' ', COALESCE(u.last_name,'')) AS student_name
+                              FROM guidance_notes g LEFT JOIN users u ON u.id = g.student_id
+                              WHERE g.id=? LIMIT 1");
         $stmt->execute([$noteId]);
         $note = $stmt->fetch();
 
@@ -419,7 +422,9 @@ class RehberlikController extends PanelController
             $this->redirect('/panel/yetkisiz');
         }
 
-        $db->prepare("DELETE FROM guidance_notes WHERE id=?")->execute([$noteId]);
+        TrashBin::remove($db, 'rehberlik',
+            trim((string) $note['student_name']) . ' — ' . ((string) ($note['category'] ?? '') ?: 'GÖRÜŞME NOTU'),
+            [['guidance_notes', 'id = ?', [$noteId]]], [], Auth::id());
 
         $this->flash('success', 'Görüşme notu silindi.');
         $this->redirect('/panel/rehberlik/ogrenci/' . $note['student_id']);

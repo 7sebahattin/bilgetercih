@@ -137,7 +137,7 @@ class FinanceReminderController extends PanelController
         $id  = (int) ($params['id'] ?? 0);
         $row = $this->rule($db, $id);
         // Gönderim geçmişi (finance_reminder_log) kalır; kural adı listede boş görünür.
-        $db->prepare("DELETE FROM finance_reminder_rules WHERE id = ?")->execute([$id]);
+        TrashBin::remove($db, 'sms_kural', (string) $row['name'], [['finance_reminder_rules', 'id = ?', [$id]]], [], Auth::id());
         AuditService::log('FINANCE_SMS_RULE_DELETE', 'finance', 'sms_rule', $id,
             ['name' => $row['name'], 'trigger_type' => $row['trigger_type'], 'days' => (int) $row['days']], null);
         $this->flash('success', '«' . $row['name'] . '» kuralı silindi.');

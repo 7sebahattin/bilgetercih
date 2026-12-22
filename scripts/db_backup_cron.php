@@ -39,11 +39,21 @@ require_once APP_ROOT . '/core/WebPush.php';
 require_once APP_ROOT . '/core/Mailer.php';
 require_once APP_ROOT . '/core/BurslulukDatabase.php';
 require_once APP_ROOT . '/core/DbBackup.php';
+require_once APP_ROOT . '/core/TrashBin.php';
 SystemSettings::applyTimezone();
 
 try {
     $db = Database::getInstance()->getConnection();
     try { $db->exec("SET time_zone = '" . date('P') . "'"); } catch (\Throwable $e) { /* saat dilimi ayarlanamadı; devam */ }
+    // v84: 30 günü dolan çöp kutusu kayıtları kalıcı silinir (kart çalışmadıysa bir şey yapmaz).
+    try {
+        $purged = TrashBin::purgeExpired($db);
+        if (($purged['items'] ?? 0) + ($purged['legacy'] ?? 0) > 0) {
+            echo date('Y-m-d H:i') . ' çöp kutusu: ' . (int) $purged['items'] . ' + ' . (int) $purged['legacy'] . " eski kayıt kalıcı silindi\n";
+        }
+    } catch (\Throwable $e) {
+        error_log('[db_backup_cron] çöp kutusu: ' . get_class($e) . ': ' . $e->getMessage());
+    }
     if (!DbBackup::ready($db)) {
         echo date('Y-m-d H:i') . " kurulum yok: Süper Admin › Migrasyon › Otomatik Veritabanı Yedeği kartını çalıştırın.\n";
         exit(0);

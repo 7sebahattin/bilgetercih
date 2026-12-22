@@ -55,6 +55,8 @@ Router::get( '/panel/super-admin/cop',                  'SuperAdminController@tr
 Router::post('/panel/super-admin/cop/geri-yukle',       'SuperAdminController@restoreTrash',      ['auth', 'role:admin']);
 Router::post('/panel/super-admin/cop/kalici-sil',       'SuperAdminController@purgeTrash',        ['auth', 'role:admin']);
 Router::post('/panel/super-admin/cop/kullanici-anonim',  'SuperAdminController@anonymizeUser',     ['auth', 'role:admin']);
+Router::post('/panel/super-admin/cop/oge-geri-al',      'SuperAdminController@restoreTrashItem',  ['auth', 'role:admin']);
+Router::post('/panel/super-admin/cop/oge-sil',          'SuperAdminController@purgeTrashItem',    ['auth', 'role:admin']);
 Router::get( '/panel/super-admin/oturumlar',            'SuperAdminController@sessions',          ['auth', 'role:admin']);
 Router::post('/panel/super-admin/oturum/iptal',         'SuperAdminController@revokeSession',     ['auth', 'role:admin']);
 Router::post('/panel/super-admin/oturum/tumunu-iptal',  'SuperAdminController@revokeAllSessions', ['auth', 'role:admin']);

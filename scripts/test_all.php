@@ -8538,6 +8538,221 @@ $runSection(72, 'Rehberlik: görüşme türü düğmeleri Yeni Görüşme Notu p
 });
 
 // =========================================================================
+// 73. Çöp Kutusu: silinenler 30 gün (geri al / kalıcı sil / otomatik temizlik)
+// =========================================================================
+$runSection(73, 'Çöp Kutusu: silinen kayıtlar 30 gün tutulur, geri alınır, kalıcı silinir', function (): array {
+    $errors = [];
+    require_once APP_ROOT . '/core/TrashBin.php';
+
+    // 1. Saf yardımcılar
+    $now = strtotime('2026-12-22 10:00:00');
+    if (TrashBin::daysLeft('2027-01-21 10:00:00', $now) !== 30 || TrashBin::daysLeft('2026-12-22 11:00:00', $now) !== 1
+        || TrashBin::daysLeft('2026-12-21 10:00:00', $now) !== 0 || TrashBin::daysLeft('bozuk', $now) !== 0) {
+        $errors[] = 'daysLeft yanlış hesaplıyor.';
+    }
+    if (TrashBin::expiresFrom('2026-12-22 10:00:00') !== '2027-01-21 10:00:00') {
+        $errors[] = 'expiresFrom 30 gün eklemeli.';
+    }
+    foreach (['uploads/website/a.jpg' => true, '/uploads/x.png' => true, 'uploads/../config/database.php' => false,
+              'config/database.php' => false, '' => false, 'storage/backups/x.zip' => false] as $path => $ok) {
+        if (TrashBin::safeFile($path) !== $ok) {
+            $errors[] = "safeFile «{$path}» " . ($ok ? 'kabul' : 'red') . ' etmeli.';
+        }
+    }
+    $g = TrashBin::group([['module' => 'gider', 'id' => 1], ['module' => 'duyuru', 'id' => 2], ['module' => 'bilinmeyen', 'id' => 3]]);
+    if (array_keys($g) !== ['duyuru', 'gider', 'bilinmeyen'] || $g['duyuru']['label'] !== 'Duyurular' || count($g['gider']['rows']) !== 1) {
+        $errors[] = 'group modülleri MODULES sırasıyla ve boşları atarak gruplamalı: ' . json_encode(array_keys($g));
+    }
+    if (TrashBin::cleanTitle("  A\n  B  ") !== 'A B' || TrashBin::cleanTitle('') !== 'Kayıt') {
+        $errors[] = 'cleanTitle tek satıra indirmeli.';
+    }
+    foreach (TrashBin::LEGACY_TABLES as $t => $m) {
+        if (!isset(TrashBin::MODULES[$m])) {
+            $errors[] = "LEGACY_TABLES {$t} → {$m} modülü MODULES'ta yok.";
+        }
+    }
+
+    // 2. Uçtan uca (SQLite)
+    if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+        return ['errors' => $errors, 'note' => 'pdo_sqlite yok; yalnız saf yardımcılar denetlendi'];
+    }
+    $db = new PDO('sqlite::memory:');
+    $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $db->exec('CREATE TABLE assignments (id INTEGER PRIMARY KEY, title TEXT)');
+    $db->exec('CREATE TABLE assignment_submissions (id INTEGER PRIMARY KEY, assignment_id INT, note TEXT)');
+    $db->exec("INSERT INTO assignments VALUES (5, 'ÖDEV 1')");
+    $db->exec("INSERT INTO assignment_submissions VALUES (11, 5, 'A'), (12, 5, 'B'), (13, 6, 'C')");
+    $parts = [['assignments', 'id = ?', [5]], ['assignment_submissions', 'assignment_id = ?', [5]]];
+
+    // Kart çalışmadan: doğrudan silinir, çöpe yazılmaz.
+    $db->exec("INSERT INTO assignments VALUES (7, 'ESKİ')");
+    if (TrashBin::ready($db) || TrashBin::remove($db, 'odev', 'ESKİ', [['assignments', 'id = ?', [7]]]) !== null
+        || (int) $db->query('SELECT COUNT(*) FROM assignments WHERE id = 7')->fetchColumn() !== 0) {
+        $errors[] = 'Kart çalışmadan remove() yalnız silmeli.';
+    }
+
+    $db->exec("CREATE TABLE trash_items (id INTEGER PRIMARY KEY AUTOINCREMENT, module TEXT, title TEXT, main_table TEXT, main_id INT,
+               payload TEXT, meta TEXT, deleted_by INT, deleted_at TEXT, expires_at TEXT)");
+    $db->exec("CREATE TABLE users (id INTEGER PRIMARY KEY, first_name TEXT, last_name TEXT)");
+    $db->exec("INSERT INTO users VALUES (1, 'SÜPER', 'ADMİN')");
+    $tid = TrashBin::remove($db, 'odev', "ÖDEV 1\n", $parts, [], 1);
+    if (!$tid || (int) $db->query('SELECT COUNT(*) FROM assignments')->fetchColumn() !== 0
+        || (int) $db->query('SELECT COUNT(*) FROM assignment_submissions')->fetchColumn() !== 1) {
+        $errors[] = 'remove() ana kaydı ve alt satırları silmeli, ilgisiz satıra dokunmamalı.';
+    }
+    $items = TrashBin::items($db);
+    if (count($items) !== 1 || $items[0]['title'] !== 'ÖDEV 1' || $items[0]['deleted_by_name'] !== 'SÜPER ADMİN'
+        || (int) $items[0]['main_id'] !== 5 || TrashBin::count($db) !== 1) {
+        $errors[] = 'Çöp satırı başlık/silen/ana kayıt bilgisini tutmalı: ' . json_encode($items, JSON_UNESCAPED_UNICODE);
+    }
+    TrashBin::restore($db, $tid);
+    if ($db->query('SELECT title FROM assignments WHERE id = 5')->fetchColumn() !== 'ÖDEV 1'
+        || (int) $db->query('SELECT COUNT(*) FROM assignment_submissions WHERE assignment_id = 5')->fetchColumn() !== 2
+        || TrashBin::count($db) !== 0) {
+        $errors[] = 'restore() aynı id ile ana kaydı ve alt satırları geri yazmalı, çöpten çıkarmalı.';
+    }
+
+    // Aynı id yeniden doluysa geri alma reddedilir, hiçbir şey yazılmaz.
+    $tid = TrashBin::remove($db, 'odev', 'ÖDEV 1', $parts, [], 1);
+    $db->exec("INSERT INTO assignments VALUES (5, 'YENİ')");
+    try {
+        TrashBin::restore($db, $tid);
+        $errors[] = 'Aynı id varken geri alma reddedilmeli.';
+    } catch (\DomainException $e) {
+        // beklenen
+    }
+    if ((int) $db->query('SELECT COUNT(*) FROM assignment_submissions WHERE assignment_id = 5')->fetchColumn() !== 0 || TrashBin::count($db) !== 1) {
+        $errors[] = 'Reddedilen geri alma yarım satır yazmamalı, çöp kaydı kalmalı.';
+    }
+
+    // Dış işlem içinde DELETE başarısızsa çöp satırı geride kalmaz.
+    $db->exec('CREATE TABLE kilitli (id INTEGER PRIMARY KEY)');
+    $db->exec('INSERT INTO kilitli VALUES (1)');
+    $db->exec("CREATE TRIGGER kilitli_sil BEFORE DELETE ON kilitli BEGIN SELECT RAISE(ABORT, 'bagli'); END");
+    $before = TrashBin::count($db);
+    $db->beginTransaction();
+    try {
+        TrashBin::remove($db, 'sube', 'KİLİTLİ', [['kilitli', 'id = ?', [1]]]);
+        $errors[] = 'Silinemeyen kayıt hata vermeli.';
+    } catch (\Throwable $e) {
+        // beklenen
+    }
+    if (TrashBin::count($db) !== $before) {
+        $errors[] = 'Silinemeyen kayıt için çöp satırı geride kalmamalı.';
+    }
+    $db->commit();
+
+    // Kalıcı sil + dosya
+    $dir = APP_ROOT . '/uploads/trash_test_' . getmypid();
+    @mkdir($dir, 0775, true);
+    $file = $dir . '/r.txt';
+    file_put_contents($file, 'x');
+    $rel = 'uploads/' . basename($dir) . '/r.txt';
+    $db->exec("INSERT INTO assignments VALUES (9, 'DOSYALI')");
+    $pid = TrashBin::remove($db, 'website', 'DOSYALI', [['assignments', 'id = ?', [9]]], ['files' => [$rel, '../config/database.php']], 1);
+    if (!is_file($file)) {
+        $errors[] = 'Çöpteyken dosya silinmemeli.';
+    }
+    TrashBin::purge($db, (int) $pid);
+    if (is_file($file) || TrashBin::find($db, (int) $pid) !== null) {
+        $errors[] = 'purge() çöp satırını ve dosyasını silmeli.';
+    }
+    @unlink($file);
+    @rmdir($dir);
+
+    // Süresi dolanlar + eski soft-delete satırları
+    $db->exec("UPDATE trash_items SET expires_at = '2000-01-01 00:00:00'");
+    $db->exec("CREATE TABLE announcements (id INTEGER PRIMARY KEY, title TEXT, deleted_at TEXT)");
+    $db->exec("INSERT INTO announcements VALUES (1, 'ESKİ', '2000-01-01 00:00:00'), (2, 'YENİ', '" . date('Y-m-d H:i:s') . "'), (3, 'AKTİF', NULL)");
+    $db->exec("CREATE TABLE contracts (id INTEGER PRIMARY KEY, deleted_at TEXT)");
+    $db->exec("CREATE TABLE payments (id INTEGER PRIMARY KEY, contract_id INT)");
+    $db->exec("INSERT INTO contracts VALUES (1, '2000-01-01 00:00:00'), (2, '2000-01-01 00:00:00')");
+    $db->exec("INSERT INTO payments VALUES (1, 1)");
+    $res = TrashBin::purgeExpired($db);
+    if ($res['items'] < 1 || TrashBin::count($db) !== 0) {
+        $errors[] = 'purgeExpired süresi dolan çöp kayıtlarını silmeli: ' . json_encode($res);
+    }
+    if ($db->query('SELECT GROUP_CONCAT(id) FROM announcements ORDER BY id')->fetchColumn() !== '2,3') {
+        $errors[] = 'purgeExpired 30 günü dolan eski soft-delete satırını silmeli, yenisine ve aktife dokunmamalı.';
+    }
+    if ($db->query('SELECT GROUP_CONCAT(id) FROM contracts')->fetchColumn() !== '1') {
+        $errors[] = 'Ödemesi olan eski sözleşme kendiliğinden silinmemeli, ödemesizi silinmeli.';
+    }
+
+    // Kasa hareketi: silinince iptal, geri alınca yeniden etkin
+    $db->exec("CREATE TABLE cash_movements (id INTEGER PRIMARY KEY, source_type TEXT, source_id INT, movement_date TEXT,
+               is_void INT, voided_by INT, voided_at TEXT, void_reason TEXT)");
+    $db->exec("INSERT INTO cash_movements VALUES (1, 'maas', 4, '2026-12-01', 0, NULL, NULL, NULL), (2, 'maas', 4, '2026-11-01', 1, 1, '2026-11-02', 'ESKİ')");
+    $db->exec("CREATE TABLE staff_salaries (id INTEGER PRIMARY KEY, amount INT)");
+    $db->exec("INSERT INTO staff_salaries VALUES (4, 1000)");
+    $cash = TrashBin::activeCashIds($db, 'maas', 4);
+    $db->exec("UPDATE cash_movements SET is_void = 1, void_reason = 'MAAŞ SİLİNDİ' WHERE id = 1");
+    $sid = TrashBin::remove($db, 'maas', 'MAAŞ', [['staff_salaries', 'id = ?', [4]]], ['cash' => $cash], 1);
+    TrashBin::restore($db, (int) $sid);
+    if ($cash !== [1] || (int) $db->query('SELECT is_void FROM cash_movements WHERE id = 1')->fetchColumn() !== 0
+        || (int) $db->query('SELECT is_void FROM cash_movements WHERE id = 2')->fetchColumn() !== 1
+        || (int) $db->query('SELECT COUNT(*) FROM staff_salaries')->fetchColumn() !== 1) {
+        $errors[] = 'Geri almada yalnız silmede iptal edilen kasa hareketi yeniden etkin olmalı.';
+    }
+
+    // 3. Silme noktaları, rotalar, kart, görünüm, cron
+    $src = static fn (string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
+    $sites = [
+        'AnnouncementController' => 'duyuru', 'RehberlikController' => 'rehberlik', 'AssignmentController' => 'odev',
+        'ClassController' => 'sube', 'ScheduleController' => 'program_satiri', 'AdminController' => 'rol',
+        'TermController' => 'donem', 'SalaryController' => 'maas', 'ExpenseController' => 'gider', 'EtutController' => 'etut',
+        'WebsiteController' => 'website', 'StudentDefinitionController' => 'ogrenci_tanim', 'FinanceReminderController' => 'sms_kural',
+        'DersProgramiController' => 'dp_surum',
+    ];
+    foreach ($sites as $ctl => $mod) {
+        if (!preg_match("/TrashBin::remove\(\\\$[A-Za-z>-]+, '{$mod}'/", $src("app/panel/controllers/{$ctl}.php"))) {
+            $errors[] = "{$ctl}: silme TrashBin::remove(…, '{$mod}', …) ile çöpe gitmeli.";
+        }
+    }
+    if (!preg_match("/TrashBin::remove\(\\\$[A-Za-z>-]+, 'ders'/", $src('app/panel/controllers/AdminController.php'))) {
+        $errors[] = 'AdminController: ders silme çöpe gitmeli.';
+    }
+    if (str_contains($src('app/panel/controllers/MessageController.php'), 'TrashBin::')) {
+        $errors[] = 'Silinen mesajlar çöpe düşmemeli (kullanıcı kararı).';
+    }
+    $routes = $src('config/routes.php');
+    foreach (['oge-geri-al' => 'restoreTrashItem', 'oge-sil' => 'purgeTrashItem'] as $path => $m) {
+        if (!preg_match("#/panel/super-admin/cop/{$path}',\s*'SuperAdminController@{$m}',\s*\['auth', 'role:admin'\]#", $routes)) {
+            $errors[] = "Rota /cop/{$path} role:admin ile tanımlı olmalı.";
+        }
+    }
+    $sa = $src('app/panel/controllers/SuperAdminController.php');
+    if (!preg_match("/'trash_bin'\s*=>\s*TrashBin::apply\(\\\$db\)/", $sa)) {
+        $errors[] = 'SuperAdminController: trash_bin kartı TrashBin::apply çağırmalı.';
+    }
+    foreach (['trashBinCard($db)', 'TrashBin::purgeExpired($db)', "'TRASH_RESTORE'",
+              'reviveLegacyExpenseCash', 'TrashBin::group('] as $needle) {
+        if (!str_contains($sa, $needle)) {
+            $errors[] = "SuperAdminController: {$needle} eksik.";
+        }
+    }
+    foreach (['restoreTrashItem', 'purgeTrashItem'] as $m) {
+        if (preg_match('/function ' . $m . '\(.*?\{\s*Auth::requireRole\(\'admin\'\);\s*CSRF::verifyOrFail\(\);/s', $sa) !== 1) {
+            $errors[] = "{$m} önce admin rolünü ve CSRF jetonunu denetlemeli.";
+        }
+    }
+    $view = $src('app/panel/views/super_admin/trash.php');
+    foreach (['$deletedGroups', 'cop/oge-geri-al', 'cop/oge-sil', 'name="item"', 'Geri Al', 'Kalıcı Sil', '30 gün', 'confirm('] as $needle) {
+        if (!str_contains($view, $needle)) {
+            $errors[] = "trash.php: {$needle} eksik.";
+        }
+    }
+    if (!str_contains($src('scripts/db_backup_cron.php'), 'TrashBin::purgeExpired($db)')) {
+        $errors[] = 'Saatlik cron süresi dolan çöp kayıtlarını temizlemeli.';
+    }
+    if (!str_contains($src('panel/index.php'), 'core/TrashBin.php')) {
+        $errors[] = 'panel/index.php TrashBin.php dosyasını yüklemeli.';
+    }
+
+    return ['errors' => $errors, 'note' => 'Çöpe taşıma, geri alma, kalıcı silme, 30 gün temizliği, kasa hareketi ve rota/yetki denetlendi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";
