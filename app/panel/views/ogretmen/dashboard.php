@@ -1,3 +1,4 @@
+<?php $canNote = Auth::can('guidance_create'); // rehberliğe not bırakma yetkisi (v85) ?>
 <?php /* Öğretmen Dashboard */ ?>
 
 <div class="card mb-4" style="background:linear-gradient(135deg,#1e40af,#0891b2);border:none;color:#fff">
@@ -9,11 +10,13 @@
                 <div style="opacity:.8;font-size:.875rem">Bugün <?= $dayName ?> — <?= date_tr('d F Y') ?></div>
             </div>
         </div>
+        <?php if ($canNote): ?>
         <button type="button" class="btn btn-sm"
                 style="background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35)"
                 onclick="openTeacherGuidanceModal()">
             📝 Rehberliğe Gözlem Notu Bırak
         </button>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -31,9 +34,11 @@ $studentTotal = count($myStudents ?? []);
             <h2 class="card-title" style="margin:0">Aylık Ders / Puantaj Özeti</h2>
             <div class="text-xs text-muted"><?= date_tr('F Y') ?> dönemi ders yükü ve yoklama takibi</div>
         </div>
+        <?php if ($canNote): ?>
         <button type="button" class="btn btn-secondary btn-sm" onclick="openTeacherGuidanceModal()">
             + Rehberliğe Hızlı Gözlem Notu Bırak
         </button>
+        <?php endif; ?>
     </div>
     <div class="card-body">
         <div class="stats-grid stats-grid-4" style="margin-bottom:.75rem">
@@ -139,11 +144,12 @@ $studentTotal = count($myStudents ?? []);
             </table>
         </div>
         <?php endif; ?>
-        <div class="card-footer"><a href="<?= $base ?>/panel/odevler" class="btn btn-primary btn-sm">+ Yeni Ödev Ver</a></div>
+        <div class="card-footer"><?php if (Auth::can('assignments_create')): ?><a href="<?= $base ?>/panel/odevler" class="btn btn-primary btn-sm">+ Yeni Ödev Ver</a><?php endif; ?></div>
     </div>
 
 </div>
 
+<?php if ($canNote): ?>
 <!-- Rehberliğe Hızlı Gözlem Notu Modalı (btModal) -->
 <div id="teacherGuidanceModal" class="modal-backdrop">
     <div class="modal" style="max-width:520px;width:100%">
@@ -240,3 +246,4 @@ function closeTeacherGuidanceModal() {
     }
 }
 </script>
+<?php endif; ?>

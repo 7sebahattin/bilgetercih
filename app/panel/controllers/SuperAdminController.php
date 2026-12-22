@@ -33,44 +33,6 @@ class SuperAdminController extends PanelController
         'contracts'      => 'Sözleşmeler',
     ];
 
-    private const PERM_MODULES = [
-        'students'      => 'Öğrenci Yönetimi',
-        'classes'       => 'Sınıf Yönetimi',
-        'schedule'      => 'Ders Programı',
-        'attendance'    => 'Yoklama / Devamsızlık',
-        'assignments'   => 'Ödevler',
-        'exams'         => 'Sınavlar',
-        'bursluluk'     => 'Bursluluk',
-        'guidance'      => 'Rehberlik',
-        'etut'          => 'Birebir / Etüt',
-        'finance'       => 'Finans',
-        'expenses'      => 'Giderler',
-        'salaries'      => 'Maaşlar',
-        'reports'       => 'Raporlar',
-        'announcements' => 'Duyurular',
-        'messages'      => 'Mesajlar',
-        'website'       => 'Web Sitesi',
-        'users'         => 'Kullanıcı Yönetimi',
-        'roles'         => 'Rol Yönetimi',
-        'settings'      => 'Sistem Ayarları',
-    ];
-
-    private const STD_ACTIONS = [
-        'read'   => 'Görüntüle',
-        'create' => 'Ekle',
-        'update' => 'Düzenle',
-        'delete' => 'Sil',
-    ];
-
-    private const EXTRA_PERMS = [
-        ['bursluluk',  'import',       'Bursluluk — Excel İçe Aktar'],
-        ['bursluluk',  'convert',      'Bursluluk — Kesin Kayda Çevir'],
-        ['attendance', 'sms',          'Yoklama — Veliye SMS Gönder'],
-        ['guidance',   'confidential', 'Rehberlik — Gizli Notları Gör'],
-        ['finance',    'receipt',      'Finans — Makbuz Oluştur'],
-        ['reports',    'export',       'Raporlar — Dışa Aktar'],
-    ];
-
     // ================================================================
     // 1. KONTROL KULESİ ÖZETİ
     // ================================================================
@@ -1360,7 +1322,7 @@ class SuperAdminController extends PanelController
 
         if (Auth::startImpersonation($targetId, $reason)) {
             $targetUser = Auth::user();
-            $dest       = $targetUser['dashboard'] ?? '/panel';
+            $dest       = Auth::home();
             $this->flash('info', ($targetUser['full_name'] ?? 'Kullanıcı') . ' olarak görünüm aktif edildi.');
             $this->redirect($dest);
         }
@@ -1691,7 +1653,7 @@ class SuperAdminController extends PanelController
             [
                 'key'         => 'full_permissions',
                 'title'       => 'Tam Modül × CRUD İzin Kataloğu',
-                'description' => 'permissions tablosuna ' . count(self::PERM_MODULES) . ' modül için read/create/update/delete ve ' . count(self::EXTRA_PERMS) . ' özel sistem iznini (toplam ' . $totalCatalog . ' kayıt) INSERT IGNORE ile ekler. Temiz kurulumda hiç yetkisi olmayan personel rollerine (yönetici, öğretmen, muhasebe, rehberlik, kurucu) bir kez temel yetkileri verir; yapılandırılmış rollere dokunmaz, yetki silmez.',
+                'description' => 'permissions tablosuna katalogdaki eksik yetkileri (toplam ' . $totalCatalog . ' kayıt) ekler. Sonradan ayrılan yetkiler (Alınmayan Yoklamalar, Kasa Devri & Kör Sayım, Kasa Ayını Kapat / Aç) yalnız bugün o ekrana erişen rollere verilir. Temiz kurulumda hiç yetkisi olmayan personel rollerine (yönetici, öğretmen, muhasebe, rehberlik, kurucu) bir kez temel yetkileri verir; yapılandırılmış rollere dokunmaz, yetki silmez.',
                 'applied'     => $permsApplied,
                 'detail'      => $permsDetail,
             ],

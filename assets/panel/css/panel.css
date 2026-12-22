@@ -3015,7 +3015,7 @@ html.dbb-open, html.dbb-open body { overflow: hidden; }
 .bt-ara-sec-row.selected { font-weight: 700; }
 .bt-ara-sec-row.active, .bt-ara-sec-row:hover { background: var(--surface-3); }
 .bt-ara-sec-empty { padding: .5rem .6rem; color: var(--text-muted); }
-/* v85: Rehberlik öğrenci sayfası — görüşme türü düğmeleri ve Yeni Görüşme Notu penceresi */
+/* v86: Rehberlik öğrenci sayfası — görüşme türü düğmeleri ve Yeni Görüşme Notu penceresi */
 .rg-avatar { flex-shrink: 0; }
 .rg-actions { display: flex; flex-direction: column; align-items: flex-end; gap: .75rem; min-width: 0; }
 .rg-profile-link { color: #fff; opacity: .9; text-decoration: none; font-size: .875rem; }

@@ -101,6 +101,12 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-22 — Claude — claude/epic-archimedes-8plu1q (v85 Roller & Yetkiler denetimi)
+- Ne yapıldı: Tüm rotalar 8 sistem rolü + 7 özel rol × 3 yetki düzeyinde yalıtılmış ortamda denendi; yetki açıkları, ölü menü bağlantıları ve özel rol atlamaları düzeltildi. Ayrıntı `CLAUDE.md` v85 satırı ve «Yetki eklerken» kuralı; test 71.
+- Bilgi: `EtutController` artık `Auth::family()` kullanır; `core/EtutTalep.php` `applySchema` yetki kurulumu düzeltildi (olmayan `description` kolonu, ters bağımsız değişken). `etut_talep` kartı yetki adımında hata verdiyse yeniden çalıştırılmalı.
+- Açık işler: Canlıya alınmadı. Alınınca Süper Admin › Migrasyon Merkezi › `full_permissions` kartı çalıştırılmalı.
+- Dokunma: Yok.
+
 ### 2026-12-22 — Claude — claude/stoic-bardeen-nq3v5f (v82 Devamsızlık Denetimi)
 - Ne yapıldı: Devamsızlık modülü tüm rollerde yalıtılmış ortamda uçtan uca denendi, hatalar düzeltildi (`core/AttendanceNotify.php`, `AttendanceController`, `AttendanceReminders`, öğrenci kartı sekme denetimi, yoklama çizelgesi, oranlar). Ayrıntı `CLAUDE.md` v82 satırı; test 68. bölüm. Migrasyon yok.
 - Açık işler: Canlıya alındı: v82 (`test_all.php` 68. bölüm).
@@ -219,7 +225,7 @@ Biçim:
 - Açık işler: Migrasyon yok.
 - Dokunma: Yok.
 
-### 2026-12-22 — Claude — claude/gallant-shannon-ohnegx (v85 rehberlik görüşme notu penceresi)
-- Ne yapıldı: Rehberlik öğrenci sayfasında görüşme türü düğmeleri «Yeni Görüşme Notu» penceresini açar; öğrenci resmi düzeltildi (`rehberlik/student.php`, `panel.css`). Bursluluk dosyalarına dokunulmadı. `scripts/test_all.php` 71. bölüm.
+### 2026-12-22 — Claude — claude/gallant-shannon-ohnegx (v86 rehberlik görüşme notu penceresi)
+- Ne yapıldı: Rehberlik öğrenci sayfasında görüşme türü düğmeleri «Yeni Görüşme Notu» penceresini açar; öğrenci resmi düzeltildi (`rehberlik/student.php`, `panel.css`). Bursluluk dosyalarına dokunulmadı. `scripts/test_all.php` 72. bölüm.
 - Açık işler: Migrasyon yok.
 - Dokunma: Yok.

@@ -287,7 +287,7 @@ class ProfileController extends PanelController
 
         // Zorunluluk yoksa dashboard'a yönlendir
         if (empty(Auth::user()['must_change_password'])) {
-            $this->redirect(Auth::user()['dashboard'] ?? '/panel');
+            $this->redirect(Auth::home());
         }
 
         $this->view('auth/forced_password_change', [
@@ -301,7 +301,7 @@ class ProfileController extends PanelController
         CSRF::verifyOrFail();
 
         if (empty(Auth::user()['must_change_password'])) {
-            $this->redirect(Auth::user()['dashboard'] ?? '/panel');
+            $this->redirect(Auth::home());
         }
 
         $db     = Database::getInstance()->getConnection();
@@ -326,6 +326,6 @@ class ProfileController extends PanelController
         $_SESSION['auth']['must_change_password'] = false;
 
         $this->flash('success', 'Şifreniz başarıyla güncellendi. Hoş geldiniz!');
-        $this->redirect(Auth::user()['dashboard'] ?? '/panel');
+        $this->redirect(Auth::home());
     }
 }

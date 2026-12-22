@@ -169,7 +169,9 @@ $totalMonthSessions = array_sum(array_map(fn($t) => (int) ($t['monthly_sessions'
     <div class="stat-card blue">
         <div class="stat-card-label">Tahsilat Oranı</div>
         <div class="stat-card-value">%<?= number_format($collRate, 1, ',', '.') ?></div>
+        <?php if (!empty($showFinance)): ?>
         <div class="stat-card-sub">₺<?= number_format($totalIncome, 0, ',', '.') ?> / ₺<?= number_format($contractNet, 0, ',', '.') ?></div>
+        <?php endif; ?>
     </div>
     <div class="stat-card green">
         <div class="stat-card-label">Genel Devam Oranı</div>

@@ -47,6 +47,24 @@ final class Roles
         return self::id('veli', $db);
     }
 
+    /**
+     * Rol süzgeci (SQL): sistem rolleri + bu rollerden klonlanan özel roller (roles.base_role, kolon varsa).
+     * «Öğretmen listesi» gibi sorgular `r.name = 'ogretmen'` yerine bunu kullanır (v85).
+     * @param string[] $names yalnız sistem rol adları (sabit); dışarıdan gelen değer verilmez
+     */
+    public static function familySql(\PDO $db, array $names, string $alias = 'r'): string
+    {
+        foreach ([$alias, ...$names] as $n) {
+            if (!preg_match('/^[a-z_]+$/', $n)) {
+                throw new \InvalidArgumentException('Roles: geçersiz ad');
+            }
+        }
+        $in = "'" . implode("','", $names) . "'";
+        return SchemaCache::columnExists($db, 'roles', 'base_role')
+            ? "({$alias}.name IN ({$in}) OR {$alias}.base_role IN ({$in}))"
+            : "{$alias}.name IN ({$in})";
+    }
+
     /** Test ve migrasyon sonrası için önbelleği boşaltır (ya da elle eşleme verir). */
     public static function reset(?array $map = null): void
     {

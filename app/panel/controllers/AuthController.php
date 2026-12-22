@@ -136,7 +136,7 @@ class AuthController extends PanelController
             exit;
         }
 
-        $destination = Auth::user()['dashboard'] ?? '/panel';
+        $destination = Auth::home();
         $this->redirect($destination);
     }
 
