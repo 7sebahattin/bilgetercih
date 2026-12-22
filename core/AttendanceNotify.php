@@ -187,8 +187,12 @@ final class AttendanceNotify
                     return ['sent' => 0, 'reason' => 'SMS API bilgileri eksik.'];
                 }
                 $res = $sms->sendBulk($items);
-                return ['sent' => (int) $res['sent'], 'reason' => !empty($res['success']) ? ''
-                    : (is_array($res['raw']) && is_string($res['raw']['message'] ?? null) ? $res['raw']['message'] : 'Gönderim başarısız ya da telefon geçersiz.')];
+                $err = is_string($res['message'] ?? null) && trim($res['message']) !== ''
+                    ? $res['message']
+                    : (is_array($res['raw'] ?? null) && is_string($res['raw']['description'] ?? ($res['raw']['message'] ?? null))
+                        ? (string) ($res['raw']['description'] ?? $res['raw']['message'])
+                        : 'Gönderim başarısız ya da telefon geçersiz.');
+                return ['sent' => (int) $res['sent'], 'reason' => !empty($res['success']) ? '' : $err];
             }
             if (!$sms->isWpEnabled()) {
                 return ['sent' => 0, 'reason' => 'SMS ve WhatsApp servisleri devre dışı.'];

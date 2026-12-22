@@ -162,8 +162,9 @@
     confirmBtn.textContent = d.count + ' numaraya gönder';
     window.btModal.open('smsModal');
     getJson('/panel/sms/bakiye').then(b => {
-      const credit = b.success ? Number(sms ? b.sms_credit : b.wp_credit) : NaN;
-      bal.lastChild.textContent = Number.isFinite(credit) ? String(credit) : 'Öğrenilemedi';
+      const known = sms ? (b.sms_credit_known !== false) : (b.wp_credit_known === true);
+      const credit = b.success && known ? Number(sms ? b.sms_credit : b.wp_credit) : NaN;
+      bal.lastChild.textContent = Number.isFinite(credit) ? String(credit) : (b.success && !known ? 'Bilgi yok' : 'Öğrenilemedi');
       if (Number.isFinite(credit) && credit < d.parts) {
         warn.textContent = 'Bakiye bu gönderim için yetmeyebilir.';
         warn.hidden = false;

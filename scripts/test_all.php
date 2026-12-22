@@ -10020,6 +10020,102 @@ $runSection(82, 'Bursluluk Güvenlik, Dönem İzolasyonu & Veri Bütünlüğü S
 });
 
 // =========================================================================
+// 83. İlkSMS API Entegrasyonu (JSON gövde, telMesajlar dizisi, state/description ayrıştırma)
+// =========================================================================
+$runSection(83, 'İlkSMS API Entegrasyonu (JSON protokolü, yanıt ayrıştırma, ayar güvenliği)', function (): array {
+    $errors = [];
+    $read = static fn (string $rel): string => (string) file_get_contents(APP_ROOT . '/' . $rel);
+    require_once APP_ROOT . '/core/SmsService.php';
+
+    $eq = static function ($got, $want, string $what) use (&$errors): void {
+        if ($got !== $want) {
+            $errors[] = "{$what}: beklenen " . json_encode($want, JSON_UNESCAPED_UNICODE) . ', gelen ' . json_encode($got, JSON_UNESCAPED_UNICODE);
+        }
+    };
+
+    // 83.1 apiCall JSON gönderir, form-urlencoded kullanmaz
+    $svc = $read('core/SmsService.php');
+    if (str_contains($svc, 'http_build_query') || str_contains($svc, 'application/x-www-form-urlencoded')) {
+        $errors[] = 'SmsService::apiCall application/x-www-form-urlencoded değil application/json göndermeli.';
+    }
+    if (!str_contains($svc, 'Content-Type: application/json')) {
+        $errors[] = 'SmsService::apiCall Content-Type: application/json başlığını göndermeli.';
+    }
+    if (preg_match("/'telMesajlar'\s*=>\s*json_encode/", $svc)) {
+        $errors[] = 'telMesajlar çift kodlanmış JSON dizgesi değil doğrudan JSON dizisi olmalı.';
+    }
+
+    // 83.2 buildNtonPayload & encodePayload: telMesajlar gerçek JSON dizisi, tarih/saat slash kaçışı yok
+    $nton = SmsService::buildNtonPayload(
+        ' USER1 ',
+        ' PASS1 ',
+        ' ILKTRCH EGT ',
+        [['mesaj' => 'Sayın velimiz, toplantı 30/01/2026.', 'telefon' => '05321234567']],
+        'turkce',
+        '30/01/2026',
+        '17:05'
+    );
+    $eq($nton['apiUsername'], 'USER1', 'ntonsms apiUsername kırpılmalı');
+    $eq($nton['baslik'], 'ILKTRCH EGT', 'ntonsms baslik kırpılmalı');
+    $eq($nton['tarih'] ?? null, '30/01/2026', 'ntonsms geçerli tarih eklenmeli');
+    $eq($nton['saat'] ?? null, '17:05', 'ntonsms geçerli saat eklenmeli');
+    $json = SmsService::encodePayload($nton);
+    if (!str_contains($json, '"telMesajlar":[{"mesaj":"Sayın velimiz, toplantı 30/01/2026.","telefon":"05321234567"}]')) {
+        $errors[] = 'ntonsms JSON gövdesinde telMesajlar gerçek dizi ve Türkçe/slash kaçışsız olmalı: ' . $json;
+    }
+    $ntonBadDate = SmsService::buildNtonPayload('u', 'p', 't', [], 'normal', '2026-01-30', '99');
+    if (isset($ntonBadDate['tarih']) || isset($ntonBadDate['saat'])) {
+        $errors[] = 'Geçersiz tarih/saat biçimi gövdeye eklenmemeli.';
+    }
+
+    // 83.3 buildOkulNoPayload: /api/okulnosms dokümantasyon uyumu
+    $okul = SmsService::buildOkulNoPayload('u', 'p', 'OKUL', 'Veli toplantısı', ['17', ' 245 ', '17', '602'], '12', 'turkce', '0', '30/01/2026', '17:05');
+    $eq($okul['okulNumaralari'], '17,245,602', 'okulNumaralari tekil virgüllü olmalı');
+    $eq($okul['veliTur'], '12', 'veliTur 12 kabul edilmeli');
+    $okulDef = SmsService::buildOkulNoPayload('u', 'p', 'OKUL', 'Test', '17', '99');
+    $eq($okulDef['veliTur'], '1', 'Geçersiz veliTur varsayılan 1 olmalı');
+
+    // 83.4 detectTypeStatic: UTF-8 /u düzeltmesi
+    $eq(SmsService::detectTypeStatic('Merhaba veli 123'), 'normal', 'ASCII metin normal olmalı');
+    $eq(SmsService::detectTypeStatic('Sayın velimiz, öğrenci gelmedi.'), 'turkce', 'Türkçe harfli metin turkce olmalı');
+    $eq(SmsService::detectTypeStatic('Cafe resume 20°'), 'normal', 'Türkçe harf içermeyen UTF-8 metin (/u) yanlışlıkla turkce olmamalı');
+
+    // 83.5 isApiSuccess & extractMessage: İlkSMS canlı yanıt biçimi (state + code + description)
+    $eq(SmsService::isApiSuccess(['state' => 'false', 'code' => 199, 'description' => 'Kullanici bulunamadi!']), false, 'state:"false" başarısız olmalı');
+    $eq(SmsService::isApiSuccess(['state' => 'true', 'code' => 200]), true, 'state:"true" başarılı olmalı');
+    $eq(SmsService::isApiSuccess(['state' => true]), true, 'state:true başarılı olmalı');
+    $eq(SmsService::isApiSuccess(['status' => true]), true, 'status:true geriye uyumlu başarılı olmalı');
+    $eq(SmsService::isApiSuccess(['status' => false]), false, 'status:false başarısız olmalı');
+    $eq(SmsService::isApiSuccess(['state' => 'true', 'http_code' => 404]), false, 'HTTP 404 her zaman başarısız olmalı');
+    $eq(SmsService::isApiSuccess(['kredi' => 500], true), true, 'kullanicibilgi sarmalayıcısız veriyle başarılı olmalı');
+    $eq(SmsService::extractMessage(['state' => 'false', 'code' => 199, 'description' => 'Kullanici bulunamadi!']), 'Kullanici bulunamadi! (Kod: 199)', 'description + code okunmalı');
+
+    // 83.6 extractBalance: farklı alan adları, iç içe data ve başlıklar
+    $b1 = SmsService::extractBalance(['state' => 'true', 'smsKredi' => 1250, 'wpKredi' => 40]);
+    $eq([$b1['sms_credit'], $b1['sms_credit_known'], $b1['wp_credit'], $b1['wp_credit_known']], [1250, true, 40, true], 'smsKredi/wpKredi okunmalı');
+    $b2 = SmsService::extractBalance(['state' => 'true', 'data' => ['kalan_kredi' => '2.450', 'basliklar' => [['baslik' => 'ILKTRCH EGT']]]]);
+    $eq([$b2['sms_credit'], $b2['wp_credit_known'], $b2['titles']], [2450, false, ['ILKTRCH EGT']], 'data.kalan_kredi ve basliklar okunmalı');
+
+    // 83.7 isReady başlık kontrolü, SmsController ve settings.php güvenliği
+    if (!str_contains($svc, "\$this->senderTitle !== ''")) {
+        $errors[] = 'SmsService::isReady() onaylı gönderici başlığını (senderTitle) denetlemeli.';
+    }
+    $ctl = $read('app/panel/controllers/SmsController.php');
+    if (!str_contains($ctl, '$sms->hasCredentials()') || !str_contains($ctl, "AuditService::log('SMS_SETTINGS_UPDATE'")) {
+        $errors[] = 'SmsController::balance() hasCredentials() kullanmalı ve saveSettings() denetim kaydı yazmalı.';
+    }
+    $view = $read('app/panel/views/sms/settings.php');
+    if (!str_contains($view, 'type="tel" id="testPhone"') || str_contains($view, 'el.innerHTML')) {
+        $errors[] = 'sms/settings.php testPhone için type="tel" kullanmalı ve el.innerHTML ile XSS riski bırakmamalı.';
+    }
+    if (!str_contains($read('core/AttendanceNotify.php'), "\$res['raw']['description']")) {
+        $errors[] = 'AttendanceNotify::sms() İlkSMS hata açıklamasını (description/message) okumalı.';
+    }
+
+    return ['errors' => $errors, 'note' => 'İlkSMS JSON gövde, telMesajlar dizisi, okulnosms, UTF-8 /u, state/description/bakiye ayrıştırma ve ayar güvenliği doğrulandı'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

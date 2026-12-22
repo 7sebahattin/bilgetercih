@@ -63,7 +63,7 @@
                             <?= ($settings['whatsapp_enabled']['setting_value'] ?? '0') === '1' ? 'checked' : '' ?>>
                         <strong>WhatsApp Gönderimi Aktif</strong>
                     </label>
-                    <small class="text-muted">Kapalıyken WhatsApp mesajları gönderilmez</small>
+                    <small class="text-muted">Kapalıyken otomatik WhatsApp mesajları gönderilmez. Not: İlkSMS API dokümanında yalnızca SMS uç noktaları yer alır; elle WhatsApp paylaşımı (makbuz, şifre) bundan bağımsız çalışır.</small>
                 </div>
 
                 <div class="form-group" style="margin-bottom:1rem">
@@ -77,13 +77,13 @@
                 <hr style="margin:1.5rem 0">
                 <h4 style="font-size:1rem;font-weight:600;margin-bottom:1rem">Test Gönderimi</h4>
                 <div class="form-group" style="margin-bottom:.75rem">
-                    <input type="text" id="testPhone" class="form-control" placeholder="5xx xxx xx xx">
+                    <input type="tel" id="testPhone" class="form-control" placeholder="5xx xxx xx xx" autocomplete="tel">
                 </div>
                 <div class="form-group" style="margin-bottom:.75rem">
                     <input type="text" id="testMsg" class="form-control" placeholder="Test mesajı..." value="Bilge Tercih SMS test mesajıdır.">
                 </div>
                 <div style="display:flex;gap:.5rem">
-                    <button type="button" class="btn btn-sm" style="background:#25D366;color:#fff" onclick="sendTest('whatsapp')">WhatsApp Test</button>
+                    <button type="button" class="btn btn-sm" style="background:#25D366;color:var(--on-accent)" onclick="sendTest('whatsapp')">WhatsApp Test</button>
                     <button type="button" class="btn btn-primary btn-sm" onclick="sendTest('sms')">SMS Test</button>
                 </div>
                 <div id="testResult" style="margin-top:.5rem;font-size:.875rem"></div>
@@ -100,19 +100,33 @@
 const BASE = '<?= $base ?>';
 const CSRF = '<?= CSRF::token() ?>';
 
+function setStatusText(el, text, colorVar, bold) {
+    el.textContent = '';
+    const node = document.createElement(bold ? 'strong' : 'span');
+    node.style.color = colorVar;
+    node.textContent = text;
+    el.appendChild(node);
+}
+
 async function checkBalance() {
     const el = document.getElementById('balanceResult');
     el.textContent = 'Sorgulanıyor...';
     try {
-        const r = await fetch(BASE + '/panel/sms/bakiye');
-        const d = await r.json();
+        const r = await fetch(BASE + '/panel/sms/bakiye', {
+            headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+            credentials: 'same-origin'
+        });
+        const d = await r.json().catch(() => ({ success: false, message: 'Sunucu geçerli yanıt dönmedi (HTTP ' + r.status + ').' }));
         if (d.success) {
-            el.innerHTML = `<strong style="color:var(--success)">SMS: ${d.sms_credit} kredi | WP: ${d.wp_credit} kredi</strong>`;
+            const parts = ['SMS: ' + d.sms_credit + ' kredi'];
+            if (d.wp_credit_known) parts.push('WP: ' + d.wp_credit + ' kredi');
+            if (Array.isArray(d.titles) && d.titles.length) parts.push('Başlıklar: ' + d.titles.join(', '));
+            setStatusText(el, parts.join(' | '), 'var(--success)', true);
         } else {
-            el.innerHTML = `<span style="color:var(--danger)">${d.message || 'Hata'}</span>`;
+            setStatusText(el, d.message || d.error || 'Bakiye sorgulanamadı.', 'var(--danger)', false);
         }
-    } catch(e) {
-        el.innerHTML = '<span style="color:var(--danger)">Bağlantı hatası</span>';
+    } catch (e) {
+        setStatusText(el, 'Bağlantı hatası', 'var(--danger)', false);
     }
 }
 
@@ -120,21 +134,32 @@ async function sendTest(channel) {
     const el = document.getElementById('testResult');
     const phone = document.getElementById('testPhone').value.trim();
     const msg   = document.getElementById('testMsg').value.trim();
-    if (!phone || !msg) { el.textContent = 'Telefon ve mesaj girin.'; return; }
+    if (!phone || !msg) {
+        setStatusText(el, 'Telefon ve mesaj girin.', 'var(--danger)', false);
+        return;
+    }
 
     el.textContent = 'Gönderiliyor...';
     try {
         const r = await fetch(BASE + '/panel/sms/test', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' },
-            body: `phone=${encodeURIComponent(phone)}&message=${encodeURIComponent(msg)}&channel=${channel}&_csrf_token=${CSRF}`
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            },
+            credentials: 'same-origin',
+            body: `phone=${encodeURIComponent(phone)}&message=${encodeURIComponent(msg)}&channel=${encodeURIComponent(channel)}&_csrf_token=${encodeURIComponent(CSRF)}`
         });
-        const d = await r.json();
-        el.innerHTML = d.success
-            ? `<span style="color:var(--success)">${d.message}</span>`
-            : `<span style="color:var(--danger)">${d.message}</span>`;
-    } catch(e) {
-        el.innerHTML = '<span style="color:var(--danger)">Bağlantı hatası</span>';
+        const d = await r.json().catch(() => ({ success: false, message: 'Sunucu geçerli yanıt dönmedi (HTTP ' + r.status + ').' }));
+        setStatusText(
+            el,
+            d.message || d.error || (d.success ? 'Gönderildi.' : 'Gönderim başarısız.'),
+            d.success ? 'var(--success)' : 'var(--danger)',
+            false
+        );
+    } catch (e) {
+        setStatusText(el, 'Bağlantı hatası', 'var(--danger)', false);
     }
 }
 </script>
