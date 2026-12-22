@@ -126,6 +126,19 @@ Biçim:
 - Açık işler: Yok.
 - Dokunma: Yok.
 
+### 2026-12-21 — Antigravity — antigravity/ogrenci-program-test
+- Ne yapıldı: Kullanıcı izniyle öğrenci `/panel/program`, öğrenci ana sayfa/sınıfım ve veli program ekranları uçtan uca test edildi; bulunan hatalar ve kullanıcı onaylı davranış kararları uygulandı (`ScheduleController.php`, `schedule/index.php`, `VeliController.php`, `veli/schedule.php`, `veli/student.php`, `OgrenciController.php`, `ogrenci/dashboard.php`, `core/DersProgramiYayin.php` yalnız okuma `pendingForTerm()`, `scripts/test_all.php` 65. bölüm).
+  Bulunan hatalar ve tekrar adımları:
+  1. **Öğrenciye yönetici filtreleri & IDOR:** Öğrenciyle `/panel/program` açıldığında `$ownView` yalnız öğretmendi; öğrenci tüm şube/öğretmen filtrelerini ve `dpLocked` yönetim uyarısını görüyordu, `?sinif=`/`?ogretmen=`/`?yil=` ile başka şubelerin programını açabiliyordu → `$studentView` yalıtıldı, adres parametreleri yok sayılıyor, başlık «Ders Programım» yapıldı.
+  2. **Birden çok dönem / erken kayıtta yanlış şube ve boş program:** Aktif dönemde (`2025-2026`) okurken gelecek döneme (`2026-2027`) erken kayıtlı öğrencide `class_enrollments ORDER BY enrolled_at DESC LIMIT 1` gelecek dönemin şubesini ve pasif şubeleri seçebiliyordu; ayrıca `ScheduleController` öğrenci yolunda `TermIsolation::classScope` yoktu, `VeliController::schedule()`/`student()` ve `OgrenciController::index()`/`myClass()` ise hiç dönem/yıl filtresi koymuyordu (öğrenci ve veli farklı program görüyordu) → Ortak `ScheduleController::resolveStudentClass()` (önce gerçek aktif dönem + `classes.is_active=1`) ve `studentRows()` (`TermIsolation::classScope`) ile eşitlendi.
+  3. **Yayın günü gelen programda veli/öğrenci paneli gecikmesi:** `VeliController::schedule()`/`student()` ve `OgrenciController::index()` `DersProgramiYayin::activateDue($db)` çağırmıyordu → eklendi. Kullanıcı onayıyla ileri tarihli bekleyen yayın varsa (`DersProgramiYayin::pendingForTerm()`) öğrenci ve veli programında yürürlük tarihi bilgi bandı gösteriliyor.
+  4. **Şubesiz / boş program ekranı:** Şubesi olmayan öğrenci `/panel/program` açtığında «Sınıf veya öğretmen seçin» görüyordu; dersi olmayan şubede telefonda 7 boş gün sekmesi çıkıyordu → temiz boş-durum kartları eklendi.
+  5. **Saat biçimi farkında hücre kaybı & boş/NULL öğretmen-ders PHP 8.3 uyarıları:** `ScheduleController` öğrenci sorgusunda `INNER JOIN users/courses` öğretmensiz dersi düşürüyordu; `CONCAT` `COALESCE` içermediği için `htmlspecialchars(null)` PHP 8.3 uyarısı üretiyordu; `09:00:00` ile `09:00` aynı slotta olunca masaüstü grid'de ilk ders kayboluyordu; boş/`#rgb` `color_hex` bozuk CSS (`background:18`, `#f0018`) üretiyordu → `LEFT JOIN` + `COALESCE`, `HH:MM` karşılaştırma ve `normalizeHex()` ile giderildi.
+  6. **Koyu tema & telefon görünümü:** Koyu temada gün sekmesi sayaç rozeti (`rgba(15,23,42,.08)`) görünmüyordu (`var(--surface-3)` yapıldı), koyu ders renkleri düşük kontrast oluşturuyordu (kullanıcı onayıyla koyu temada ders adı `var(--text-primary)`, renk sol şeritte), telefonda alttaki çift «Ders Listesi» tablosu kullanıcı onayıyla `≤767px`'te gizlendi, kırılım noktası `767px` ile `panel.css`'e eşitlendi.
+  7. **`sw.js` önbelleği:** İncelendi; `request.mode === 'navigate'` ağ-öncelikli çalışıyor ve HTML önbelleğe alınmıyor, `sw.js` kaynaklı bayat program sorunu yok.
+- Açık işler: Migrasyon gerekmez. Canlıya alındı: v79 (`test_all.php` 65. bölüm).
+- Dokunma: Yok.
+
 ### 2026-12-21 — Claude — claude/happy-knuth-hyv610 (v75 Alınmayan yoklama bildirimleri)
 - Ne yapıldı: `core/AttendanceReminders.php` (öğretmene 4 hatırlatma, sonra yönetici + muhasebeye bildirim), `/panel/yoklama/alinmayan` + «Öğretmeni uyar», yoklama formunda sonraki dersten kopyalama. Sürüm v75, `test_all.php` 62. bölüm.
 - Açık işler: Canlıda `attendance_reminders` migrasyon kartı çalıştırılmalı; `dp_reminders_cron.php` cron'u her dakika çalışıyor olmalı.
