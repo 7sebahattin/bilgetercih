@@ -569,10 +569,10 @@ if (photoInput) {
             ?>
                 <tr>
                     <td class="nowrap"><?= date('d.m.Y', strtotime($r['session_date'])) ?></td>
-                    <td><?= htmlspecialchars($r['course_name']) ?></td>
-                    <td><?= htmlspecialchars($r['class_name']) ?></td>
-                    <td class="nowrap text-sm text-muted"><?= date('H:i', strtotime($r['time_start'])) ?>–<?= date('H:i', strtotime($r['time_end'])) ?></td>
-                    <td><span class="badge badge-<?= $ac ?> no-dot"><?= $al ?></span></td>
+                    <td><?= htmlspecialchars($r['course_name'] ?? '—') ?></td>
+                    <td><?= htmlspecialchars($r['class_name'] ?? '—') ?></td>
+                    <td class="nowrap text-sm text-muted"><?= !empty($r['time_start']) ? substr($r['time_start'], 0, 5) . '–' . substr((string) $r['time_end'], 0, 5) : '—' ?></td>
+                    <td><span class="badge badge-<?= $ac ?> no-dot"><?= $al ?><?= $r['status'] === 'late' && !empty($r['late_minutes']) ? ' (' . (int) $r['late_minutes'] . ' dk)' : '' ?></span></td>
                     <td class="text-muted text-sm"><?= htmlspecialchars($r['note'] ?? '') ?></td>
                 </tr>
             <?php endforeach; ?>

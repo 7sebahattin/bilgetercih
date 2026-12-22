@@ -128,6 +128,32 @@ final class AttendanceReminders
         return $next;
     }
 
+    /** `dates.d` günündeki `cs` dersinin yoklaması eksik mi? (:tstart = dönemin ilk günü; öğrencisi olmayan şube sayılmaz) */
+    public const PENDING_SQL = "dates.d >= :tstart
+              AND EXISTS (SELECT 1 FROM class_enrollments ce WHERE ce.class_id = cs.class_id AND ce.left_at IS NULL
+                  AND (ce.enrolled_at IS NULL OR DATE(ce.enrolled_at) <= dates.d))
+              AND NOT EXISTS (SELECT 1 FROM attendance_sessions ast WHERE ast.schedule_id = cs.id AND ast.session_date = dates.d)";
+
+    public static function termStart(?int $termId): string
+    {
+        $range = $termId ? TermController::dateRange($termId) : null;
+        return $range[0] ?? '1970-01-01';
+    }
+
+    /** Öğrencisi olmayan şubenin yoklaması alınamaz: hatırlatma ve eksik listesine girmez (v80). */
+    public static function withStudents(\PDO $db, array $lessons): array
+    {
+        if (!$lessons) {
+            return [];
+        }
+        $ids = array_values(array_unique(array_map(static fn (array $l): int => (int) $l['class_id'], $lessons)));
+        $st  = $db->prepare('SELECT DISTINCT class_id FROM class_enrollments WHERE left_at IS NULL AND class_id IN ('
+            . implode(',', array_fill(0, count($ids), '?')) . ')');
+        $st->execute($ids);
+        $has = array_flip(array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN)));
+        return array_values(array_filter($lessons, static fn (array $l): bool => isset($has[(int) $l['class_id']])));
+    }
+
     /** Yönetim listesi: bitmiş ve yoklaması alınmamış dersler. */
     public static function missing(array $lessons, string $date, string $today, int $now): array
     {
@@ -221,7 +247,7 @@ final class AttendanceReminders
             return ['state' => 'donem_disi', 'sent' => 0];
         }
         $year    = preg_match('/(\d{4}-\d{4})/', (string) $term['name'], $m) ? $m[1] : null;
-        $lessons = SubstituteAttendance::lessons($db, $today, (int) $term['id'], $year);
+        $lessons = self::withStudents($db, SubstituteAttendance::lessons($db, $today, (int) $term['id'], $year));
 
         $log  = $db->prepare("INSERT IGNORE INTO attendance_reminder_log (schedule_id, lesson_date, step, sent_at) VALUES (?, ?, ?, ?)");
         $sent = 0;

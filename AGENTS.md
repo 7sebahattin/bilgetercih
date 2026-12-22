@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-22 — Claude — claude/stoic-bardeen-nq3v5f (v80 Devamsızlık Denetimi)
+- Ne yapıldı: Devamsızlık modülü tüm rollerde yalıtılmış ortamda uçtan uca denendi, hatalar düzeltildi (`core/AttendanceNotify.php`, `AttendanceController`, `AttendanceReminders`, öğrenci kartı sekme denetimi, yoklama çizelgesi, oranlar). Ayrıntı `CLAUDE.md` v80 satırı; test 66. bölüm. Migrasyon yok.
+- Açık işler: PR birleştirilmedi; canlıya alma kullanıcı kararını bekliyor.
+- Dokunma: Yok.
+
 ### 2026-12-21 — Antigravity — antigravity/kasa-defteri
 - Ne yapıldı: Kullanıcı izni ve 12 sorunun onayıyla Günlük Kasa Defteri, Müdüre Devir ve Kuruculara Aylık Döküm eklendi. Yeni `core/CashLedger.php` (migrasyon kartı `cash_ledger`: `cash_handovers`, `cash_month_reports`, `cash_ledger_settings`, `cash_accounts.role_key` + `MÜDÜR KASASI` hesabı; kart çalışana kadar kasa bugünkü gibi çalışır). `FinanceCash::daySummary` devir hareketlerini açılışa katar, `closeDay` `MÜDÜR KASASI`'nı muhasebeci sayımından dışlar ve kör sayım desteği verir. Muhasebeci yalnız açık günü görür, banka/POS bakiyesini ve geçmiş toplamları/raporları/Excel'leri görmez, kapanış fişini yalnız kapatırken yazdırır, panodaki aylık toplam kutuları gizlenir, Tahsilatlar yalnız bugünü gösterir. Müdür (`yonetici`/`admin`) bekleyen devri teslim alır (bozukluk bırakma + devir farkı), kör sayımı açıp kapatır, ayın son günü kapanınca ayı kapatır (kuruculara panel bildirimi, gerekçeli yeniden açma + «DÜZELTİLDİ» notu). Yeni ekranlar: `cash_closed_today.php`, `cash_monthly.php`, `cash_monthly_print.php`; 7 yeni rota (`/panel/kasa/devir`, `/panel/kasa/kor-sayim`, `/panel/kasa/aylik*`); `test_all.php` 60. bölüm. Sürüm numarası değişmedi (`v72`).
 - Açık işler: Canlıya alındı: v78 (`test_all.php` 64. bölüm). Canlıya alındıktan sonra Süper Admin › Migrasyon Merkezi'nden `cash_ledger` kartı çalıştırılmalı.

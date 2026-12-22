@@ -1,0 +1,281 @@
+<?php
+require_once __DIR__ . '/Phone.php';
+
+/**
+ * AttendanceNotify — yoklamadan veliye giden bildirim ve SMS (v80).
+ *
+ * Kurallar:
+ *   - Uygulama içi bildirim (+ Web Push) tüm aktif velilere, yalnız öğrencinin durumu DEĞİŞTİĞİNDE gider;
+ *     yoklama aynı durumla yeniden kaydedilirse bildirim yinelenmez.
+ *   - SMS telefonu olan ilk veliye (birincil önce) gider. Aynı ders için aynı durum SMS'i bir kez gider;
+ *     daha önce gönderilip gönderilmediği sms_logs'tan okunur (başarısız gönderim yeniden denenebilir).
+ *   - «Gelmedi / Geç» sonradan «Katıldı / Mazeretli» olursa veliye düzeltme bildirimi, daha önce SMS
+ *     gitmişse ve SMS kutusu işaretliyse düzeltme SMS'i gider.
+ */
+final class AttendanceNotify
+{
+    /** «ALİ ŞAHİN, 22.12.2026 09:00 MATEMATİK» (ders saati, aynı günün aynı adlı iki dersini ayırır) */
+    public static function subject(string $student, string $date, string $timeStart, string $course): string
+    {
+        $time = substr($timeStart, 0, 5);
+        return $student . ', ' . date('d.m.Y', strtotime($date) ?: time()) . ($time !== '' ? ' ' . $time : '') . ' ' . $course;
+    }
+
+    /** @return array{title:string,body:string} */
+    public static function message(string $student, string $subject, string $status, int $lateMinutes): array
+    {
+        return match ($status) {
+            'absent' => ['title' => "Devamsızlık Bildirimi: {$student}", 'body' => "{$subject} dersine katılmamıştır."],
+            'late'   => ['title' => "Geç Katılım Bildirimi: {$student}",
+                         'body'  => "{$subject} dersine" . ($lateMinutes > 0 ? " {$lateMinutes} dakika" : '') . ' geç katılmıştır.'],
+            'excused' => ['title' => "Yoklama Düzeltmesi: {$student}", 'body' => "{$subject} dersi yoklaması düzeltildi: mazeretli sayılmıştır."],
+            default  => ['title' => "Yoklama Düzeltmesi: {$student}", 'body' => "{$subject} dersi yoklaması düzeltildi: derse katılmıştır."],
+        };
+    }
+
+    public static function smsText(string $body): string
+    {
+        return "Sayın Veli, {$body} Bilginize sunarız.";
+    }
+
+    /** Gönderilmiş SMS metninin bildirdiği durum: absent | late | ok (düzeltme). */
+    public static function kindOf(string $smsText): string
+    {
+        if (str_contains($smsText, 'düzeltildi')) {
+            return 'ok';
+        }
+        return str_contains($smsText, 'katılmamıştır') ? 'absent' : 'late';
+    }
+
+    private static function alert(?string $status): bool
+    {
+        return $status === 'absent' || $status === 'late';
+    }
+
+    /** Uygulama içi bildirim: durum önceki kayda göre değişti mi? */
+    public static function needsNotice(?string $old, string $new): bool
+    {
+        return self::alert($new) ? $old !== $new : self::alert($old);
+    }
+
+    /** SMS: bu ders için gönderilen son SMS'in durumu ($last) ile şimdiki durum farklı mı? */
+    public static function needsSms(?string $last, string $new): bool
+    {
+        return self::alert($new) ? $last !== $new : self::alert($last);
+    }
+
+    // ── Veritabanı ──────────────────────────────────────────────────
+
+    /** Aktif veliler (birincil, sonra telefonu olan önce). @return array<int,array> öğrenci => veliler */
+    public static function guardians(\PDO $db, array $studentIds): array
+    {
+        if (!$studentIds) {
+            return [];
+        }
+        $ph = implode(',', array_fill(0, count($studentIds), '?'));
+        $st = $db->prepare("
+            SELECT sgl.student_id, u.id, u.first_name, u.last_name, u.phone, sgl.is_primary
+            FROM student_guardian_links sgl
+            JOIN users u ON u.id = sgl.guardian_id
+            WHERE sgl.student_id IN ({$ph}) AND u.status = 'active'
+            ORDER BY sgl.is_primary DESC, (u.phone IS NOT NULL AND u.phone <> '') DESC, sgl.id ASC
+        ");
+        $st->execute(array_values($studentIds));
+        $out = [];
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $g) {
+            $out[(int) $g['student_id']][] = $g;
+        }
+        return $out;
+    }
+
+    /** SMS alacak veli: geçerli cep telefonu olan ilk veli (sabit hat / hatalı numara atlanır); yoksa null. */
+    public static function smsGuardian(array $guardians): ?array
+    {
+        foreach ($guardians as $g) {
+            if (Phone::normalize((string) ($g['phone'] ?? '')) !== null) {
+                return $g;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Ders gününden bu yana BAŞARIYLA gönderilen SMS'ler (en yeni son).
+     * @return array<int,array{phone:string,message:string,created_at:string}>
+     */
+    public static function sentLog(\PDO $db, array $phones, string $sinceDate): array
+    {
+        $phones = array_values(array_unique(array_filter(array_map(static fn ($p): string => Phone::local((string) $p), $phones))));
+        if (!$phones) {
+            return [];
+        }
+        try {
+            $ph = implode(',', array_fill(0, count($phones), '?'));
+            $st = $db->prepare("SELECT phone, message, created_at FROM sms_logs
+                WHERE created_at >= ? AND status = 'sent' AND phone IN ({$ph}) ORDER BY id");
+            $st->execute(array_merge([$sinceDate . ' 00:00:00'], $phones));
+            return $st->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            error_log('[yoklama_sms_log] ' . get_class($e) . ': ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /** Bu ders ve numara için son başarılı SMS; yoksa null. */
+    public static function lastSent(array $log, string $phone, string $subject): ?array
+    {
+        $prefix = 'Sayın Veli, ' . $subject . ' ders';
+        $phone  = Phone::local($phone);
+        $last   = null;
+        foreach ($log as $r) {
+            if ($r['phone'] === $phone && str_starts_with((string) $r['message'], $prefix)) {
+                $last = $r;
+            }
+        }
+        return $last;
+    }
+
+    /** Aynı dersin artık geçersiz, okunmamış bildirimleri okundu sayılır (rozette yanlış uyarı kalmasın). */
+    private static function retire(\PDO $db, array $guardians, string $subject): void
+    {
+        try {
+            $st = $db->prepare("UPDATE notifications SET is_read = 1
+                WHERE user_id = ? AND type = 'absence' AND is_read = 0 AND LEFT(body, CHAR_LENGTH(?)) = ?");
+            foreach ($guardians as $g) {
+                $st->execute([(int) $g['id'], $subject . ' ders', $subject . ' ders']);
+            }
+        } catch (\Throwable $e) {
+            error_log('[yoklama_bildirim] ' . get_class($e) . ': ' . $e->getMessage());
+        }
+    }
+
+    /** Uygulama içi bildirim + Web Push. @return int bildirim sayısı */
+    public static function notice(\PDO $db, array $guardians, int $studentId, array $msg, string $date): int
+    {
+        $url = '/panel/veli/ogrenci/' . $studentId . '/devamsizlik?ay=' . substr($date, 0, 7);
+        $ins = $db->prepare("INSERT INTO notifications (user_id, type, title, body, action_url) VALUES (?, 'absence', ?, ?, ?)");
+        $n   = 0;
+        foreach ($guardians as $g) {
+            try {
+                $ins->execute([(int) $g['id'], $msg['title'], $msg['body'], $url]);
+                $n++;
+                if (class_exists('WebPush')) {
+                    WebPush::queue([(int) $g['id']], $msg['title'], $msg['body'], $url);
+                }
+            } catch (\Throwable $e) {
+                error_log('[yoklama_bildirim] ' . get_class($e) . ': ' . $e->getMessage());
+            }
+        }
+        return $n;
+    }
+
+    /**
+     * SMS (kapalıysa WhatsApp). SMS'ler tek API çağrısında gider: sağlayıcı yavaşken kayıt ekranı
+     * öğrenci başına değil bir kez bekler.
+     * @param array<int,array{phone:string,message:string}> $items
+     * @return array{sent:int,reason:string}
+     */
+    public static function sms(array $items): array
+    {
+        if (!$items) {
+            return ['sent' => 0, 'reason' => ''];
+        }
+        try {
+            $sms = SmsService::getInstance();
+            if ($sms->isEnabled()) {
+                if (!$sms->isReady()) {
+                    return ['sent' => 0, 'reason' => 'SMS API bilgileri eksik.'];
+                }
+                $res = $sms->sendBulk($items);
+                return ['sent' => (int) $res['sent'], 'reason' => !empty($res['success']) ? ''
+                    : (is_array($res['raw']) && is_string($res['raw']['message'] ?? null) ? $res['raw']['message'] : 'Gönderim başarısız ya da telefon geçersiz.')];
+            }
+            if (!$sms->isWpEnabled()) {
+                return ['sent' => 0, 'reason' => 'SMS ve WhatsApp servisleri devre dışı.'];
+            }
+            $sent   = 0;
+            $reason = '';
+            foreach ($items as $i) {
+                $res = $sms->sendWhatsApp($i['phone'], $i['message']);
+                if (!empty($res['success'])) {
+                    $sent++;
+                } elseif ($reason === '') {
+                    $reason = (string) ($res['message'] ?? '');
+                }
+            }
+            return ['sent' => $sent, 'reason' => $reason];
+        } catch (\Throwable $e) {
+            error_log('[yoklama_sms] ' . get_class($e) . ': ' . $e->getMessage());
+            return ['sent' => 0, 'reason' => 'SMS gönderimi sırasında hata oluştu.'];
+        }
+    }
+
+    /**
+     * Kaydedilen yoklamanın bildirimleri.
+     * @param array<int,string> $old önceki durumlar (ilk kayıtta boş)
+     * @param array<int,array{status:string,late_minutes:int}> $new kaydedilen durumlar
+     * @return array{notified:int,sms:int,sms_wanted:int,no_phone:int,no_guardian:int,reason:string}
+     */
+    public static function dispatch(\PDO $db, array $old, array $new, string $date, string $timeStart, string $course, bool $sendSms): array
+    {
+        $out  = ['notified' => 0, 'sms' => 0, 'sms_wanted' => 0, 'no_phone' => 0, 'no_guardian' => 0, 'reason' => ''];
+        $ids  = array_keys(array_filter($new, static fn (array $r, int $sid): bool =>
+            self::alert($r['status']) || self::alert($old[$sid] ?? null), ARRAY_FILTER_USE_BOTH));
+        if (!$ids) {
+            return $out;
+        }
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $st = $db->prepare("SELECT id, first_name, last_name FROM users WHERE id IN ({$ph})");
+        $st->execute($ids);
+        $names = [];
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $u) {
+            $names[(int) $u['id']] = trim($u['first_name'] . ' ' . $u['last_name']);
+        }
+        $guardians = self::guardians($db, $ids);
+        $phones    = [];
+        foreach ($guardians as $sid => $list) {
+            $phones[$sid] = (string) (self::smsGuardian($list)['phone'] ?? '');
+        }
+        $log   = $sendSms ? self::sentLog($db, $phones, $date) : [];
+        $items = [];
+        foreach ($ids as $sid) {
+            $status  = $new[$sid]['status'];
+            $name    = $names[$sid] ?? 'Öğrenci';
+            $subject = self::subject($name, $date, $timeStart, $course);
+            $msg     = self::message($name, $subject, $status, (int) $new[$sid]['late_minutes']);
+            if (self::needsNotice($old[$sid] ?? null, $status)) {
+                self::retire($db, $guardians[$sid] ?? [], $subject);
+                $out['notified'] += self::notice($db, $guardians[$sid] ?? [], $sid, $msg, $date);
+            }
+            if (empty($guardians[$sid])) {
+                $out['no_guardian'] += self::alert($status) ? 1 : 0;
+                continue;
+            }
+            if (!$sendSms) {
+                continue;
+            }
+            $phone = $phones[$sid] ?? '';
+            if ($phone === '') {
+                $out['no_phone'] += self::alert($status) ? 1 : 0;
+                continue;
+            }
+            $last = self::lastSent($log, $phone, $subject);
+            if (self::needsSms($last ? self::kindOf($last['message']) : null, $status)) {
+                $items[] = ['phone' => $phone, 'message' => self::smsText($msg['body'])];
+            }
+        }
+        $out['sms_wanted'] = count($items);
+        // Sağlayıcı yavaşken öğretmenin öteki sayfaları oturum kilidinde beklemesin
+        $reopen = $items && session_status() === PHP_SESSION_ACTIVE;
+        if ($reopen) {
+            session_write_close();
+        }
+        $res = self::sms($items);
+        if ($reopen) {
+            @session_start();
+        }
+        $out['sms']    = $res['sent'];
+        $out['reason'] = $res['reason'];
+        return $out;
+    }
+}

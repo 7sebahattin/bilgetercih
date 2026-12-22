@@ -4,14 +4,14 @@ $statusMap = [
     'present' => ['Katıldı', 'green'],
     'absent'  => ['Gelmedi', 'red'],
     'late'    => ['Geç',     'amber'],
-    'excused' => ['İzinli',  'blue'],
+    'excused' => ['Mazeretli', 'blue'],
 ];
 $totalLessons   = (int) ($summary['total'] ?? 0);
 $presentCount   = (int) ($summary['present'] ?? 0);
 $absentCount    = (int) ($summary['absent'] ?? 0);
 $lateCount      = (int) ($summary['late'] ?? 0);
 $excusedCount   = (int) ($summary['excused'] ?? 0);
-$pctNumeric     = $totalLessons > 0 ? (int) round($presentCount / $totalLessons * 100) : null;
+$pctNumeric     = attendance_rate($presentCount, $lateCount, $totalLessons);
 $periodLabel    = $selectedMonth === 'tumu'
     ? 'Tüm Dönem'
     : date_tr('F Y', strtotime($selectedMonth . '-01'));
@@ -73,7 +73,7 @@ $periodLabel    = $selectedMonth === 'tumu'
         <div class="stat-card-sub"><?= $totalLessons > 0 ? '%' . round($lateCount / $totalLessons * 100) . ' oran' : '—' ?></div>
     </div>
     <div class="stat-card blue">
-        <div class="stat-card-label">İzinli</div>
+        <div class="stat-card-label">Mazeretli</div>
         <div class="stat-card-value"><?= $excusedCount ?></div>
         <div class="stat-card-sub"><?= $totalLessons > 0 ? '%' . round($excusedCount / $totalLessons * 100) . ' oran' : '—' ?></div>
     </div>
@@ -86,7 +86,7 @@ $periodLabel    = $selectedMonth === 'tumu'
             <div>
                 <div class="text-sm fw-600">Genel Devam Yüzdesi</div>
                 <div class="text-xs text-muted">
-                    <?= $totalLessons === 0 ? 'Bu dönem için henüz yoklama kaydı girilmemiş.' : "{$presentCount} / {$totalLessons} derse katılım sağlandı." ?>
+                    <?= $totalLessons === 0 ? 'Bu dönem için henüz yoklama kaydı girilmemiş.' : ($presentCount + $lateCount) . " / {$totalLessons} derse katılım sağlandı" . ($lateCount > 0 ? " ({$lateCount} derse geç)." : '.') ?>
                 </div>
             </div>
             <div style="font-size:1.375rem;font-weight:800;color:<?= $pctNumeric === null ? 'var(--text-muted)' : ($pctNumeric >= 80 ? 'var(--success)' : ($pctNumeric >= 60 ? 'var(--warning)' : 'var(--danger)')) ?>">

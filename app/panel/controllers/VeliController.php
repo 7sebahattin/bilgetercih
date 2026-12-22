@@ -342,6 +342,9 @@ class VeliController extends PanelController
         ");
         $notifStmt->execute([$guardianId]);
         $notifications = $notifStmt->fetchAll();
+        $unreadStmt = $db->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0");
+        $unreadStmt->execute([$guardianId]);
+        $unreadTotal = (int) $unreadStmt->fetchColumn();
 
         // Son duyurular (veli hedefli veya herkese)
         // v64: duyuru detayıyla aynı görünürlük kuralı (hedef sınıf dahil)
@@ -365,6 +368,7 @@ class VeliController extends PanelController
             'activeChildId'    => $activeChildId,
             'upcomingPayments' => $upcomingPayments,
             'notifications'    => $notifications,
+            'unreadTotal'      => $unreadTotal,
             'announcements'    => $announcements,
         ]);
     }
@@ -549,7 +553,7 @@ class VeliController extends PanelController
         $student   = $ctx['student'];
         $studentId = (int) $student['id'];
 
-        $month = trim((string) $this->query('ay', date('Y-m')));
+        $month = is_string($this->query('ay')) ? trim($this->query('ay')) : date('Y-m');
         if ($month !== 'tumu' && !preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month)) {
             $month = date('Y-m');
         }
@@ -620,7 +624,7 @@ class VeliController extends PanelController
             }
         }
         if ($summary['total'] > 0) {
-            $summary['rate'] = (int) round($summary['present'] / $summary['total'] * 100);
+            $summary['rate'] = attendance_rate($summary['present'], $summary['late'], $summary['total']);
         }
 
         $this->view('veli/attendance', [

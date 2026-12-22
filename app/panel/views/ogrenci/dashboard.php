@@ -193,7 +193,7 @@ $gridClass = $statCards >= 2 ? 'stats-grid-' . $statCards : '';
     $presentCount = (int)($attendance['present_count'] ?? 0);
     $absentCount  = (int)($attendance['absent_count']  ?? 0);
     $totalCount   = (int)($attendance['total_count']   ?? 0);
-    $rateDisplay  = $totalCount > 0 ? round($presentCount / $totalCount * 100) . '%' : '—';
+    $rateDisplay  = $totalCount > 0 ? '%' . attendance_rate($presentCount, $attendance['late_count'] ?? 0, $totalCount) : '—';
     $pendingAsgn  = count($pendingAssignments);
     $recentExam   = count($recentResults) > 0 ? $recentResults[0]['net_score'] : '—';
     ?>
@@ -202,7 +202,7 @@ $gridClass = $statCards >= 2 ? 'stats-grid-' . $statCards : '';
         <div class="stat-card-label">Devam Oranı</div>
         <div class="stat-card-value"><?= $rateDisplay ?></div>
         <div class="stat-card-sub" style="justify-content:center">
-            <span><?= $totalCount > 0 ? $presentCount . '/' . $totalCount . ' ders' : 'Henüz yoklama yok' ?></span>
+            <span><?= $totalCount > 0 ? ($presentCount + (int) ($attendance['late_count'] ?? 0)) . '/' . $totalCount . ' ders' : 'Henüz yoklama yok' ?></span>
             <span style="color:var(--primary);font-weight:600">· Detay →</span>
         </div>
     </a>

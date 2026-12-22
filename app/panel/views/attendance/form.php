@@ -60,6 +60,7 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
     <?= CSRF::field() ?>
     <input type="hidden" name="schedule_id"   value="<?= $schedule['id'] ?>">
     <input type="hidden" name="session_date"  value="<?= htmlspecialchars($date) ?>">
+    <input type="hidden" name="session_version" value="<?= htmlspecialchars($sessionVersion ?? '') ?>">
 
     <!-- Ders Konusu -->
     <div class="card mb-4">
@@ -68,7 +69,7 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
             <div class="form-row cols-2">
                 <div class="form-group" style="grid-column:1/-1">
                     <label class="form-label">Ders Konusu</label>
-                    <input type="text" name="topic" class="form-control"
+                    <input type="text" name="topic" class="form-control" maxlength="255"
                            value="<?= htmlspecialchars($session['topic'] ?? '') ?>"
                            placeholder="Bu derste işlenen konu...">
                 </div>
@@ -159,15 +160,16 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
                 <input type="number" name="late_minutes[<?= $s['id'] ?>]"
                        class="form-control late-input"
                        data-student="<?= $s['id'] ?>"
-                       placeholder="dk" min="1" max="90"
+                       placeholder="dk" min="1" max="<?= AttendanceController::MAX_LATE_MINUTES ?>"
+                       <?= $defaultStatus === 'late' ? '' : 'disabled' ?>
                        value="<?= (int)($s['late_minutes'] ?? 0) ?: '' ?>"
                        style="display:<?= $defaultStatus === 'late' ? 'block' : 'none' ?>">
 
                 <!-- Not alanı -->
                 <input type="text" name="student_note[<?= $s['id'] ?>]"
-                       class="form-control att-note-input" placeholder="Not..."
+                       class="form-control att-note-input" maxlength="500" placeholder="Not (veli görür)" title="Bu notu veli ve öğrenci de görür"
                        value="<?= htmlspecialchars($s['saved_note'] ?? '') ?>"
-                       style="display:<?= $defaultStatus === 'absent' || $defaultStatus === 'excused' ? 'block' : 'none' ?>"
+                       style="display:<?= $defaultStatus !== 'present' ? 'block' : 'none' ?>"
                        data-note-for="<?= $s['id'] ?>">
             </div>
         </div>
@@ -180,10 +182,9 @@ $savedAbsent   = count(array_filter($students, fn($s) => $s['saved_status'] === 
             <input type="checkbox" name="send_parent_sms" value="1" <?= !empty($autoSmsDefault) ? 'checked' : '' ?>
                    style="width:18px;height:18px;accent-color:var(--primary);flex-shrink:0">
             <span>
-                <span class="fw-600 text-sm">Devamsız / geç kalan öğrencilerin velilerine anında SMS/WhatsApp gönder</span>
+                <span class="fw-600 text-sm">Devamsız / geç kalan öğrencilerin velilerine SMS/WhatsApp gönder</span>
                 <span class="text-xs text-muted" style="display:block;margin-top:.125rem">
-                    Global otomatik SMS ayarı: <strong><?= !empty($autoSmsDefault) ? 'Açık (Varsayılan İşaretli)' : 'Kapalı (Manuel Onay)' ?></strong>
-                    · Uygulama içi veli bildirimi her zaman otomatik iletilir.
+                    Aynı ders için aynı SMS ikinci kez gitmez. Uygulama içi veli bildirimi kutudan bağımsız, durum değiştiğinde gider.
                 </span>
             </span>
         </label>
@@ -295,12 +296,13 @@ document.querySelectorAll('.status-radio').forEach(radio => {
         const lateInput = row.querySelector('.late-input');
         if (lateInput) {
             lateInput.style.display = val === 'late' ? 'block' : 'none';
+            lateInput.disabled = val !== 'late'; // gizli kutudaki değer tarayıcı denetimine takılıp kaydı engellemesin
         }
 
-        // Not alanı (devamsız/mazeretli)
+        // Not alanı (katıldı dışındaki durumlar)
         const noteInput = row.querySelector('[data-note-for]');
         if (noteInput) {
-            noteInput.style.display = (val === 'absent' || val === 'excused') ? 'block' : 'none';
+            noteInput.style.display = val !== 'present' ? 'block' : 'none';
         }
 
         updateCounter();
@@ -331,8 +333,10 @@ document.getElementById('copyNextBtn')?.addEventListener('click', function() {
 function updateCounter() {
     const absent  = document.querySelectorAll('.status-radio[value="absent"]:checked').length;
     const present = document.querySelectorAll('.status-radio[value="present"]:checked').length;
+    const late    = document.querySelectorAll('.status-radio[value="late"]:checked').length;
+    const excused = document.querySelectorAll('.status-radio[value="excused"]:checked').length;
     document.getElementById('saveCount').textContent =
-        `(${present} katıldı, ${absent} gelmedi)`;
+        `(${present} katıldı, ${absent} gelmedi${late ? `, ${late} geç` : ''}${excused ? `, ${excused} mazeretli` : ''})`;
 }
 
 document.getElementById('attendanceForm').addEventListener('submit', function() {

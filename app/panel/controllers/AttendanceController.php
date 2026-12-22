@@ -33,12 +33,7 @@ class AttendanceController extends PanelController
         }
 
         $scheduleId = (int) $this->query('program_id', 0);
-        $date       = $this->query('tarih', date('Y-m-d'));
-
-        // Geçerli tarih formatı kontrolü
-        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
-            $date = date('Y-m-d');
-        }
+        $date       = self::dayOr($this->query('tarih'), date('Y-m-d'));
 
         // Eğer program_id verilmemişse, bugün yoklaması alınmamış dersleri listele
         if (!$scheduleId) {
@@ -46,22 +41,8 @@ class AttendanceController extends PanelController
             return;
         }
 
-        // Ders programını çek
-        $schedStmt = $db->prepare("
-            SELECT cs.*,
-                   cl.name AS class_name,
-                   co.name AS course_name, co.color_hex,
-                   u.first_name AS teacher_first, u.last_name AS teacher_last
-            FROM class_schedules cs
-            JOIN classes cl  ON cl.id  = cs.class_id
-            JOIN courses co  ON co.id  = cs.course_id
-            JOIN users u     ON u.id   = cs.teacher_id
-            WHERE cs.id = ? AND cs.is_active = 1
-            LIMIT 1
-        ");
-        $schedStmt->execute([$scheduleId]);
-        $schedule = $schedStmt->fetch();
-
+        // v80: ders saati sonradan programdan kalkmış olsa da alınmış yoklama açılıp düzeltilebilir
+        $schedule = $this->loadLesson($db, $scheduleId, $date);
         if (!$schedule) {
             $this->flash('error', 'Ders programı bulunamadı.');
             $this->redirect('/panel/yoklama');
@@ -82,6 +63,12 @@ class AttendanceController extends PanelController
         $sessStmt->execute([$scheduleId, $date]);
         $session = $sessStmt->fetch();
 
+        // v80: yeni yoklama yalnız dersin gününde, dönem içinde ve ders başladığında açılır
+        if (!$session && ($problem = $this->newSessionProblem($schedule, $date)) !== null) {
+            $this->flash('error', $problem);
+            $this->redirect('/panel/yoklama');
+        }
+
         // Yoklamayı dersin öğretmeninden başkası aldıysa adı gösterilir
         $takenBy = '';
         if ($session && (int) $session['teacher_id'] !== (int) $schedule['teacher_id']) {
@@ -91,25 +78,8 @@ class AttendanceController extends PanelController
             $takenBy = $taker ? trim($taker['first_name'] . ' ' . $taker['last_name']) : '';
         }
 
-        // Sınıf öğrencileri
-        $studStmt = $db->prepare("
-            SELECT u.id, u.first_name, u.last_name,
-                   sp.student_number, sp.photo_path,
-                   ar.status AS saved_status, ar.note AS saved_note, ar.late_minutes
-            FROM class_enrollments ce
-            JOIN users u ON u.id = ce.student_id
-            LEFT JOIN student_profiles sp ON sp.user_id = u.id
-            LEFT JOIN attendance_records ar
-                   ON ar.student_id = ce.student_id
-                  AND ar.session_id = :sid
-            WHERE ce.class_id = :cid AND ce.left_at IS NULL
-            ORDER BY u.first_name, u.last_name
-        ");
-        $studStmt->execute([
-            ':sid' => $session['id'] ?? 0,
-            ':cid' => $schedule['class_id'],
-        ]);
-        $students = $studStmt->fetchAll();
+        // Sınıf öğrencileri (o tarihteki liste; kayıtta da aynı liste kullanılır)
+        $students = self::roster($db, (int) $schedule['class_id'], $date, (int) ($session['id'] ?? 0));
 
         // İstatistik (önceki yoklamalar için)
         $statsStmt = $db->prepare("
@@ -131,20 +101,14 @@ class AttendanceController extends PanelController
         $alreadySaved = ($session && $session['completed_at']);
         $dayNames     = ['', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 
-        // Global otomatik yoklama SMS ayarı
-        $autoSmsDefault = false;
-        try {
-            $smsSetStmt = $db->prepare("SELECT setting_value FROM system_settings WHERE setting_key = 'attendance_auto_sms' LIMIT 1");
-            $smsSetStmt->execute();
-            $autoSmsDefault = ((string) ($smsSetStmt->fetchColumn() ?: '0')) === '1';
-        } catch (\Throwable $e) {
-            $autoSmsDefault = false;
-        }
+        // Sistem Ayarları › Yoklama: SMS kutusu varsayılan işaretli mi?
+        $autoSmsDefault = SystemSettings::get('attendance_auto_sms') === '1';
 
         $this->view('attendance/form', [
             'page_title'     => 'Yoklama Al — ' . $schedule['course_name'],
             'schedule'       => $schedule,
             'session'        => $session,
+            'sessionVersion' => self::sessionVersion($session ?: null),
             'students'       => $students,
             'statsMap'       => $statsMap,
             'date'           => $date,
@@ -232,16 +196,27 @@ class AttendanceController extends PanelController
         }
     }
 
+    /** O günün dersleri: çalışılan dönem değil, TARİHİN dönemi (v80); hiçbir döneme girmeyen günde ders yoktur. */
+    private function missingLessons(\PDO $db, string $date): array
+    {
+        $termId = TermIsolation::termForDate($db, $date);
+        if ($termId === null) {
+            return [];
+        }
+        return AttendanceReminders::withStudents($db,
+            SubstituteAttendance::lessons($db, $date, $termId, TermController::academicYear($termId)));
+    }
+
     public function missing(array $params = []): void
     {
         $this->requireMissingAccess();
         $db    = Database::getInstance()->getConnection();
         $today = date('Y-m-d');
-        $date  = (string) $this->query('tarih', $today);
-        if (self::dateProblem($date, $today) !== null) {
+        $date  = self::dayOr($this->query('tarih'), $today);
+        if ($date > $today) {
             $date = $today;
         }
-        $lessons = $this->lessonsOn($db, $date);
+        $lessons = $this->missingLessons($db, $date);
         $now     = SubstituteAttendance::minutes(date('H:i'));
         $ready   = AttendanceReminders::ready($db);
         $this->view('attendance/missing', [
@@ -270,7 +245,7 @@ class AttendanceController extends PanelController
         }
         $back   = '/panel/yoklama/alinmayan?tarih=' . $date;
         $lesson = null;
-        foreach (AttendanceReminders::missing($this->lessonsOn($db, $date), $date, $today, SubstituteAttendance::minutes(date('H:i'))) as $l) {
+        foreach (AttendanceReminders::missing($this->missingLessons($db, $date), $date, $today, SubstituteAttendance::minutes(date('H:i'))) as $l) {
             if ((int) $l['schedule_id'] === $scheduleId) {
                 $lesson = $l;
             }
@@ -314,12 +289,14 @@ class AttendanceController extends PanelController
         Auth::requireRole(['admin', 'ogretmen']);
         Auth::requirePermission('attendance_create');
         CSRF::verifyOrFail();
+        SubmitGuard::once();
 
         $db         = Database::getInstance()->getConnection();
-        $scheduleId = (int) ($_POST['schedule_id'] ?? 0);
-        $date       = trim($_POST['session_date'] ?? date('Y-m-d'));
-        $topic      = trim($_POST['topic'] ?? '') ?: null;
-        $notes      = trim($_POST['notes'] ?? '') ?: null;
+        $text       = static fn (string $k): string => is_string($_POST[$k] ?? null) ? trim($_POST[$k]) : '';
+        $scheduleId = (int) $text('schedule_id');
+        $date       = $text('session_date') ?: date('Y-m-d');
+        $topic      = mb_substr($text('topic'), 0, 255) ?: null;
+        $notes      = mb_substr($text('notes'), 0, 2000) ?: null;
 
         if (!$scheduleId) {
             $this->flash('error', 'Geçersiz ders programı.');
@@ -328,20 +305,10 @@ class AttendanceController extends PanelController
         // v64: tarih geçerli bir gün olmalı ve ileri tarihli yoklama alınmaz
         if (self::dateProblem($date, date('Y-m-d')) !== null) {
             $this->flash('error', (string) self::dateProblem($date, date('Y-m-d')));
-            $this->redirect('/panel/yoklama?program_id=' . $scheduleId);
+            $this->redirect('/panel/yoklama');
         }
 
-        // Program var mı ve yetki kontrolü
-        $schedStmt = $db->prepare("
-            SELECT cs.*, cl.name AS class_name, co.name AS course_name
-            FROM class_schedules cs
-            JOIN classes cl ON cl.id = cs.class_id
-            JOIN courses co ON co.id = cs.course_id
-            WHERE cs.id=? AND cs.is_active=1 LIMIT 1
-        ");
-        $schedStmt->execute([$scheduleId]);
-        $schedule = $schedStmt->fetch();
-
+        $schedule = $this->loadLesson($db, $scheduleId, $date);
         if (!$schedule) {
             $this->flash('error', 'Ders programı bulunamadı.');
             $this->redirect('/panel/yoklama');
@@ -350,229 +317,158 @@ class AttendanceController extends PanelController
         if ($isSubstitute) {
             $this->requireSubstitute($db, $scheduleId, $date, true);
         }
+        $formUrl = "/panel/yoklama?program_id=$scheduleId&tarih=$date";
 
-        $sendParentSms = (($_POST['send_parent_sms'] ?? '') === '1');
-        $absentOrLate  = [];
+        // v80: aynı dersin yoklaması aynı anda iki kişi tarafından kaydedilirse çift oturum açılmasın
+        $lockName = "bt_yoklama_{$scheduleId}_{$date}";
+        $lock     = $db->prepare('SELECT GET_LOCK(?, 10)');
+        $lock->execute([$lockName]);
+        if ((int) $lock->fetchColumn() !== 1) {
+            $this->flash('error', 'Bu dersin yoklaması şu anda başka biri tarafından kaydediliyor. Lütfen yeniden deneyin.');
+            $this->redirect($formUrl);
+        }
 
-        $db->beginTransaction();
+        $existStmt = $db->prepare("SELECT * FROM attendance_sessions WHERE schedule_id=? AND session_date=? LIMIT 1");
+        $existStmt->execute([$scheduleId, $date]);
+        $existing  = $existStmt->fetch() ?: null;
+        $sessionId = (int) ($existing['id'] ?? 0);
+
+        // v80: form açıkken yoklamayı başkası kaydettiyse üzerine sessizce yazılmaz
+        if (isset($_POST['session_version']) && $_POST['session_version'] !== self::sessionVersion($existing)) {
+            $this->flash('warning', 'Siz formdayken bu yoklama başka biri tarafından kaydedildi. Güncel hali aşağıda; değişikliğinizi yeniden yapıp kaydedin.');
+            $this->redirect($formUrl);
+        }
+        if (!$existing && ($problem = $this->newSessionProblem($schedule, $date)) !== null) {
+            $this->flash('error', $problem);
+            $this->redirect('/panel/yoklama');
+        }
+
+        // v64/v80: yalnız bu dersin şubesine o tarihte kayıtlı (ya da bu yoklamada kaydı olan) öğrenciler
+        // yazılır; başka şubenin öğrencisine devamsızlık ve veli bildirimi düşülemez
+        $rosterIds = self::rosterIds($db, (int) $schedule['class_id'], $date, $sessionId);
+        $statuses  = is_array($_POST['status'] ?? null) ? $_POST['status'] : [];
+        $lateMin   = is_array($_POST['late_minutes'] ?? null) ? $_POST['late_minutes'] : [];
+        $noteArr   = is_array($_POST['student_note'] ?? null) ? $_POST['student_note'] : [];
+        $rows      = [];
+        $skipped   = 0;
+        foreach ($statuses as $studentId => $status) {
+            $studentId = (int) $studentId;
+            if (!isset($rosterIds[$studentId])) {
+                $skipped++;
+                continue;
+            }
+            $status = self::normStatus($status);
+            $rows[$studentId] = [
+                'status'       => $status,
+                'late_minutes' => self::normLateMinutes($status, $lateMin[$studentId] ?? 0),
+                // «Katıldı»da not kutusu görünmez: önceki durumdan kalan not kaydedilmez
+                'note'         => $status !== 'present' && is_string($noteArr[$studentId] ?? null)
+                    ? (mb_substr(trim($noteArr[$studentId]), 0, 500) ?: null) : null,
+            ];
+        }
+        if (!$rows) {
+            $this->flash('error', 'Kaydedilecek öğrenci yok; yoklama alınmadı.');
+            $this->redirect('/panel/yoklama');
+        }
+
+        $oldStatuses = [];
         try {
-            // attendance_sessions upsert
-            $existStmt = $db->prepare("
-                SELECT id FROM attendance_sessions
-                WHERE schedule_id=? AND session_date=? LIMIT 1
-            ");
-            $existStmt->execute([$scheduleId, $date]);
-            $sessionId = $existStmt->fetchColumn();
-
             if ($sessionId) {
-                $db->prepare("
-                    UPDATE attendance_sessions
-                    SET topic=?, notes=?, completed_at=NOW()
-                    WHERE id=?
-                ")->execute([$topic, $notes, $sessionId]);
+                $oldStmt = $db->prepare("SELECT student_id, status FROM attendance_records WHERE session_id = ?");
+                $oldStmt->execute([$sessionId]);
+                $oldStatuses = array_map('strval', $oldStmt->fetchAll(\PDO::FETCH_KEY_PAIR));
+            }
+            $db->beginTransaction();
+            if ($sessionId) {
+                $db->prepare("UPDATE attendance_sessions SET topic=?, notes=?, completed_at=NOW() WHERE id=?")
+                    ->execute([$topic, $notes, $sessionId]);
             } else {
                 $db->prepare("
                     INSERT INTO attendance_sessions
                         (schedule_id, class_id, teacher_id, session_date, topic, notes, completed_at)
                     VALUES (?, ?, ?, ?, ?, ?, NOW())
-                ")->execute([
-                    $scheduleId,
-                    $schedule['class_id'],
-                    Auth::id(),
-                    $date,
-                    $topic,
-                    $notes,
-                ]);
+                ")->execute([$scheduleId, $schedule['class_id'], Auth::id(), $date, $topic, $notes]);
                 $sessionId = (int) $db->lastInsertId();
                 $sessionTermId = TermIsolation::termForDate($db, $date)
                     ?? (!empty($schedule['term_id']) ? (int) $schedule['term_id'] : TermController::activeTermId());
                 TermIsolation::stamp($db, 'attendance_sessions', $sessionId, $sessionTermId);
             }
-
-            // Öğrenci yoklama kayıtları
-            $statuses = (array) ($_POST['status'] ?? []);     // ['student_id' => 'present'|'absent'|...]
-            $lateMin  = (array) ($_POST['late_minutes'] ?? []);
-            $noteArr  = (array) ($_POST['student_note'] ?? []);
-
-            // v64: yalnız bu dersin şubesine o tarihte kayıtlı öğrenciler yazılır (başka şubenin
-            // öğrencisine devamsızlık ve veli bildirimi düşülemez)
-            $rosterIds = self::rosterIds($db, (int) $schedule['class_id'], $date);
-            $skipped   = 0;
-
-            foreach ($statuses as $studentId => $status) {
-                $studentId = (int) $studentId;
-                if (!isset($rosterIds[$studentId])) {
-                    $skipped++;
-                    continue;
-                }
-                $status = self::normStatus($status);
-                $lm     = self::normLateMinutes($status, $lateMin[$studentId] ?? 0);
-                $snote  = is_string($noteArr[$studentId] ?? null) ? (mb_substr(trim($noteArr[$studentId]), 0, 500) ?: null) : null;
-
-                $db->prepare("
-                    INSERT INTO attendance_records
-                        (session_id, student_id, status, late_minutes, note)
-                    VALUES (?, ?, ?, ?, ?)
-                    ON DUPLICATE KEY UPDATE
-                        status=VALUES(status),
-                        late_minutes=VALUES(late_minutes),
-                        note=VALUES(note)
-                ")->execute([$sessionId, $studentId, $status, $lm, $snote]);
-
-                if ($status === 'absent' || $status === 'late') {
-                    $absentOrLate[$studentId] = [
-                        'status'       => $status,
-                        'late_minutes' => $lm,
-                        'note'         => $snote,
-                    ];
-                }
+            $recStmt = $db->prepare("
+                INSERT INTO attendance_records (session_id, student_id, status, late_minutes, note)
+                VALUES (?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE status=VALUES(status), late_minutes=VALUES(late_minutes), note=VALUES(note)
+            ");
+            foreach ($rows as $studentId => $r) {
+                $recStmt->execute([$sessionId, $studentId, $r['status'], $r['late_minutes'], $r['note']]);
             }
-
             $db->commit();
-
-            // Devamsız veya geç kalan öğrencilerin velilerine bildirim ve isteğe bağlı SMS
-            $notifCount    = 0;
-            $smsSentCount  = 0;
-            $smsFailReason = '';
-            if (!empty($absentOrLate)) {
-                $courseName = (string) ($schedule['course_name'] ?? 'Ders');
-                $dateLabel  = date('d.m.Y', strtotime($date) ?: time());
-
-                $stuNameStmt = $db->prepare("SELECT CONCAT(first_name, ' ', last_name) FROM users WHERE id = ? LIMIT 1");
-                $guardStmt   = $db->prepare("
-                    SELECT u.id, u.first_name, u.last_name, u.phone, sgl.is_primary
-                    FROM student_guardian_links sgl
-                    JOIN users u ON u.id = sgl.guardian_id
-                    WHERE sgl.student_id = ? AND u.status = 'active'
-                    ORDER BY sgl.is_primary DESC, sgl.id ASC
-                ");
-                $notifStmt   = $db->prepare("
-                    INSERT INTO notifications (user_id, type, title, body, action_url)
-                    VALUES (?, 'absence', ?, ?, ?)
-                ");
-
-                $smsService = null;
-                if ($sendParentSms) {
-                    try {
-                        $smsService = SmsService::getInstance();
-                    } catch (\Throwable $e) {
-                        error_log('AttendanceController::store SmsService init error: ' . $e->getMessage());
-                    }
-                }
-
-                foreach ($absentOrLate as $sid => $info) {
-                    $stuNameStmt->execute([$sid]);
-                    $studentName = trim((string) ($stuNameStmt->fetchColumn() ?: 'Öğrenci'));
-
-                    $guardStmt->execute([$sid]);
-                    $guardians = $guardStmt->fetchAll();
-                    if (empty($guardians)) {
-                        continue;
-                    }
-
-                    $isLate = ($info['status'] === 'late');
-                    $lm     = (int) ($info['late_minutes'] ?? 0);
-                    $title  = $isLate
-                        ? "Geç Katılım Bildirimi: {$studentName}"
-                        : "Devamsızlık Bildirimi: {$studentName}";
-                    $body   = $isLate
-                        ? "{$studentName}, {$dateLabel} tarihli {$courseName} dersine" . ($lm > 0 ? " {$lm} dakika" : '') . " geç katılmıştır."
-                        : "{$studentName}, {$dateLabel} tarihli {$courseName} dersine katılmamıştır.";
-                    $actionUrl = '/panel/veli/ogrenci/' . $sid . '/devamsizlik';
-
-                    // 1) Tüm bağlı velilere uygulama içi bildirim
-                    foreach ($guardians as $g) {
-                        try {
-                            $notifStmt->execute([(int) $g['id'], $title, $body, $actionUrl]);
-                            $notifCount++;
-                            if (class_exists('WebPush')) WebPush::queue([(int) $g['id']], $title, $body, $actionUrl);
-                        } catch (\Throwable $e) {
-                            error_log('AttendanceController::store notification error: ' . $e->getMessage());
-                        }
-                    }
-
-                    // 2) Onaylıysa birincil veliye (telefonu olan ilk veliye) kısa SMS / WhatsApp
-                    if ($sendParentSms && $smsService !== null) {
-                        $primaryPhone = '';
-                        foreach ($guardians as $g) {
-                            if (!empty($g['phone'])) {
-                                $primaryPhone = trim((string) $g['phone']);
-                                break;
-                            }
-                        }
-
-                        if ($primaryPhone !== '') {
-                            $smsText = "Sayın Veli, {$body} Bilginize sunarız.";
-                            try {
-                                $res = $smsService->isEnabled()
-                                    ? $smsService->send($primaryPhone, $smsText)
-                                    : ($smsService->isWpEnabled() ? $smsService->sendWhatsApp($primaryPhone, $smsText) : ['success' => false, 'message' => 'SMS ve WhatsApp servisleri devre dışı.']);
-                                if (!empty($res['success'])) {
-                                    $smsSentCount++;
-                                } elseif ($smsFailReason === '' && !empty($res['message'])) {
-                                    $smsFailReason = (string) $res['message'];
-                                }
-                            } catch (\Throwable $e) {
-                                error_log('AttendanceController::store SMS error: ' . $e->getMessage());
-                                if ($smsFailReason === '') {
-                                    $smsFailReason = 'SMS gönderimi sırasında hata oluştu.';
-                                }
-                            }
-                        } elseif ($smsFailReason === '') {
-                            $smsFailReason = 'Velinin kayıtlı telefon numarası yok.';
-                        }
-                    }
-                }
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
             }
-
-            $total   = count($statuses);
-            $present = count(array_filter($statuses, fn($s) => $s === 'present'));
-            $absent  = count(array_filter($statuses, fn($s) => $s === 'absent'));
-            $late    = count(array_filter($statuses, fn($s) => $s === 'late'));
-
-            if (class_exists('AuditService')) {
-                AuditService::log(
-                    'ATTENDANCE_SAVE',
-                    'attendance',
-                    'attendance_session',
-                    (int) $sessionId,
-                    null,
-                    [
-                        'schedule_id'     => $scheduleId,
-                        'class_id'        => (int) $schedule['class_id'],
-                        'session_date'    => $date,
-                        'substitute'      => $isSubstitute,
-                        'total'           => $total,
-                        'present'         => $present,
-                        'absent'          => $absent,
-                        'late'            => $late,
-                        'send_parent_sms' => $sendParentSms,
-                        'notified_count'  => $notifCount,
-                        'sms_sent_count'  => $smsSentCount,
-                    ]
-                );
-            }
-
-            $msg = "Yoklama kaydedildi. $present katıldı, $absent gelmedi ($total toplam).";
-            if ($sendParentSms && !empty($absentOrLate)) {
-                if ($smsSentCount > 0) {
-                    $msg .= " {$smsSentCount} veliye SMS/WhatsApp gönderildi.";
-                } else {
-                    $reasonSuffix = $smsFailReason !== '' ? " ({$smsFailReason})" : ' (servis kapalı veya veli telefonu eksik)';
-                    $msg .= ' Veli SMS gönderimi yapılamadı' . $reasonSuffix . '.';
-                }
-            }
-            if ($skipped > 0) {
-                $msg .= " {$skipped} öğrenci bu şubeye kayıtlı olmadığı için yazılmadı.";
-            }
-            $this->flash('success', $msg);
-            $this->redirect("/panel/yoklama?program_id=$scheduleId&tarih=$date");
-
-        } catch (\Exception $e) {
-            $db->rollBack();
-            $this->flash('error', 'Yoklama kaydedilemedi: ' . $e->getMessage());
-            $this->redirect("/panel/yoklama?program_id=$scheduleId&tarih=$date");
+            $this->flash('error', 'Yoklama kaydedilemedi. Lütfen yeniden deneyin.' . $this->errorDetail($e, 'yoklama_kaydet'));
+            $this->redirect($formUrl);
         }
+        $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
+
+        // Veli bildirimleri kayıttan sonra; buradaki bir hata kaydı geri almaz
+        $sendParentSms = ($_POST['send_parent_sms'] ?? '') === '1';
+        $sent = ['notified' => 0, 'sms' => 0, 'sms_wanted' => 0, 'no_phone' => 0, 'no_guardian' => 0, 'reason' => ''];
+        try {
+            $sent = AttendanceNotify::dispatch($db, $oldStatuses, $rows, $date, (string) $schedule['time_start'], (string) $schedule['course_name'], $sendParentSms);
+        } catch (\Throwable $e) {
+            $this->errorDetail($e, 'yoklama_bildirim');
+            $sent['reason'] = 'Veli bildirimi gönderilirken hata oluştu.';
+        }
+
+        $counts = array_count_values(array_column($rows, 'status')) + ['present' => 0, 'absent' => 0, 'late' => 0, 'excused' => 0];
+        AuditService::log('ATTENDANCE_SAVE', 'attendance', 'attendance_session', $sessionId, null, [
+            'schedule_id'     => $scheduleId,
+            'class_id'        => (int) $schedule['class_id'],
+            'session_date'    => $date,
+            'substitute'      => $isSubstitute,
+            'total'           => count($rows),
+            'present'         => $counts['present'],
+            'absent'          => $counts['absent'],
+            'late'            => $counts['late'],
+            'excused'         => $counts['excused'],
+            'changed'         => count(array_filter($oldStatuses, static fn (string $s, int $sid): bool =>
+                isset($rows[$sid]) && $rows[$sid]['status'] !== $s, ARRAY_FILTER_USE_BOTH)),
+            'send_parent_sms' => $sendParentSms,
+            'notified_count'  => $sent['notified'],
+            'sms_sent_count'  => $sent['sms'],
+        ]);
+
+        $this->flash('success', self::saveMessage($counts, $sent, $sendParentSms, $skipped));
+        $this->redirect($formUrl);
+    }
+
+    /** Kayıt sonrası mesaj: durum sayıları + ulaşılan / ulaşılamayan veliler. */
+    public static function saveMessage(array $counts, array $sent, bool $smsAsked, int $skipped = 0): string
+    {
+        $parts = [];
+        foreach (['present' => 'katıldı', 'absent' => 'gelmedi', 'late' => 'geç geldi', 'excused' => 'mazeretli'] as $k => $label) {
+            if ($counts[$k] > 0 || $k === 'present' || $k === 'absent') {
+                $parts[] = $counts[$k] . ' ' . $label;
+            }
+        }
+        $msg = 'Yoklama kaydedildi: ' . implode(', ', $parts) . '.';
+        if ($smsAsked && $sent['sms'] > 0) {
+            $msg .= " {$sent['sms']} veli SMS'i gönderildi.";
+        }
+        if ($smsAsked && $sent['sms_wanted'] > $sent['sms']) {
+            $msg .= ' ' . ($sent['sms_wanted'] - $sent['sms']) . " SMS gönderilemedi" . ($sent['reason'] !== '' ? ' (' . rtrim($sent['reason'], '.') . ')' : '') . '.';
+        }
+        if ($smsAsked && $sent['no_phone'] > 0) {
+            $msg .= " {$sent['no_phone']} öğrencinin velisinde geçerli cep telefonu yok.";
+        }
+        if ($sent['no_guardian'] > 0) {
+            $msg .= " {$sent['no_guardian']} öğrencinin aktif velisi yok, kimseye bildirim gitmedi.";
+        }
+        if ($skipped > 0) {
+            $msg .= " {$skipped} öğrenci bu şubeye kayıtlı olmadığı için yazılmadı.";
+        }
+        return $msg;
     }
 
     // ────────────────────────────────────────────────────────────────
@@ -586,14 +482,14 @@ class AttendanceController extends PanelController
         $db = Database::getInstance()->getConnection();
 
         $classId     = (int) $this->query('sinif', 0);
-        $startDate   = $this->query('baslangic', date('Y-m-01'));
-        $endDate     = $this->query('bitis', date('Y-m-d'));
-        $threshold   = (int) $this->query('esik', 3);  // risk eşiği (gün)
-        $selectedDay = trim((string) $this->query('gun', date('Y-m-d')));
-
-        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $selectedDay, $dm) || !checkdate((int) $dm[2], (int) $dm[3], (int) $dm[1])) {
-            $selectedDay = date('Y-m-d');
+        $today       = date('Y-m-d');
+        $startDate   = self::dayOr($this->query('baslangic'), date('Y-m-01'));
+        $endDate     = self::dayOr($this->query('bitis'), $today);
+        if ($startDate > $endDate) {
+            [$startDate, $endDate] = [$endDate, $startDate];
         }
+        $threshold   = is_scalar($this->query('esik', 3)) ? max(1, min(60, (int) $this->query('esik', 3))) : 3;  // risk eşiği (gün)
+        $selectedDay = self::dayOr($this->query('gun'), $today);
 
         // Günlük devamsızlık arama listesi (seçili gün için absent / late öğrenciler + birincil veli)
         $dailyWhere = ["ast.session_date = :gun", "ar.status IN ('absent', 'late')"];
@@ -627,11 +523,11 @@ class AttendanceController extends PanelController
                        g.phone AS guardian_phone,
                        sgl1.relationship AS guardian_relation
                 FROM student_guardian_links sgl1
-                JOIN users g ON g.id = sgl1.guardian_id
+                JOIN users g ON g.id = sgl1.guardian_id AND g.status = 'active'
                 WHERE sgl1.id = (
                     SELECT sgl2.id
                     FROM student_guardian_links sgl2
-                    JOIN users g2 ON g2.id = sgl2.guardian_id
+                    JOIN users g2 ON g2.id = sgl2.guardian_id AND g2.status = 'active'
                     WHERE sgl2.student_id = sgl1.student_id
                     ORDER BY sgl2.is_primary DESC, (g2.phone IS NOT NULL AND g2.phone != '') DESC, sgl2.id ASC
                     LIMIT 1
@@ -643,6 +539,17 @@ class AttendanceController extends PanelController
         $dailyStmt->execute($dailyBinds);
         $dailyAbsences = $dailyStmt->fetchAll();
 
+        // v80: bu ders için veliye SMS gitti mi? (öğretmenin kaydında ya da buradan)
+        $dailyGuardians = AttendanceNotify::guardians($db, array_values(array_unique(array_map('intval', array_column($dailyAbsences, 'student_id')))));
+        $dailyPhones    = array_map(static fn (array $g): string => (string) (AttendanceNotify::smsGuardian($g)['phone'] ?? ''), $dailyGuardians);
+        $dailyLog       = AttendanceNotify::sentLog($db, $dailyPhones, $selectedDay);
+        foreach ($dailyAbsences as &$da) {
+            $last = AttendanceNotify::lastSent($dailyLog, $dailyPhones[(int) $da['student_id']] ?? '', AttendanceNotify::subject(
+                trim($da['first_name'] . ' ' . $da['last_name']), (string) $da['session_date'], (string) $da['time_start'], (string) ($da['course_name'] ?? 'Ders')));
+            $da['sms_at'] = $last && AttendanceNotify::kindOf($last['message']) === $da['status'] ? $last['created_at'] : null;
+        }
+        unset($da);
+
         $where = ["ast.session_date BETWEEN :start AND :end"];
         $binds = [':start' => $startDate, ':end' => $endDate];
 
@@ -653,31 +560,36 @@ class AttendanceController extends PanelController
 
         $whereStr = 'WHERE ' . implode(' AND ', $where);
 
+        // Önce öğrenci başına toplanır, sonra ad/şube eklenir: iki açık şube kaydı sayıları katlamaz (v80)
         $stmt = $db->prepare("
-            SELECT u.id AS student_id,
-                   u.first_name, u.last_name,
-                   sp.student_number,
-                   cl.name AS class_name,
-                   SUM(ar.status = 'present')  AS present_count,
-                   SUM(ar.status = 'absent')   AS absent_count,
-                   SUM(ar.status = 'late')     AS late_count,
-                   SUM(ar.status = 'excused')  AS excused_count,
-                   COUNT(ar.id)                AS total_sessions
-            FROM attendance_records ar
-            JOIN attendance_sessions ast ON ast.id = ar.session_id
-            JOIN users u ON u.id = ar.student_id
+            SELECT a.*, u.first_name, u.last_name, sp.student_number, cl.name AS class_name
+            FROM (
+                SELECT ar.student_id,
+                       SUM(ar.status = 'present')  AS present_count,
+                       SUM(ar.status = 'absent')   AS absent_count,
+                       SUM(ar.status = 'late')     AS late_count,
+                       SUM(ar.status = 'excused')  AS excused_count,
+                       COUNT(DISTINCT CASE WHEN ar.status = 'absent' THEN ast.session_date END) AS absent_days,
+                       COUNT(ar.id)                AS total_sessions
+                FROM attendance_records ar
+                JOIN attendance_sessions ast ON ast.id = ar.session_id
+                $whereStr
+                GROUP BY ar.student_id
+            ) a
+            JOIN users u ON u.id = a.student_id
             LEFT JOIN student_profiles sp ON sp.user_id = u.id
-            LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.left_at IS NULL
+            LEFT JOIN (
+                SELECT student_id, MAX(id) AS eid FROM class_enrollments WHERE left_at IS NULL GROUP BY student_id
+            ) le ON le.student_id = u.id
+            LEFT JOIN class_enrollments ce ON ce.id = le.eid
             LEFT JOIN classes cl ON cl.id = ce.class_id
-            $whereStr
-            GROUP BY u.id
-            ORDER BY absent_count DESC, u.first_name
+            ORDER BY a.absent_days DESC, a.absent_count DESC, u.first_name, u.last_name
         ");
         $stmt->execute($binds);
         $students = $stmt->fetchAll();
 
         // Risk grubu (eşik veya üzeri devamsız)
-        $atRisk = array_filter($students, fn($s) => $s['absent_count'] >= $threshold);
+        $atRisk = array_filter($students, fn($s) => $s['absent_days'] >= $threshold);
 
         // Sınıf listesi (filtre için)
         $classes = $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll();
@@ -690,9 +602,17 @@ class AttendanceController extends PanelController
             'excused'  => array_sum(array_column($students, 'excused_count')),
         ];
 
+        // Ekranda 100 satır; toplamlar ve risk grubu tüm öğrencilerden hesaplanır
+        $studentTotal = count($students);
+        $pages        = max(1, (int) ceil($studentTotal / 100));
+        $page         = is_scalar($this->query('sayfa', 1)) ? max(1, min($pages, (int) $this->query('sayfa', 1))) : 1;
+
         $this->view('attendance/summary', [
             'page_title'    => 'Devamsızlık Özeti',
-            'students'      => $students,
+            'students'      => array_slice($students, ($page - 1) * 100, 100),
+            'studentTotal'  => $studentTotal,
+            'page'          => $page,
+            'pages'         => $pages,
             'atRisk'        => array_values($atRisk),
             'classes'       => $classes,
             'classId'       => $classId,
@@ -715,156 +635,74 @@ class AttendanceController extends PanelController
         Auth::requirePermission('attendance_sms');
         CSRF::verifyOrFail();
 
-        $db          = Database::getInstance()->getConnection();
-        $studentId   = (int) ($_POST['student_id'] ?? 0);
-        $sessionDate = trim((string) ($_POST['session_date'] ?? date('Y-m-d')));
-        $status      = trim((string) ($_POST['status'] ?? 'absent'));
-        $courseName  = trim((string) ($_POST['course_name'] ?? 'Ders')) ?: 'Ders';
-        $lateMinutes = (int) ($_POST['late_minutes'] ?? 0);
-        $returnDay   = trim((string) ($_POST['return_day'] ?? $sessionDate));
+        SubmitGuard::once();
 
-        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $returnDay, $rm) || !checkdate((int) $rm[2], (int) $rm[3], (int) $rm[1])) {
-            $returnDay = date('Y-m-d');
-        }
-        $redirectUrl = '/panel/devamsizlik?gun=' . rawurlencode($returnDay);
+        $db   = Database::getInstance()->getConnection();
+        $post = static fn (string $k): string => is_string($_POST[$k] ?? null) ? trim($_POST[$k]) : '';
+        $today = date('Y-m-d');
+        // Gönderimden sonra aynı gün ve süzgeçlerle listeye dönülür
+        $redirectUrl = '/panel/devamsizlik?' . http_build_query([
+            'gun'       => self::dayOr($post('return_day'), $today),
+            'baslangic' => self::dayOr($post('baslangic'), date('Y-m-01')),
+            'bitis'     => self::dayOr($post('bitis'), $today),
+            'sinif'     => (int) $post('sinif'),
+            'esik'      => max(1, (int) ($post('esik') ?: 3)),
+        ]);
 
-        if ($studentId <= 0) {
-            $this->flash('error', 'Geçersiz öğrenci bilgisi.');
-            $this->redirect($redirectUrl);
-        }
-
-        $stuStmt = $db->prepare("SELECT u.id, u.first_name, u.last_name FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? AND r.name = 'ogrenci' LIMIT 1");
-        $stuStmt->execute([$studentId]);
-        $student = $stuStmt->fetch();
-        if (!$student) {
-            $this->flash('error', 'Öğrenci bulunamadı.');
-            $this->redirect($redirectUrl);
-        }
-
-        // v64: bildirim gerçek bir devamsızlık / geç kaydına dayanır; durum, ders ve dakika formdan değil kayıttan alınır
-        if (self::dateProblem($sessionDate, date('Y-m-d')) !== null) {
-            $this->flash('error', 'Geçersiz tarih.');
-            $this->redirect($redirectUrl);
-        }
+        // v64/v80: bildirim gerçek bir devamsızlık / geç kaydına dayanır; öğrenci, ders ve dakika kayıttan okunur.
+        // record_id: aynı gün birden çok ders kaçırıldığında tıklanan satırın dersi gider.
         $recStmt = $db->prepare("
-            SELECT r.status, r.late_minutes, co.name AS course_name
+            SELECT r.student_id, r.status, r.late_minutes, s.session_date, cs.time_start, co.name AS course_name,
+                   u.first_name, u.last_name
             FROM attendance_records r
             JOIN attendance_sessions s ON s.id = r.session_id
+            JOIN users u ON u.id = r.student_id
+            JOIN roles ro ON ro.id = u.role_id AND ro.name = 'ogrenci'
             LEFT JOIN class_schedules cs ON cs.id = s.schedule_id
             LEFT JOIN courses co ON co.id = cs.course_id
-            WHERE r.student_id = ? AND s.session_date = ? AND r.status IN ('absent', 'late')
-            ORDER BY (r.status = ?) DESC, (co.name = ?) DESC, r.id DESC
+            WHERE r.id = ? AND r.status IN ('absent', 'late')
             LIMIT 1
         ");
-        $recStmt->execute([$studentId, $sessionDate, $status, $courseName]);
+        $recStmt->execute([(int) $post('record_id')]);
         $record = $recStmt->fetch();
         if (!$record) {
-            $this->flash('error', 'Bu tarihte öğrencinin devamsızlık veya geç kalma kaydı yok.');
+            $this->flash('error', 'Devamsızlık veya geç kalma kaydı bulunamadı; yoklama düzeltilmiş olabilir.');
             $this->redirect($redirectUrl);
         }
+        $studentId   = (int) $record['student_id'];
+        $sessionDate = (string) $record['session_date'];
         $status      = (string) $record['status'];
         $courseName  = trim((string) ($record['course_name'] ?? '')) ?: 'Ders';
-        $lateMinutes = self::normLateMinutes($status, $record['late_minutes'] ?? 0);
+        $studentName = trim($record['first_name'] . ' ' . $record['last_name']);
 
-        $guardStmt = $db->prepare("
-            SELECT u.id, u.first_name, u.last_name, u.phone, sgl.is_primary
-            FROM student_guardian_links sgl
-            JOIN users u ON u.id = sgl.guardian_id
-            WHERE sgl.student_id = ? AND u.status = 'active'
-            ORDER BY sgl.is_primary DESC, (u.phone IS NOT NULL AND u.phone != '') DESC, sgl.id ASC
-        ");
-        $guardStmt->execute([$studentId]);
-        $guardians = $guardStmt->fetchAll();
-
-        if (empty($guardians)) {
+        $guardians = AttendanceNotify::guardians($db, [$studentId])[$studentId] ?? [];
+        if (!$guardians) {
             $this->flash('warning', 'Bu öğrenciye bağlı aktif veli kaydı bulunamadı.');
             $this->redirect($redirectUrl);
         }
+        $msg = AttendanceNotify::message($studentName, AttendanceNotify::subject($studentName, $sessionDate, (string) $record['time_start'], $courseName),
+            $status, self::normLateMinutes($status, $record['late_minutes'] ?? 0));
+        $notifCount = AttendanceNotify::notice($db, $guardians, $studentId, $msg, $sessionDate);
 
-        $studentName = trim($student['first_name'] . ' ' . $student['last_name']);
-        $dateLabel   = date('d.m.Y', strtotime($sessionDate) ?: time());
-        $isLate      = ($status === 'late');
+        $target = AttendanceNotify::smsGuardian($guardians);
+        $name   = $target ? trim($target['first_name'] . ' ' . $target['last_name']) : '';
+        $res    = $target
+            ? AttendanceNotify::sms([['phone' => (string) $target['phone'], 'message' => AttendanceNotify::smsText($msg['body'])]])
+            : ['sent' => 0, 'reason' => 'Velinin geçerli cep telefonu yok.'];
 
-        $title = $isLate
-            ? "Geç Katılım Bildirimi: {$studentName}"
-            : "Devamsızlık Bildirimi: {$studentName}";
-        $body  = $isLate
-            ? "{$studentName}, {$dateLabel} tarihli {$courseName} dersine" . ($lateMinutes > 0 ? " {$lateMinutes} dakika" : '') . " geç katılmıştır."
-            : "{$studentName}, {$dateLabel} tarihli {$courseName} dersine katılmamıştır.";
-        $actionUrl = '/panel/veli/ogrenci/' . $studentId . '/devamsizlik';
+        AuditService::log('ATTENDANCE_NOTIFY_PARENT', 'attendance', 'student', $studentId, null, [
+            'session_date'   => $sessionDate,
+            'status'         => $status,
+            'course_name'    => $courseName,
+            'guardian_name'  => $name,
+            'sms_sent'       => $res['sent'] > 0,
+            'notified_count' => $notifCount,
+        ]);
 
-        // Uygulama içi bildirimler
-        $notifCount = 0;
-        $notifStmt  = $db->prepare("
-            INSERT INTO notifications (user_id, type, title, body, action_url)
-            VALUES (?, 'absence', ?, ?, ?)
-        ");
-        foreach ($guardians as $g) {
-            try {
-                $notifStmt->execute([(int) $g['id'], $title, $body, $actionUrl]);
-                $notifCount++;
-                if (class_exists('WebPush')) WebPush::queue([(int) $g['id']], $title, $body, $actionUrl);
-            } catch (\Throwable $e) {
-                error_log('AttendanceController::notifyParent notification error: ' . $e->getMessage());
-            }
-        }
-
-        // Birincil veliye SMS / WhatsApp
-        $primaryPhone = '';
-        $primaryName  = '';
-        foreach ($guardians as $g) {
-            if (!empty($g['phone'])) {
-                $primaryPhone = trim((string) $g['phone']);
-                $primaryName  = trim($g['first_name'] . ' ' . $g['last_name']);
-                break;
-            }
-        }
-
-        $smsSuccess = false;
-        $smsReason  = '';
-        if ($primaryPhone !== '') {
-            $smsText = "Sayın Veli, {$body} Bilginize sunarız.";
-            try {
-                $sms = SmsService::getInstance();
-                if ($sms->isEnabled()) {
-                    $res = $sms->send($primaryPhone, $smsText);
-                } elseif ($sms->isWpEnabled()) {
-                    $res = $sms->sendWhatsApp($primaryPhone, $smsText);
-                } else {
-                    $res = ['success' => false, 'message' => 'SMS ve WhatsApp servisleri devre dışı.'];
-                }
-                $smsSuccess = !empty($res['success']);
-                $smsReason  = (string) ($res['message'] ?? '');
-            } catch (\Throwable $e) {
-                error_log('AttendanceController::notifyParent SMS error: ' . $e->getMessage());
-                $smsReason = 'SMS gönderimi sırasında hata oluştu.';
-            }
+        if ($res['sent'] > 0) {
+            $this->flash('success', "{$studentName} velisine ({$name}) SMS ve uygulama bildirimi gönderildi.");
         } else {
-            $smsReason = 'Velinin kayıtlı telefon numarası yok.';
-        }
-
-        if (class_exists('AuditService')) {
-            AuditService::log(
-                'ATTENDANCE_NOTIFY_PARENT',
-                'attendance',
-                'student',
-                $studentId,
-                null,
-                [
-                    'session_date'   => $sessionDate,
-                    'status'         => $isLate ? 'late' : 'absent',
-                    'course_name'    => $courseName,
-                    'guardian_name'  => $primaryName,
-                    'sms_sent'       => $smsSuccess,
-                    'notified_count' => $notifCount,
-                ]
-            );
-        }
-
-        if ($smsSuccess) {
-            $this->flash('success', "{$studentName} velisine ({$primaryName}) SMS ve uygulama bildirimi gönderildi.");
-        } else {
-            $this->flash('warning', "{$studentName} velisine uygulama bildirimi iletildi, ancak SMS gönderilemedi: {$smsReason}");
+            $this->flash('warning', "{$studentName} velisine uygulama bildirimi iletildi, ancak SMS gönderilemedi: {$res['reason']}");
         }
         $this->redirect($redirectUrl);
     }
@@ -906,22 +744,90 @@ class AttendanceController extends PanelController
         return max(0, min(self::MAX_LATE_MINUTES, (int) $raw));
     }
 
+    /** Y-m-d biçiminde gerçek gün; değilse $fallback (dizi parametre dahil). */
+    public static function dayOr(mixed $raw, string $fallback): string
+    {
+        return is_string($raw) && self::dateProblem($raw, '9999-12-31') === null ? $raw : $fallback;
+    }
+
     /**
-     * Şubenin o tarihteki öğrenci listesi: aktif kayıt ya da o tarihten sonra ayrılmış kayıt.
-     * @return array<int,true>
+     * Yeni yoklama açılabilir mi? (v80) Dersin günü, dönem aralığı ve bugünün dersi için başlama saati.
+     * @param array{0:string,1:string}|null $range dönemin başlangıç/bitişi
      */
-    private static function rosterIds(\PDO $db, int $classId, string $date): array
+    public static function lessonDayProblem(string $date, int $dayOfWeek, string $timeStart, string $today, int $now, ?array $range): ?string
+    {
+        $names = ['', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+        if ((int) date('N', strtotime($date)) !== $dayOfWeek) {
+            return 'Bu ders ' . ($names[$dayOfWeek] ?? '') . ' günü; ' . date('d.m.Y', strtotime($date)) . ' için yoklama alınamaz.';
+        }
+        if ($range && ($date < $range[0] || $date > $range[1])) {
+            return 'Bu tarih dersin döneminin dışında; yoklama alınamaz.';
+        }
+        if ($date === $today && $now < SubstituteAttendance::minutes($timeStart) - SubstituteAttendance::GRACE) {
+            return 'Ders ' . substr($timeStart, 0, 5) . "'da başlıyor. Yoklama dersten en erken " . SubstituteAttendance::GRACE . ' dakika önce alınır.';
+        }
+        return null;
+    }
+
+    private function newSessionProblem(array $schedule, string $date): ?string
+    {
+        $termId = (int) ($schedule['term_id'] ?? 0);
+        return self::lessonDayProblem($date, (int) $schedule['day_of_week'], (string) $schedule['time_start'], date('Y-m-d'),
+            SubstituteAttendance::minutes(date('H:i')), $termId > 0 ? TermController::dateRange($termId) : null);
+    }
+
+    /** Ders satırı; programdan kalkmış satır yalnız o gün yoklaması alınmışsa döner. */
+    private function loadLesson(\PDO $db, int $scheduleId, string $date): ?array
     {
         $st = $db->prepare("
-            SELECT DISTINCT ce.student_id FROM class_enrollments ce
-            WHERE ce.class_id = ? AND (ce.left_at IS NULL OR ce.left_at >= ?)
+            SELECT cs.*, cl.name AS class_name, co.name AS course_name, co.color_hex,
+                   u.first_name AS teacher_first, u.last_name AS teacher_last
+            FROM class_schedules cs
+            JOIN classes cl  ON cl.id  = cs.class_id
+            JOIN courses co  ON co.id  = cs.course_id
+            JOIN users u     ON u.id   = cs.teacher_id
+            WHERE cs.id = ? AND (cs.is_active = 1 OR EXISTS (
+                SELECT 1 FROM attendance_sessions ast WHERE ast.schedule_id = cs.id AND ast.session_date = ?))
+            LIMIT 1
         ");
-        $st->execute([$classId, $date]);
-        $out = [];
-        foreach ($st->fetchAll(\PDO::FETCH_COLUMN) as $sid) {
-            $out[(int) $sid] = true;
-        }
-        return $out;
+        $st->execute([$scheduleId, $date]);
+        return $st->fetch(\PDO::FETCH_ASSOC) ?: null;
+    }
+
+    /** Formun açıldığı andaki yoklama kaydı (başkası araya girerse değişir). */
+    public static function sessionVersion(?array $session): string
+    {
+        return $session ? $session['id'] . '|' . $session['completed_at'] : '';
+    }
+
+    /**
+     * Şubenin o tarihteki öğrenci listesi (v80: form ve kayıt aynı listeyi kullanır): o gün kayıtlı aktif
+     * öğrenciler + bu yoklamada zaten kaydı olanlar (sonradan ayrılan öğrencinin kaydı düzeltilebilsin).
+     */
+    private static function roster(\PDO $db, int $classId, string $date, int $sessionId): array
+    {
+        $st = $db->prepare("
+            SELECT u.id, u.first_name, u.last_name, sp.student_number, sp.photo_path,
+                   ar.status AS saved_status, ar.note AS saved_note, ar.late_minutes
+            FROM users u
+            LEFT JOIN student_profiles sp ON sp.user_id = u.id
+            LEFT JOIN attendance_records ar ON ar.student_id = u.id AND ar.session_id = :sid
+            WHERE ar.id IS NOT NULL
+               OR (u.status = 'active' AND u.id IN (
+                    SELECT ce.student_id FROM class_enrollments ce
+                    WHERE ce.class_id = :cid
+                      AND (ce.enrolled_at IS NULL OR DATE(ce.enrolled_at) <= :d1)
+                      AND (ce.left_at IS NULL OR DATE(ce.left_at) > :d2)))
+            ORDER BY u.first_name, u.last_name
+        ");
+        $st->execute([':sid' => $sessionId, ':cid' => $classId, ':d1' => $date, ':d2' => $date]);
+        return $st->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    /** @return array<int,true> */
+    private static function rosterIds(\PDO $db, int $classId, string $date, int $sessionId): array
+    {
+        return array_fill_keys(array_map('intval', array_column(self::roster($db, $classId, $date, $sessionId), 'id')), true);
     }
 
     private function showPendingList(\PDO $db, string $date): void
@@ -980,7 +886,8 @@ class AttendanceController extends PanelController
         $dayNames = ['', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
         $todayDow = (int) date('N');
 
-        // Son 7 günün tüm programı (alınmamış yoklamalar)
+        // Son 7 günün tüm programı (alınmamış yoklamalar; dönem başından önceki günler sayılmaz)
+        $termStart   = AttendanceReminders::termStart($activeTermId);
         $pendingStmt = $db->prepare("
             SELECT cs.id AS schedule_id, cs.time_start, cs.day_of_week,
                    cl.name AS class_name,
@@ -999,10 +906,7 @@ class AttendanceController extends PanelController
             WHERE cs.is_active = 1
               " . (!$isAdmin ? "AND cs.teacher_id = :tid" : "") . "
               " . $csFrag . "
-              AND NOT EXISTS (
-                  SELECT 1 FROM attendance_sessions ast
-                  WHERE ast.schedule_id = cs.id AND ast.session_date = dates.d
-              )
+              AND " . AttendanceReminders::PENDING_SQL . "
             ORDER BY dates.d DESC, cs.time_start
             LIMIT 20
         ");
@@ -1012,6 +916,7 @@ class AttendanceController extends PanelController
         foreach ($csBinds as $k => $v) {
             $pendingStmt->bindValue($k, $v);
         }
+        $pendingStmt->bindValue(':tstart', $termStart);
         $pendingStmt->execute();
         $pending = $pendingStmt->fetchAll();
 

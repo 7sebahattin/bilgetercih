@@ -1192,9 +1192,7 @@ class KurucuController extends PanelController
                 $summary['late']    = (int) ($row['late_cnt'] ?? 0);
                 $summary['excused'] = (int) ($row['excused_cnt'] ?? 0);
                 $summary['total']   = (int) ($row['total_cnt'] ?? 0);
-                $summary['rate']    = $summary['total'] > 0
-                    ? round(($summary['present'] / $summary['total']) * 100, 1)
-                    : 0.0;
+                $summary['rate']    = (float) (attendance_rate($summary['present'], $summary['late'], $summary['total'], 1) ?? 0);
             }
         } catch (\Throwable $e) {
         }
@@ -1246,7 +1244,7 @@ class KurucuController extends PanelController
                     'late'     => (int) ($r['late_cnt'] ?? 0),
                     'excused'  => (int) ($r['excused_cnt'] ?? 0),
                     'total'    => $tot,
-                    'rate'     => $tot > 0 ? round(($pres / $tot) * 100, 1) : 0.0,
+                    'rate'     => (float) (attendance_rate($pres, $r['late_cnt'] ?? 0, $tot, 1) ?? 0),
                 ];
             }
         } catch (\Throwable $e) {
