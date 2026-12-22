@@ -1091,7 +1091,12 @@ final class DersProgramiYayin
         $type = self::notifType($db);
         $ins = $db->prepare("INSERT INTO notifications (user_id, type, title, body, action_url) VALUES (?, ?, ?, ?, ?)");
         $sent = 0;
-        foreach (array_unique(array_merge($teachers, $students)) as $uid) {
+        // Öğretmende /panel/derslerim kendi programına yönlenir; derse giren kurucu vb. kendi derslerini görür (v107)
+        foreach ($teachers as $uid) {
+            $ins->execute([$uid, $type, $title, $body, '/panel/derslerim']);
+            $sent++;
+        }
+        foreach (array_diff($students, $teachers) as $uid) {
             $ins->execute([$uid, $type, $title, $body, '/panel/program']);
             $sent++;
         }
@@ -1100,7 +1105,8 @@ final class DersProgramiYayin
             $sent++;
         }
         if (class_exists('WebPush')) {
-            WebPush::queue(array_unique(array_merge($teachers, $students)), $title, $body, '/panel/program');
+            WebPush::queue($teachers, $title, $body, '/panel/derslerim');
+            WebPush::queue($students, $title, $body, '/panel/program');
             WebPush::queue(array_keys($parents), $title, $body, '/panel/bildirimler');
         }
         return $sent;

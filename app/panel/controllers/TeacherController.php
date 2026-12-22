@@ -536,11 +536,10 @@ class TeacherController extends PanelController
         return $taken;
     }
 
-    /** Öğretmen rolü (veya öğretmen ailesinden özel rol) kullanıcıları. */
+    /** Öğretmen rolü (veya öğretmen ailesinden özel rol) kullanıcıları + derse giren öteki personel (v107). */
     private function teachers(\PDO $db, string $search, bool $passive = false): array
     {
-        $baseCond = $this->hasBaseRole($db) ? " OR r.base_role = 'ogretmen'" : '';
-        $where = "(r.name = 'ogretmen'{$baseCond}) AND " . ($passive ? "u.status <> 'active'" : "u.status = 'active'");
+        $where = Roles::teacherSql($db) . ' AND ' . ($passive ? "u.status <> 'active'" : "u.status = 'active'");
         $binds = [];
         if ($search !== '') {
             $like = '%' . addcslashes($search, '%_\\') . '%';
@@ -548,7 +547,8 @@ class TeacherController extends PanelController
             $binds = [$like, $like, $like];
         }
         $st = $db->prepare("
-            SELECT u.id, u.first_name, u.last_name, u.username, u.phone, u.status, u.last_login_at, u.must_change_password
+            SELECT u.id, u.first_name, u.last_name, u.username, u.phone, u.status, u.last_login_at, u.must_change_password,
+                   (" . Roles::familySql($db, ['ogretmen']) . ") AS is_teacher, r.label AS role_label
             FROM users u JOIN roles r ON r.id = u.role_id
             WHERE {$where}
             ORDER BY u.first_name, u.last_name
@@ -561,9 +561,8 @@ class TeacherController extends PanelController
     /** Pasif (aktif olmayan) öğretmen sayısı. */
     private function passiveCount(\PDO $db): int
     {
-        $baseCond = $this->hasBaseRole($db) ? " OR r.base_role = 'ogretmen'" : '';
         try {
-            return (int) $db->query("SELECT COUNT(*) FROM users u JOIN roles r ON r.id = u.role_id WHERE (r.name = 'ogretmen'{$baseCond}) AND u.status <> 'active'")->fetchColumn();
+            return (int) $db->query("SELECT COUNT(*) FROM users u JOIN roles r ON r.id = u.role_id WHERE " . Roles::teacherSql($db) . " AND u.status <> 'active'")->fetchColumn();
         } catch (\Throwable $e) {
             return 0;
         }

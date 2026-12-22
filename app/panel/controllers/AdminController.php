@@ -398,6 +398,8 @@ class AdminController extends PanelController
         [$f, $errors] = $this->validateUserInput($db, null);
         $password = $_POST['password'] ?? '';
         if (($pwErr = Auth::passwordProblem((string) $password)) !== null) $errors[] = $pwErr;
+        [$branchIds, $branchErr] = $this->branchInput($db, 0, (int) $f['role_id']);
+        if ($branchErr !== null) $errors[] = $branchErr;
 
         if (!empty($errors)) {
             $this->flash('error', implode(' ', $errors));
@@ -413,7 +415,9 @@ class AdminController extends PanelController
             $f['last_name'], $f['phone'], $f['tc_no'], $f['role_id'], $f['status'], $f['must_change_password'],
         ]);
         $newUserId = (int) $db->lastInsertId();
-        $this->syncTeacherBranches($db, $newUserId, (int) $f['role_id']);
+        if ($branchIds !== null) {
+            TeacherAccounts::setBranches($db, $newUserId, $branchIds);
+        }
 
         if (class_exists('AuditService')) {
             AuditService::log('USER_CREATE', 'users', 'user', $newUserId ?: null, null, [
@@ -423,7 +427,7 @@ class AdminController extends PanelController
                 'email'      => $f['email'],
                 'role_id'    => $f['role_id'],
                 'status'     => $f['status'],
-            ]);
+            ] + ($branchIds ? ['course_ids' => $branchIds] : []));
         }
 
         $this->flash('success', 'Kullanıcı oluşturuldu.');
@@ -443,14 +447,34 @@ class AdminController extends PanelController
     }
 
     /**
-     * Öğretmen branşlarını formdan kaydeder (v23). Rol öğretmen ailesinden değilse branş bağları silinir.
-     * Branşlar yalnızca Dersler tanımından seçilebilir; teacher_bulk kartı çalışmadıysa bir şey yapmaz.
+     * Kullanıcı formundaki branş seçimi (v23, v107): öğretmen ailesinde branşlar, öteki personelde «Derse de giriyor»
+     * işaretliyse branşlar; öğrenci/velide ve işaretsizde boş. Form alanı yoksa null (dokunulmaz).
+     * @return array{0:?int[],1:?string} [branş kimlikleri, hata]
      */
-    private function syncTeacherBranches(\PDO $db, int $userId, int $roleId): void
+    private function branchInput(\PDO $db, int $userId, int $roleId): array
     {
-        if ($userId < 1 || empty($_POST['branches_present']) || !TeacherAccounts::ready($db)) {
-            return;
+        if (empty($_POST['branches_present']) || !TeacherAccounts::ready($db)) {
+            return [null, null];
         }
+        $family = $this->roleFamilyById($db, $roleId);
+        $also   = !in_array($family, ['ogretmen', 'ogrenci', 'veli'], true) && !empty($_POST['also_teaches']);
+        $ids    = [];
+        if ($family === 'ogretmen' || $also) {
+            $valid = array_map('intval', $db->query("SELECT id FROM courses")->fetchAll(\PDO::FETCH_COLUMN));
+            $ids   = array_values(array_intersect(array_map('intval', (array) ($_POST['branches'] ?? [])), $valid));
+        }
+        if ($also && !$ids) {
+            return [$ids, '«Derse de giriyor» için en az bir branş seçin.'];
+        }
+        // Ders atanmış kişi öğretmen listesinden sessizce düşmesin: önce dersleri kaldırılır
+        if ($userId > 0 && !$ids && $family !== 'ogretmen' && ($n = $this->assignedLessons($db, $userId)) > 0) {
+            return [$ids, "Bu kişiye ders programında {$n} ders atanmış; önce Ders Programı › Öğretmenlere Ders Atanması'ndan bu dersleri kaldırın."];
+        }
+        return [$ids, null];
+    }
+
+    private function roleFamilyById(\PDO $db, int $roleId): string
+    {
         $role = $this->findRole($db, $roleId);
         $base = null;
         try {
@@ -458,14 +482,20 @@ class AdminController extends PanelController
             $st->execute([$roleId]);
             $base = $st->fetchColumn() ?: null;
         } catch (\Throwable $e) { /* base_role kolonu yok */ }
-        $isTeacher = $role && TeacherAccounts::roleFamily((string) $role['name'], $base) === 'ogretmen';
-        if (!$isTeacher) {
-            TeacherAccounts::setBranches($db, $userId, []);
-            return;
+        return $role ? TeacherAccounts::roleFamily((string) $role['name'], $base) : '';
+    }
+
+    /** Aktif ve çalışılan dönemin ders programında bu kişiye atanmış ders sayısı (kart çalışmadıysa 0). */
+    private function assignedLessons(\PDO $db, int $userId): int
+    {
+        $terms = array_values(array_unique(array_filter([TermController::realActiveTermId(), TermController::activeTermId()])));
+        if (!$terms || !SchemaCache::tableExists($db, 'dp_lessons')) {
+            return 0;
         }
-        $valid = array_map('intval', $db->query("SELECT id FROM courses")->fetchAll(\PDO::FETCH_COLUMN));
-        $ids = array_values(array_intersect(array_map('intval', (array) ($_POST['branches'] ?? [])), $valid));
-        TeacherAccounts::setBranches($db, $userId, $ids);
+        $st = $db->prepare('SELECT COUNT(*) FROM dp_lessons l JOIN dp_tables t ON t.id = l.table_id WHERE l.teacher_id = ? AND t.term_id IN ('
+            . implode(',', array_fill(0, count($terms), '?')) . ')');
+        $st->execute([$userId, ...$terms]);
+        return (int) $st->fetchColumn();
     }
 
     public function updateUser(array $p = []): void
@@ -502,6 +532,11 @@ class AdminController extends PanelController
             $errors[] = $pwErr;
         }
 
+        [$branchIds, $branchErr] = $this->branchInput($db, $uid, (int) $fields['role_id']);
+        if ($branchErr !== null) {
+            $errors[] = $branchErr;
+        }
+
         // Son aktif Süper Admin korunur
         if (empty($errors) && $oldUser['role_name'] === 'admin') {
             $newRole = $this->findRole($db, (int) $fields['role_id']);
@@ -527,7 +562,10 @@ class AdminController extends PanelController
         if ($password !== '') {
             TeacherAccounts::clearTempExpiry($db, $uid); // elle verilen şifre geçici şifre süresini kaldırır (v23)
         }
-        $this->syncTeacherBranches($db, $uid, (int) $fields['role_id']);
+        $oldBranches = array_keys(TeacherAccounts::branchesFor($db, [$uid])[$uid] ?? []);
+        if ($branchIds !== null) {
+            TeacherAccounts::setBranches($db, $uid, $branchIds);
+        }
 
         // Rol, durum veya şifre değiştiyse hedefin açık oturumları geçersiz kılınır
         $securityChange = ((int) $fields['role_id'] !== (int) $oldUser['role_id'])
@@ -546,6 +584,10 @@ class AdminController extends PanelController
                 $newLog['password_changed'] = true;
             }
             unset($oldUser['role_name']);
+            if ($branchIds !== null && array_diff($branchIds, $oldBranches) + array_diff($oldBranches, $branchIds)) {
+                $oldUser['course_ids'] = $oldBranches;
+                $newLog['course_ids']  = $branchIds;
+            }
             AuditService::log('USER_UPDATE', 'users', 'user', $uid, $oldUser, $newLog);
         }
 

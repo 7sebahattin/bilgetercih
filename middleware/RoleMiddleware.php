@@ -27,7 +27,8 @@ class RoleMiddleware
         // yetkisiyle geçer; modül bazlı granüler yetki burada zorunlu tutulur.
         if ($allowed && Auth::role() !== 'admin' && !in_array(Auth::role(), $allowedRoles, true)) {
             $needed = self::modulePermission(self::currentPath());
-            if ($needed !== null && !Auth::can($needed)) {
+            if ($needed !== null && !Auth::can($needed)
+                && !(class_exists('TeacherScope', false) && TeacherScope::ownPath(self::currentPath()) && TeacherScope::teaches())) {
                 $allowed = false;
             }
         }

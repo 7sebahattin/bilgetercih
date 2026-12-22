@@ -65,6 +65,26 @@ final class Roles
             : "{$alias}.name IN ({$in})";
     }
 
+    /**
+     * «Derse giren herkes» süzgeci (v107): öğretmen ailesi + rolü başka olup branşı tanımlı personel (ör. derse giren
+     * kurucu; Kullanıcılar › «Derse de giriyor»). Öğretmen seçilen her liste bunu kullanır. Öğrenci/veli asla girmez.
+     * @param string[] $families öğretmenle birlikte listelenecek öteki aileler (ör. ['rehberlik'])
+     */
+    public static function teacherSql(\PDO $db, array $families = [], string $alias = 'r', string $user = 'u'): string
+    {
+        $base = self::familySql($db, ['ogretmen', ...$families], $alias);
+        if (!preg_match('/^[a-z_]+$/', $user)) {
+            throw new \InvalidArgumentException('Roles: geçersiz ad');
+        }
+        if (!SchemaCache::tableExists($db, 'teacher_branches')) {
+            return $base;
+        }
+        $clone = SchemaCache::columnExists($db, 'roles', 'base_role')
+            ? " AND COALESCE({$alias}.base_role, '') NOT IN ('ogrenci','veli')" : '';
+        return "({$base} OR ({$alias}.name NOT IN ('ogrenci','veli'){$clone}"
+            . " AND EXISTS (SELECT 1 FROM teacher_branches tbx WHERE tbx.user_id = {$user}.id)))";
+    }
+
     /** Test ve migrasyon sonrası için önbelleği boşaltır (ya da elle eşleme verir). */
     public static function reset(?array $map = null): void
     {

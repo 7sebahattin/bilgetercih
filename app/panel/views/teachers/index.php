@@ -157,9 +157,10 @@ $sourceText = [
                 $tid = (int) $t['id'];
                 $name = trim($t['first_name'] . ' ' . $t['last_name']);
                 $tb = $branches[$tid] ?? [];
+                $isT = !empty($t['is_teacher']); // değilse: derse giren kurucu/idari personel, hesabı Kullanıcılar ekranından yönetilir
             ?>
                 <tr>
-                    <td data-label="Ad Soyad" style="font-weight:600"><?= $h($name) ?></td>
+                    <td data-label="Ad Soyad" style="font-weight:600"><?= $h($name) ?><?php if (!$isT): ?> <span class="badge badge-blue no-dot"><?= $h($t['role_label'] ?? '') ?></span><?php endif; ?></td>
                     <td data-label="Kullanıcı adı" class="text-sm text-muted"><?= $h($t['username']) ?></td>
                     <td data-label="Telefon" class="text-sm nowrap"><?= $t['phone'] ? $h(TeacherAccounts::normalizePhone((string) $t['phone']) !== null ? TeacherAccounts::displayPhone((string) $t['phone']) : $t['phone']) : '—' ?></td>
                     <td data-label="Branşlar" class="text-sm"><?= $tb ? $h(implode(', ', $tb)) : '<span class="text-muted">—</span>' ?></td>
@@ -176,7 +177,10 @@ $sourceText = [
                     </td>
                     <td class="td-actions" data-label="İşlem">
                         <div class="d-flex align-center" style="gap:.3rem;flex-wrap:wrap">
-                            <?php if (!empty($canUpdate) && $tid !== (int) Auth::id()):
+                            <?php if (!$isT && $isAdmin): ?>
+                            <a href="<?= $base ?>/panel/super-admin/kullanici/<?= $tid ?>" class="btn btn-secondary btn-xs">Düzenle</a>
+                            <?php endif; ?>
+                            <?php if ($isT && !empty($canUpdate) && $tid !== (int) Auth::id()):
                                 $tPhone = TeacherAccounts::normalizePhone((string) ($t['phone'] ?? ''));
                                 $uPhone = TeacherAccounts::normalizePhone((string) $t['username']);
                                 $edit = [
@@ -191,7 +195,7 @@ $sourceText = [
                             ?>
                             <button type="button" class="btn btn-secondary btn-xs" data-teacher-edit="<?= $h(json_encode($edit, JSON_UNESCAPED_UNICODE)) ?>">Düzenle</button>
                             <?php endif; ?>
-                            <?php if (!empty($canSharePass) && $tid !== (int) Auth::id() && ($t['status'] ?? 'active') === 'active'): ?>
+                            <?php if (($isT || $isAdmin) && !empty($canSharePass) && $tid !== (int) Auth::id() && ($t['status'] ?? 'active') === 'active'): ?>
                             <button type="button" class="btn btn-success btn-xs" data-share-user="<?= $tid ?>" data-share-name="<?= $h($name) ?>">Şifre paylaş</button>
                             <?php endif; ?>
                         </div>

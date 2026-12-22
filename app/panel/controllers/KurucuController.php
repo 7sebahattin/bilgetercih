@@ -1115,7 +1115,7 @@ class KurucuController extends PanelController
                       AND MONTH(session_date) = MONTH(CURDATE())
                     GROUP BY teacher_id
                 ) att ON att.teacher_id = u.id
-                WHERE " . Roles::familySql($db, ['ogretmen']) . " AND u.status = 'active'
+                WHERE " . Roles::teacherSql($db) . " AND u.status = 'active'
                 ORDER BY weekly_minutes DESC, monthly_sessions DESC, teacher_name ASC
             ");
             $stmt->execute($binds);

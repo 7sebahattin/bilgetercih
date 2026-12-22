@@ -163,7 +163,7 @@ final class AnnouncementTargets
                                             AND ce.left_at IS NULL AND ce.class_id IN ({$in}) WHERE sgl.guardian_id = u.id)",
             };
             $rows = $db->query("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE u.status = 'active' AND "
-                . Roles::familySql($db, [$role]) . $link)->fetchAll(\PDO::FETCH_COLUMN);
+                . ($role === 'ogretmen' ? Roles::teacherSql($db) : Roles::familySql($db, [$role])) . $link)->fetchAll(\PDO::FETCH_COLUMN);
             $ids = array_merge($ids, array_map('intval', $rows));
         }
         return array_values(array_diff(array_unique($ids), [$exceptId]));

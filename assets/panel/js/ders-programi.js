@@ -642,7 +642,7 @@
         <form class="dp-form" data-form autocomplete="off">
           <div class="dp-form-title">${cur ? 'Öğretmeni düzelt' : 'Yeni öğretmen'}</div>
           ${readOnlyNote()}
-          ${field('Adı Soyadı', `<input class="form-control" name="name" maxlength="100" value="${esc(cur ? cur.first + ' ' + cur.last : '')}" data-autofocus${dis}>`)}
+          ${field('Adı Soyadı', `<input class="form-control" name="name" maxlength="100" value="${esc(cur ? cur.first + ' ' + cur.last : '')}" data-autofocus${cur && cur.staff ? ' readonly' : ''}${dis}>`, cur && cur.staff ? 'Adı Kullanıcılar ekranından değişir.' : '')}
           <div class="dp-fields dp-fields-2">
             ${field('Kısa Adı', `<input class="form-control dp-mono" name="short_name" maxlength="20" value="${esc(cur ? cur.short : '')}"${dis}>`, `En çok ${settings().short_len} karakter`)}
             ${cur

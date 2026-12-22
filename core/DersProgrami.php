@@ -727,12 +727,11 @@ class DersProgrami
         return $row;
     }
 
-    /** Öğretmen rolü filtresi (özel roller base_role ile). */
+    /** Derse girenler: öğretmenler + branşı tanımlı öteki personel (v107). */
     public static function teacherRoleCond(\PDO $db): string
     {
-        return SchemaCache::columnExists($db, 'roles', 'base_role')
-            ? "(r.name = 'ogretmen' OR r.base_role = 'ogretmen')"
-            : "r.name = 'ogretmen'";
+        require_once __DIR__ . '/Roles.php';
+        return Roles::teacherSql($db);
     }
 
     /**
@@ -883,7 +882,7 @@ class DersProgrami
 
         $cond = self::teacherRoleCond($db);
         $st = $db->prepare("
-            SELECT d.removed, d.short_name, d.settings, u.id, u.first_name, u.last_name, u.phone
+            SELECT d.removed, d.short_name, d.settings, u.id, u.first_name, u.last_name, u.phone, (" . Roles::familySql($db, ['ogretmen']) . ") AS is_teacher
             FROM dp_teachers d JOIN users u ON u.id = d.user_id JOIN roles r ON r.id = u.role_id
             WHERE d.table_id = ? AND u.status = 'active' AND {$cond}
             ORDER BY d.removed, d.sort_order, d.id
@@ -901,6 +900,7 @@ class DersProgrami
                 'id'       => $uid,
                 'first'    => (string) $t['first_name'],
                 'last'     => (string) $t['last_name'],
+                'staff'    => !(int) $t['is_teacher'], // öğretmen rolünde olmayan personel (adı Kullanıcılar'dan değişir)
                 'short'    => (string) ($t['short_name'] ?? ''),
                 'phone'    => class_exists('Phone') ? Phone::display((string) ($t['phone'] ?? '')) : (string) ($t['phone'] ?? ''),
                 'branches' => array_map('intval', array_keys($branches[$uid] ?? [])),

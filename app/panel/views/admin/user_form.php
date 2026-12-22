@@ -97,6 +97,13 @@
                 $branchCourses = $db->query("SELECT id, name FROM courses ORDER BY name")->fetchAll();
                 $selBranches   = array_map('intval', $branchIds ?? []);
             ?>
+            <div class="form-group" id="teachBox" style="display:none">
+                <label style="display:flex;gap:.5rem;align-items:center;cursor:pointer;margin:0">
+                    <input type="checkbox" name="also_teaches" id="alsoTeaches" value="1" <?= $selBranches ? 'checked' : '' ?>>
+                    <span class="form-label" style="margin:0">Derse de giriyor</span>
+                </label>
+                <small class="text-muted">Rolü ve yetkileri değişmez; ders programında öğretmen olarak görünür, ders atanabilir.</small>
+            </div>
             <div class="form-group" id="branchBox" style="display:none">
                 <input type="hidden" name="branches_present" value="1">
                 <label class="form-label">Branşlar <small class="text-muted">(Dersler tanımından; birden fazla seçilebilir)</small></label>
@@ -116,12 +123,18 @@
             (function () {
                 var sel = document.querySelector('select[name="role_id"]');
                 var box = document.getElementById('branchBox');
+                var teach = document.getElementById('teachBox');
+                var also = document.getElementById('alsoTeaches');
                 if (!sel || !box) return;
                 function sync() {
                     var opt = sel.options[sel.selectedIndex];
-                    box.style.display = opt && opt.getAttribute('data-family') === 'ogretmen' ? '' : 'none';
+                    var fam = opt ? opt.getAttribute('data-family') : '';
+                    var staff = ['ogretmen', 'ogrenci', 'veli', ''].indexOf(fam) < 0;
+                    teach.style.display = staff ? '' : 'none';
+                    box.style.display = fam === 'ogretmen' || (staff && also.checked) ? '' : 'none';
                 }
                 sel.addEventListener('change', sync);
+                also.addEventListener('change', sync);
                 sync();
             })();
             </script>
