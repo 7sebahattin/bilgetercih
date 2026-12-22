@@ -10529,6 +10529,26 @@ $runSection(89, 'Ders Programı: Listelerde Kaydırma Yeri (v108)', function ():
 });
 
 // =========================================================================
+// 90. Ders Programı: Shift ile Tek Saat (v109)
+// =========================================================================
+$runSection(90, 'Ders Programı: Shift ile Tek Saat (v109)', function (): array {
+    $errors = [];
+    if (!class_exists('DersProgrami', false)) require_once APP_ROOT . '/core/DersProgrami.php';
+    // Tek saat konunca kalan bloklar doğru hesaplanmalı
+    foreach ([['2', 2, [1], [1]], ['2+2', 4, [1], [2, 1]], ['2+2', 4, [1, 1], [2]], ['3', 3, [1], [2]]] as [$pat, $h, $placed, $want]) {
+        $got = DersProgrami::remainingBlocks($pat, $h, $placed);
+        if ($got !== $want) $errors[] = "remainingBlocks({$pat}, " . implode(',', $placed) . '): ' . implode('+', $got);
+    }
+    $js = (string) file_get_contents(APP_ROOT . '/assets/panel/js/ders-programi.js');
+    foreach (['single ? { tek: 1 } : {}', 'placeAt(dr.lesson, d, p, e.shiftKey)', 'cellAct(d, p, e.shiftKey)', 'cellAct(u.cur.d, u.cur.p, e.shiftKey)', "txt.className = 'dp-drag-txt';"] as $m) {
+        if (!str_contains($js, $m)) $errors[] = "ders-programi.js: «{$m}» yok.";
+    }
+    $c = (string) file_get_contents(APP_ROOT . '/app/panel/controllers/DersProgramiController.php');
+    if (!str_contains($c, "\$single = !empty(\$_POST['tek']);")) $errors[] = 'opPlace «tek» parametresini okumuyor.';
+    return ['errors' => $errors, 'note' => 'Shift ile bloktan tek saat konur, kalan bloklar doğru'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

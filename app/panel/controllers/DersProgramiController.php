@@ -1500,16 +1500,23 @@ class DersProgramiController extends PanelController
         if (!$remaining) {
             throw new DersProgramiInput('Bu dersin tüm saatleri yerleşmiş.');
         }
-        $want = (int) ($_POST['size'] ?? 0);
-        if ($want > 0) {
+        // Yerleşme biçimi bir önceliktir: Shift ile (tek=1) bloktan yalnız bir saat konur (2 → 1+1).
+        $single = !empty($_POST['tek']);
+        $want   = (int) ($_POST['size'] ?? 0);
+        if ($single) {
+            $remaining = [1];
+        } elseif ($want > 0) {
             if (!in_array($want, $remaining, true)) {
                 throw new DersProgramiInput("Bu dersin yerleşmemiş {$want} saatlik bloğu yok.");
             }
             $remaining = [$want];
         }
-        $fit = DersProgrami::fitBlock($this->placeCtx($db, $table, $members, $lesson['teacher']), $day, $period, $remaining);
+        $ctx = $this->placeCtx($db, $table, $members, $lesson['teacher']);
+        $fit = DersProgrami::fitBlock($ctx, $day, $period, $remaining);
         if ($fit['size'] === 0) {
-            throw new DersProgramiInput((string) $fit['error']);
+            $hint = min($remaining) > 1 && DersProgrami::blockProblem($ctx, $day, $period, 1) === null
+                ? ' Buraya tek saat koymak için Shift ile tıklayın ya da bırakın.' : '';
+            throw new DersProgramiInput($fit['error'] . $hint);
         }
         $size = $fit['size'];
         $no = 0;
