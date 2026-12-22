@@ -70,10 +70,7 @@ ob_start();
             <div class="form-group">
                 <label class="form-label" for="okFSinif">Sınıfı <span class="req">*</span></label>
                 <select name="school_grade" id="okFSinif" class="form-control" required>
-                    <option value="">— Seçiniz —</option>
-                    <?php foreach (OnKayit::GRADES as $g): ?>
-                    <option value="<?= $h($g) ?>" <?= ($mo['school_grade'] ?? '') === $g ? 'selected' : '' ?>><?= $h($g) ?></option>
-                    <?php endforeach; ?>
+                    <?= StudentExcel::gradeOptionTags((string) ($mo['school_grade'] ?? '')) ?>
                 </select>
                 <?= $err('school_grade') ?>
             </div>

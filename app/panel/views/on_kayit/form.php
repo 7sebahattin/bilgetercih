@@ -93,7 +93,7 @@ $defOptions = static function (string $key) use ($studentDefs): array {
     }
     return $out;
 };
-$grades = ['5. Sınıf', '6. Sınıf', '7. Sınıf', '8. Sınıf', '9. Sınıf', '10. Sınıf', '11. Sınıf', '12. Sınıf', 'Mezun'];
+$grades = StudentExcel::grades();
 $bloods = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', '0+', '0-'];
 $rels   = ['anne' => 'Anne', 'baba' => 'Baba', 'kardes' => 'Kardeş', '1derece' => '1. derece yakın', '2derece' => '2. derece yakın', 'diger' => 'Diğer'];
 

@@ -40,7 +40,7 @@ class ClassController extends PanelController
             'errors'     => $_SESSION['form_errors'] ?? [],
             'canCreate'  => Auth::can('classes_create'),
             'gradeReady' => ClassGrade::ready($db),
-            'grades'     => ClassGrade::GRADES,
+            'grades'     => StudentExcel::grades(),
         ]);
         unset($_SESSION['form_errors']);
     }
@@ -224,7 +224,7 @@ class ClassController extends PanelController
             'termId'       => $termId,
             'gradeReady'   => $gradeReady,
             'classGrade'   => $classGrade,
-            'grades'       => ClassGrade::GRADES,
+            'grades'       => StudentExcel::grades(),
             'dpLocked'     => DersProgramiYayin::legacyLocked($db),
         ]);
     }

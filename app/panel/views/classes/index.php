@@ -91,7 +91,7 @@
                     <label class="form-label">Sınıf Seviyesi</label>
                     <select name="school_grade" class="form-control">
                         <option value="">— Tüm Sınıflar (Sınır Yok) —</option>
-                        <?php foreach (($grades ?? ClassGrade::GRADES) as $g): ?>
+                        <?php foreach (($grades ?? StudentExcel::grades()) as $g): ?>
                         <option value="<?= htmlspecialchars($g) ?>"><?= htmlspecialchars($g) ?></option>
                         <?php endforeach; ?>
                     </select>

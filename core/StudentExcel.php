@@ -46,10 +46,68 @@ class StudentExcel
         return $v;
     }
 
-    /** Okul sınıfı formdaki listede var mı? */
+    /** Okul sınıfı tanımlı listede (pasifler dahil) var mı? */
     public static function gradeKnown(string $v): bool
     {
-        return in_array($v, self::GRADES, true);
+        return in_array($v, self::knownGrades(), true);
+    }
+
+    /** v116: liste Öğrenci Tanımları'ndan yönetilir (GradeFees::lists); kaynak yoksa GRADES. */
+    private static ?\Closure $gradeLoader = null;
+    private static ?array $gradeLists = null;
+
+    public static function useGradeLoader(?\Closure $loader): void
+    {
+        self::$gradeLoader = $loader;
+        self::$gradeLists  = null;
+    }
+
+    private static function gradeLists(): array
+    {
+        if (self::$gradeLists === null) {
+            $lists = null;
+            if (self::$gradeLoader !== null) {
+                try {
+                    $lists = (self::$gradeLoader)();
+                } catch (\Throwable $e) {
+                    error_log('[StudentExcel::gradeLists] ' . $e->getMessage());
+                }
+            }
+            self::$gradeLists = $lists ?? ['active' => self::GRADES, 'all' => self::GRADES];
+        }
+        return self::$gradeLists;
+    }
+
+    /** Seçim kutularında gösterilen (aktif) sınıflar. */
+    public static function grades(): array
+    {
+        return self::gradeLists()['active'];
+    }
+
+    /** Geçerli sayılan sınıflar: hazır liste + tanımlananlar (pasifler dahil). */
+    public static function knownGrades(): array
+    {
+        return array_values(array_unique(array_merge(self::GRADES, self::gradeLists()['all'])));
+    }
+
+    /**
+     * Okul Sınıfı <option> listesi. Kayıtlı değer listede yoksa (eski / pasif) «(eski kayıt)» diye
+     * seçili kalır; kaydetmek değeri silmez.
+     */
+    public static function gradeOptionTags(string $current): string
+    {
+        $h       = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+        $current = trim($current);
+        $list    = self::grades();
+        $sel     = in_array($current, $list, true) ? $current : self::schoolGrade($current);
+        $html    = '<option value="">— Seçiniz —</option>';
+        foreach ($list as $g) {
+            $html .= '<option value="' . $h($g) . '"' . ($g === $sel ? ' selected' : '') . '>' . $h($g) . '</option>';
+        }
+        if ($current !== '' && !in_array($sel, $list, true)) {
+            $html .= '<option value="' . $h($current) . '" selected>' . $h($current) . ' (eski kayıt)</option>';
+        }
+        return $html;
     }
 
     /**

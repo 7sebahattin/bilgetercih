@@ -24,6 +24,31 @@ foreach ($rows as $r) {
 }
 $today = date('Y-m-d');
 
+// v116: ücret kalemleri (Yaz + Kış + Yayın = Toplam); Kış saklanmaz, toplamdan hesaplanır
+$fees  = $fin['fees'] ?? null;
+$tl    = static fn(?int $v): string => $v === null ? '' : number_format($v, 2, ',', '.');
+$part  = static fn($v): ?int => $v === null || $v === '' ? null : (int) round((float) $v);
+$cYaz  = $contract ? $part($contract['yaz_bedeli'] ?? null) : null;
+$cYay  = $contract ? $part($contract['kaynak_bedeli'] ?? null) : null;
+$hasParts = $cYaz !== null || $cYay !== null;
+$feeInputs = static function (string $idPrefix, array $v, string $totalLabel) use ($h, $tl): void { ?>
+    <div class="form-row cols-2">
+        <?php foreach (['yaz' => ['Yaz Kursu', 'yaz_bedeli'], 'kis' => ['Kış Kursu', 'kis_bedeli'], 'yayin' => ['Yayın Ücreti', 'yayin_bedeli']] as $key => [$label, $name]): ?>
+        <div class="form-group">
+            <label class="form-label" for="<?= $idPrefix . $key ?>"><?= $label ?> (₺)</label>
+            <input type="text" inputmode="decimal" data-money="lira" data-fee="<?= $key ?>" id="<?= $idPrefix . $key ?>"
+                   name="<?= $name ?>" class="form-control" autocomplete="off" value="<?= $h($tl($v[$key])) ?>">
+        </div>
+        <?php endforeach; ?>
+        <div class="form-group">
+            <label class="form-label" for="<?= $idPrefix ?>total"><?= $h($totalLabel) ?> (₺)</label>
+            <input type="text" inputmode="decimal" data-money="lira" data-fee="total" id="<?= $idPrefix ?>total"
+                   name="agreed_amount" class="form-control fin-price-input" required autocomplete="off" value="<?= $h($tl($v['total'])) ?>">
+        </div>
+    </div>
+    <p class="form-error" data-fee-warn hidden>Yaz Kursu + Yayın Ücreti toplam ücretten büyük olamaz.</p>
+<?php };
+
 // JS editörüne giden veri (yalnızca bu planın satırları)
 $editorRows = [];
 $no = 0;
@@ -138,6 +163,33 @@ $editorData = [
             $ucretOneri = (ctype_digit($ucretOneri) && (int) $ucretOneri > 0 && (int) $ucretOneri <= 100000000)
                 ? number_format((int) $ucretOneri, 2, ',', '.') : '';
         ?>
+            <?php if ($fees !== null):
+                // Sınıfa tanımlı ücretler hazır gelir; Yayın'da bursluluk YAYIN Ücreti önceliklidir
+                $def  = $fees['def'];
+                $dYaz = $def['yaz'];
+                $dKis = $def['kis'];
+                $dYay = $fees['burs'] ?? $def['yayin'];
+                $sum0 = (int) $dYaz + (int) $dKis + (int) $dYay;
+                $sugg = $ucretOneri !== '' ? (int) ($_GET['ucret'] ?? 0) : null;
+                if ($sugg !== null) {
+                    $dKis = max(0, $sugg - (int) $dYaz - (int) $dYay);
+                }
+                $init = ['yaz' => $dYaz, 'kis' => $dKis, 'yayin' => $dYay, 'total' => $sugg ?? ($sum0 > 0 ? $sum0 : null)];
+            ?>
+            <form method="POST" action="<?= $base ?>/panel/ogrenci/<?= $sid ?>/finans/fiyat" class="fin-price-form" data-fin-once
+                  data-fee-split data-fixed="<?= $sugg !== null ? '1' : '0' ?>">
+                <?= CSRF::field() ?>
+                <?php $feeInputs('finNew', $init, 'Toplam ücret'); ?>
+                <?php if ($sugg !== null): ?>
+                <p class="form-hint">Önerilen ücret yazıldı; kontrol edip kaydedin.</p>
+                <?php elseif ($sum0 > 0): ?>
+                <p class="form-hint">Değerler <?= $h($def['grade'] !== '' ? $def['grade'] . ' tanımından' : 'bursluluk kaydından') ?> geldi; değiştirebilirsiniz.</p>
+                <?php endif; ?>
+                <p class="form-hint">Kalemleri ayrı ayrı ya da yalnız toplamı yazın. Toplam yazılınca fark Kış Kursu'na yansır.</p>
+                <button type="submit" class="btn btn-primary">Kaydet</button>
+                <p class="form-hint">Kaydedildikten sonra ücret kilitlenir; değiştirmek özel yetki ve gerekçe ister. Tutarlar tam lira olarak tutulur.</p>
+            </form>
+            <?php else: ?>
             <form method="POST" action="<?= $base ?>/panel/ogrenci/<?= $sid ?>/finans/fiyat" class="fin-price-form" data-fin-once>
                 <?= CSRF::field() ?>
                 <label class="form-label" for="finAgreed">Bu dönem için toplam ücret (₺)</label>
@@ -151,8 +203,16 @@ $editorData = [
                 <?php endif; ?>
                 <p class="form-hint">Kaydedildikten sonra ücret kilitlenir; değiştirmek özel yetki ve gerekçe ister. Tutarlar tam lira olarak tutulur.</p>
             </form>
+            <?php endif; ?>
         <?php else: ?>
             <div class="fin-price-big"><?= $money($agreed) ?></div>
+            <?php if ($fees !== null && $hasParts): $split = GradeFees::split($agreed, $cYaz, $cYay); ?>
+            <div class="text-sm" style="margin-bottom:.25rem">
+                Yaz Kursu <strong><?= $money((int) $cYaz) ?></strong> ·
+                Kış Kursu <strong><?= $money($split['kis']) ?></strong> ·
+                Yayın Ücreti <strong><?= $money((int) $cYay) ?></strong>
+            </div>
+            <?php endif; ?>
             <div class="text-xs text-muted">
                 <?= $isClosed ? 'Kayıt kapatıldı' : ($isFinal ? 'Plan kesinleşti' : 'Plan henüz kesinleşmedi') ?><?php
                     $fStamp = $isClosed ? dt_tr((string) ($contract['closed_at'] ?? '')) : ($isFinal ? dt_tr((string) ($contract['finalized_at'] ?? '')) : '');
@@ -163,6 +223,21 @@ $editorData = [
             <?php if ($can['price_edit'] && !$isClosed): ?>
             <div class="fin-details fin-fee-section">
                 <h4 class="fin-fee-sub">Ücret değiştir</h4>
+                <?php if ($fees !== null):
+                    $eYay = $cYay ?? $fees['burs'];
+                    $eKis = $hasParts || $eYay !== null ? max(0, $agreed - (int) $cYaz - (int) $eYay) : $agreed;
+                ?>
+                <form method="POST" action="<?= $base ?>/panel/ogrenci/<?= $sid ?>/finans/fiyat" class="fin-change-form" data-fin-once
+                      data-fee-split data-fixed="1" data-old-total="<?= $agreed ?>">
+                    <?= CSRF::field() ?>
+                    <?php $feeInputs('finEdit', ['yaz' => $cYaz, 'kis' => $eKis, 'yayin' => $eYay, 'total' => $agreed], 'Toplam ücret'); ?>
+                    <div class="form-group">
+                        <label class="form-label" for="finReason">Gerekçe (toplam değişiyorsa)</label>
+                        <input type="text" id="finReason" name="reason" class="form-control" maxlength="500" data-fee-reason>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm">Ücreti kaydet</button>
+                </form>
+                <?php else: ?>
                 <form method="POST" action="<?= $base ?>/panel/ogrenci/<?= $sid ?>/finans/fiyat" class="fin-change-form" data-fin-once>
                     <?= CSRF::field() ?>
                     <div class="form-row cols-2">
@@ -177,6 +252,7 @@ $editorData = [
                     </div>
                     <button type="submit" class="btn btn-primary btn-sm">Ücreti değiştir</button>
                 </form>
+                <?php endif; ?>
             </div>
             <?php elseif (!$isClosed): ?>
             <p class="text-xs text-muted" style="margin:.75rem 0 0">Ücreti değiştirme yetkiniz yok.</p>
@@ -206,6 +282,9 @@ $editorData = [
         </div>
     </div>
 </div>
+<?php if ($fees !== null): ?>
+<script src="<?= $base ?>/assets/panel/js/fee-split.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/fee-split.js') ?>" defer></script>
+<?php endif; ?>
 <script>
 /* Ücret penceresi: çift gönderim koruması; hata sonrası pencere ilk girişte kendiliğinden açılır */
 (function () {

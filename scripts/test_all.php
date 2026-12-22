@@ -10879,6 +10879,61 @@ $runSection(95, 'Saat Başlığı, Bilgi Panosu Sayfası & Ders Programı Menüs
 });
 
 // =========================================================================
+// 96. ÜCRET KALEMLERİ, SINIF ÜCRET TANIMLARI & YÖNETİLEN OKUL SINIFI (v116)
+// =========================================================================
+$runSection(96, 'Ücret Kalemleri (Yaz · Kış · Yayın), Sınıf Ücretleri & Yönetilen Okul Sınıfı (v116)', function () {
+    require_once APP_ROOT . '/core/GradeFees.php';
+    $errors = [];
+    $src = static fn (string $f): string => (string) file_get_contents(APP_ROOT . '/' . $f);
+
+    // 1. Toplam − (Yaz + Yayın) = Kış
+    if (GradeFees::split(100000, 20000, 15000)['kis'] !== 65000) $errors[] = 'Kış Kursu toplamdan hesaplanmalı.';
+    if (GradeFees::split(90000, null, null)['kis'] !== 90000) $errors[] = 'Kalem yoksa tamamı Kış sayılmalı.';
+    if (GradeFees::split(30000, 20000, 15000)['problem'] === '') $errors[] = 'Sabit kalemler toplamı aşamaz.';
+
+    // 2. Sınıf adı ve liste: hazır adlar korunur, pasif / eski değer formda silinmez
+    foreach (['12' => '12. Sınıf', '4. SINIF' => '4. Sınıf', 'mezun' => 'Mezun', 'hazırlık' => 'HAZIRLIK'] as $in => $out) {
+        if (GradeFees::normalizeName((string) $in) !== $out) $errors[] = "Sınıf adı «{$in}» → «{$out}» olmalı.";
+    }
+    StudentExcel::useGradeLoader(static fn () => ['active' => ['11. Sınıf', 'HAZIRLIK'], 'all' => ['11. Sınıf', '12. Sınıf', 'HAZIRLIK']]);
+    if (!str_contains(StudentExcel::gradeOptionTags('12. Sınıf'), 'value="12. Sınıf" selected>12. Sınıf (eski kayıt)')) $errors[] = 'Pasif sınıf kayıtta korunmalı.';
+    if (!str_contains(StudentExcel::gradeOptionTags('11'), 'value="11. Sınıf" selected')) $errors[] = 'Eski «11» değeri «11. Sınıf» seçili gelmeli.';
+    if (!StudentExcel::gradeKnown('HAZIRLIK') || !StudentExcel::gradeKnown('5. Sınıf')) $errors[] = 'Tanımlı ve hazır sınıflar geçerli sayılmalı.';
+    StudentExcel::useGradeLoader(null);
+    if (StudentExcel::grades() !== StudentExcel::GRADES) $errors[] = 'Tanım yokken hazır liste kullanılmalı.';
+
+    // 3. Hazır sınıflar bir kez yazılır
+    if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+        $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $db->exec('CREATE TABLE student_definitions (id INTEGER PRIMARY KEY, category TEXT, name TEXT, sort_order INT, is_active INT)');
+        if (GradeFees::seed($db) !== count(StudentExcel::GRADES) || GradeFees::seed($db) !== 0) $errors[] = 'Sınıf listesi yalnız boşken yazılmalı.';
+    }
+
+    // 4. Tarayıcı hesabı
+    if (trim((string) shell_exec('command -v node')) !== '') {
+        $js = 'const c=require(' . json_encode(APP_ROOT . '/assets/panel/js/fee-split.js') . ').calc;'
+            . 'const a=c({yaz:20000,kis:50000,yayin:10000,total:100000},"total",false);'
+            . 'const b=c({yaz:25000,kis:70000,yayin:10000,total:100000},"yaz",true);'
+            . 'const d=c({yaz:20000,kis:30000,yayin:10000,total:null},"kis",false);'
+            . 'process.stdout.write([a.kis,b.kis,b.total,d.total].join(","))';
+        if (trim((string) shell_exec('node -e ' . escapeshellarg($js))) !== '70000,65000,100000,60000') $errors[] = 'fee-split.js hesabı yanlış.';
+    }
+
+    // 5. Bağlantılar: kart, rotalar, yetki, form sırası
+    if (!str_contains($src('app/panel/controllers/SuperAdminController.php'), "'grade_fees'             => GradeFees::apply(")) $errors[] = 'grade_fees migrasyon kartı bağlı olmalı.';
+    foreach (['sinif-ekle', 'siniflar'] as $r) {
+        if (!str_contains($src('config/routes.php'), "/panel/admin/ogrenci-tanimlari/{$r}'")) $errors[] = "Rota eksik: {$r}";
+    }
+    if (!str_contains($src('app/panel/controllers/StudentDefinitionController.php'), "Auth::can('finance_settings')")) $errors[] = 'Ücret tanımı finance_settings istemeli.';
+    $form = $src('app/panel/views/students/form.php');
+    if (!(strpos($form, 'name="birth_date"') < strpos($form, 'name="email"') && strpos($form, 'name="email"') < strpos($form, 'name="baba_adi"') && strpos($form, 'name="baba_adi"') < strpos($form, 'name="anne_adi"'))) {
+        $errors[] = 'Düzenle formunda E-posta ile Anne Adı yer değiştirmiş olmalı.';
+    }
+
+    return ['errors' => $errors, 'note' => 'kış dengelemesi, sınıf listesi, hazır sınıflar, tarayıcı hesabı, kart/rota/yetki ve form sırası'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

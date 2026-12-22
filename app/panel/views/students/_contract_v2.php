@@ -83,7 +83,12 @@ $printUrl = $base . '/panel/ogrenci/' . $sid . '/sozlesme/yazdir';
 
         <div class="ct-fees">
             <div class="ct-fee"><span>Kaynak Bedeli</span><strong><?= $cd['fee']['kaynak'] !== '' ? $h($cd['fee']['kaynak']) : '<span class="text-muted">—</span>' ?></strong></div>
-            <div class="ct-fee"><span>Kurs Ücreti</span><strong><?= $val($cd['fee']['kurs']) ?></strong></div>
+            <div class="ct-fee"><span>Kurs Ücreti</span><strong><?= $val($cd['fee']['kurs']) ?></strong>
+                <?php $yazB = $fin['contract']['yaz_bedeli'] ?? null;
+                if ($yazB !== null && $cd['fee']['fee_value'] !== null):
+                    $kisB = max(0, (float) $cd['fee']['fee_value'] - (float) ($cd['fee']['kaynak_value'] ?? 0) - (float) $yazB); ?>
+                <small class="text-muted">Yaz <?= $h(FinanceV2::money((float) $yazB)) ?> · Kış <?= $h(FinanceV2::money($kisB)) ?></small>
+                <?php endif; ?></div>
             <div class="ct-fee"><span>Taksit Sayısı</span><strong><?= $val($cd['fee']['installments']) ?></strong></div>
             <div class="ct-fee"><span>Toplam Tutar</span><strong><?= $val($cd['fee']['total']) ?></strong></div>
         </div>

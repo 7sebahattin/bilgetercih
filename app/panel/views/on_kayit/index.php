@@ -161,7 +161,7 @@ $filtered = $query !== [];
         <label class="form-label" for="okSinif">Sınıf</label>
         <select id="okSinif" name="sinif" class="form-control">
             <option value="">Tümü</option>
-            <?php foreach (OnKayit::GRADES as $g): ?>
+            <?php foreach (StudentExcel::knownGrades() as $g): ?>
             <option value="<?= $h($g) ?>" <?= (string) $filters['sinif'] === $g ? 'selected' : '' ?>><?= $h($g) ?></option>
             <?php endforeach; ?>
         </select>

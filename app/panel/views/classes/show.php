@@ -6,7 +6,7 @@ $canScheduleAdd = empty($dpLocked) && Auth::roleGate(['admin', 'yonetici']) && A
 $canScheduleDel = empty($dpLocked) && Auth::roleGate(['admin', 'yonetici']) && Auth::can('schedule_delete');
 $classGrade     = $classGrade ?? null;
 $gradeReady     = !empty($gradeReady);
-$grades         = $grades ?? ClassGrade::GRADES;
+$grades         = $grades ?? StudentExcel::grades();
 $otherClasses   = $otherClasses ?? [];
 ?>
 

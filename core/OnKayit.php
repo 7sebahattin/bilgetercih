@@ -35,6 +35,8 @@ if (!function_exists('date_tr')) {
     require_once __DIR__ . '/helpers.php';
 }
 
+require_once __DIR__ . '/StudentExcel.php';
+
 final class OnKayit
 {
     public const STATUSES = [
@@ -396,7 +398,7 @@ final class OnKayit
             $e['email'] = 'E-posta adresi geçerli değil.';
         }
         foreach ([['gender', self::GENDERS, 'Cinsiyet'], ['blood_type', self::BLOOD_TYPES, 'Kan grubu'],
-                  ['school_grade', self::GRADES, 'Okul sınıfı']] as [$k, $list, $label]) {
+                  ['school_grade', StudentExcel::knownGrades(), 'Okul sınıfı']] as [$k, $list, $label]) {
             if ($v($k) !== '' && !in_array($v($k), $list, true)) {
                 $e[$k] = $label . ' listeden seçilmeli.';
             }

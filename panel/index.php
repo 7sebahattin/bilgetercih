@@ -158,6 +158,9 @@ require_once APP_ROOT . '/core/StudentExcel.php';
 require_once APP_ROOT . '/core/ClassGrade.php';
 require_once APP_ROOT . '/core/SchoolList.php';
 require_once APP_ROOT . '/core/StudentDefinitions.php';
+require_once APP_ROOT . '/core/GradeFees.php';
+// v116: Okul Sınıfı listesi Öğrenci Tanımları'ndan okunur (yalnız gerektiğinde sorgulanır)
+StudentExcel::useGradeLoader(static fn(): ?array => GradeFees::lists(Database::getInstance()->getConnection()));
 require_once APP_ROOT . '/core/OnKayit.php';
 require_once APP_ROOT . '/core/DersProgrami.php';
 require_once APP_ROOT . '/core/DersProgramiYayin.php';

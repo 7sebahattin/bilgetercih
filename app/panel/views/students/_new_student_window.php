@@ -311,10 +311,7 @@ $nsOpt = ($nsOpt ?? []) + [
                                     <div class="form-group">
                                         <label class="form-label">Okul Sınıfı</label>
                                         <select name="school_grade" class="form-control">
-                                            <option value="">— Seçiniz —</option>
-                                            <?php foreach (['5. Sınıf','6. Sınıf','7. Sınıf','8. Sınıf','9. Sınıf','10. Sınıf','11. Sınıf','12. Sınıf','Mezun'] as $g): ?>
-                                            <option value="<?= $g ?>" <?= ($mOld['school_grade'] ?? '') === $g ? 'selected' : '' ?>><?= $g ?></option>
-                                            <?php endforeach; ?>
+                                            <?= StudentExcel::gradeOptionTags((string) ($mOld['school_grade'] ?? '')) ?>
                                         </select>
                                     </div>
                                     <?php endif; ?>

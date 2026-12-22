@@ -147,22 +147,22 @@ $sdRenderOpts = static function (array $list, string $selected): string {
                                value="<?= $val('birth_date') ?>" required>
                         <?= $err('birth_date') ?>
                     </div>
-                    <?php if (!empty($parentNamesReady)): ?>
-                    <!-- v68: kayıt sözleşmesi için (boşsa sözleşmede yakınlığı Anne/Baba olan velinin adı yazılır) -->
-                    <div class="form-group">
-                        <label class="form-label">Anne Adı</label>
-                        <input type="text" name="anne_adi" class="form-control cap-name" value="<?= $val('anne_adi') ?>" maxlength="100">
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label">Baba Adı</label>
-                        <input type="text" name="baba_adi" class="form-control cap-name" value="<?= $val('baba_adi') ?>" maxlength="100">
-                    </div>
-                    <?php endif; ?>
                     <div class="form-group">
                         <label class="form-label">E-posta</label>
                         <input type="email" name="email" class="form-control"
                                value="<?= $val('email') ?>" autocomplete="email">
                     </div>
+                    <?php if (!empty($parentNamesReady)): ?>
+                    <!-- v68: kayıt sözleşmesi için (boşsa sözleşmede yakınlığı Anne/Baba olan velinin adı yazılır) -->
+                    <div class="form-group">
+                        <label class="form-label">Baba Adı</label>
+                        <input type="text" name="baba_adi" class="form-control cap-name" value="<?= $val('baba_adi') ?>" maxlength="100">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Anne Adı</label>
+                        <input type="text" name="anne_adi" class="form-control cap-name" value="<?= $val('anne_adi') ?>" maxlength="100">
+                    </div>
+                    <?php endif; ?>
                     <div class="form-group">
                         <label class="form-label">Cinsiyet</label>
                         <select name="gender" class="form-control">
@@ -235,10 +235,7 @@ $sdRenderOpts = static function (array $list, string $selected): string {
                     <div class="form-group">
                         <label class="form-label">Okul Sınıfı</label>
                         <select name="school_grade" class="form-control">
-                            <option value="">— Seçiniz —</option>
-                            <?php foreach (['5. Sınıf','6. Sınıf','7. Sınıf','8. Sınıf','9. Sınıf','10. Sınıf','11. Sınıf','12. Sınıf','Mezun'] as $g): ?>
-                            <option value="<?= $g ?>" <?= ($o['school_grade'] ?? '') === $g ? 'selected' : '' ?>><?= $g ?></option>
-                            <?php endforeach; ?>
+                            <?= StudentExcel::gradeOptionTags((string) ($o['school_grade'] ?? '')) ?>
                         </select>
                     </div>
                     <div class="form-group">

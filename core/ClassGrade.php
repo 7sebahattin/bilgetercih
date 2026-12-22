@@ -26,7 +26,7 @@ final class ClassGrade
             return null;
         }
         $norm = StudentExcel::schoolGrade($raw);
-        return in_array($norm, self::GRADES, true) ? $norm : null;
+        return in_array($norm, StudentExcel::knownGrades(), true) ? $norm : null;
     }
 
     /**
