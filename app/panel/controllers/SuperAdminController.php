@@ -466,7 +466,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'bursluluk_checkin', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin', 'onburo', 'on_kayit', 'sms_batches', 'student_admin_notes'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'bursluluk_checkin', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin', 'onburo', 'on_kayit', 'sms_batches', 'student_admin_notes', 'class_school_grade'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -520,6 +520,7 @@ class SuperAdminController extends PanelController
                 'onburo'                 => OnburoSetup::apply($db),
                 'sms_batches'            => SmsBatches::apply($db),
                 'student_admin_notes'    => StudentNotes::apply($db),
+                'class_school_grade'     => ClassGrade::apply($db),
             };
 
             SchemaCache::forget(); // yeni tablo/kolonlar bir sonraki istekte hemen görülsün
@@ -1930,6 +1931,7 @@ class SuperAdminController extends PanelController
             $this->smsBatchesCard($db),
             $this->studentAdminNotesCard($db),
             $this->burslulukCheckinCard($db),
+            $this->classSchoolGradeCard($db),
         ];
     }
 
@@ -2165,6 +2167,19 @@ class SuperAdminController extends PanelController
             'description' => 'student_admin_notes tablosunu kurar. Öğrenci kartındaki «Genel Bilgiler» sekmesinde Kişisel Bilgiler kartının altında doğrudan eklenebilen, düzenlenebilen ve silinebilen çoklu idareci notları açılır. Yalnız Süper Admin, Müdür (Yönetici), Kurucu ve Önbüro rolleri görebilir; Rehberlik ve Öğretmen görmez. Silinen notlar Çöp Kutusu\'nda 30 gün saklanır. Mevcut verilere dokunmaz; tekrar çalıştırılabilir.',
             'applied'     => $ready,
             'detail'      => $ready ? 'student_admin_notes tablosu hazır.' : 'student_admin_notes tablosu yok.',
+        ];
+    }
+
+    /** Şube ayarları sınıf seviyesi kolonu kartı (core/ClassGrade.php). */
+    private function classSchoolGradeCard(PDO $db): array
+    {
+        $ready = ClassGrade::ready($db);
+        return [
+            'key'         => 'class_school_grade',
+            'title'       => 'Şube Ayarları — Sınıf Seviyesi',
+            'description' => 'classes tablosuna school_grade kolonunu ekler. Şube ayarlarında seçilen sınıf seviyesine göre öğrenci ekleme penceresi filtrelenir ve yalnızca o sınıftaki öğrencilerin eklenmesine/aktarılmasına izin verilir. Mevcut verilere dokunmaz; tekrar çalıştırılabilir.',
+            'applied'     => $ready,
+            'detail'      => $ready ? 'classes.school_grade kolonu hazır.' : 'classes.school_grade kolonu yok.',
         ];
     }
 
