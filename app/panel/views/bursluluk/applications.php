@@ -66,6 +66,11 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                 </div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <?php if ($tableReady && Auth::can('bursluluk_update')): ?>
+                    <a href="<?= $base ?>/panel/bursluluk/karekod-giris" class="burs-btn burs-btn-green burs-btn-sm">
+                        &#128247; Karekod Giriş
+                    </a>
+                <?php endif; ?>
                 <?php if ($tableReady): ?>
                     <button type="button" onclick="bursPrintApplications()" class="burs-btn burs-btn-sm" style="background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35)">
                         &#128424; Başvuru / Yoklama Listesi Yazdır
@@ -429,7 +434,7 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                                     <?php if ($canDelete): ?>
                                     <td data-label="Sil" class="no-print">
                                         <form method="POST" action="<?= $base ?>/panel/bursluluk/basvuru/<?= $aid ?>/sil" style="margin:0"
-                                              onsubmit="return confirm('Bu başvuruyu kalıcı olarak silmek istediğinize emin misiniz?')">
+                                              onsubmit="return confirm('Bu başvuruyu Çöp Kutusu\'na taşımak istediğinize emin misiniz? (30 gün boyunca Süper Admin › Çöp Kutusu\'ndan geri alınabilir.)')">
                                             <?= CSRF::field() ?>
                                             <button type="submit" class="burs-btn burs-btn-red btn-xs">&#128465;</button>
                                         </form>

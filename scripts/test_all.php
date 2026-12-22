@@ -9587,6 +9587,439 @@ $runSection(80, 'Cron Kurulum Kutusu (cPanel: zaman ve komut ayrı, ayrı Kopyal
 });
 
 // =========================================================================
+// 81. Bursluluk Karekod Büyütme & İdareci Karekod Giriş Sistemi
+// =========================================================================
+$runSection(81, 'Bursluluk Karekod Büyütme & İdareci Karekod Giriş Sistemi', function (): array {
+    $errors = [];
+    $read   = static fn(string $rel): string => (string) @file_get_contents(APP_ROOT . '/' . $rel);
+
+    require_once APP_ROOT . '/core/BurslulukCheckin.php';
+    if (!class_exists('QrCodeSvg')) {
+        require_once APP_ROOT . '/core/QrCodeSvg.php';
+    }
+
+    // 81.1 parseScanInput saf birim testleri
+    $parseCases = [
+        ['https://bilgetercih.com/bursluluk?kod=BTB-26-ABC123', 'qr', 'BTB-26-ABC123'],
+        ['http://bilgetercih.com/bursluluk?sekme=sorgula&kod=btb-26-xyz789', 'qr', 'BTB-26-XYZ789'],
+        ['kod=BTB-26-QRCODE', 'qr', 'BTB-26-QRCODE'],
+        ['BTB-26-ABC123', 'kod', 'BTB-26-ABC123'],
+        ['  btb-26-7k4m9p  ', 'kod', 'BTB-26-7K4M9P'],
+        ['10000000146', 'tc', '10000000146'],
+        ['12345678901', 'invalid', '12345678901'],
+        ['', 'invalid', ''],
+        ['   ', 'invalid', ''],
+        ['BTB-1', 'invalid', ''],
+        ['https://bilgetercih.com/bursluluk?kod=GECERSIZ', 'invalid', ''],
+        ['merhaba dunya', 'invalid', ''],
+    ];
+    foreach ($parseCases as [$raw, $wantType, $wantVal]) {
+        $got = BurslulukCheckin::parseScanInput($raw);
+        if (($got['type'] ?? null) !== $wantType || ($got['value'] ?? null) !== $wantVal) {
+            $errors[] = "parseScanInput('{$raw}'): beklenen ({$wantType}, {$wantVal}), gelen ("
+                . ($got['type'] ?? 'null') . ', ' . ($got['value'] ?? 'null') . ')';
+        }
+        if ($wantType === 'invalid' && empty($got['error'])) {
+            $errors[] = "parseScanInput('{$raw}'): invalid durumda hata mesajı dönmeli.";
+        }
+    }
+
+    // 81.2 evaluateEntry karar motoru testleri
+    $seansA = '1. Gün — Cumartesi 10:00 (1. Seans)';
+    $seansB = '2. Gün — Pazar 14:00 (4. Seans)';
+
+    $eAllow = BurslulukCheckin::evaluateEntry(['status' => 'onaylandi', 'seans' => $seansA], $seansA, false);
+    if ($eAllow['decision'] !== 'allow' || !$eAllow['can_confirm'] || !empty($eAllow['needs_force'])) {
+        $errors[] = 'evaluateEntry: aynı seanstaki onaylı öğrenci allow dönmeli.';
+    }
+
+    $eYeni = BurslulukCheckin::evaluateEntry(['status' => 'yeni', 'seans' => $seansA], '', false);
+    if ($eYeni['decision'] !== 'allow' || !$eYeni['can_confirm']) {
+        $errors[] = 'evaluateEntry: seans seçilmemişken yeni başvuru allow dönmeli.';
+    }
+
+    $eAlready = BurslulukCheckin::evaluateEntry(['status' => 'sinava_girdi', 'seans' => $seansA], $seansA, true);
+    if ($eAlready['decision'] !== 'already' || $eAlready['can_confirm']) {
+        $errors[] = 'evaluateEntry: sinava_girdi kaydı already dönmeli ve tekrar onaylanamamalı.';
+    }
+
+    $eCancelled = BurslulukCheckin::evaluateEntry(['status' => 'iptal', 'seans' => $seansA], $seansA, true);
+    if ($eCancelled['decision'] !== 'cancelled' || $eCancelled['can_confirm']) {
+        $errors[] = 'evaluateEntry: iptal kaydı cancelled dönmeli ve onaylanamamalı.';
+    }
+
+    $eMismatch = BurslulukCheckin::evaluateEntry(['status' => 'onaylandi', 'seans' => $seansA], $seansB, false);
+    if ($eMismatch['decision'] !== 'session_mismatch' || !$eMismatch['can_confirm'] || empty($eMismatch['needs_force'])) {
+        $errors[] = 'evaluateEntry: farklı seans session_mismatch + needs_force=true dönmeli.';
+    }
+
+    $eForce = BurslulukCheckin::evaluateEntry(['status' => 'onaylandi', 'seans' => $seansA], $seansB, true);
+    if ($eForce['decision'] !== 'allow' || !$eForce['can_confirm']) {
+        $errors[] = 'evaluateEntry: forceSession=true iken farklı seans allow dönmeli.';
+    }
+
+    $eNoSeans = BurslulukCheckin::evaluateEntry(['status' => 'onaylandi', 'is_internal' => 1, 'seans' => ''], '', false);
+    if ($eNoSeans['decision'] !== 'no_session' || !$eNoSeans['can_confirm'] || empty($eNoSeans['needs_force'])) {
+        $errors[] = 'evaluateEntry: seansı boş kurum içi öğrenci no_session + needs_force=true dönmeli.';
+    }
+
+    $eNoSeansForce = BurslulukCheckin::evaluateEntry(['status' => 'onaylandi', 'is_internal' => 1, 'seans' => ''], '', true);
+    if ($eNoSeansForce['decision'] !== 'allow') {
+        $errors[] = 'evaluateEntry: forceSession=true iken seansı boş kurum içi öğrenci allow dönmeli.';
+    }
+
+    // 81.3 Migrasyon yardımcı fonksiyonları & SchemaCache metodu
+    $fullStatus = ['table' => true, 'checked_in_at' => true, 'checked_in_by' => true, 'checkin_method' => true, 'idx_ba_checkin' => true];
+    $missStatus = ['table' => true, 'checked_in_at' => true, 'checked_in_by' => false, 'checkin_method' => false, 'idx_ba_checkin' => false];
+    if (!BurslulukCheckin::isApplied($fullStatus) || BurslulukCheckin::isApplied($missStatus)) {
+        $errors[] = 'BurslulukCheckin::isApplied() beklenen sonucu döndürmüyor.';
+    }
+    if (!str_contains(BurslulukCheckin::describe($missStatus), 'checked_in_by')) {
+        $errors[] = 'BurslulukCheckin::describe() eksik kolonları listelemeli.';
+    }
+    $checkinClassSrc = $read('core/BurslulukCheckin.php');
+    if (str_contains($checkinClassSrc, 'SchemaCache::hasColumn') || !str_contains($checkinClassSrc, 'SchemaCache::columnExists')) {
+        $errors[] = 'core/BurslulukCheckin.php SchemaCache::columnExists kullanmalı.';
+    }
+
+    // 81.4 Rotalar, RoleMiddleware, menü, Migrasyon Merkezi, panel/index.php
+    $routes = $read('config/routes.php');
+    foreach ([
+        "get( '/panel/bursluluk/karekod-giris',"         => 'BurslulukController@qrCheckin',
+        "post('/panel/bursluluk/karekod-giris/sorgula'," => 'BurslulukController@qrCheckinLookup',
+        "post('/panel/bursluluk/karekod-giris/onayla',"  => 'BurslulukController@qrCheckinConfirm',
+        "post('/panel/bursluluk/karekod-giris/geri-al'," => 'BurslulukController@qrCheckinUndo',
+    ] as $path => $action) {
+        if (!preg_match('#Router::' . preg_quote($path, '#') . "\s*'" . preg_quote($action, '#') . "',\s*\\\$bursAction#", $routes)) {
+            $errors[] = "config/routes.php: {$action} \$bursAction ile tanımlı olmalı.";
+        }
+    }
+
+    $mw = $read('middleware/RoleMiddleware.php');
+    $posQr = strpos($mw, "'/panel/bursluluk/karekod-giris'");
+    $posFb = strpos($mw, "'/panel/bursluluk'                   => 'bursluluk_read'");
+    if ($posQr === false || !preg_match("~'/panel/bursluluk/karekod-giris'\s*=>\s*'bursluluk_update'~", $mw)) {
+        $errors[] = "RoleMiddleware: /panel/bursluluk/karekod-giris => bursluluk_update eşlemesi olmalı.";
+    } elseif ($posFb !== false && $posQr > $posFb) {
+        $errors[] = 'RoleMiddleware: karekod-giris eşlemesi genel /panel/bursluluk satırından önce gelmeli.';
+    }
+
+    $navSrc = $read('config/navigation.php');
+    if (substr_count($navSrc, '/panel/bursluluk/karekod-giris') < 4) {
+        $errors[] = 'config/navigation.php: Karekod Giriş bağlantısı admin, yonetici, kurucu ve özel idareci menülerinde olmalı.';
+    }
+
+    $sa = $read('app/panel/controllers/SuperAdminController.php');
+    if (!str_contains($sa, "'bursluluk_checkin'") || !str_contains($sa, 'BurslulukCheckin::apply($db)') || !str_contains($sa, 'burslulukCheckinCard')) {
+        $errors[] = 'SuperAdminController: bursluluk_checkin migrasyon kartı eksik.';
+    }
+    if (!str_contains($read('panel/index.php'), 'core/BurslulukCheckin.php')) {
+        $errors[] = 'panel/index.php core/BurslulukCheckin.php dosyasını require_once ile yüklemeli.';
+    }
+
+    // 81.5 Controller güvenlik & kural denetimi
+    $ctrl = $read('app/panel/controllers/BurslulukController.php');
+    foreach (['qrCheckin', 'qrCheckinLookup', 'qrCheckinConfirm', 'qrCheckinUndo'] as $fn) {
+        if (!preg_match('/public function ' . $fn . '\(.*?\n    \}/s', $ctrl, $mm)) {
+            $errors[] = "BurslulukController::{$fn}() bulunamadı.";
+            continue;
+        }
+        if (!str_contains($mm[0], "requireBursPermission('bursluluk_update'")) {
+            $errors[] = "BurslulukController::{$fn}() bursluluk_update yetkisi istemeli.";
+        }
+        if ($fn !== 'qrCheckin' && !str_contains($mm[0], 'CSRF::verifyOrFail()')) {
+            $errors[] = "BurslulukController::{$fn}() CSRF::verifyOrFail() çağırmalı.";
+        }
+        if ($fn !== 'qrCheckin' && !str_contains($mm[0], 'PinLock::touch()')) {
+            $errors[] = "BurslulukController::{$fn}() PIN kilidini yenilemek için PinLock::touch() çağırmalı.";
+        }
+        if (in_array($fn, ['qrCheckinConfirm', 'qrCheckinUndo'], true)
+            && !str_contains($mm[0], 'aktif çalışma dönemine ait değil')) {
+            $errors[] = "BurslulukController::{$fn}() aktif dönem kontrolü yapmalı.";
+        }
+        if ($fn === 'qrCheckinUndo' && !str_contains($mm[0], '$upd->rowCount() === 0')) {
+            $errors[] = 'BurslulukController::qrCheckinUndo() ikinci kez audit yazmamak için rowCount() denetlemeli.';
+        }
+        if ($fn === 'qrCheckinConfirm' && !str_contains($mm[0], 'öğrenci kendi seansı olan')) {
+            $errors[] = 'BurslulukController::qrCheckinConfirm() force_session durumunda kendi seans bilgisini mesaja eklemeli.';
+        }
+        if (str_contains($mm[0], 'SubmitGuard::once()')) {
+            $errors[] = "BurslulukController::{$fn}() AJAX çoklu okutmada SubmitGuard::once() çağırmamalı.";
+        }
+        if (str_contains($mm[0], 'AuditService::log') && preg_match("/AuditService::log\(.*?'tc_no'/s", $mm[0])) {
+            $errors[] = "BurslulukController::{$fn}() denetim günlüğüne tc_no yazmamalı.";
+        }
+    }
+
+    // 81.6 Halka açık belge tam ekran karekod modalı & panel görünümü
+    $pubView = $read('app/views/bursluluk.php');
+    foreach (['id="btbQrModal"', 'btb-qr-trigger', 'btb-qr-modal-box', 'aria-modal="true"', 'data-app-no=', 'data-student=', 'data-seans=', 'data-room=', "addEventListener('beforeprint'"] as $needle) {
+        if (!str_contains($pubView, $needle)) {
+            $errors[] = "app/views/bursluluk.php «{$needle}» içermeli.";
+        }
+    }
+    if (!preg_match('/@media\s+print\s*\{.*#btbQrModal\s*\{[^}]*display\s*:\s*none\s*!important/s', $pubView)) {
+        $errors[] = 'app/views/bursluluk.php yazdırma modunda (@media print) #btbQrModal gizlenmeli.';
+    }
+    if (!preg_match('/@media\s+print\s*\{.*overflow\s*:\s*visible\s*!important/s', $pubView)) {
+        $errors[] = 'app/views/bursluluk.php yazdırma modunda (@media print) body overflow: visible !important olmalı.';
+    }
+
+    $panelView = $read('app/panel/views/bursluluk/karekod_giris.php');
+    foreach (['<h1', 'data-buyuk-harf="hayir"', 'table-wrap', 'jsQR.min.js', 'qr-checkin.js', 'bursQrConfig', 'heartbeatUrl'] as $needle) {
+        if (!str_contains($panelView, $needle)) {
+            $errors[] = "app/panel/views/bursluluk/karekod_giris.php «{$needle}» içermeli.";
+        }
+    }
+    foreach (['app/panel/views/bursluluk/applications.php', 'app/panel/views/bursluluk/rooms.php'] as $sv) {
+        if (!str_contains($read($sv), '/panel/bursluluk/karekod-giris')) {
+            $errors[] = "{$sv} Karekod Giriş kısayol bağlantısını içermeli.";
+        }
+    }
+
+    // 81.7 JS dosyaları, CSP & QR SVG çıktısı
+    $jsQrPath  = APP_ROOT . '/assets/bursluluk/jsQR.min.js';
+    $scannerJs = $read('assets/bursluluk/qr-checkin.js');
+    if (!is_file($jsQrPath) || filesize($jsQrPath) < 50000) {
+        $errors[] = 'assets/bursluluk/jsQR.min.js lokal olarak bulunmalı.';
+    }
+    foreach (['BarcodeDetector', 'window.jsQR', '/panel/kilit/nabiz', 'resp.redirected', 'resp.status === 423', 'resp.status === 401', 'resp.status === 503', 'queuedScan'] as $needle) {
+        if ($scannerJs === '' || !str_contains($scannerJs, $needle)) {
+            $errors[] = "assets/bursluluk/qr-checkin.js «{$needle}» içermeli.";
+        }
+    }
+    if (preg_match('#https?://#', $scannerJs)) {
+        $errors[] = 'assets/bursluluk/qr-checkin.js harici URL (CDN) içermemeli.';
+    }
+
+    $svg = QrCodeSvg::render('https://bilgetercih.com/bursluluk?kod=BTB-26-TEST99');
+    if (!str_starts_with($svg, '<svg ') || !str_contains($svg, 'viewBox=') || !str_contains($svg, '<path ') || !str_ends_with($svg, '</svg>')) {
+        $errors[] = 'QrCodeSvg::render() geçerli bir vektörel SVG karekod döndürmeli.';
+    }
+
+    // Node.js mevcutsa JS sözdizimi denetimi
+    $nodeBin = trim((string) @shell_exec('command -v node 2>/dev/null'));
+    if ($nodeBin !== '') {
+        foreach (['assets/bursluluk/jsQR.min.js', 'assets/bursluluk/qr-checkin.js'] as $jf) {
+            $cmd = escapeshellarg($nodeBin) . ' --check ' . escapeshellarg(APP_ROOT . '/' . $jf) . ' 2>&1';
+            exec($cmd, $out, $rc);
+            if ($rc !== 0) {
+                $errors[] = "node --check başarısız ({$jf}): " . implode(' ', $out);
+            }
+            $out = [];
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'parseScanInput, evaluateEntry, PinLock, dönem/atomik undo, 423/401/302/kuyruk, modal ve lokal jsQR doğrulandı'];
+});
+
+// =========================================================================
+// 82. Bursluluk Güvenlik, Dönem İzolasyonu & Veri Bütünlüğü Sertleştirmeleri
+// =========================================================================
+$runSection(82, 'Bursluluk Güvenlik, Dönem İzolasyonu & Veri Bütünlüğü Sertleştirmeleri', function (): array {
+    $errors = [];
+    $read   = static fn(string $rel): string => (string) @file_get_contents(APP_ROOT . '/' . $rel);
+
+    require_once APP_ROOT . '/core/BurslulukInternal.php';
+    require_once APP_ROOT . '/app/models/BurslulukPublicModel.php';
+
+    // 82.1 BurslulukInternal::fieldForHeader() canlı testleri
+    $headerCases = [
+        'Öğrenci No'     => null,
+        'Okul No'        => null,
+        'Veli TC'        => null,
+        'Veli Kimlik No' => null,
+        'Ad Soyad'       => 'ad_soyad',
+        'Veli Ad Soyad'  => 'veli_ad_soyad',
+        'Veli Tel'       => 'veli_telefon',
+        'TC Kimlik No'   => 'tc_no',
+    ];
+    foreach ($headerCases as $hdr => $want) {
+        $got = BurslulukInternal::fieldForHeader($hdr);
+        if ($got !== $want) {
+            $errors[] = "fieldForHeader('{$hdr}'): beklenen " . var_export($want, true) . ', gelen ' . var_export($got, true);
+        }
+    }
+
+    // 82.2 BurslulukInternal::resolve11Field() canlı testleri
+    foreach (['11-EA-A' => '11TM', '11-MF-A' => '11SAY', '11-TS-A' => '11TM'] as $raw => $want) {
+        $got = BurslulukInternal::resolve11Field($raw);
+        if ($got !== $want) {
+            $errors[] = "resolve11Field('{$raw}'): beklenen {$want}, gelen " . var_export($got, true);
+        }
+    }
+
+    // 82.3 BurslulukInternal::validateRecord() harfli telefon reddi
+    [$badRec, $badErr] = BurslulukInternal::validateRecord([
+        'ad_soyad'        => 'Deneme Öğrenci',
+        'tc_no'           => '10000000146',
+        'sinif'           => '9',
+        'sube'            => '9A',
+        'okul_adi'        => 'Test Lisesi',
+        'ogrenci_telefon' => '5321234567abc',
+        'veli_ad_soyad'   => 'Test Veli',
+        'veli_telefon'    => '',
+    ]);
+    if ($badRec !== null || $badErr === null) {
+        $errors[] = "validateRecord(): '5321234567abc' harfli telefon reddedilmeli.";
+    }
+
+    // 82.4 BurslulukPublicModel SQLite bellek içi canlı testleri
+    if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+        $mem = new PDO('sqlite::memory:');
+        $mem->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $mem->sqliteCreateFunction('NOW', static fn(): string => date('Y-m-d H:i:s'), 0);
+        $mem->exec("CREATE TABLE system_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT)");
+        $mem->exec("CREATE TABLE bursluluk_applications (id INTEGER PRIMARY KEY, seans TEXT, status TEXT, room_id INT, seat_no INT, updated_at TEXT)");
+        $mem->exec("INSERT INTO bursluluk_applications VALUES (1, 'Seans A', 'onaylandi', 5, 12, '2026-12-22 10:00:00')");
+        $mem->exec("INSERT INTO bursluluk_applications VALUES (2, 'Seans A', 'sinava_girdi', 5, 13, '2026-12-22 10:00:00')");
+
+        $pubModel = new class($mem) extends BurslulukPublicModel {
+            public function __construct(PDO $pdo)
+            {
+                $this->db = $pdo;
+            }
+            public function isRoomsReady(): bool
+            {
+                return true;
+            }
+        };
+
+        // Anahtar yok → varsayılan 4 seans
+        $defSet = $pubModel->getSettings();
+        if (count($defSet['sessions'] ?? []) !== 4) {
+            $errors[] = 'getSettings(): bursluluk_exam_sessions anahtarı yokken varsayılan 4 seans dönmeli.';
+        }
+
+        // Boş string → boş dizi
+        $mem->exec("INSERT INTO system_settings VALUES ('bursluluk_exam_sessions', '')");
+        $emptySet = $pubModel->getSettings();
+        if (($emptySet['sessions'] ?? null) !== []) {
+            $errors[] = "getSettings(): bursluluk_exam_sessions='' iken sessions === [] dönmeli.";
+        }
+
+        // updateSession(): aynı seans → false, salon korunur
+        if ($pubModel->updateSession(1, 'Seans A') !== false) {
+            $errors[] = 'updateSession(): aynı seansa çağrıda false dönmeli.';
+        }
+        $r1 = $mem->query('SELECT room_id, seat_no FROM bursluluk_applications WHERE id = 1')->fetch(PDO::FETCH_ASSOC);
+        if ((int) ($r1['room_id'] ?? 0) !== 5 || (int) ($r1['seat_no'] ?? 0) !== 12) {
+            $errors[] = 'updateSession(): aynı seansa çağrıda room_id/seat_no korunmalı.';
+        }
+
+        // updateSession(): sinava_girdi → false, değişmez
+        if ($pubModel->updateSession(2, 'Seans B') !== false) {
+            $errors[] = 'updateSession(): sinava_girdi kaydında false dönmeli.';
+        }
+        $r2 = $mem->query('SELECT seans, room_id, seat_no FROM bursluluk_applications WHERE id = 2')->fetch(PDO::FETCH_ASSOC);
+        if (($r2['seans'] ?? '') !== 'Seans A' || (int) ($r2['room_id'] ?? 0) !== 5) {
+            $errors[] = 'updateSession(): sinava_girdi kaydının seansı ve salonu değişmemeli.';
+        }
+
+        // updateSession(): farklı seans → true ve salon temizlenir
+        if ($pubModel->updateSession(1, 'Seans B') !== true) {
+            $errors[] = 'updateSession(): farklı seansa geçişte true dönmeli.';
+        }
+        $r1b = $mem->query('SELECT seans, room_id, seat_no FROM bursluluk_applications WHERE id = 1')->fetch(PDO::FETCH_ASSOC);
+        if (($r1b['seans'] ?? '') !== 'Seans B' || $r1b['room_id'] !== null || $r1b['seat_no'] !== null) {
+            $errors[] = 'updateSession(): farklı seansa geçişte seans güncellenmeli ve room_id/seat_no temizlenmeli.';
+        }
+    }
+
+    // 82.5 BurslulukPublicModel statik kontroller
+    $pmSrc = $read('app/models/BurslulukPublicModel.php');
+    foreach (['activeTermWhere', 'acquireTcLock', 'releaseTcLock', 'GET_LOCK', "status NOT IN ('iptal', 'sinava_girdi')"] as $needle) {
+        if (!str_contains($pmSrc, $needle)) {
+            $errors[] = "BurslulukPublicModel.php «{$needle}» içermeli.";
+        }
+    }
+
+    // 82.6 HomeController statik güvenlik kontrolleri
+    $hcSrc = $read('app/controllers/HomeController.php');
+    if (preg_match('/if\s*\(!empty\(\$_GET\[\'kod\'\]\).*?(?=\/\/ Başvuru veya seans)/s', $hcSrc, $qrBlock)) {
+        if (str_contains($qrBlock[0], "['bursluluk_verified_apps'][]")) {
+            $errors[] = 'HomeController: ?kod= bloğu bursluluk_verified_apps içine ekleme yapmamalı.';
+        }
+        if (!str_contains($qrBlock[0], 'bursluluk_qr_fail')) {
+            $errors[] = 'HomeController: ?kod= bloğu bursluluk_qr_fail hız sınırı içermeli.';
+        }
+    } else {
+        $errors[] = 'HomeController: ?kod= bloğu bulunamadı.';
+    }
+    foreach (['acquireTcLock', 'releaseTcLock', 'bursluluk_lookup_fail'] as $needle) {
+        if (!str_contains($hcSrc, $needle)) {
+            $errors[] = "HomeController.php «{$needle}» içermeli.";
+        }
+    }
+    if (substr_count($hcSrc, 'bursluluk_lookup_fail') < 6) {
+        $errors[] = 'HomeController.php hem lookup hem dup_unverified yollarında bursluluk_lookup_fail sayacı kullanmalı.';
+    }
+    $posApply = strpos($hcSrc, "elseif (\$action === 'apply')");
+    if ($posApply !== false) {
+        $posHoney = strpos($hcSrc, "website_url", $posApply);
+        $posCan   = strpos($hcSrc, '!$canApply', $posApply);
+        $posFind  = strpos($hcSrc, '$this->findInternalApplicant(', $posApply);
+        if ($posHoney === false || $posCan === false || $posFind === false || $posHoney > $posFind || $posCan > $posFind) {
+            $errors[] = 'HomeController: honeypot (website_url) ve !$canApply kontrolleri findInternalApplicant öncesinde olmalı.';
+        }
+    }
+    if (preg_match('/function findInternalApplicant\(.*?\n    \}/s', $hcSrc, $fiMatch)) {
+        if (!str_contains($fiMatch[0], 'BTB-')) {
+            $errors[] = 'HomeController::findInternalApplicant() BTB- başvuru kodunu desteklemeli.';
+        }
+    }
+
+    // 82.7 app/views/bursluluk.php maskeleme & proxy HTTPS kontrolleri
+    $pubView = $read('app/views/bursluluk.php');
+    foreach (['Phone::mask', 'maxlength="20"', 'HTTP_X_FORWARDED_PROTO'] as $needle) {
+        if (!str_contains($pubView, $needle)) {
+            $errors[] = "app/views/bursluluk.php «{$needle}» içermeli.";
+        }
+    }
+
+    // 82.8 BurslulukController statik sertleştirme kontrolleri
+    $bcSrc = $read('app/panel/controllers/BurslulukController.php');
+    $bcChecks = [
+        'autoAssignRooms'         => "GET_LOCK('bt_burs_rooms_assign'",
+        'exportApplicationsCsv'   => 'BURSLULUK_EXPORT',
+        'importUpload'            => '$siraCol !== 0',
+        'updateApplicationStatus' => 'room_id = NULL',
+        'deleteApplication'       => 'sinava_girdi',
+        'findActiveByTc'          => 'appTermWhere',
+        'buildInternalSyncPlan'   => 'MAX(c.name)',
+        'clearRoomAssignments'    => "status <> 'sinava_girdi'",
+        'readXlsx'                => 'inlineStr',
+        'handleAction'            => 'money_in(',
+    ];
+    foreach ($bcChecks as $fn => $needle) {
+        if (!preg_match('/function ' . $fn . '\(.*?\n    \}/s', $bcSrc, $fm)) {
+            $errors[] = "BurslulukController::{$fn}() bulunamadı.";
+            continue;
+        }
+        if (!str_contains($fm[0], $needle)) {
+            $errors[] = "BurslulukController::{$fn}() «{$needle}» içermeli.";
+        }
+    }
+    if (!str_contains($bcSrc, 'function csvSafe(') || !str_contains($bcSrc, 'GORULDU')) {
+        $errors[] = 'BurslulukController: csvSafe() yardımcısı ve GORULDU başlık kontrolü bulunmalı.';
+    }
+    if (preg_match('/function buildInternalSyncPlan\(.*?\n    \}/s', $bcSrc, $spMatch) && !str_contains($spMatch[0], "g.status = 'active'")) {
+        $errors[] = "BurslulukController::buildInternalSyncPlan() veli sorgusunda g.status = 'active' filtresi içermeli.";
+    }
+
+    // 82.9 Görünüm onay metinleri & sinava_girdi silme gizleme
+    if (!str_contains($read('app/panel/views/bursluluk/applications.php'), 'Çöp Kutusu')) {
+        $errors[] = 'applications.php silme onay metni Çöp Kutusu bilgisini içermeli.';
+    }
+    $koView = $read('app/panel/views/bursluluk/kurum_ogrencileri.php');
+    if (!str_contains($koView, "\$stCode !== 'sinava_girdi'")) {
+        $errors[] = 'kurum_ogrencileri.php sinava_girdi satırlarında Sil düğmesini gizlemeli.';
+    }
+
+    return ['errors' => $errors, 'note' => 'BurslulukInternal, BurslulukPublicModel SQLite testleri, HomeController, maskeleme ve panel sertleştirmeleri doğrulandı'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

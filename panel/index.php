@@ -129,6 +129,7 @@ require_once APP_ROOT . '/core/SmsService.php';
 require_once APP_ROOT . '/core/TermIsolation.php';
 require_once APP_ROOT . '/core/BurslulukTerm.php';
 require_once APP_ROOT . '/core/BurslulukInternal.php';
+require_once APP_ROOT . '/core/BurslulukCheckin.php';
 require_once APP_ROOT . '/core/TermRollover.php';
 require_once APP_ROOT . '/core/TeacherAccounts.php';
 require_once APP_ROOT . '/core/PerfIndexes.php';

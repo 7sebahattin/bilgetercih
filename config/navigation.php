@@ -110,6 +110,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'Bursluluk',
                 'items'   => [
                     ['label' => 'Online Başvurular','url' => '/panel/bursluluk/basvurular',   'icon' => 'log'],
+                    ['label' => 'Karekod Giriş',    'url' => '/panel/bursluluk/karekod-giris','icon' => 'attendance'],
                     ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',          'icon' => 'users'],
                     ['label' => 'Öğrenci Listesi',  'url' => '/panel/bursluluk/ogrenciler',   'icon' => 'class'],
                     ['label' => 'Kurum İçi Öğrenci Ekle/Düzenle', 'url' => '/panel/bursluluk/kurum-ogrencileri', 'icon' => 'users'],
@@ -208,6 +209,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'Bursluluk',
                 'items'   => [
                     ['label' => 'Online Başvurular','url' => '/panel/bursluluk/basvurular',   'icon' => 'log',        'perm' => 'bursluluk_read'],
+                    ['label' => 'Karekod Giriş',    'url' => '/panel/bursluluk/karekod-giris','icon' => 'attendance', 'perm' => 'bursluluk_update'],
                     ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',          'icon' => 'users',      'perm' => 'bursluluk_read'],
                     ['label' => 'Öğrenci Listesi',  'url' => '/panel/bursluluk/ogrenciler',   'icon' => 'class',      'perm' => 'bursluluk_update'],
                     ['label' => 'Kurum İçi Öğrenci Ekle/Düzenle', 'url' => '/panel/bursluluk/kurum-ogrencileri', 'icon' => 'users', 'perm' => 'bursluluk_update'],
@@ -324,6 +326,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                 'section' => 'Bursluluk',
                 'items'   => [
                     ['label' => 'Online Başvurular','url' => '/panel/bursluluk/basvurular',   'icon' => 'log',        'perm' => 'bursluluk_read'],
+                    ['label' => 'Karekod Giriş',    'url' => '/panel/bursluluk/karekod-giris','icon' => 'attendance', 'perm' => 'bursluluk_update'],
                     ['label' => 'Öğrenci Bul',      'url' => '/panel/bursluluk/ara',          'icon' => 'users',      'perm' => 'bursluluk_read'],
                     ['label' => 'Öğrenci Listesi',  'url' => '/panel/bursluluk/ogrenciler',   'icon' => 'class',      'perm' => 'bursluluk_update'],
                     ['label' => 'Kurum İçi Öğrenci Ekle/Düzenle', 'url' => '/panel/bursluluk/kurum-ogrencileri', 'icon' => 'users', 'perm' => 'bursluluk_update'],
@@ -502,6 +505,7 @@ function get_navigation(string $role, ?string $portalType = null): array
                     'section' => 'Bursluluk',
                     'items'   => [
                         ['label' => 'Online Başvurular', 'url' => '/panel/bursluluk/basvurular',    'icon' => 'log',        'perm' => 'bursluluk_read'],
+                        ['label' => 'Karekod Giriş',     'url' => '/panel/bursluluk/karekod-giris', 'icon' => 'attendance', 'perm' => 'bursluluk_update'],
                         ['label' => 'Öğrenci Bul',       'url' => '/panel/bursluluk/ara',           'icon' => 'users',      'perm' => 'bursluluk_read'],
                         ['label' => 'Öğrenci Listesi',   'url' => '/panel/bursluluk/ogrenciler',    'icon' => 'class',      'perm' => 'bursluluk_update'],
                         ['label' => 'Kurum İçi Öğrenci Ekle/Düzenle', 'url' => '/panel/bursluluk/kurum-ogrencileri', 'icon' => 'users', 'perm' => 'bursluluk_update'],

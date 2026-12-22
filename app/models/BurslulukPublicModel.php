@@ -142,9 +142,7 @@ class BurslulukPublicModel extends Model
             if (array_key_exists('bursluluk_exam_sessions', $map)) {
                 $lines = preg_split('/\r\n|\r|\n/', $map['bursluluk_exam_sessions']);
                 $clean = array_values(array_filter(array_map('trim', is_array($lines) ? $lines : []), fn($v) => $v !== ''));
-                if (!empty($clean)) {
-                    $defaults['sessions'] = $clean;
-                }
+                $defaults['sessions'] = $clean;
             }
             if (!empty(trim($map['bursluluk_exam_note'] ?? ''))) {
                 $defaults['note'] = trim($map['bursluluk_exam_note']);
@@ -215,10 +213,79 @@ class BurslulukPublicModel extends Model
         return "SELECT a.*, NULL AS room_floor, NULL AS room_name FROM bursluluk_applications a";
     }
 
+    /**
+     * Aktif dönem WHERE koşulu (K1: önceki dönem kayıtları yeni yıl başvurusunu kilitlemesin).
+     * term_id kolonu yoksa (migrasyon öncesi) veya aktif dönem bulunamazsa ['', []] döner.
+     *
+     * @return array{0:string,1:array<int,int|string>}
+     */
+    private function activeTermWhere(string $alias = 'a'): array
+    {
+        if (!class_exists('TermIsolation', false)) {
+            require_once __DIR__ . '/../../core/TermIsolation.php';
+        }
+        if (!TermIsolation::has($this->db, 'bursluluk_applications')) {
+            return ['', []];
+        }
+        try {
+            $stmt = $this->db->query("SELECT id, start_date, end_date FROM terms WHERE is_active = 1 ORDER BY id DESC LIMIT 1");
+            $term = $stmt ? $stmt->fetch(PDO::FETCH_ASSOC) : false;
+        } catch (Throwable $e) {
+            return ['', []];
+        }
+        if (!$term || (int) ($term['id'] ?? 0) <= 0) {
+            return ['', []];
+        }
+        $p     = ($alias !== '' && preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $alias)) ? ($alias . '.') : '';
+        $tid   = (int) $term['id'];
+        $start = trim((string) ($term['start_date'] ?? ''));
+        $end   = trim((string) ($term['end_date'] ?? ''));
+        if ($start !== '' && $end !== '') {
+            return [" AND ({$p}term_id = ? OR ({$p}term_id IS NULL AND DATE({$p}created_at) BETWEEN ? AND ?))", [$tid, $start, $end]];
+        }
+        return [" AND {$p}term_id = ?", [$tid]];
+    }
+
+    private function tcLockKey(string $tc): string
+    {
+        return 'bt_burs_tc_' . substr(hash('sha256', $tc), 0, 32);
+    }
+
+    /** Aynı TC için eşzamanlı başvuru yarış durumunu önler (MySQL GET_LOCK). */
+    public function acquireTcLock(string $tc): bool
+    {
+        try {
+            if ((string) $this->db->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql') {
+                return true;
+            }
+            $st = $this->db->prepare('SELECT GET_LOCK(?, 5)');
+            $st->execute([$this->tcLockKey($tc)]);
+            return (int) $st->fetchColumn() === 1;
+        } catch (Throwable $e) {
+            error_log('BurslulukPublicModel::acquireTcLock error: ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /** acquireTcLock ile alınan MySQL kilidini serbest bırakır. */
+    public function releaseTcLock(string $tc): void
+    {
+        try {
+            if ((string) $this->db->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql') {
+                return;
+            }
+            $st = $this->db->prepare('SELECT RELEASE_LOCK(?)');
+            $st->execute([$this->tcLockKey($tc)]);
+        } catch (Throwable $e) {
+            // Bağlantı kapanınca MySQL kilidi otomatik bırakır
+        }
+    }
+
     public function findActiveByTcNo(string $tcNo): ?array
     {
-        $st = $this->db->prepare($this->baseSelectSql() . " WHERE a.tc_no = ? AND a.status <> 'iptal' ORDER BY a.id DESC LIMIT 1");
-        $st->execute([$tcNo]);
+        [$termWhere, $termParams] = $this->activeTermWhere('a');
+        $st = $this->db->prepare($this->baseSelectSql() . " WHERE a.tc_no = ? AND a.status <> 'iptal'{$termWhere} ORDER BY a.id DESC LIMIT 1");
+        $st->execute(array_merge([$tcNo], $termParams));
         $row = $st->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
     }
@@ -321,23 +388,27 @@ class BurslulukPublicModel extends Model
         }
     }
 
-    public function updateSession(int $id, string $newSession): ?array
+    public function updateSession(int $id, string $newSession): bool
     {
+        $newSession = mb_substr(trim($newSession), 0, 120, 'UTF-8');
+        if ($newSession === '') {
+            return false;
+        }
         if ($this->isRoomsReady()) {
             $st = $this->db->prepare("
                 UPDATE bursluluk_applications
                 SET seans = ?, room_id = NULL, seat_no = NULL, updated_at = NOW()
-                WHERE id = ? AND status NOT IN ('iptal', 'sinava_girdi')
+                WHERE id = ? AND status NOT IN ('iptal', 'sinava_girdi') AND COALESCE(seans, '') <> ?
             ");
         } else {
             $st = $this->db->prepare("
                 UPDATE bursluluk_applications
                 SET seans = ?, updated_at = NOW()
-                WHERE id = ? AND status NOT IN ('iptal', 'sinava_girdi')
+                WHERE id = ? AND status NOT IN ('iptal', 'sinava_girdi') AND COALESCE(seans, '') <> ?
             ");
         }
-        $st->execute([$newSession, $id]);
-        return $this->findById($id);
+        $st->execute([$newSession, $id, $newSession]);
+        return $st->rowCount() > 0;
     }
 
     public function findById(int $id): ?array

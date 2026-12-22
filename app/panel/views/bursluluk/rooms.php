@@ -41,8 +41,12 @@ $isPublished     = (($settings['rooms_published'] ?? '0') === '1');
                     <?php endif; ?>
                 </div>
             </div>
-            <?php if ($roomsReady && $isAdmin): ?>
+            <?php if ($tableReady && Auth::can('bursluluk_update')): ?>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <a href="<?= $base ?>/panel/bursluluk/karekod-giris<?= $selectedSeans !== '' ? '?seans=' . rawurlencode($selectedSeans) : '' ?>" class="burs-btn burs-btn-blue">
+                    &#128247; Karekod Giriş
+                </a>
+                <?php if ($roomsReady): ?>
                 <form method="POST" action="<?= $base ?>/panel/bursluluk/salonlar/yayinla" style="margin:0"
                       onsubmit="return confirm('<?= $isPublished ? 'Sınav salonu duyurusunu gizlemek (taslak moda almak) istiyor musunuz?' : 'Sınav salonlarını YAYINA ALMAK istiyor musunuz? Öğrenciler /bursluluk üzerinden Kat, Salon ve Sıra numaralarını görebilecek.' ?>')">
                     <?= CSRF::field() ?>
@@ -52,6 +56,7 @@ $isPublished     = (($settings['rooms_published'] ?? '0') === '1');
                         <?= $isPublished ? '&#128274; Salon Duyurusunu Gizle' : '&#128226; Sınav Salonlarını Duyur (Yayınla)' ?>
                     </button>
                 </form>
+                <?php endif; ?>
             </div>
             <?php endif; ?>
         </div>
@@ -320,7 +325,7 @@ $isPublished     = (($settings['rooms_published'] ?? '0') === '1');
                                     <?php endif; ?>
                                     <?php if ($canDeleteRoom): ?>
                                         <form method="POST" action="<?= $base ?>/panel/bursluluk/salonlar/<?= $rid ?>/sil" style="margin:0"
-                                              onsubmit="return confirm('Bu salonu silmek istediğinize emin misiniz? İçindeki atamalar sıfırlanır.')">
+                                              onsubmit="return confirm('Bu salonu Çöp Kutusu\'na taşımak istediğinize emin misiniz? (Sınava giriş yapmış öğrenci varsa silinmez; diğer atamalar sıfırlanır.)')">
                                             <?= CSRF::field() ?>
                                             <input type="hidden" name="return_seans" value="<?= htmlspecialchars($selectedSeans) ?>">
                                             <button type="submit" class="burs-btn burs-btn-red btn-xs">&#128465;</button>

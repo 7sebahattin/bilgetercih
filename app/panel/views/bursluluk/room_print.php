@@ -4,16 +4,29 @@ $room     = $room ?? [];
 $seans    = (string) ($seans ?? '');
 $settings = $settings ?? [];
 $students = $students ?? [];
-$logoUrl  = $base . '/assets/bursluluk/bilge.png';
+$roomSessions = is_array($roomSessions ?? null) ? $roomSessions : [];
+$logoUrl      = $base . '/assets/bursluluk/bilge.png';
 ?>
 <div class="burs-wrap">
     <div class="no-print" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:10px;flex-wrap:wrap">
         <a href="<?= $base ?>/panel/bursluluk/salonlar<?= $seans !== '' ? '?seans=' . urlencode($seans) : '' ?>" class="burs-btn burs-btn-outline burs-btn-sm">
             &#8592; Salonlara Dön
         </a>
-        <button type="button" onclick="bursPrintRoom()" class="burs-btn burs-btn-blue">
-            &#128424; Kapı &amp; Yoklama Listesini Yazdır
-        </button>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <?php if (count($roomSessions) > 1): ?>
+                <form method="GET" action="<?= $base ?>/panel/bursluluk/salonlar/<?= (int) ($room['id'] ?? 0) ?>/yazdir" style="margin:0">
+                    <select name="seans" onchange="this.form.submit()" aria-label="Sınav seansı seç"
+                            style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-weight:700;font-size:13px">
+                        <?php foreach ($roomSessions as $rs): ?>
+                            <option value="<?= htmlspecialchars($rs) ?>" <?= $seans === $rs ? 'selected' : '' ?>><?= htmlspecialchars($rs) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </form>
+            <?php endif; ?>
+            <button type="button" onclick="bursPrintRoom()" class="burs-btn burs-btn-blue">
+                &#128424; Kapı &amp; Yoklama Listesini Yazdır
+            </button>
+        </div>
     </div>
 
     <div class="burs-card" style="border:2px solid #0f172a">
