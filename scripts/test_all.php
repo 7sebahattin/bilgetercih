@@ -9474,6 +9474,119 @@ $runSection(79, 'Öğrenci Kartı — İdareci Notları (erişim, doğrulama, ç
 });
 
 // =========================================================================
+// 80. Cron Kurulum Kutusu — zaman ve komut ayrı (v99)
+// =========================================================================
+$runSection(80, 'Cron Kurulum Kutusu (cPanel: zaman ve komut ayrı, ayrı Kopyala)', function (): array {
+    $errors = [];
+    $src = static fn(string $rel): string => (string) file_get_contents(APP_ROOT . '/' . $rel);
+    require_once APP_ROOT . '/core/CronLine.php';
+    require_once APP_ROOT . '/core/FinanceReminders.php';
+    require_once APP_ROOT . '/core/DersProgramiYayin.php';
+
+    // 1. Saf çekirdek
+    $boxes = [
+        'etut_reminders_cron.php'    => ['minute', CronLine::build('etut_reminders_cron.php', 'minute')],
+        'dp_reminders_cron.php'      => ['minute', DersProgramiYayin::cronBox()],
+        'finance_reminders_cron.php' => ['hour', FinanceReminders::cronBox()],
+        'db_backup_cron.php'         => ['hour', CronLine::build('db_backup_cron.php', 'hour')],
+    ];
+    $want = [
+        'minute' => ['* * * * *', 'Once Per Minute (* * * * *)', ['minute' => '*', 'hour' => '*', 'day' => '*', 'month' => '*', 'weekday' => '*']],
+        'hour'   => ['0 * * * *', 'Once Per Hour (0 * * * *)', ['minute' => '0', 'hour' => '*', 'day' => '*', 'month' => '*', 'weekday' => '*']],
+    ];
+    foreach ($boxes as $script => [$every, $b]) {
+        [$sched, $preset, $fields] = $want[$every];
+        if (($b['every'] ?? '') !== $every) $errors[] = "{$script}: sıklık {$every} olmalı.";
+        if (($b['schedule'] ?? '') !== $sched) $errors[] = "{$script}: zaman «{$sched}» olmalı.";
+        if (($b['preset'] ?? '') !== $preset) $errors[] = "{$script}: Common Settings adı «{$preset}» olmalı.";
+        if (($b['fields'] ?? null) !== $fields) $errors[] = "{$script}: Minute…Weekday kutuları hatalı.";
+        if (array_keys($b['field_labels'] ?? []) !== array_keys($fields)) $errors[] = "{$script}: kutu adları sırası hatalı.";
+        $cmd = (string) ($b['command'] ?? '');
+        if (!str_starts_with($cmd, 'php /') || !str_ends_with($cmd, '/scripts/' . $script . ' >/dev/null 2>&1')) {
+            $errors[] = "{$script}: komut «php <gerçek yol> >/dev/null 2>&1» olmalı: {$cmd}";
+        }
+        if (str_contains($cmd, '*')) $errors[] = "{$script}: komutta yıldız olmamalı (cPanel Command kutusu).";
+        $real = realpath(APP_ROOT . '/scripts/' . $script);
+        if ($real === false || !str_contains($cmd, $real)) $errors[] = "{$script}: komut betiğin gerçek yolunu kullanmalı.";
+        if (($b['line'] ?? '') !== $sched . ' ' . $cmd) $errors[] = "{$script}: tek satır = zaman + komut olmalı.";
+        if (preg_match('/token|secret|key=|pass/i', $cmd)) $errors[] = "{$script}: komutta anahtar/şifre olmamalı.";
+    }
+    try { CronLine::build('x.php', 'gun'); $errors[] = 'Bilinmeyen sıklık reddedilmeli.'; } catch (InvalidArgumentException $e) {}
+    if (CronLine::command('../../etc/x.php') !== 'php ' . APP_ROOT . '/scripts/x.php >/dev/null 2>&1') $errors[] = 'Betik adı scripts/ dışına çıkmamalı.';
+
+    // 2. Görünüm parçası: 5 zaman kutusu + komut, her biri kendi Kopyala düğmesiyle
+    foreach ($boxes as $script => [$every, $cronBox]) {
+        ob_start();
+        require APP_ROOT . '/app/panel/views/partials/_cron_box.php';
+        $html = (string) ob_get_clean();
+        preg_match_all('/data-cron-copy="([^"]*)"/', $html, $m);
+        $vals = array_map(static fn($v) => html_entity_decode($v, ENT_QUOTES, 'UTF-8'), $m[1]);
+        $expect = array_merge(array_values($cronBox['fields']), [$cronBox['command']]);
+        if ($vals !== $expect) $errors[] = "{$script}: kutuda 5 zaman + 1 komut Kopyala düğmesi olmalı.";
+        foreach (['Minute', 'Hour', 'Day', 'Month', 'Weekday', 'Command', 'Common Settings', $cronBox['preset']] as $tok) {
+            if (!str_contains($html, htmlspecialchars($tok, ENT_QUOTES, 'UTF-8'))) $errors[] = "{$script}: kutuda «{$tok}» yazmalı.";
+        }
+        if (preg_match('/\*\s+\*\s+\*\s+\*\s*\*?\s*php\s/', $html) || str_contains($html, '0 * * * * php')) {
+            $errors[] = "{$script}: kutu yıldızlı tek satırı göstermemeli.";
+        }
+    }
+    $cronBox = null;
+    ob_start();
+    require APP_ROOT . '/app/panel/views/partials/_cron_box.php';
+    if (trim((string) ob_get_clean()) !== '') $errors[] = 'Kutu bilgisi yoksa parça boş çizmeli.';
+
+    // 3. Dört ekran kutuyu kullanır; eski yıldızlı satır kalmadı
+    $screens = [
+        'app/panel/views/etut/talep_manage.php'     => ["CronLine::build('etut_reminders_cron.php', 'minute')", 'partials/_cron_box.php'],
+        'app/panel/views/finance/sms_reminders.php' => ['partials/_cron_box.php'],
+        'app/panel/views/super_admin/backups.php'   => ["\$bk['cron_box']", 'partials/_cron_box.php'],
+        'assets/panel/js/ders-programi.js'          => ['cronBoxHtml(r.cron)', 'data-cron-copy', 'Common Settings'],
+        'core/DbBackup.php'                         => ["CronLine::build('db_backup_cron.php', 'hour')", "'cron_box'"],
+        'core/DersProgramiYayin.php'                => ["'cron'      => self::cronBox()"],
+        'app/panel/controllers/FinanceReminderController.php' => ["'cronBox'"],
+        'assets/panel/js/panel.js'                  => ['[data-cron-copy]', 'navigator.clipboard'],
+        'panel/index.php'                           => ['/core/CronLine.php'],
+    ];
+    foreach ($screens as $rel => $toks) {
+        $code = $src($rel);
+        foreach ($toks as $tok) if (!str_contains($code, $tok)) $errors[] = "{$rel} eksik: {$tok}";
+    }
+    if (str_contains($src('app/panel/views/etut/talep_manage.php'), '* * * * * php')) $errors[] = 'Etüt ekranında yıldızlı tek satır kalmamalı.';
+    if (str_contains($src('app/panel/views/finance/sms_reminders.php'), '$h($cronCommand)')) $errors[] = 'SMS ekranı tek satırı göstermemeli.';
+    if (str_contains($src('app/panel/views/super_admin/backups.php'), "\$e(\$bk['cron_line'])")) $errors[] = 'Yedek ekranı tek satırı göstermemeli.';
+    if (str_contains($src('assets/panel/js/ders-programi.js'), 'esc(r.cron_cmd')) $errors[] = 'Ders programı ekranı eski komut satırını göstermemeli.';
+
+    // 4. JS kutusu PHP kutusuyla aynı düğmeleri üretir (Node varsa)
+    $note = 'Node yok, JS kutusu atlandı';
+    $node = trim((string) @shell_exec('command -v node 2>/dev/null'));
+    if ($node !== '') {
+        $js = $src('assets/panel/js/ders-programi.js');
+        $start = strpos($js, 'function cronBoxHtml(c)');
+        $end = $start === false ? false : strpos($js, "\n  }\n", $start);
+        if ($start === false || $end === false) {
+            $errors[] = 'ders-programi.js cronBoxHtml bulunamadı.';
+        } else {
+            $fn = substr($js, $start, $end - $start + 4);
+            $b = DersProgramiYayin::cronBox();
+            $tmp = tempnam(sys_get_temp_dir(), 'cron') . '.js';
+            file_put_contents($tmp, "const esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\n"
+                . $fn . "\nprocess.stdout.write(cronBoxHtml(" . json_encode($b) . ") + '\\n@@' + cronBoxHtml(null));\n");
+            $out = (string) @shell_exec(escapeshellarg($node) . ' ' . escapeshellarg($tmp) . ' 2>&1');
+            @unlink($tmp);
+            [$html, $empty] = array_pad(explode("\n@@", $out, 2), 2, 'x');
+            preg_match_all('/data-cron-copy="([^"]*)"/', $html, $m);
+            $vals = array_map(static fn($v) => html_entity_decode($v, ENT_QUOTES, 'UTF-8'), $m[1]);
+            if ($vals !== array_merge(array_values($b['fields']), [$b['command']])) $errors[] = 'JS kutusu 5 zaman + 1 komut düğmesi üretmeli: ' . substr($out, 0, 200);
+            if (!str_contains($html, 'Once Per Minute (* * * * *)')) $errors[] = 'JS kutusu Common Settings adını yazmalı.';
+            if (trim($empty) !== '') $errors[] = 'JS kutusu bilgi yoksa boş dönmeli.';
+            $note = 'JS kutusu Node ile denetlendi';
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'Dört ekranın cron kutusu (zaman + komut ayrı), gerçek yol ve kopyalama denetlendi; ' . $note];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

@@ -3,7 +3,9 @@
  * Otomatik veritabanı yedeği (v67) — cron
  *
  * Hosting panelinde (cPanel → Cron Jobs) SAATTE BİR çalıştırın; gerçek yol Süper Admin › Yedek ekranında yazar:
- *   0 * * * * php /home/KULLANICI/public_html/scripts/db_backup_cron.php >/dev/null 2>&1
+ *   Common Settings: Once Per Hour (0 * * * *)  (zaman cPanel formunun Minute…Weekday kutularındadır)
+ *   Command kutusuna YALNIZ: php /home/KULLANICI/public_html/scripts/db_backup_cron.php >/dev/null 2>&1
+ *   (Command kutusuna yıldız yazılmaz; ekrandaki kurulum kutusu ikisini ayrı kopyalatır — core/CronLine.php)
  *
  * Her gün (hafta sonu dahil) saat 17:00'dan sonraki ilk çalışmada ana veritabanı ve bursluluk veritabanının
  * yedeği storage/backups/ altına (web'e kapalı) alınır; ana yedek şifreli (AES-256) .zip'tir. Aynı gün ikinci kez

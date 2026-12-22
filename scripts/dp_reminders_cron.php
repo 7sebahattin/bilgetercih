@@ -3,7 +3,9 @@
  * Ders Programı — 5. aşama: ders öncesi öğretmen bildirimi ve ileri tarihli yayının açılması (cron)
  *
  * Hosting panelinde (cPanel → Cron Jobs) HER DAKİKA çalıştırın; gerçek yol Ders Programı → Ayarlar ekranında yazar:
- *   * * * * * php /home/KULLANICI/public_html/scripts/dp_reminders_cron.php >/dev/null 2>&1
+ *   Common Settings: Once Per Minute (* * * * *)  (zaman cPanel formunun Minute…Weekday kutularındadır)
+ *   Command kutusuna YALNIZ: php /home/KULLANICI/public_html/scripts/dp_reminders_cron.php >/dev/null 2>&1
+ *   (Command kutusuna yıldız yazılmaz; ekrandaki kurulum kutusu ikisini ayrı kopyalatır — core/CronLine.php)
  *
  * Her çalışmada «zamanlayıcı görüldü» damgası atılır, uygulama tarihi gelen yayın açılır ve yayındaki programa göre
  * dersi birkaç dakika sonra başlayacak öğretmenlere panel bildirimi (ve izin verdiyse anlık bildirim) yazılır.

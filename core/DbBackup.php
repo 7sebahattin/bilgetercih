@@ -1165,8 +1165,8 @@ final class DbBackup
     {
         $cron = self::meta($db, 'cron_seen_at');
         $cronTs = $cron ? (int) strtotime($cron) : null;
-        $root = defined('APP_ROOT') ? APP_ROOT : dirname(__DIR__);
-        $script = (realpath($root . '/scripts/db_backup_cron.php') ?: $root . '/scripts/db_backup_cron.php');
+        require_once __DIR__ . '/CronLine.php';
+        $cronBox = \CronLine::build('db_backup_cron.php', 'hour');
         return [
             'ready'        => self::ready($db),
             'dir_ok'       => self::ensureDir(),
@@ -1176,7 +1176,8 @@ final class DbBackup
             'password_at'  => self::meta($db, 'password_set_at'),
             'cron_seen_at' => $cron,
             'cron_stale'   => $cronTs === null || $cronTs < self::now() - self::CRON_STALE_HOURS * 3600,
-            'cron_line'    => '0 * * * * php ' . $script . ' >/dev/null 2>&1',
+            'cron_line'    => $cronBox['line'],
+            'cron_box'     => $cronBox,
             'today_main'   => self::hasTodayAuto($db, 'main'),
             'today_burs'   => self::hasTodayAuto($db, 'bursluluk'),
             'downloaded'   => self::downloadedToday($db),

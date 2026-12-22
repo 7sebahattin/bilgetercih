@@ -90,11 +90,8 @@ $afterAuto = DbBackup::afterAutoHour();
                 </div>
                 <details class="dbb-details" <?= empty($bk['cron_seen_at']) ? 'open' : '' ?>>
                     <summary>Zamanlanmış görev (cron) kurulumu</summary>
-                    <p class="text-sm">cPanel → Cron Jobs'a <strong>saatte bir</strong> çalışacak şekilde ekleyin. Betik <?= $e($autoTime) ?>'dan önce ya da o gün yedek alındıysa hiçbir şey yapmaz.</p>
-                    <div class="dbb-cron">
-                        <code id="dbbCron"><?= $e($bk['cron_line']) ?></code>
-                        <button type="button" class="btn btn-secondary btn-sm" data-dbb-copy="#dbbCron">Kopyala</button>
-                    </div>
+                    <p class="text-sm">cPanel → Cron Jobs'a <strong>saatte bir</strong> çalışacak bir görev ekleyin. Betik <?= $e($autoTime) ?>'dan önce ya da o gün yedek alındıysa hiçbir şey yapmaz.</p>
+                    <?php $cronBox = $bk['cron_box'] ?? null; require APP_ROOT . '/app/panel/views/partials/_cron_box.php'; ?>
                 </details>
             </div>
         </div>

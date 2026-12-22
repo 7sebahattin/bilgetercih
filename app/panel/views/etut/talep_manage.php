@@ -29,7 +29,8 @@ $badgeMap = [
 
 $todayStr   = date('Y-m-d');
 $cancelMins = (int) ($settings['cancel_before_minutes'] ?? 60);
-$cronPath   = (defined('APP_ROOT') ? APP_ROOT : '') . '/scripts/etut_reminders_cron.php';
+require_once APP_ROOT . '/core/CronLine.php';
+$cronBox    = CronLine::build('etut_reminders_cron.php', 'minute');
 ?>
 
 <style>
@@ -337,8 +338,8 @@ $cronPath   = (defined('APP_ROOT') ? APP_ROOT : '') . '/scripts/etut_reminders_c
             </div>
         </form>
         <div class="etut-hint-box mt-3 text-xs">
-            <strong>cPanel Cron Satırı (her dakika):</strong><br>
-            <code>* * * * * php <?= $e($cronPath) ?> &gt;/dev/null 2&gt;&amp;1</code>
+            <strong>Zamanlanmış görev (cron) kurulumu — her dakika:</strong>
+            <?php require APP_ROOT . '/app/panel/views/partials/_cron_box.php'; ?>
         </div>
     </div>
 </details>

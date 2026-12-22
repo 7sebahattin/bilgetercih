@@ -159,6 +159,7 @@ require_once APP_ROOT . '/core/StudentDefinitions.php';
 require_once APP_ROOT . '/core/OnKayit.php';
 require_once APP_ROOT . '/core/DersProgrami.php';
 require_once APP_ROOT . '/core/DersProgramiYayin.php';
+require_once APP_ROOT . '/core/CronLine.php';
 require_once APP_ROOT . '/core/SecurityV65.php';
 require_once APP_ROOT . '/core/TeacherScope.php';
 require_once APP_ROOT . '/core/SubstituteAttendance.php';

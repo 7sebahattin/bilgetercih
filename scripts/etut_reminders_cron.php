@@ -3,7 +3,9 @@
  * Birebir / Etüt — Etüt Öncesi Hatırlatma & Yanıtsız Talep Süre Dolumu (Cron)
  *
  * Hosting panelinde (cPanel → Cron Jobs) HER DAKİKA çalıştırın:
- *   * * * * * php /home/KULLANICI/public_html/scripts/etut_reminders_cron.php >/dev/null 2>&1
+ *   Common Settings: Once Per Minute (* * * * *)  (zaman cPanel formunun Minute…Weekday kutularındadır)
+ *   Command kutusuna YALNIZ: php /home/KULLANICI/public_html/scripts/etut_reminders_cron.php >/dev/null 2>&1
+ *   (Command kutusuna yıldız yazılmaz; ekrandaki kurulum kutusu ikisini ayrı kopyalatır — core/CronLine.php)
  *
  * Her çalışmada:
  *  1. etut_settings.cron_last_seen zaman damgası güncellenir.

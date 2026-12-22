@@ -4,7 +4,9 @@
  *
  * Hosting panelinde (cPanel → Cron Jobs) SAATTE BİR çalıştırın; gerçek yol Finans → Ayarlar → SMS Hatırlatma
  * ekranında yazar:
- *   0 * * * * php /home/KULLANICI/public_html/scripts/finance_reminders_cron.php >/dev/null 2>&1
+ *   Common Settings: Once Per Hour (0 * * * *)  (zaman cPanel formunun Minute…Weekday kutularındadır)
+ *   Command kutusuna YALNIZ: php /home/KULLANICI/public_html/scripts/finance_reminders_cron.php >/dev/null 2>&1
+ *   (Command kutusuna yıldız yazılmaz; ekrandaki kurulum kutusu ikisini ayrı kopyalatır — core/CronLine.php)
  *
  * Her çalışmada «cron görüldü» damgası atılır. Otomatik gönderim kapalıysa, gönderim saati gelmediyse ya da o gün
  * zaten gönderildiyse hiçbir şey yapmaz. Şifre/anahtar gerekmez; scripts/ klasörü web'e kapalıdır ve betik yalnız

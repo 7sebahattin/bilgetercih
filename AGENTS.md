@@ -298,3 +298,8 @@ Biçim:
 - Ne yapıldı: `/panel/kayit` başvuruları pasif öğrenci açmak yerine Ön Kayıt Taslakları'na düşer; personel taslakta «Onayla ve Kaydı Aç» der. Ön kayıt penceresinde yalnız ad, soyad, telefon, sınıf zorunlu; gerisi açılır bölümde (`_new_student_window.php` `quick` seçeneği, varsayılan kapalı). Bursluluk dosyalarına dokunulmadı.
 - Açık işler: Migrasyon yok (v96 «Ön Kayıt» kartı çalışmış olmalı).
 - Dokunma: Yok.
+
+### 2026-12-22 — Claude — claude/project-thread-6aok37 (v99 cron kurulum kutusu)
+- Ne yapıldı: Dört ekranda (Ders Programı › Ayarlar, Etüt ayarları, Süper Admin › Yedek, Finans › SMS Hatırlatma) cron satırı tek parça yerine cPanel formu gibi iki adım: zaman (Common Settings adı + 5 kutu) ve yıldızsız komut, ayrı Kopyala düğmeleri (`core/CronLine.php`, `views/partials/_cron_box.php`). Bursluluk dosyalarına dokunulmadı.
+- Açık işler: Migrasyon yok. Kullanıcı mevcut cron görevlerini yeni biçimle cPanel'de düzeltir.
+- Dokunma: Yok. Yeni cron betiği eklerseniz aynı kutuyu kullanın (`CronLine::build`).
