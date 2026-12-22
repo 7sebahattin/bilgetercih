@@ -240,15 +240,24 @@ $gridClass = $statCards >= 2 ? 'stats-grid-' . $statCards : '';
                 <p>Dinlenme günün kutlu olsun!</p>
             </div>
         <?php else: ?>
-            <?php foreach ($todaySchedule as $cls): ?>
+            <?php foreach ($todaySchedule as $cls):
+                $bg          = class_exists('ScheduleController') ? ScheduleController::normalizeHex(is_string($cls['color_hex'] ?? null) ? $cls['color_hex'] : null, '#2563eb') : '#2563eb';
+                $courseName  = trim((string) ($cls['course_name'] ?? ''));
+                $courseLabel = $courseName !== '' ? $courseName : 'Ders belirtilmemiş';
+                $teacherName = trim((string) ($cls['teacher_name'] ?? ''));
+                $tStartDisp  = substr((string) ($cls['time_start'] ?? ''), 0, 5);
+                $tEndDisp    = substr((string) ($cls['time_end'] ?? ''), 0, 5);
+            ?>
             <div class="list-item">
-                <div style="width:4px;height:40px;background:<?= htmlspecialchars($cls['color_hex'] ?? '#2563eb') ?>;border-radius:2px;flex-shrink:0"></div>
+                <div style="width:4px;height:40px;background:<?= htmlspecialchars($bg) ?>;border-radius:2px;flex-shrink:0"></div>
                 <div class="list-item-body">
-                    <div class="list-item-title"><?= htmlspecialchars($cls['course_name']) ?></div>
-                    <div class="list-item-sub"><?= htmlspecialchars($cls['teacher_name']) ?></div>
+                    <div class="list-item-title"><?= htmlspecialchars($courseLabel) ?></div>
+                    <?php if ($teacherName !== ''): ?>
+                    <div class="list-item-sub"><?= htmlspecialchars($teacherName) ?></div>
+                    <?php endif; ?>
                 </div>
                 <div class="list-item-right">
-                    <span class="badge badge-blue no-dot"><?= date('H:i', strtotime($cls['time_start'])) ?> – <?= date('H:i', strtotime($cls['time_end'])) ?></span>
+                    <span class="badge badge-blue no-dot"><?= htmlspecialchars($tStartDisp) ?> – <?= htmlspecialchars($tEndDisp) ?></span>
                 </div>
             </div>
             <?php endforeach; ?>

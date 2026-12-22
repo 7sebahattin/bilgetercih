@@ -708,6 +708,49 @@ final class DersProgramiYayin
         return $out;
     }
 
+    /**
+     * Bir dönem için uygulama tarihini bekleyen (ileri tarihli) yayın sürümü (yalnız okuma).
+     * Tablolar hazır değilse veya bekleyen sürüm yoksa null döner.
+     * @return array{id:int,no:int,name:string,applies:string,applies_iso:string}|null
+     */
+    public static function pendingForTerm(\PDO $db, ?int $termId): ?array
+    {
+        if (!$termId || $termId < 1) {
+            return null;
+        }
+        try {
+            if (!self::ready($db)) {
+                return null;
+            }
+            $st = $db->prepare("
+                SELECT v.id, v.version_no, v.name, v.applies_from
+                FROM dp_versions v
+                JOIN dp_tables t ON t.id = v.table_id
+                WHERE t.term_id = ?
+                  AND v.status = 'bekliyor'
+                  AND v.applies_from IS NOT NULL
+                ORDER BY v.version_no DESC
+                LIMIT 1
+            ");
+            $st->execute([$termId]);
+            $r = $st->fetch(\PDO::FETCH_ASSOC);
+            if (!$r || empty($r['applies_from'])) {
+                return null;
+            }
+            $iso = (string) $r['applies_from'];
+            $ts  = strtotime($iso);
+            return [
+                'id'          => (int) $r['id'],
+                'no'          => (int) $r['version_no'],
+                'name'        => (string) ($r['name'] ?? ''),
+                'applies'     => $ts ? date('d.m.Y', $ts) : $iso,
+                'applies_iso' => $iso,
+            ];
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
     // ================================================================
     // GERİ YÜKLEME (çalışma kopyasına; tek geri alınabilir adım)
     // ================================================================

@@ -7,34 +7,34 @@ class OgrenciController extends PanelController
         $db        = Database::getInstance()->getConnection();
         $studentId = Auth::id();
 
-        // Aktif şube bilgisi
-        $classStmt = $db->prepare("
-            SELECT cl.id, cl.name, cl.academic_year
-            FROM class_enrollments ce
-            JOIN classes cl ON cl.id = ce.class_id
-            WHERE ce.student_id = ? AND ce.left_at IS NULL
-            ORDER BY ce.enrolled_at DESC
-            LIMIT 1
-        ");
-        $classStmt->execute([$studentId]);
-        $myClass = $classStmt->fetch() ?: null;
+        if (!class_exists('ScheduleController', false)) {
+            require_once __DIR__ . '/ScheduleController.php';
+        }
+        try {
+            if (class_exists('DersProgramiYayin') && DersProgramiYayin::ready($db)) {
+                DersProgramiYayin::activateDue($db);
+            }
+        } catch (\Throwable $e) {
+            error_log('[ogrenci_dp_activate] ' . $e->getMessage());
+        }
 
-        // Bugünkü ders programı
-        $dayOfWeek     = (int) date('N');
-        $todaySchedule = $db->prepare("
-            SELECT cs.*, co.name AS course_name, co.color_hex,
-                   CONCAT(u.first_name,' ',u.last_name) AS teacher_name
-            FROM class_schedules cs
-            JOIN class_enrollments ce ON ce.class_id = cs.class_id
-            JOIN courses co ON co.id = cs.course_id
-            JOIN users u   ON u.id  = cs.teacher_id
-            WHERE ce.student_id  = ?
-              AND cs.day_of_week  = ?
-              AND cs.is_active    = 1
-              AND ce.left_at IS NULL
-            ORDER BY cs.time_start
-        ");
-        $todaySchedule->execute([$studentId, $dayOfWeek]);
+        // Aktif şube bilgisi (birden çok dönemde aktif kayıt varsa önce aktif dönem)
+        $prefTermId = TermController::realActiveTermId() ?? TermController::activeTermId();
+        $enrInfo    = ScheduleController::resolveStudentClass($db, (int) $studentId, $prefTermId);
+        $myClass    = $enrInfo ? [
+            'id'            => $enrInfo['class_id'],
+            'name'          => $enrInfo['class_name'],
+            'academic_year' => $enrInfo['academic_year'],
+        ] : null;
+
+        // Bugünkü ders programı (aktif dönem ve şube ile uyumlu)
+        $dayOfWeek   = (int) date('N');
+        $schedTermId = $enrInfo ? ($enrInfo['term_id'] ?: $prefTermId) : $prefTermId;
+        $schedYear   = ($schedTermId ? TermController::academicYear($schedTermId) : null)
+            ?: ($enrInfo && $enrInfo['academic_year'] !== '' ? $enrInfo['academic_year'] : null);
+        $todayRows   = $enrInfo
+            ? ScheduleController::studentRows($db, (int) $enrInfo['class_id'], $schedTermId, $schedYear, $dayOfWeek)
+            : [];
 
         // Bekleyen ödevler
         $pendingAssignments = $db->prepare("
@@ -102,7 +102,7 @@ class OgrenciController extends PanelController
         $this->view('ogrenci/dashboard', [
             'page_title'         => 'Öğrenci Paneli',
             'myClass'            => $myClass,
-            'todaySchedule'      => $todaySchedule->fetchAll(),
+            'todaySchedule'      => $todayRows,
             'pendingAssignments' => $pendingAssignments->fetchAll(),
             'recentResults'      => $recentResults->fetchAll(),
             'attendance'         => $attendance,
@@ -222,26 +222,38 @@ class OgrenciController extends PanelController
         $db        = Database::getInstance()->getConnection();
         $studentId = Auth::id();
 
-        $classStmt = $db->prepare("
-            SELECT cl.id, cl.name, cl.academic_year, cl.capacity,
-                   ce.enrolled_at,
-                   (SELECT COUNT(*)
-                    FROM class_enrollments ce2
-                    WHERE ce2.class_id = cl.id AND ce2.left_at IS NULL) AS student_count
-            FROM class_enrollments ce
-            JOIN classes cl ON cl.id = ce.class_id
-            WHERE ce.student_id = ? AND ce.left_at IS NULL
-            ORDER BY ce.enrolled_at DESC
-            LIMIT 1
-        ");
-        $classStmt->execute([$studentId]);
-        $myClass = $classStmt->fetch() ?: null;
+        if (!class_exists('ScheduleController', false)) {
+            require_once __DIR__ . '/ScheduleController.php';
+        }
+        $prefTermId = TermController::realActiveTermId() ?? TermController::activeTermId();
+        $enrInfo    = ScheduleController::resolveStudentClass($db, (int) $studentId, $prefTermId);
+        $myClass    = null;
+        if ($enrInfo) {
+            $classStmt = $db->prepare("
+                SELECT cl.id, cl.name, cl.academic_year, cl.capacity,
+                       ce.enrolled_at,
+                       (SELECT COUNT(*)
+                        FROM class_enrollments ce2
+                        WHERE ce2.class_id = cl.id AND ce2.left_at IS NULL) AS student_count
+                FROM class_enrollments ce
+                JOIN classes cl ON cl.id = ce.class_id
+                WHERE ce.student_id = ? AND ce.class_id = ? AND ce.left_at IS NULL AND cl.is_active = 1
+                ORDER BY ce.enrolled_at DESC, ce.id DESC
+                LIMIT 1
+            ");
+            $classStmt->execute([$studentId, (int) $enrInfo['class_id']]);
+            $myClass = $classStmt->fetch() ?: null;
+        }
 
-        $teachers          = [];
+        $teachers           = [];
         $totalWeeklyLessons = 0;
         $totalWeeklyMinutes = 0;
 
         if ($myClass) {
+            $schedTermId = ($enrInfo['term_id'] ?? null) ?: $prefTermId;
+            $schedYear   = ($schedTermId ? TermController::academicYear($schedTermId) : null)
+                ?: (trim((string) ($myClass['academic_year'] ?? '')) ?: null);
+            [$frag, $binds] = TermIsolation::classScope($db, 'class_schedules', 'cs', $schedTermId, $schedYear);
             $teacherStmt = $db->prepare("
                 SELECT u.id AS teacher_id,
                        u.first_name,
@@ -254,11 +266,11 @@ class OgrenciController extends PanelController
                 JOIN courses co ON co.id = cs.course_id
                 JOIN users u    ON u.id  = cs.teacher_id
                 LEFT JOIN student_profiles sp ON sp.user_id = u.id
-                WHERE cs.class_id = ? AND cs.is_active = 1
+                WHERE cs.class_id = :cid AND cs.is_active = 1{$frag}
                 GROUP BY u.id, u.first_name, u.last_name
                 ORDER BY u.first_name, u.last_name
             ");
-            $teacherStmt->execute([(int) $myClass['id']]);
+            $teacherStmt->execute([':cid' => (int) $myClass['id']] + $binds);
             $teachers = $teacherStmt->fetchAll();
 
             foreach ($teachers as $t) {
