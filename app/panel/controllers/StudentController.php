@@ -349,9 +349,24 @@ class StudentController extends PanelController
     }
 
     /**
+     * Ön Kayıt «Resmi Kayıt Aç»: aynı form, aynı doğrulama ve kayıt. Yetki (on_kayit_convert), CSRF ve çift
+     * gönderim denetimi çağıran OnKayitController'dadır.
+     *
+     * @param array{error_redirect?:string, photo_source?:?string, before_commit?:callable, after_commit?:callable, success_url?:callable} $opt
+     */
+    public function storeFromOnKayit(array $opt): void
+    {
+        // Şema eksikse DDL burada çalışsın: transaction içinde çalışırsa MySQL kaydı yarıda kesinleştirir
+        StudentDefinitions::ensureSchema(Database::getInstance()->getConnection());
+        $this->createStudentFromPost($opt + ['source' => 'on_kayit']);
+    }
+
+    /**
      * Yeni öğrenci kaydının ortak gövdesi (form POST'u).
      * $opt: error_redirect (hata dönüşü, AJAX dışı), after_commit fn(int $userId, string $studentNo, \PDO $db),
-     * success_url fn(int $userId): string (tam adres, APP_BASE dahil), source (geçmiş kaydı kaynağı).
+     * success_url fn(int $userId): string (tam adres, APP_BASE dahil), source (geçmiş kaydı kaynağı),
+     * before_commit fn(int $userId, string $studentNo, \PDO $db) (aynı transaction; hata kaydı geri alır, DomainException
+     * mesajı kullanıcıya gösterilir), photo_source (yeni fotoğraf seçilmediyse kopyalanacak dosyanın tam yolu).
      */
     private function createStudentFromPost(array $opt = []): void
     {
@@ -441,6 +456,13 @@ class StudentController extends PanelController
                 $fileName  = 'stu_' . time() . '_' . random_int(1000, 9999) . '.' . $ext;
                 move_uploaded_file($_FILES['photo']['tmp_name'], $uploadDir . '/' . $fileName);
                 $photoPath = 'uploads/students/' . $fileName;
+            } elseif (is_file((string) ($opt['photo_source'] ?? ''))) {
+                $uploadDir = APP_ROOT . '/uploads/students';
+                if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
+                $fileName  = 'stu_' . time() . '_' . random_int(1000, 9999) . '.' . pathinfo((string) $opt['photo_source'], PATHINFO_EXTENSION);
+                if (copy((string) $opt['photo_source'], $uploadDir . '/' . $fileName)) {
+                    $photoPath = 'uploads/students/' . $fileName;
+                }
             }
 
             $stmt = $db->prepare("
@@ -511,6 +533,9 @@ class StudentController extends PanelController
 
             $this->handleGuardians($db, $userId, false);
 
+            if (isset($opt['before_commit']) && is_callable($opt['before_commit'])) {
+                ($opt['before_commit'])($userId, $studentNo, $db);
+            }
             $db->commit();
             StudentHistory::logCreate($userId, StudentHistory::snapshot($db, $userId), (string) ($opt['source'] ?? 'form'));
             $successMsg = "Öğrenci $firstName $lastName başarıyla eklendi. (No: $studentNo)";
@@ -523,7 +548,9 @@ class StudentController extends PanelController
                     }
                 } catch (\Throwable $e) {
                     error_log('[StudentController after_commit] ' . get_class($e) . ': ' . $e->getMessage());
-                    $successMsg .= ' Ancak bursluluk kaydı işaretlenemedi; bursluluk ekranından kontrol edin.';
+                    $successMsg .= ($opt['source'] ?? '') === 'on_kayit'
+                        ? ' Ancak ön kayıt adımı tamamlanamadı; Ön Kayıt ekranından kontrol edin.'
+                        : ' Ancak bursluluk kaydı işaretlenemedi; bursluluk ekranından kontrol edin.';
                 }
             }
             $this->flash('success', $successMsg);
@@ -542,12 +569,25 @@ class StudentController extends PanelController
             header('Location: ' . $target, true, 302);
             exit;
 
-        } catch (\Exception $e) {
-            $db->rollBack();
-            if ($isAjax) {
-                $this->json(['success' => false, 'errors' => ['general' => 'Kayıt sırasında hata oluştu: ' . $e->getMessage()]], 500);
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+                if ($photoPath !== null) {
+                    @unlink(APP_ROOT . '/' . $photoPath);
+                }
             }
-            $_SESSION['form_errors'] = ['general' => 'Kayıt sırasında hata oluştu: ' . $e->getMessage()];
+            $detail = match (true) {
+                $e instanceof \DomainException => $e->getMessage(),
+                ($opt['source'] ?? '') === 'on_kayit' && $e instanceof \PDOException && (string) $e->getCode() === '23000'
+                    => 'Kayıt açılamadı: TC, telefon ya da veli telefonu başka bir hesapta kullanılıyor.' . $this->errorDetail($e, 'createStudentFromPost'),
+                ($opt['source'] ?? '') === 'on_kayit' || !$e instanceof \Exception
+                    => 'Kayıt açılamadı.' . $this->errorDetail($e, 'createStudentFromPost'),
+                default => 'Kayıt sırasında hata oluştu: ' . $e->getMessage(),
+            };
+            if ($isAjax) {
+                $this->json(['success' => false, 'errors' => ['general' => $detail]], $e instanceof \DomainException ? 409 : 500);
+            }
+            $_SESSION['form_errors'] = ['general' => $detail];
             $_SESSION['form_old']    = $_POST;
             $this->redirect($errorRedirect);
         }

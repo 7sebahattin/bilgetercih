@@ -1,6 +1,16 @@
 <?php
 // Dosya: /index.php (Ana dizin)
 
+// Öğrenciye gönderilen kısa ön kayıt linki: /on-kayit/{jeton} → panel çekirdeğindeki halka açık form.
+// Panel kendi oturumunu ve güvenlik başlıklarını açar; bu yüzden aşağıdaki session_start'tan ÖNCE devredilir.
+$_onKayit = is_string($_GET['url'] ?? null) ? trim($_GET['url'], '/') : '';
+if ($_onKayit === 'on-kayit' || str_starts_with($_onKayit, 'on-kayit/')) {
+    $_GET['url']            = 'on-kayit-formu' . substr($_onKayit, strlen('on-kayit'));
+    $_SERVER['SCRIPT_NAME'] = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '')), '/') . '/panel/index.php';
+    require __DIR__ . '/panel/index.php';
+    return;
+}
+
 date_default_timezone_set('Europe/Istanbul');
 session_start();
 
