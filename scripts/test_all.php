@@ -8262,6 +8262,28 @@ $runSection(69, 'Çöp Kutusu: pasif kullanıcı kalıcı silme (bağlı kayıt 
 });
 
 // =========================================================================
+// 70. Yazarak aranan öğrenci seçimi (Birebir / Etüt)
+// =========================================================================
+$runSection(70, 'Birebir / Etüt: öğrenci kutusu yazılabilir ve listeden seçilebilir', function (): array {
+    $errors = [];
+    $view = (string) file_get_contents(APP_ROOT . '/app/panel/views/etut/talep_manage.php');
+    $js = (string) @file_get_contents(APP_ROOT . '/assets/panel/js/searchable-select.js');
+    if (preg_match('/<select name="student_id" id="etutMgrStudent"[^>]*data-aranabilir/', $view) !== 1) {
+        $errors[] = 'talep_manage.php: öğrenci seçimi data-aranabilir olmalı.';
+    }
+    if (!str_contains($view, 'searchable-select.js')) {
+        $errors[] = 'talep_manage.php searchable-select.js betiğini yüklemeli.';
+    }
+    foreach (["select.dispatchEvent(new Event('change'", 'setCustomValidity', 'select.required = false', "'data-buyuk-harf', 'hayir'"] as $needle) {
+        if (!str_contains($js, $needle)) {
+            $errors[] = "searchable-select.js: {$needle} eksik.";
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'Arama kutusu bağlantısı ve seçim davranışı denetlendi'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";
