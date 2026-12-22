@@ -221,8 +221,8 @@ $cronPath   = (defined('APP_ROOT') ? APP_ROOT : '') . '/scripts/etut_reminders_c
                 <?php if (empty($isTeacherOnly)): ?>
                 <div class="form-group mb-0">
                     <label class="form-label" for="etutMgrTeacher">Öğretmen <span style="color:var(--t-red-fg)">*</span></label>
-                    <select name="teacher_id" id="etutMgrTeacher" class="form-control" required>
-                        <option value="">Öğretmen seçin…</option>
+                    <select name="teacher_id" id="etutMgrTeacher" class="form-control" data-aranabilir required>
+                        <option value="">Ad yazın ya da listeden seçin…</option>
                         <?php foreach ($teachers ?? [] as $t): ?>
                         <option value="<?= (int) $t['id'] ?>"><?= $e($t['name']) ?></option>
                         <?php endforeach; ?>
