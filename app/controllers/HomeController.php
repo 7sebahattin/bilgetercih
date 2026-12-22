@@ -127,19 +127,37 @@ class HomeController extends Controller {
             $successMsg = (string) $_SESSION['bursluluk_flash_success'];
             unset($_SESSION['bursluluk_flash_success']);
         }
+        if (!empty($_SESSION['bursluluk_flash_info'])) {
+            $infoMsg = (string) $_SESSION['bursluluk_flash_info'];
+            unset($_SESSION['bursluluk_flash_info']);
+        }
 
-        // Karekod (?kod=BTB-26-XXXXXX) taraması ile doğrudan Sınav Giriş Belgesi açma
+        // Karekod (?kod=BTB-26-XXXXXX) taraması ile doğrudan Sınav Giriş Belgesi açma (salt-okunur; telefon doğrulaması sayılmaz)
+        $isCardPhoneVerified = false;
         if (!empty($_GET['kod']) && $tableReady) {
-            $qrKod = strtoupper(trim((string) $_GET['kod']));
-            if (preg_match('/^BTB-[A-Z0-9\-]{6,20}$/', $qrKod)) {
+            $qrKod   = strtoupper(trim((string) $_GET['kod']));
+            $nowQr   = time();
+            $qrFails = array_values(array_filter(
+                $_SESSION['bursluluk_qr_fail'] ?? [],
+                static fn($ts) => ($nowQr - (int) $ts) < 600
+            ));
+            $_SESSION['bursluluk_qr_fail'] = $qrFails;
+
+            if (count($qrFails) >= 20) {
+                $activeTab = 'sorgula';
+                $errors[]  = 'Çok fazla hatalı karekod denemesi yapıldı. Lütfen 10 dakika sonra tekrar deneyin.';
+            } elseif (!preg_match('/^BTB-[A-Z0-9\-]{6,20}$/', $qrKod)) {
+                $_SESSION['bursluluk_qr_fail'][] = $nowQr;
+                $activeTab = 'sorgula';
+                $errors[]  = 'Geçersiz karekod / başvuru kodu.';
+            } else {
                 $foundQr = $model->findByAppNo($qrKod);
                 if ($foundQr && ($foundQr['status'] ?? '') !== 'iptal') {
-                    $cardApp    = $foundQr;
-                    $fromQrScan = true;
-                    if (!in_array($qrKod, $_SESSION['bursluluk_verified_apps'], true)) {
-                        $_SESSION['bursluluk_verified_apps'][] = $qrKod;
-                    }
+                    $cardApp             = $foundQr;
+                    $fromQrScan          = true;
+                    $isCardPhoneVerified = in_array($qrKod, $_SESSION['bursluluk_verified_apps'], true);
                 } else {
+                    $_SESSION['bursluluk_qr_fail'][] = $nowQr;
                     $activeTab = 'sorgula';
                     $errors[]  = 'Karekod ile sorgulanan belge numarasına ait aktif bir başvuru bulunamadı.';
                 }
@@ -150,7 +168,8 @@ class HomeController extends Controller {
         if (!$cardApp && !empty($_GET['kart']) && $tableReady) {
             $kartNo = strtoupper(trim((string) $_GET['kart']));
             if (in_array($kartNo, $_SESSION['bursluluk_verified_apps'], true)) {
-                $cardApp = $model->findByAppNo($kartNo);
+                $cardApp             = $model->findByAppNo($kartNo);
+                $isCardPhoneVerified = (bool) $cardApp;
                 if (!empty($_SESSION['bursluluk_last_dup']) && ($_SESSION['bursluluk_last_app'] ?? '') === $kartNo) {
                     $isDuplicate = true;
                 }
@@ -210,64 +229,74 @@ class HomeController extends Controller {
                 } elseif ($newSeans === '' || !in_array($newSeans, $sessions, true)) {
                     $errors[] = 'Lütfen listeden geçerli bir sınav günü ve seansı seçin.';
                 } else {
-                    $existing = $model->findByAppNo($targetNo);
-                    if (!$existing || $existing['status'] === 'iptal') {
+                    $existing        = $model->findByAppNo($targetNo);
+                    $curSeans        = trim((string) ($existing['seans'] ?? ''));
+                    $newSeansLimited = mb_substr($newSeans, 0, 120, 'UTF-8');
+                    if (!$existing || ($existing['status'] ?? '') === 'iptal') {
                         $errors[] = 'Aktif başvuru kaydı bulunamadı.';
                     } elseif (!empty($existing['is_internal'])) {
                         $errors[] = BurslulukInternal::FIXED_NOTICE;
-                    } elseif ($existing['status'] === 'sinava_girdi') {
+                    } elseif (($existing['status'] ?? '') === 'sinava_girdi') {
                         $errors[] = 'Sınava girilmiş başvurunun seansı değiştirilemez.';
+                    } elseif ($curSeans === $newSeans || $curSeans === $newSeansLimited) {
+                        $_SESSION['bursluluk_last_app']   = $targetNo;
+                        $_SESSION['bursluluk_last_dup']   = false;
+                        $_SESSION['bursluluk_flash_info'] = 'Seçtiğiniz seans zaten mevcut seansınızla aynı; salon/sıra bilginiz korundu.';
+                        $base = defined('BASE_URL') ? BASE_URL : '';
+                        header('Location: ' . $base . '/bursluluk?kart=' . urlencode($targetNo));
+                        exit;
+                    } elseif (!$model->updateSession((int) $existing['id'], $newSeansLimited)) {
+                        $errors[] = 'Seans değişikliği kaydedilemedi. Lütfen başvurunuzun durumunu kontrol edip tekrar deneyin.';
                     } else {
-                        $model->updateSession((int) $existing['id'], $newSeans);
                         $_SESSION['bursluluk_last_app']      = $targetNo;
                         $_SESSION['bursluluk_last_dup']      = false;
-                        $_SESSION['bursluluk_flash_success'] = 'Sınav gün ve seansınız "' . $newSeans . '" olarak güncellendi. Yeni giriş belgeniz aşağıda hazırdır.';
+                        $_SESSION['bursluluk_flash_success'] = 'Sınav gün ve seansınız "' . $newSeansLimited . '" olarak güncellendi. Yeni giriş belgeniz aşağıda hazırdır.';
                         $base = defined('BASE_URL') ? BASE_URL : '';
                         header('Location: ' . $base . '/bursluluk?kart=' . urlencode($targetNo));
                         exit;
                     }
-                }
-            } elseif ($action === 'apply' && ($internalApp = $this->findInternalApplicant($model, (string) ($_POST['tc_no'] ?? ''))) !== null) {
-                // Kurum öğrencisi (Bilge Tercih'e kayıtlı): online formdan seans SEÇEMEZ; seansı kurum atar.
-                // Otomatik "Başvuru Sorgula" ekranına alınır; seans atanmışsa giriş kartı, yoksa bilgilendirme gösterilir.
-                $activeTab   = 'sorgula';
-                $lookupQuery = (string) $internalApp['tc_no'];
-                $nowTs       = time();
-                $failedTs    = array_values(array_filter(
-                    $_SESSION['bursluluk_lookup_fail'] ?? [],
-                    static fn($ts) => ($nowTs - (int) $ts) < 600
-                ));
-                $_SESSION['bursluluk_lookup_fail'] = $failedTs;
-                $phoneOk = BurslulukPublicModel::phoneMatches($internalApp, (string) ($_POST['veli_telefon'] ?? ''))
-                    || BurslulukPublicModel::phoneMatches($internalApp, (string) ($_POST['ogrenci_telefon'] ?? ''));
-
-                if (count($failedTs) >= 8) {
-                    $errors[] = 'Çok fazla hatalı doğrulama denemesi yapıldı. Lütfen 10 dakika sonra tekrar deneyin veya 0553 827 51 07 numarasından bize ulaşın.';
-                } elseif (!$phoneOk) {
-                    // Telefon eşleşmese de kurum öğrencisine "kaydınız zaten var" bilgisi verilir (kart açılmaz)
-                    $_SESSION['bursluluk_lookup_fail'][] = $nowTs;
-                    $infoMsg = BurslulukInternal::EXISTS_NOTICE;
-                } else {
-                    $appNo = strtoupper((string) $internalApp['application_no']);
-                    if (!in_array($appNo, $_SESSION['bursluluk_verified_apps'], true)) {
-                        $_SESSION['bursluluk_verified_apps'][] = $appNo;
-                    }
-                    if (trim((string) ($internalApp['seans'] ?? '')) !== '') {
-                        $_SESSION['bursluluk_last_app'] = $appNo;
-                        $_SESSION['bursluluk_last_dup'] = true;
-                        $base = defined('BASE_URL') ? BASE_URL : '';
-                        header('Location: ' . $base . '/bursluluk?kart=' . urlencode($appNo));
-                        exit;
-                    }
-                    $lookupResults = [$internalApp]; // seans henüz atanmamış → bilgilendirme kartı
                 }
             } elseif ($action === 'apply') {
                 if (trim((string) ($_POST['website_url'] ?? '')) !== '') {
                     $errors[] = 'Geçersiz istek.';
                 } elseif (!$canApply) {
                     $errors[] = !empty($settings['is_deadline_passed'])
-                        ? 'Online bursluluk başvuru süresi dolmuştur. Bilgi için 0553 827 51 07 numarasından bize ulaşabilirsiniz.'
-                        : 'Online bursluluk başvuruları şu an kapalıdır. Bilgi için 0553 827 51 07 numarasından ulaşabilirsiniz.';
+                        ? 'Online bursluluk başvuru süresi dolmuştur. Mevcut kaydınızı görmek için "Başvuru Sorgula" sekmesini kullanabilir veya 0553 827 51 07 numarasından bize ulaşabilirsiniz.'
+                        : 'Online bursluluk başvuruları şu an kapalıdır. Mevcut kaydınızı görmek için "Başvuru Sorgula" sekmesini kullanabilir veya 0553 827 51 07 numarasından ulaşabilirsiniz.';
+                } elseif (($internalApp = $this->findInternalApplicant($model, (string) ($_POST['tc_no'] ?? ''))) !== null) {
+                    // Kurum öğrencisi (Bilge Tercih'e kayıtlı): online formdan seans SEÇEMEZ; seansı kurum atar.
+                    // Otomatik "Başvuru Sorgula" ekranına alınır; seans atanmışsa giriş kartı, yoksa bilgilendirme gösterilir.
+                    $activeTab   = 'sorgula';
+                    $lookupQuery = (string) $internalApp['tc_no'];
+                    $nowTs       = time();
+                    $failedTs    = array_values(array_filter(
+                        $_SESSION['bursluluk_lookup_fail'] ?? [],
+                        static fn($ts) => ($nowTs - (int) $ts) < 600
+                    ));
+                    $_SESSION['bursluluk_lookup_fail'] = $failedTs;
+                    $phoneOk = BurslulukPublicModel::phoneMatches($internalApp, (string) ($_POST['veli_telefon'] ?? ''))
+                        || BurslulukPublicModel::phoneMatches($internalApp, (string) ($_POST['ogrenci_telefon'] ?? ''));
+
+                    if (count($failedTs) >= 8) {
+                        $errors[] = 'Çok fazla hatalı doğrulama denemesi yapıldı. Lütfen 10 dakika sonra tekrar deneyin veya 0553 827 51 07 numarasından bize ulaşın.';
+                    } elseif (!$phoneOk) {
+                        // Telefon eşleşmese de kurum öğrencisine "kaydınız zaten var" bilgisi verilir (kart açılmaz)
+                        $_SESSION['bursluluk_lookup_fail'][] = $nowTs;
+                        $infoMsg = BurslulukInternal::EXISTS_NOTICE;
+                    } else {
+                        $appNo = strtoupper((string) $internalApp['application_no']);
+                        if (!in_array($appNo, $_SESSION['bursluluk_verified_apps'], true)) {
+                            $_SESSION['bursluluk_verified_apps'][] = $appNo;
+                        }
+                        if (trim((string) ($internalApp['seans'] ?? '')) !== '') {
+                            $_SESSION['bursluluk_last_app'] = $appNo;
+                            $_SESSION['bursluluk_last_dup'] = true;
+                            $base = defined('BASE_URL') ? BASE_URL : '';
+                            header('Location: ' . $base . '/bursluluk?kart=' . urlencode($appNo));
+                            exit;
+                        }
+                        $lookupResults = [$internalApp]; // seans henüz atanmamış → bilgilendirme kartı
+                    }
                 } else {
                     $now = time();
                     $recent = array_filter(
@@ -306,8 +335,8 @@ class HomeController extends Controller {
                         $errors[] = 'Geçerli bir 11 haneli TC Kimlik Numarası girilmesi zorunludur.';
                     }
 
-                    $ogrDigits = BurslulukPublicModel::normalizePhone($old['ogrenci_telefon']);
-                    if (!Phone::isValid($ogrDigits)) {
+                    $ogrDigits = Phone::normalize($old['ogrenci_telefon']);
+                    if ($ogrDigits === null) {
                         $errors[] = 'Öğrenci Cep Telefonu zorunludur; başında 0 olmadan 10 rakam yazın (örn. 5XX XXX XX XX).';
                     }
 
@@ -315,13 +344,15 @@ class HomeController extends Controller {
                         $errors[] = 'Veli Adı ve Soyadı zorunludur (en az 3 karakter).';
                     }
 
-                    $veliDigits = BurslulukPublicModel::normalizePhone($old['veli_telefon']);
-                    if (!Phone::isValid($veliDigits)) {
+                    $veliDigits = Phone::normalize($old['veli_telefon']);
+                    if ($veliDigits === null) {
                         $errors[] = 'Veli Cep Telefonu zorunludur; başında 0 olmadan 10 rakam yazın (örn. 5XX XXX XX XX).';
                     }
 
                     $sessions = is_array($settings['sessions'] ?? null) ? $settings['sessions'] : [];
-                    if ($old['seans'] === '' || (!empty($sessions) && !in_array($old['seans'], $sessions, true))) {
+                    if (empty($sessions)) {
+                        $errors[] = 'Aktif sınav seansı tanımlı olmadığı için şu an online başvuru alınamamaktadır.';
+                    } elseif ($old['seans'] === '' || !in_array($old['seans'], $sessions, true)) {
                         $errors[] = 'Lütfen katılmak istediğiniz sınav günü ve seansını seçin.';
                     }
 
@@ -330,13 +361,34 @@ class HomeController extends Controller {
                     }
 
                     if (empty($errors)) {
+                        $lockAcquired = false;
                         try {
+                            $lockAcquired = $model->acquireTcLock($old['tc_no']);
+                            if (!$lockAcquired) {
+                                $errors[] = 'Başvuru işlemi şu an yoğun. Lütfen birkaç saniye sonra tekrar deneyin.';
+                                throw new \DomainException('tc_lock_busy');
+                            }
+
                             // Aynı TC Kimlik No ile aktif başvuru varsa mükerrer kayıt açmadan mevcut kartı ve seans değiştirme ekranını aç
                             $existing = $model->findActiveByTcNo($old['tc_no']);
                             if ($existing) {
+                                $nowTs    = time();
+                                $failedTs = array_values(array_filter(
+                                    $_SESSION['bursluluk_lookup_fail'] ?? [],
+                                    static fn($ts) => ($nowTs - (int) $ts) < 600
+                                ));
+                                $_SESSION['bursluluk_lookup_fail'] = $failedTs;
+
+                                if (count($failedTs) >= 8) {
+                                    $activeTab = 'sorgula';
+                                    $errors[]  = 'Çok fazla hatalı doğrulama denemesi yapıldı. Lütfen 10 dakika sonra tekrar deneyin veya 0553 827 51 07 numarasından bize ulaşın.';
+                                    throw new \DomainException('dup_rate_limited');
+                                }
+
                                 // Mevcut başvuruya erişim (kart/seans değiştirme) yalnızca kayıtlı telefonlardan biri girildiyse açılır
                                 if (!BurslulukPublicModel::phoneMatches($existing, $old['veli_telefon'])
                                     && !BurslulukPublicModel::phoneMatches($existing, $old['ogrenci_telefon'])) {
+                                    $_SESSION['bursluluk_lookup_fail'][] = $nowTs;
                                     $activeTab = 'sorgula';
                                     $errors[]  = 'Bu TC Kimlik Numarası ile zaten bir başvuru kayıtlı. Güvenliğiniz için başvurunuzu "Başvuru Sorgula / Seans Değiştir" sekmesinden, başvuruda kayıtlı veli veya öğrenci telefonuyla doğrulayarak görüntüleyebilirsiniz.';
                                     throw new \DomainException('dup_unverified');
@@ -347,6 +399,8 @@ class HomeController extends Controller {
                                 }
                                 $_SESSION['bursluluk_last_app'] = $appNo;
                                 $_SESSION['bursluluk_last_dup'] = true;
+                                $model->releaseTcLock($old['tc_no']);
+                                $lockAcquired = false;
                                 $base = defined('BASE_URL') ? BASE_URL : '';
                                 header('Location: ' . $base . '/bursluluk?kart=' . urlencode($appNo));
                                 exit;
@@ -374,14 +428,20 @@ class HomeController extends Controller {
                             $_SESSION['bursluluk_last_app'] = $appNo;
                             $_SESSION['bursluluk_last_dup'] = false;
 
+                            $model->releaseTcLock($old['tc_no']);
+                            $lockAcquired = false;
                             $base = defined('BASE_URL') ? BASE_URL : '';
                             header('Location: ' . $base . '/bursluluk?kart=' . urlencode($appNo));
                             exit;
                         } catch (\DomainException $e) {
-                            // Mevcut başvuru telefon doğrulaması geçmedi; kullanıcıya hata zaten eklendi
+                            // Kilit yoğunluğu / hız sınırı / telefon doğrulaması geçmedi; kullanıcıya hata zaten eklendi
                         } catch (Throwable $e) {
                             error_log('Public bursluluk apply error: ' . $e->getMessage());
                             $errors[] = 'Başvuru kaydedilirken geçici bir hata oluştu. Lütfen tekrar deneyin veya 0553 827 51 07 numarasından bize ulaşın.';
+                        } finally {
+                            if ($lockAcquired) {
+                                $model->releaseTcLock($old['tc_no']);
+                            }
                         }
                     }
                 }
@@ -389,21 +449,23 @@ class HomeController extends Controller {
         }
 
         $data = [
-            'tableReady'    => $tableReady,
-            'settings'      => $settings,
-            'siniflar'      => $siniflar,
-            'csrfToken'     => $_SESSION['bursluluk_pub_csrf'],
-            'activeTab'     => $activeTab,
-            'errors'        => $errors,
-            'successMsg'    => $successMsg,
-            'infoMsg'       => $infoMsg,
-            'old'           => $old,
-            'cardApp'       => $cardApp,
-            'isDuplicate'   => $isDuplicate,
-            'fromQrScan'    => $fromQrScan,
-            'lookupResults' => $lookupResults,
-            'lookupQuery'   => $lookupQuery,
-            'okulListesi'   => self::publicSchoolNames(),
+            'tableReady'          => $tableReady,
+            'settings'            => $settings,
+            'siniflar'            => $siniflar,
+            'csrfToken'           => $_SESSION['bursluluk_pub_csrf'],
+            'activeTab'           => $activeTab,
+            'errors'              => $errors,
+            'successMsg'          => $successMsg,
+            'infoMsg'             => $infoMsg,
+            'old'                 => $old,
+            'cardApp'             => $cardApp,
+            'isDuplicate'         => $isDuplicate,
+            'fromQrScan'          => $fromQrScan,
+            'isCardPhoneVerified' => $isCardPhoneVerified,
+            'verifiedApps'        => $_SESSION['bursluluk_verified_apps'],
+            'lookupResults'       => $lookupResults,
+            'lookupQuery'         => $lookupQuery,
+            'okulListesi'         => self::publicSchoolNames(),
         ];
 
         $isPrivateCard = !empty($cardApp) || !empty($_GET['kart']) || !empty($_GET['kod']);
@@ -419,14 +481,25 @@ class HomeController extends Controller {
     }
 
 
-    /** Girilen TC, kurum öğrencisi olarak kayıtlı aktif bir başvuruya aitse o satırı döndürür; değilse null. */
-    private function findInternalApplicant($model, string $rawTc): ?array
+    /** Girilen TC veya BTB-... başvuru numarası, kurum öğrencisi olarak kayıtlı aktif bir başvuruya aitse o satırı döndürür; değilse null. */
+    private function findInternalApplicant($model, string $rawInput): ?array
     {
-        $tc = (string) preg_replace('/\D+/', '', $rawTc);
-        if (!BurslulukPublicModel::isValidTcNo($tc)) {
+        $q = trim($rawInput);
+        if ($q === '') {
             return null;
         }
-        $row = $model->findActiveByTcNo($tc);
+        $row = null;
+        if (stripos($q, 'BTB-') === 0) {
+            $cand = $model->findByAppNo($q);
+            if ($cand && ($cand['status'] ?? '') !== 'iptal') {
+                $row = $cand;
+            }
+        } else {
+            $tc = (string) preg_replace('/\D+/', '', $q);
+            if (BurslulukPublicModel::isValidTcNo($tc)) {
+                $row = $model->findActiveByTcNo($tc);
+            }
+        }
         return ($row && !empty($row['is_internal'])) ? $row : null;
     }
 } // Bütün fonksiyonlar bu kapanış parantezinin İÇİNDE yer almalıdır.

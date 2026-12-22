@@ -77,6 +77,7 @@ class RoleMiddleware
         static $map = [
             '/panel/bursluluk/excel-yukle'       => 'bursluluk_import',
             '/panel/bursluluk/kurum-ogrencileri' => 'bursluluk_update',
+            '/panel/bursluluk/karekod-giris'     => 'bursluluk_update',
             '/panel/bursluluk/sinif-duzenle'     => 'bursluluk_update',
             '/panel/bursluluk'                   => 'bursluluk_read',
             '/panel/sms/gonder'                  => 'sms_send',

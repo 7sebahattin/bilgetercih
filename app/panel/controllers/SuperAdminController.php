@@ -466,7 +466,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'attendance_sms_setting', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'bursluluk_checkin', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -489,6 +489,13 @@ class SuperAdminController extends PanelController
                 'term_isolation'         => $this->applyTermIsolationMigration($db),
                 'bursluluk_students_term' => $this->applyBurslulukStudentsTermMigration($db),
                 'bursluluk_internal'     => $this->applyBurslulukInternalMigration($db),
+                'bursluluk_checkin'      => (static function (PDO $db): string {
+                    $res = BurslulukCheckin::apply($db);
+                    if (empty($res['ok'])) {
+                        throw new \RuntimeException((string) ($res['message'] ?? 'Karekod giriş migrasyonu uygulanamadı.'));
+                    }
+                    return (string) ($res['message'] ?? 'Karekod giriş kolonları hazır.');
+                })($db),
                 'auth_hardening'         => $this->applyAuthHardeningMigration($db),
                 'merge_ortak_kurucu'     => $this->applyMergeOrtakKurucuMigration($db),
                 'clear_user_exceptions'  => $this->applyClearUserExceptionsMigration($db),
@@ -1914,6 +1921,7 @@ class SuperAdminController extends PanelController
             $this->cashLedgerCard($db),
             $this->etutTalepCard($db),
             $this->trashBinCard($db),
+            $this->burslulukCheckinCard($db),
         ];
     }
 
@@ -2084,6 +2092,19 @@ class SuperAdminController extends PanelController
             'description' => 'trash_items tablosunu ekler. Kart çalışınca sistemde silinen kayıtlar (duyuru, ödev, şube, ders programı satırı, ders, dönem, rol, gider, maaş, tanımlar, web sitesi içeriği…) önce bu tabloya kopyalanır, sonra silinir; kullanıcılar için silinmiş görünür, yalnız Süper Admin Çöp Kutusu\'nda başlık başlık görür, geri alır ya da kalıcı siler. 30 gün dolan kayıt kendiliğinden kalıcı silinir. Veriye dokunmaz, tekrar çalıştırılabilir. Kart çalışana kadar silme eski davranışla (doğrudan) yapılır.',
             'applied'     => $ready,
             'detail'      => $ready ? 'trash_items tablosu hazır.' : 'trash_items tablosu yok.',
+        ];
+    }
+
+    /** Bursluluk karekod giriş kaydı kolonları kartı (core/BurslulukCheckin.php). */
+    private function burslulukCheckinCard(PDO $db): array
+    {
+        $status = BurslulukCheckin::inspect($db);
+        return [
+            'key'         => 'bursluluk_checkin',
+            'title'       => 'Bursluluk Karekod Giriş Kaydı',
+            'description' => 'bursluluk_applications tablosuna checked_in_at, checked_in_by, checkin_method kolonlarını ve idx_ba_checkin indeksini ekler. Kart çalışana kadar karekod giriş ekranı mevcut status kolonuyla çalışmaya devam eder. Tekrar çalıştırılabilir; mevcut verilere dokunmaz.',
+            'applied'     => BurslulukCheckin::isApplied($status),
+            'detail'      => BurslulukCheckin::describe($status),
         ];
     }
 

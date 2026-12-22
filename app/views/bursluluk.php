@@ -13,9 +13,11 @@ $infoMsg       = $data['infoMsg'] ?? null;
 $old           = $data['old'] ?? [];
 $cardApp       = $data['cardApp'] ?? null;
 $isDuplicate   = !empty($data['isDuplicate']);
-$fromQrScan    = !empty($data['fromQrScan']);
-$lookupResults = $data['lookupResults'] ?? null;
-$lookupQuery   = (string) ($data['lookupQuery'] ?? '');
+$fromQrScan          = !empty($data['fromQrScan']);
+$isCardPhoneVerified = !empty($data['isCardPhoneVerified']);
+$verifiedApps        = is_array($data['verifiedApps'] ?? null) ? array_map(static fn($v) => strtoupper((string) $v), $data['verifiedApps']) : [];
+$lookupResults       = $data['lookupResults'] ?? null;
+$lookupQuery         = (string) ($data['lookupQuery'] ?? '');
 
 $examTitle        = (string) ($settings['title'] ?? 'Bilge Tercih Ücretsiz Bursluluk Sınavı');
 $examDate         = (string) ($settings['date'] ?? '');
@@ -54,6 +56,14 @@ $statusBadge = static function (string $status): array {
         'iptal'        => ['İptal', '#b91c1c', '#fee2e2'],
         default        => ['Başvuru Alındı', '#b45309', '#fef3c7'],
     };
+};
+
+$maskTc = static function (string $tc): string {
+    $d = (string) preg_replace('/\D+/', '', $tc);
+    if (strlen($d) < 5) {
+        return '***********';
+    }
+    return substr($d, 0, 3) . '*****' . substr($d, -2);
 };
 ?>
 <style>
@@ -467,7 +477,7 @@ $statusBadge = static function (string $status): array {
         min-width: 260px;
     }
     .btb-qr-box {
-        width: 138px;
+        width: 146px;
         flex-shrink: 0;
         background: #ffffff;
         border: 1.5px solid #cbd5e1;
@@ -475,11 +485,26 @@ $statusBadge = static function (string $status): array {
         padding: 10px;
         text-align: center;
         box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+        font-family: inherit;
+        appearance: none;
+        -webkit-appearance: none;
+    }
+    .btb-qr-trigger {
+        cursor: pointer;
+        transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+    }
+    .btb-qr-trigger:hover,
+    .btb-qr-trigger:focus-visible {
+        border-color: #1A2B4C;
+        box-shadow: 0 8px 22px rgba(26, 43, 76, 0.18);
+        transform: translateY(-2px);
+        outline: 2px solid #F4C430;
+        outline-offset: 2px;
     }
     .btb-qr-box svg {
         display: block;
-        width: 116px;
-        height: 116px;
+        width: 120px;
+        height: 120px;
         margin: 0 auto 6px;
     }
     .btb-qr-code-txt {
@@ -493,6 +518,152 @@ $statusBadge = static function (string $status): array {
         color: #64748b;
         line-height: 1.25;
         margin-top: 2px;
+    }
+    .btb-qr-hint {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        margin-top: 7px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+        color: #1A2B4C;
+        font-size: 0.66rem;
+        font-weight: 800;
+        line-height: 1.2;
+    }
+
+    /* Tam ekran yüksek kontrastlı karekod katmanı */
+    #btbQrModal {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        background: rgba(15, 23, 42, 0.94);
+        backdrop-filter: blur(4px);
+        padding: 18px;
+        align-items: center;
+        justify-content: center;
+        overflow-y: auto;
+    }
+    #btbQrModal.is-open {
+        display: flex;
+    }
+    .btb-qr-modal-close {
+        position: fixed;
+        top: 14px;
+        right: 14px;
+        z-index: 100000;
+        border: 2px solid #ffffff;
+        background: #dc2626;
+        color: #ffffff;
+        border-radius: 999px;
+        padding: 10px 18px;
+        font-size: 0.96rem;
+        font-weight: 900;
+        cursor: pointer;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .btb-qr-modal-close:hover,
+    .btb-qr-modal-close:focus-visible {
+        background: #b91c1c;
+        outline: 3px solid #F4C430;
+        outline-offset: 2px;
+    }
+    .btb-qr-modal-card {
+        width: 100%;
+        max-width: 560px;
+        margin: auto;
+        text-align: center;
+        color: #ffffff;
+        padding-top: 38px;
+    }
+    .btb-qr-modal-student {
+        font-size: 1.32rem;
+        font-weight: 900;
+        color: #ffffff;
+        line-height: 1.25;
+        margin: 0 0 6px;
+    }
+    .btb-qr-modal-appno {
+        display: inline-block;
+        background: #F4C430;
+        color: #1A2B4C;
+        font-size: 1.05rem;
+        font-weight: 900;
+        letter-spacing: 0.8px;
+        padding: 5px 14px;
+        border-radius: 10px;
+        margin-bottom: 14px;
+    }
+    .btb-qr-modal-stage {
+        background: #ffffff;
+        border-radius: 20px;
+        padding: clamp(16px, 4vw, 28px);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 18px 48px rgba(0, 0, 0, 0.48);
+        max-width: 92vw;
+    }
+    .btb-qr-modal-stage svg {
+        display: block;
+        width: min(82vw, 62vh);
+        height: min(82vw, 62vh);
+        max-width: 460px;
+        max-height: 460px;
+    }
+    .btb-qr-modal-meta {
+        margin-top: 14px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 9px;
+    }
+    .btb-qr-modal-seans {
+        font-size: 0.96rem;
+        font-weight: 700;
+        color: #e2e8f0;
+        background: rgba(255, 255, 255, 0.1);
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        border-radius: 10px;
+        padding: 7px 14px;
+    }
+    .btb-qr-modal-rooms {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+    }
+    .btb-qr-modal-badge {
+        padding: 6px 13px;
+        border-radius: 9px;
+        font-size: 0.92rem;
+        font-weight: 900;
+    }
+    .btb-qr-modal-badge.is-floor {
+        background: #1A2B4C;
+        color: #F4C430;
+        border: 1px solid #F4C430;
+    }
+    .btb-qr-modal-badge.is-room {
+        background: #8B1538;
+        color: #ffffff;
+        border: 1px solid rgba(255, 255, 255, 0.4);
+    }
+    .btb-qr-modal-badge.is-seat {
+        background: #F4C430;
+        color: #1A2B4C;
+    }
+    .btb-qr-modal-tip {
+        margin-top: 10px;
+        font-size: 0.8rem;
+        color: #cbd5e1;
     }
     .btb-ticket-body {
         padding: 22px 24px;
@@ -589,12 +760,17 @@ $statusBadge = static function (string $status): array {
         .mobil-acilir-menu,
         footer,
         .btb-hero,
-        .btb-no-print {
+        .btb-no-print,
+        #btbQrModal {
             display: none !important;
         }
         body {
             background: #ffffff !important;
             padding-bottom: 0 !important;
+            overflow: visible !important;
+        }
+        .btb-qr-box {
+            background: #fff !important;
         }
         .btb-shell {
             margin: 0 !important;
@@ -667,19 +843,35 @@ $statusBadge = static function (string $status): array {
     <?php else: ?>
 
         <?php
-        $renderTicket = static function (array $app) use ($b, $examTitle, $examNote, $sinifLabel, $statusBadge, $sessions, $canApply, $roomsPublished, $csrfToken, $deadlineTs, $btbSeansHtml): void {
+        $renderTicket = static function (array $app, bool $isVerified = true) use ($b, $examTitle, $examNote, $sinifLabel, $statusBadge, $sessions, $canApply, $roomsPublished, $csrfToken, $deadlineTs, $btbSeansHtml, $maskTc): void {
             [$stLabel, $stColor, $stBg] = $statusBadge((string) ($app['status'] ?? 'yeni'));
             $appNo    = (string) ($app['application_no'] ?? '');
             $curSeans = (string) ($app['seans'] ?? '');
-            $scheme   = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://';
-            $host     = $_SERVER['HTTP_HOST'] ?? 'bilgetercih.com';
+            $isHttps  = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+                || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+            $scheme   = $isHttps ? 'https://' : 'http://';
+            $host     = (string) ($_SERVER['HTTP_HOST'] ?? 'bilgetercih.com');
             $qrTarget = $scheme . $host . $b . '/bursluluk?kod=' . rawurlencode($appNo);
             $qrSvg    = '';
             if (class_exists('QrCodeSvg') && $appNo !== '') {
-                try {
-                    $qrSvg = QrCodeSvg::render($qrTarget, 116, '#0f172a', '#ffffff');
-                } catch (Throwable $ignore) {
-                    $qrSvg = '';
+                $qrCandidates = [
+                    $qrTarget,
+                    'https://bilgetercih.com/bursluluk?kod=' . rawurlencode($appNo),
+                    '/bursluluk?kod=' . rawurlencode($appNo),
+                    $appNo,
+                ];
+                foreach ($qrCandidates as $cand) {
+                    if (strlen($cand) > 106) {
+                        continue;
+                    }
+                    try {
+                        $qrSvg = QrCodeSvg::render($cand, 116, '#0f172a', '#ffffff');
+                        if ($qrSvg !== '') {
+                            break;
+                        }
+                    } catch (Throwable $ignore) {
+                        $qrSvg = '';
+                    }
                 }
             }
             $waText   = rawurlencode(
@@ -703,7 +895,7 @@ $statusBadge = static function (string $status): array {
                 <?php
                 return;
             }
-            $canChangeSession = !$isInternal && $canApply && !in_array((string) ($app['status'] ?? ''), ['iptal', 'sinava_girdi'], true) && !empty($sessions);
+            $canChangeSession = $isVerified && !$isInternal && $canApply && !in_array((string) ($app['status'] ?? ''), ['iptal', 'sinava_girdi'], true) && !empty($sessions);
             $uid = preg_replace('/[^A-Za-z0-9]/', '', $appNo);
             ?>
             <div class="btb-ticket">
@@ -741,7 +933,7 @@ $statusBadge = static function (string $status): array {
                         </tr>
                         <tr>
                             <td>TC Kimlik No</td>
-                            <td><?= htmlspecialchars((string) ($app['tc_no'] ?? '')) ?></td>
+                            <td><?= htmlspecialchars($isVerified ? (string) ($app['tc_no'] ?? '') : $maskTc((string) ($app['tc_no'] ?? ''))) ?></td>
                         </tr>
                         <tr>
                             <td>Sınıf Düzeyi</td>
@@ -753,7 +945,7 @@ $statusBadge = static function (string $status): array {
                         </tr>
                         <tr>
                             <td>Öğrenci Telefonu</td>
-                            <td><?= htmlspecialchars(Phone::display((string) ($app['ogrenci_telefon'] ?? ''))) ?></td>
+                            <td><?= htmlspecialchars($isVerified ? Phone::display((string) ($app['ogrenci_telefon'] ?? '')) : Phone::mask((string) ($app['ogrenci_telefon'] ?? ''))) ?></td>
                         </tr>
                         <tr>
                             <td>Seçilen Sınav Günü &amp; Seansı</td>
@@ -790,7 +982,7 @@ $statusBadge = static function (string $status): array {
                         </tr>
                         <tr>
                             <td>Veli Telefonu</td>
-                            <td><?= htmlspecialchars(Phone::display((string) ($app['veli_telefon'] ?? ''))) ?></td>
+                            <td><?= htmlspecialchars($isVerified ? Phone::display((string) ($app['veli_telefon'] ?? '')) : Phone::mask((string) ($app['veli_telefon'] ?? ''))) ?></td>
                         </tr>
                         <tr>
                             <td>Sınav Yeri</td>
@@ -799,11 +991,38 @@ $statusBadge = static function (string $status): array {
                     </table>
                         </div>
                         <?php if ($qrSvg !== ''): ?>
-                        <div class="btb-qr-box">
+                        <?php
+                            $qrRoomFloor = ($roomsPublished && !empty($app['room_name'])) ? (string) ($app['room_floor'] ?? '') : '';
+                            $qrRoomName  = ($roomsPublished && !empty($app['room_name'])) ? (string) $app['room_name'] : '';
+                            $qrSeatNo    = ($roomsPublished && !empty($app['room_name'])) ? (string) ((int) ($app['seat_no'] ?? 0)) : '';
+                            $qrRoomSummary = '';
+                            if ($qrRoomName !== '') {
+                                $parts = [];
+                                if ($qrRoomFloor !== '') {
+                                    $parts[] = $qrRoomFloor;
+                                }
+                                $parts[] = $qrRoomName;
+                                if ($qrSeatNo !== '' && $qrSeatNo !== '0') {
+                                    $parts[] = 'Sıra #' . $qrSeatNo;
+                                }
+                                $qrRoomSummary = implode(' · ', $parts);
+                            }
+                        ?>
+                        <button type="button"
+                                class="btb-qr-box btb-qr-trigger"
+                                aria-label="Karekodu tam ekran büyüt — <?= htmlspecialchars($appNo) ?>"
+                                data-app-no="<?= htmlspecialchars($appNo, ENT_QUOTES, 'UTF-8') ?>"
+                                data-student="<?= htmlspecialchars((string) ($app['ad_soyad'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                                data-seans="<?= htmlspecialchars($curSeans, ENT_QUOTES, 'UTF-8') ?>"
+                                data-room="<?= htmlspecialchars($qrRoomSummary, ENT_QUOTES, 'UTF-8') ?>"
+                                data-room-floor="<?= htmlspecialchars($qrRoomFloor, ENT_QUOTES, 'UTF-8') ?>"
+                                data-room-name="<?= htmlspecialchars($qrRoomName, ENT_QUOTES, 'UTF-8') ?>"
+                                data-seat-no="<?= htmlspecialchars($qrSeatNo, ENT_QUOTES, 'UTF-8') ?>">
                             <?= $qrSvg ?>
                             <div class="btb-qr-code-txt"><?= htmlspecialchars($appNo) ?></div>
                             <div class="btb-qr-caption">Karekodu okutarak belge &amp; salon bilgisini doğrulayın</div>
-                        </div>
+                            <span class="btb-qr-hint btb-no-print">🔍 Büyütmek için dokunun / tıklayın</span>
+                        </button>
                         <?php endif; ?>
                     </div>
                     <?php if ($examNote !== ''): ?>
@@ -822,6 +1041,11 @@ $statusBadge = static function (string $status): array {
                                     <br><strong>Son değişiklik tarihi:</strong> <?= date('d.m.Y H:i', (int) $deadlineTs) ?>
                                 <?php endif; ?>
                             </p>
+                            <?php if ($roomsPublished && !empty($app['room_name'])): ?>
+                                <div class="btb-alert btb-alert-error" style="margin:0 0 12px;padding:10px 12px;font-size:0.85rem">
+                                    <strong>⚠️ Dikkat:</strong> Seans değişikliği yaparsanız mevcut salon ve sıra atamanız sıfırlanır ve yeni seansa göre yeniden belirlenir.
+                                </div>
+                            <?php endif; ?>
                             <form method="POST" action="<?= htmlspecialchars($b) ?>/bursluluk?sekme=sorgula">
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                                 <input type="hidden" name="form_action" value="change_session">
@@ -843,6 +1067,15 @@ $statusBadge = static function (string $status): array {
                                 </button>
                             </form>
                         </div>
+                    <?php elseif (!$isVerified): ?>
+                        <div class="btb-alert btb-alert-info btb-no-print" style="margin-top:16px;margin-bottom:0;font-size:0.86rem">
+                            🔒 Güvenlik nedeniyle karekod bağlantısıyla açılan belgede kişisel bilgiler maskelenmiştir ve seans değişikliği kapalıdır. Tam belge veya seans değişikliği için «Başvuru Sorgula» sekmesinden kayıtlı telefonunuzla doğrulama yapabilirsiniz.
+                        </div>
+                        <?php if ($isInternal): ?>
+                            <div class="btb-alert btb-alert-info btb-no-print" style="margin-top:10px;margin-bottom:0;font-size:0.86rem">
+                                🎓 <?= htmlspecialchars(BurslulukInternal::FIXED_NOTICE) ?>
+                            </div>
+                        <?php endif; ?>
                     <?php elseif ($isInternal): ?>
                         <div class="btb-alert btb-alert-info btb-no-print" style="margin-top:16px;margin-bottom:0;font-size:0.86rem">
                             🎓 <?= htmlspecialchars(BurslulukInternal::FIXED_NOTICE) ?>
@@ -892,11 +1125,24 @@ $statusBadge = static function (string $status): array {
             </div>
         <?php endif; ?>
 
+        <?php if ($cardApp && $infoMsg && !$successMsg): ?>
+            <div class="btb-alert btb-alert-info btb-no-print" style="max-width:820px;margin:0 auto 18px">
+                <strong>ℹ️ <?= htmlspecialchars((string) $infoMsg) ?></strong>
+            </div>
+        <?php endif; ?>
+
         <?php if ($cardApp): ?>
-            <?php if (!$successMsg): ?>
+            <?php
+            $cardIsInternal      = !empty($cardApp['is_internal']);
+            $cardPendingInternal = $cardIsInternal && trim((string) ($cardApp['seans'] ?? '')) === '';
+            $cardVerified        = $isCardPhoneVerified || in_array(strtoupper((string) ($cardApp['application_no'] ?? '')), $verifiedApps, true);
+            ?>
+            <?php if (!$successMsg && !$infoMsg && !($fromQrScan && $cardPendingInternal)): ?>
             <div class="btb-alert <?= ($isDuplicate || $fromQrScan) ? 'btb-alert-info' : 'btb-alert-success' ?> btb-no-print" style="max-width:820px;margin:0 auto 18px">
                 <?php if ($fromQrScan): ?>
                     <strong>📱 Karekod Doğrulaması Başarılı:</strong> Belge numarasına ait güncel Sınav Giriş Belgesi ve salon bilgisi aşağıda görüntülenmektedir.
+                <?php elseif ($isDuplicate && $cardIsInternal): ?>
+                    <strong>ℹ️ Kayıtlı Başvurunuz Bulundu:</strong> Giriş belgeniz aşağıda görüntülenmektedir.
                 <?php elseif ($isDuplicate): ?>
                     <strong>ℹ️ Kayıtlı Başvurunuz Bulundu:</strong> Bu TC Kimlik Numarası ile daha önce oluşturulmuş aktif başvurunuz aşağıda görüntülenmektedir. Dilerseniz tekrar bilgi girmeden sınav gün ve seansınızı aşağıdan değiştirebilirsiniz.
                 <?php else: ?>
@@ -905,7 +1151,7 @@ $statusBadge = static function (string $status): array {
             </div>
             <?php endif; ?>
             <div style="max-width:820px;margin:0 auto">
-                <?php $renderTicket($cardApp); ?>
+                <?php $renderTicket($cardApp, $cardVerified); ?>
             </div>
         <?php endif; ?>
 
@@ -997,7 +1243,7 @@ $statusBadge = static function (string $status): array {
 
                                 <div class="btb-fg">
                                     <label for="f_ogr_tel">Öğrenci Cep Telefonu <span style="font-weight:500;color:#64748b;font-size:0.85em">(Yoksa Veli Telefonu yazınız)</span> <span class="btb-req">*</span></label>
-                                    <input type="tel" id="f_ogr_tel" name="ogrenci_telefon" required maxlength="13" inputmode="numeric"
+                                    <input type="tel" id="f_ogr_tel" name="ogrenci_telefon" required maxlength="20" inputmode="numeric"
                                            placeholder="5XX XXX XX XX"
                                            value="<?= htmlspecialchars((string) ($old['ogrenci_telefon'] ?? '')) ?>">
                                 </div>
@@ -1013,7 +1259,7 @@ $statusBadge = static function (string $status): array {
                                     </div>
                                     <div class="btb-fg">
                                         <label for="f_veli_tel">Veli Cep Telefonu <span class="btb-req">*</span></label>
-                                        <input type="tel" id="f_veli_tel" name="veli_telefon" required maxlength="13" inputmode="numeric"
+                                        <input type="tel" id="f_veli_tel" name="veli_telefon" required maxlength="20" inputmode="numeric"
                                                placeholder="5XX XXX XX XX"
                                                value="<?= htmlspecialchars((string) ($old['veli_telefon'] ?? '')) ?>">
                                     </div>
@@ -1135,7 +1381,7 @@ $statusBadge = static function (string $status): array {
                     <p style="font-size:0.9rem;color:#475569;margin-bottom:14px">
                         Daha önce yaptığınız başvuruyu görüntüleyip <strong>Sınav Giriş Belgenizi</strong> yazdırabilir veya başvuru süresi dolmadan <strong>tekrar bilgi girmeden sınav gün ve seansınızı değiştirebilirsiniz.</strong>
                     </p>
-                    <?php if (!empty($infoMsg)): ?>
+                    <?php if (!empty($infoMsg) && !$cardApp): ?>
                         <div class="btb-alert btb-alert-info">🎓 <?= htmlspecialchars((string) $infoMsg) ?></div>
                     <?php endif; ?>
                     <?php if (!empty($errors) && $activeTab === 'sorgula'): ?>
@@ -1157,7 +1403,7 @@ $statusBadge = static function (string $status): array {
                         </div>
                         <div class="btb-fg">
                             <label for="f_lookup_tel">Doğrulama: Veli veya Öğrenci Cep Telefonu <span class="btb-req">*</span></label>
-                            <input type="tel" id="f_lookup_tel" name="lookup_phone" required maxlength="13" inputmode="numeric"
+                            <input type="tel" id="f_lookup_tel" name="lookup_phone" required maxlength="20" inputmode="numeric"
                                    placeholder="Başvuruda yazdığınız 5XX XXX XX XX">
                             <small style="display:block;margin-top:5px;color:#64748b;font-size:0.8rem">Güvenliğiniz için başvuruda kayıtlı veli veya öğrenci telefonunu girmeniz gerekir.</small>
                         </div>
@@ -1171,7 +1417,7 @@ $statusBadge = static function (string $status): array {
             <?php if (is_array($lookupResults) && !empty($lookupResults)): ?>
                 <div style="max-width:820px;margin:0 auto">
                     <?php foreach ($lookupResults as $appRow): ?>
-                        <?php $renderTicket($appRow); ?>
+                        <?php $renderTicket($appRow, true); ?>
                     <?php endforeach; ?>
                 </div>
             <?php endif; ?>
@@ -1186,6 +1432,22 @@ $statusBadge = static function (string $status): array {
 <script type="application/json" id="btOkulListe"><?= json_encode(['schools' => $okulListesi, 'can_add' => false], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 <script src="<?= htmlspecialchars($b) ?>/assets/panel/js/school-picker.js?v=<?= (int) @filemtime(__DIR__ . '/../../assets/panel/js/school-picker.js') ?>"></script>
 <?php endif; ?>
+<div id="btbQrModal" role="dialog" aria-modal="true" aria-labelledby="btbQrModalStudent" aria-hidden="true">
+    <button type="button" class="btb-qr-modal-close" id="btbQrModalClose" aria-label="Tam ekran karekodu kapat">✕ Kapat</button>
+    <div class="btb-qr-modal-card" id="btbQrModalCard">
+        <div class="btb-qr-modal-student" id="btbQrModalStudent"></div>
+        <div class="btb-qr-modal-appno" id="btbQrModalAppNo"></div>
+        <div>
+            <div class="btb-qr-modal-stage btb-qr-modal-box" id="btbQrModalStage"></div>
+        </div>
+        <div class="btb-qr-modal-meta">
+            <div class="btb-qr-modal-seans" id="btbQrModalSeans" style="display:none"></div>
+            <div class="btb-qr-modal-rooms" id="btbQrModalRooms" style="display:none"></div>
+        </div>
+        <div class="btb-qr-modal-tip">Ekran parlaklığını artırarak kapıdaki gözetmene okutabilirsiniz &bull; Kapatmak için boşluğa dokunun veya Esc tuşuna basın</div>
+    </div>
+</div>
+
 <script>
 function btbSwitchTab(tab) {
     var pBas = document.getElementById('paneBasvuru');
@@ -1207,4 +1469,112 @@ function btbSwitchTab(tab) {
     }
 }
 
+(function () {
+    var modal = document.getElementById('btbQrModal');
+    if (!modal) return;
+
+    var closeBtn   = document.getElementById('btbQrModalClose');
+    var studentEl  = document.getElementById('btbQrModalStudent');
+    var appNoEl    = document.getElementById('btbQrModalAppNo');
+    var stageEl    = document.getElementById('btbQrModalStage');
+    var seansEl    = document.getElementById('btbQrModalSeans');
+    var roomsEl    = document.getElementById('btbQrModalRooms');
+    var prevFocus  = null;
+    var prevBodyOverflow = '';
+
+    function appendRoomBadge(cls, text) {
+        var span = document.createElement('span');
+        span.className = 'btb-qr-modal-badge ' + cls;
+        span.textContent = text;
+        roomsEl.appendChild(span);
+    }
+
+    function openQrModal(trigger) {
+        var svg = trigger.querySelector('svg');
+        if (!svg) return;
+
+        prevFocus = trigger;
+        prevBodyOverflow = document.body.style.overflow || '';
+
+        var clone = svg.cloneNode(true);
+        clone.removeAttribute('width');
+        clone.removeAttribute('height');
+        stageEl.innerHTML = '';
+        stageEl.appendChild(clone);
+
+        studentEl.textContent = trigger.getAttribute('data-student') || '';
+        appNoEl.textContent   = trigger.getAttribute('data-app-no') || '';
+
+        var seans = trigger.getAttribute('data-seans') || '';
+        if (seans) {
+            seansEl.textContent = '🗓️ ' + seans;
+            seansEl.style.display = '';
+        } else {
+            seansEl.textContent = '';
+            seansEl.style.display = 'none';
+        }
+
+        roomsEl.innerHTML = '';
+        var floor = trigger.getAttribute('data-room-floor') || '';
+        var room  = trigger.getAttribute('data-room-name') || '';
+        var seat  = trigger.getAttribute('data-seat-no') || '';
+        var fallbackRoom = trigger.getAttribute('data-room') || '';
+
+        if (room) {
+            if (floor) appendRoomBadge('is-floor', '📍 ' + floor);
+            appendRoomBadge('is-room', '🏫 ' + room);
+            if (seat && seat !== '0') appendRoomBadge('is-seat', '💺 Sıra No: #' + seat);
+            roomsEl.style.display = 'flex';
+        } else if (fallbackRoom) {
+            appendRoomBadge('is-room', '🏫 ' + fallbackRoom);
+            roomsEl.style.display = 'flex';
+        } else {
+            roomsEl.style.display = 'none';
+        }
+
+        modal.classList.add('is-open');
+        modal.setAttribute('aria-hidden', 'false');
+        document.body.style.overflow = 'hidden';
+        if (closeBtn) closeBtn.focus();
+    }
+
+    function closeQrModal() {
+        if (!modal.classList.contains('is-open')) return;
+        modal.classList.remove('is-open');
+        modal.setAttribute('aria-hidden', 'true');
+        stageEl.innerHTML = '';
+        document.body.style.overflow = prevBodyOverflow;
+        if (prevFocus && typeof prevFocus.focus === 'function') {
+            prevFocus.focus();
+        }
+        prevFocus = null;
+    }
+
+    document.addEventListener('click', function (e) {
+        var trigger = e.target.closest('.btb-qr-trigger');
+        if (trigger) {
+            e.preventDefault();
+            openQrModal(trigger);
+        }
+    });
+
+    if (closeBtn) {
+        closeBtn.addEventListener('click', closeQrModal);
+    }
+
+    modal.addEventListener('click', function (e) {
+        if (!e.target.closest('.btb-qr-modal-box')) {
+            closeQrModal();
+        }
+    });
+
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && modal.classList.contains('is-open')) {
+            closeQrModal();
+        }
+    });
+
+    window.addEventListener('beforeprint', closeQrModal);
+})();
 </script>
+

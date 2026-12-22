@@ -353,6 +353,10 @@ Router::post('/panel/bursluluk/basvurular/ayarlar',     'BurslulukController@sav
 Router::post('/panel/bursluluk/basvuru/{id}/durum',     'BurslulukController@updateApplicationStatus', $bursAction);
 Router::post('/panel/bursluluk/basvuru/{id}/seans',     'BurslulukController@updateApplicationSession', $bursAction);
 Router::post('/panel/bursluluk/basvuru/{id}/sil',       'BurslulukController@deleteApplication',$bursAdmin);
+Router::get( '/panel/bursluluk/karekod-giris',           'BurslulukController@qrCheckin',        $bursAction);
+Router::post('/panel/bursluluk/karekod-giris/sorgula',   'BurslulukController@qrCheckinLookup',  $bursAction);
+Router::post('/panel/bursluluk/karekod-giris/onayla',    'BurslulukController@qrCheckinConfirm', $bursAction);
+Router::post('/panel/bursluluk/karekod-giris/geri-al',   'BurslulukController@qrCheckinUndo',    $bursAction);
 Router::get( '/panel/bursluluk/kurum-ogrencileri',                    'BurslulukController@internalStudents', $bursAdmin);
 Router::post('/panel/bursluluk/kurum-ogrencileri/ekle',               'BurslulukController@internalStore',    $bursAdmin);
 Router::post('/panel/bursluluk/kurum-ogrencileri/excel-yukle',        'BurslulukController@internalImport',   $bursAdmin);

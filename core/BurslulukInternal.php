@@ -124,25 +124,55 @@ final class BurslulukInternal
         if ($k === '') {
             return null;
         }
-        if (str_contains($k, 'VELI')) {
-            return str_contains($k, 'TEL') || str_contains($k, 'CEP') || str_contains($k, 'GSM') ? 'veli_telefon' : 'veli_ad_soyad';
+        $upper = mb_strtoupper(trim($header), 'UTF-8');
+        $upper = strtr($upper, ['Ç' => 'C', 'Ğ' => 'G', 'İ' => 'I', 'I' => 'I', 'Ö' => 'O', 'Ş' => 'S', 'Ü' => 'U', 'ı' => 'I']);
+
+        $hasTc    = str_starts_with($k, 'TC') || str_contains($k, 'KIMLIK') || (bool) preg_match('/(?:^|[^A-Z0-9])T\.?C\.?(?:$|[^A-Z0-9])/', $upper);
+        $hasPhone = str_contains($k, 'TEL') || str_contains($k, 'CEP') || str_contains($k, 'GSM');
+        $hasNo    = $k === 'NO'
+            || str_ends_with($k, 'NO')
+            || str_contains($k, 'NUMARA')
+            || str_contains($k, 'OGRENCINO')
+            || str_contains($k, 'OKULNO')
+            || str_contains($k, 'SIRANO');
+
+        // "Öğrenci No", "Okul No", "Sıra No", "Numara" gibi (TC/Kimlik/Tel/Cep/GSM içermeyen) sütunlar eşlenmez
+        if ($hasNo && !$hasTc && !$hasPhone) {
+            return null;
         }
-        if (str_contains($k, 'TEL') || str_contains($k, 'CEP') || str_contains($k, 'GSM')) {
+        if (str_contains($k, 'VELI')) {
+            if ($hasTc) {
+                return null; // Veli TC / Veli Kimlik sütunu veli_ad_soyad olamaz
+            }
+            if ($hasPhone) {
+                return 'veli_telefon';
+            }
+            if (in_array($k, ['VELI', 'VELIAD', 'VELIADI', 'VELIADSOYAD', 'VELIADISOYADI', 'VELIADVESOYAD', 'VELIISIM', 'VELIISIMSOYISIM'], true)
+                || str_contains($k, 'ADSOYAD') || str_contains($k, 'ADISOYAD') || str_contains($k, 'ADVESOYAD')
+                || str_contains($k, 'ISIM') || str_ends_with($k, 'AD') || str_ends_with($k, 'ADI')) {
+                return 'veli_ad_soyad';
+            }
+            return null;
+        }
+        if ($hasPhone) {
             return 'ogrenci_telefon';
         }
-        if (str_starts_with($k, 'TC') || str_contains($k, 'KIMLIK')) {
+        if ($hasTc) {
             return 'tc_no';
         }
         if (str_contains($k, 'SUBE')) {
             return 'sube';
         }
-        if (str_contains($k, 'OKUL')) {
+        if (str_contains($k, 'OKUL') && !str_contains($k, 'OKULNO')) {
             return 'okul_adi';
         }
         if (str_contains($k, 'SINIF') || $k === 'SEVIYE' || $k === 'DUZEY') {
             return 'sinif';
         }
-        if ($k === 'AD' || $k === 'ISIM' || str_contains($k, 'ADSOYAD') || str_contains($k, 'ADVESOYAD') || str_contains($k, 'OGRENCI')) {
+        if ($k === 'AD' || $k === 'ISIM' || $k === 'OGRENCI'
+            || str_contains($k, 'ADSOYAD') || str_contains($k, 'ADISOYAD') || str_contains($k, 'ADVESOYAD')
+            || str_contains($k, 'OGRENCIAD')
+            || (str_contains($k, 'OGRENCI') && (str_contains($k, 'AD') || str_contains($k, 'ISIM')))) {
             return 'ad_soyad';
         }
         return null;
@@ -233,10 +263,15 @@ final class BurslulukInternal
             return [null, 'Sınıf anlaşılamadı ("' . (string) ($in['sinif'] ?? '') . '"). 8, 9, 10, 11 Sayısal veya 11 TM yazın (12. sınıflar bursluluğa girmez).'];
         }
 
-        $ogr   = \BurslulukPublicModel::normalizePhone((string) ($in['ogrenci_telefon'] ?? ''));
-        $veli  = \BurslulukPublicModel::normalizePhone((string) ($in['veli_telefon'] ?? ''));
-        $ogrOk = \Phone::isValid($ogr);
-        $vOk   = \Phone::isValid($veli);
+        $ogrRaw  = trim((string) ($in['ogrenci_telefon'] ?? ''));
+        $veliRaw = trim((string) ($in['veli_telefon'] ?? ''));
+        $ogr     = \Phone::normalize($ogrRaw);
+        $veli    = \Phone::normalize($veliRaw);
+        $ogrOk   = $ogr !== null;
+        $vOk     = $veli !== null;
+        if (($ogrRaw !== '' && !$ogrOk) || ($veliRaw !== '' && !$vOk)) {
+            return [null, 'Geçersiz cep telefonu biçimi (harf veya eksik rakam içeremez; 5XX XXX XX XX olmalı).'];
+        }
         if (!$ogrOk && !$vOk) {
             return [null, 'En az bir geçerli cep telefonu (öğrenci veya veli, 5XX XXX XX XX) gerekli; öğrenci giriş kartını bu telefonla doğrular.'];
         }
@@ -275,7 +310,17 @@ final class BurslulukInternal
      */
     public static function resolve11Field(?string $raw): ?string
     {
-        $k = self::key((string) $raw);
+        $rawTrim = trim((string) $raw);
+        if ($rawTrim === '') {
+            return null;
+        }
+        $upper = mb_strtoupper($rawTrim, 'UTF-8');
+        $upper = strtr($upper, ['Ç' => 'C', 'Ğ' => 'G', 'İ' => 'I', 'I' => 'I', 'Ö' => 'O', 'Ş' => 'S', 'Ü' => 'U', 'ı' => 'I']);
+        if (preg_match('/(?:^|[^A-Z])(EA|TS|MF)(?:$|[^A-Z])/', $upper, $m)) {
+            return $m[1] === 'MF' ? '11SAY' : '11TM';
+        }
+
+        $k = self::key($rawTrim);
         if ($k === '') {
             return null;
         }

@@ -274,6 +274,7 @@ $seansLines = static function (string $label): array {
                             <th>Veli</th>
                             <th>Veli Tel</th>
                             <th>Sınav Günü &amp; Seansı</th>
+                            <th>Durum</th>
                             <th class="no-print">İşlem</th>
                         </tr>
                     </thead>
@@ -308,11 +309,23 @@ $seansLines = static function (string $label): array {
                                         <span style="font-size:11.5px;font-weight:700;background:var(--t-amber-bg);color:#b45309;padding:3px 9px;border-radius:999px">Atanmadı</span>
                                     <?php endif; ?>
                                 </td>
+                                <td data-label="Durum">
+                                    <?php
+                                        $stCode = (string) ($r['status'] ?? 'yeni');
+                                        [$stLbl, $stFg, $stBg] = match ($stCode) {
+                                            'sinava_girdi' => ['Sınava Girdi', 'var(--t-blue-fg)', 'var(--t-blue-bg)'],
+                                            'onaylandi'    => ['Onaylandı', 'var(--t-green-fg)', 'var(--t-green-bg)'],
+                                            'iptal'        => ['İptal', 'var(--t-red-fg)', 'var(--t-red-bg)'],
+                                            default        => ['Aktif', 'var(--t-amber-fg)', 'var(--t-amber-bg)'],
+                                        };
+                                    ?>
+                                    <span style="display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:800;white-space:nowrap;background:<?= $stBg ?>;color:<?= $stFg ?>"><?= $h($stLbl) ?></span>
+                                </td>
                                 <td class="no-print" data-label="İşlem" style="white-space:nowrap">
                                     <button type="button" class="burs-btn burs-btn-sm burs-btn-blue" data-student="<?= $h($json) ?>" onclick="btbInternalEdit(this)">Düzenle</button>
-                                    <?php if ($canDelete): ?>
+                                    <?php if ($canDelete && $stCode !== 'sinava_girdi'): ?>
                                     <form method="POST" action="<?= $base ?>/panel/bursluluk/kurum-ogrencileri/<?= $rid ?>/sil" style="display:inline"
-                                          onsubmit="return confirm('<?= $h(addslashes((string) $r['ad_soyad'])) ?> kurum öğrenci listesinden silinsin mi?');">
+                                          onsubmit="return confirm('<?= $h(addslashes((string) $r['ad_soyad'])) ?> kurum öğrenci kaydını Çöp Kutusu\'na taşımak istiyor musunuz?');">
                                         <?= CSRF::field() ?>
                                         <button type="submit" class="burs-btn burs-btn-sm burs-btn-red">Sil</button>
                                     </form>
