@@ -7,7 +7,7 @@
 </div>
 <div class="card">
     <?php if (!$messages): ?>
-    <div class="empty-state"><p>Bu öğrenci için gönderilmiş SMS ya da WhatsApp mesajı yok.</p></div>
+    <div class="empty-state"><p>Bu öğrenci için gönderilmiş SMS mesajı yok.</p></div>
     <?php else: ?>
     <?php foreach ($messages as $m): [$ml, $mc] = SmsBatches::statusLabel($m); ?>
     <div class="sms-msg">

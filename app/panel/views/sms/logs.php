@@ -22,12 +22,6 @@ $wa   = static fn (array $r): string => $r['channel'] === 'whatsapp' ? '<span cl
         <input type="search" name="ara" class="form-control" value="<?= $h($f['ara']) ?>"></label>
     <label class="form-label">Başlangıç <input type="date" name="baslangic" class="form-control" value="<?= $h($f['baslangic']) ?>"></label>
     <label class="form-label">Bitiş <input type="date" name="bitis" class="form-control" value="<?= $h($f['bitis']) ?>"></label>
-    <label class="form-label">Kanal
-        <select name="kanal" class="form-control">
-            <option value="">Tümü</option>
-            <option value="sms" <?= $f['kanal'] === 'sms' ? 'selected' : '' ?>>SMS</option>
-            <option value="whatsapp" <?= $f['kanal'] === 'whatsapp' ? 'selected' : '' ?>>WhatsApp</option>
-        </select></label>
     <?php if ($tab === 'mesajlar'): ?>
     <label class="form-label">Durum
         <select name="durum" class="form-control">

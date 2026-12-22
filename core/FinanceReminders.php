@@ -438,11 +438,53 @@ class FinanceReminders
     }
 
     /**
+     * Ödeme hatırlatması alıcı velilerini seçer:
+     * - $all=false (varsayılan): yalnız is_primary=1 işaretli veliler (birden fazlaysa hepsi).
+     *   Hiç is_primary=1 yoksa (eski veri/test) ilk geçerli telefona düşer.
+     * - no_payment_reminder=1 («Veli Ödeme ikazı gönderilmesin») işaretli veliler daima elenir;
+     *   öncelikli veli ikazı kapattıysa önceliksiz diğer veliye ASLA taşmaz.
+     *
+     * @param array<int,array{name?:string,phone?:string,is_primary?:mixed,no_payment_reminder?:mixed}> $guardians
+     * @return array{phones:array<string,string>,opted_out:bool}
+     */
+    public static function pickGuardians(array $guardians, bool $all = false): array
+    {
+        $primaries = array_values(array_filter($guardians, static fn (array $g): bool => !empty($g['is_primary'])));
+        if ($all) {
+            $pool   = $guardians;
+            $single = false;
+        } elseif ($primaries !== []) {
+            $pool   = $primaries;
+            $single = false;
+        } else {
+            $pool   = $guardians;
+            $single = true;
+        }
+
+        $phones   = [];
+        $optedOut = false;
+        foreach ($pool as $g) {
+            if (!empty($g['no_payment_reminder'])) {
+                $optedOut = true;
+                continue;
+            }
+            $p = self::normalizePhone((string) ($g['phone'] ?? ''));
+            if ($p !== '' && !isset($phones[$p])) {
+                $phones[$p] = (string) ($g['name'] ?? '');
+                if ($single) {
+                    break;
+                }
+            }
+        }
+        return ['phones' => $phones, 'opted_out' => $optedOut && $phones === []];
+    }
+
+    /**
      * Adayları mesajlara dönüştürür: kural seçimi (satır başına en geç hedefli), alıcı telefonları,
      * aynı numaraya aynı kuralın satırlarını birleştirme ve günlük sınır (en geç hedefli kural önce gider).
      *
      * $candidates: [installment_id, contract_id, student_id, student_name, due_date, remaining, kind, installment_no,
-     *               contract_remaining, guardians => [[name, phone], ...], rules => [rule satırları (uyanlar)]]
+     *               contract_remaining, guardians => [[name, phone, is_primary?, no_payment_reminder?], ...], rules => [rule satırları (uyanlar)]]
      * $sentToday: [telefon => bugün gönderilen mesaj sayısı]
      *
      * @return array{messages:array<int,array{phone:string,message:string,items:array}>,skipped:array<int,array>,deferred:int,superseded:array<int,array>}
@@ -468,18 +510,14 @@ class FinanceReminders
             foreach ($rules as $other) {
                 $superseded[] = ['rule_id' => (int) $other['id'], 'item' => $c, 'reason' => 'aynı gün başka kural gönderildi'];
             }
-            $phones = [];
-            foreach ($c['guardians'] ?? [] as $g) {
-                $p = self::normalizePhone((string) ($g['phone'] ?? ''));
-                if ($p !== '' && !isset($phones[$p])) {
-                    $phones[$p] = (string) ($g['name'] ?? '');
-                    if (!$all) {
-                        break;
-                    }
-                }
-            }
+            $picked = self::pickGuardians($c['guardians'] ?? [], $all);
+            $phones = $picked['phones'];
             if (!$phones) {
-                $skipped[] = ['rule_id' => (int) $rule['id'], 'item' => $c, 'reason' => 'veli telefonu yok'];
+                $skipped[] = [
+                    'rule_id' => (int) $rule['id'],
+                    'item'    => $c,
+                    'reason'  => $picked['opted_out'] ? 'ödeme ikazı kapalı' : 'veli telefonu yok',
+                ];
                 continue;
             }
             $gecikme = max(0, (int) round((strtotime($today . ' 12:00:00') - strtotime((string) $c['due_date'] . ' 12:00:00')) / 86400));
@@ -646,7 +684,7 @@ class FinanceReminders
         return $out;
     }
 
-    /** @return array<int,array<int,array{name:string,phone:string}>> öğrenci → veliler (birincil önce; ödeme ikazı kapalı olanlar hariç) */
+    /** @return array<int,array<int,array{name:string,phone:string,is_primary:int,no_payment_reminder:int}>> öğrenci → aktif veliler (birincil önce; no_payment_reminder pickGuardians'ta denetlenir) */
     public static function guardians(\PDO $db, array $studentIds): array
     {
         $out = [];
@@ -654,19 +692,25 @@ class FinanceReminders
             return $out;
         }
         $hasSkipCol = SchemaCache::columnExists($db, 'student_guardian_links', 'no_payment_reminder');
-        $skipClause = $hasSkipCol ? ' AND COALESCE(sgl.no_payment_reminder, 0) = 0' : '';
+        $skipColSql = $hasSkipCol ? 'COALESCE(sgl.no_payment_reminder, 0) AS no_payment_reminder' : '0 AS no_payment_reminder';
         foreach (array_chunk(array_values($studentIds), 500) as $chunk) {
             $ph = implode(',', array_fill(0, count($chunk), '?'));
             $q = $db->prepare("
-                SELECT sgl.student_id, CONCAT(u.first_name, ' ', u.last_name) AS name, u.phone
+                SELECT sgl.student_id, CONCAT(u.first_name, ' ', u.last_name) AS name, u.phone,
+                       COALESCE(sgl.is_primary, 0) AS is_primary, {$skipColSql}
                 FROM student_guardian_links sgl
                 JOIN users u ON u.id = sgl.guardian_id
-                WHERE sgl.student_id IN ({$ph}) AND u.phone IS NOT NULL AND u.phone <> ''{$skipClause}
+                WHERE sgl.student_id IN ({$ph}) AND u.status = 'active' AND u.phone IS NOT NULL AND u.phone <> ''
                 ORDER BY sgl.student_id, sgl.is_primary DESC, sgl.id ASC
             ");
             $q->execute($chunk);
             foreach ($q->fetchAll(\PDO::FETCH_ASSOC) as $g) {
-                $out[(int) $g['student_id']][] = ['name' => trim((string) $g['name']), 'phone' => (string) $g['phone']];
+                $out[(int) $g['student_id']][] = [
+                    'name'                => trim((string) $g['name']),
+                    'phone'               => (string) $g['phone'],
+                    'is_primary'          => (int) ($g['is_primary'] ?? 0),
+                    'no_payment_reminder' => (int) ($g['no_payment_reminder'] ?? 0),
+                ];
             }
         }
         return $out;
@@ -936,13 +980,13 @@ class FinanceReminders
     /**
      * Seçilen sözleşmeler için elle SMS mesajlarını hazırlar (göndermez).
      * Aynı numaraya giden öğrenciler tek mesajda birleşir.
-     * @return array{messages:array<int,array{phone:string,message:string,students:string[]}>,no_phone:string[]}
+     * @return array{messages:array<int,array{phone:string,message:string,students:string[]}>,no_phone:string[],opted_out:string[]}
      */
     public static function manualPlan(\PDO $db, array $contractIds, string $template, array $s, ?string $today = null): array
     {
         $today = $today ?? date('Y-m-d');
         $contractIds = array_values(array_unique(array_filter(array_map('intval', $contractIds))));
-        $out = ['messages' => [], 'no_phone' => []];
+        $out = ['messages' => [], 'no_phone' => [], 'opted_out' => []];
         if (!$contractIds) {
             return $out;
         }
@@ -969,18 +1013,14 @@ class FinanceReminders
         $all = ($s['recipients'] ?? 'birincil') === 'tum';
         $byPhone = [];
         foreach ($rows as $r) {
-            $phones = [];
-            foreach ($guardians[(int) $r['student_id']] ?? [] as $g) {
-                $p = self::normalizePhone($g['phone']);
-                if ($p !== '' && !isset($phones[$p])) {
-                    $phones[$p] = $g['name'];
-                    if (!$all) {
-                        break;
-                    }
-                }
-            }
+            $picked = self::pickGuardians($guardians[(int) $r['student_id']] ?? [], $all);
+            $phones = $picked['phones'];
             if (!$phones) {
-                $out['no_phone'][] = (string) $r['student_name'];
+                if ($picked['opted_out']) {
+                    $out['opted_out'][] = (string) $r['student_name'];
+                } else {
+                    $out['no_phone'][] = (string) $r['student_name'];
+                }
                 continue;
             }
             foreach ($phones as $p => $name) {
