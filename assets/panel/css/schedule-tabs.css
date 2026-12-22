@@ -1,0 +1,306 @@
+/* ================================================================
+   Haftalık Ders Programı — Admin / Yönetici Sekmeli Düzen
+   Yalnız .sch-admin-wrap kapsamındadır; öğretmen ve öğrenci
+   görünümlerini etkilemez. Tüm renkler tema token'larından gelir.
+   ================================================================ */
+
+.sch-admin-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: .875rem;
+}
+
+/* Üst sekmeler (Sınıf / Öğretmen) */
+.sch-tabs-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: .25rem;
+    padding: .25rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    align-self: flex-start;
+    max-width: 100%;
+}
+
+.sch-tab-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    padding: .5rem 1rem;
+    border: 1px solid transparent;
+    border-radius: calc(var(--r-md) - 2px);
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: .875rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .15s ease, color .15s ease, border-color .15s ease;
+    white-space: nowrap;
+}
+
+.sch-tab-btn:hover {
+    color: var(--text-primary);
+    background: var(--row-hover);
+}
+
+.sch-tab-btn.active {
+    background: var(--card-bg);
+    color: var(--primary);
+    border-color: var(--border);
+    box-shadow: var(--card-shadow);
+}
+
+.sch-tab-count {
+    font-size: .7rem;
+    font-weight: 700;
+    padding: .05rem .45rem;
+    border-radius: 9999px;
+    background: var(--surface-3);
+    color: var(--text-muted);
+    line-height: 1.5;
+}
+
+.sch-tab-btn.active .sch-tab-count {
+    background: var(--primary-faint);
+    color: var(--primary);
+}
+
+/* İki sütunlu çalışma alanı (masaüstü) */
+.sch-workspace {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+}
+
+/* Sol liste paneli */
+.sch-sidebar {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    box-shadow: var(--card-shadow);
+    overflow: hidden;
+    position: sticky;
+    top: 1rem;
+    display: flex;
+    flex-direction: column;
+}
+
+.sch-sidebar-search {
+    padding: .625rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+}
+
+.sch-search-input {
+    width: 100%;
+    padding: .45rem .65rem;
+    font-size: .8125rem;
+    border: 1px solid var(--border);
+    border-radius: .375rem;
+    background: var(--input-bg);
+    color: var(--text-primary);
+    outline: none;
+    transition: border-color .15s ease;
+}
+
+.sch-search-input:focus {
+    border-color: var(--primary);
+}
+
+.sch-search-input::placeholder {
+    color: var(--text-faint);
+}
+
+.sch-sidebar-list {
+    max-height: calc(100vh - 250px);
+    min-height: 180px;
+    overflow-y: auto;
+    padding: .375rem;
+    display: flex;
+    flex-direction: column;
+    gap: .15rem;
+}
+
+.sch-list-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    padding: .5rem .625rem;
+    border: 1px solid transparent;
+    border-radius: .375rem;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: .84375rem;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    transition: background .12s ease, border-color .12s ease, color .12s ease, opacity .12s ease;
+}
+
+.sch-list-item:hover {
+    background: var(--row-hover);
+}
+
+.sch-list-item.is-empty {
+    opacity: .55;
+    color: var(--text-muted);
+}
+
+.sch-list-item.is-empty:hover {
+    opacity: .8;
+}
+
+.sch-list-item.active {
+    background: var(--primary-faint);
+    border-color: var(--primary);
+    color: var(--primary);
+    font-weight: 700;
+    opacity: 1;
+}
+
+.sch-item-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sch-item-count {
+    font-size: .6875rem;
+    font-weight: 700;
+    padding: .05rem .45rem;
+    border-radius: 9999px;
+    background: var(--surface-3);
+    color: var(--text-muted);
+    flex-shrink: 0;
+    line-height: 1.5;
+}
+
+.sch-list-item.active .sch-item-count {
+    background: var(--primary);
+    color: var(--on-accent);
+}
+
+.sch-list-empty {
+    padding: 1.25rem .75rem;
+    text-align: center;
+    font-size: .8125rem;
+    color: var(--text-muted);
+}
+
+/* Sağ içerik alanı */
+.sch-main {
+    min-width: 0;
+}
+
+.sch-delete-btn {
+    color: var(--t-red-fg);
+}
+
+/* Mobil aranabilir açılır kutu (masaüstünde gizli) */
+.sch-mobile-picker {
+    display: none;
+}
+
+@media (max-width: 767px) {
+    .sch-tabs-bar {
+        display: flex;
+        width: 100%;
+    }
+
+    .sch-tab-btn {
+        flex: 1;
+        justify-content: center;
+    }
+
+    .sch-workspace {
+        display: block;
+    }
+
+    .sch-sidebar {
+        display: none;
+    }
+
+    .sch-mobile-picker {
+        display: block;
+        position: relative;
+        margin-bottom: .75rem;
+    }
+
+    .sch-picker-trigger {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: .5rem;
+        padding: .625rem .75rem;
+        background: var(--card-bg);
+        border: 1px solid var(--border);
+        border-radius: var(--r-md);
+        color: var(--text-primary);
+        font-size: .9rem;
+        font-weight: 600;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .sch-picker-trigger:focus {
+        outline: none;
+        border-color: var(--primary);
+    }
+
+    .sch-picker-trigger-main {
+        display: flex;
+        align-items: center;
+        gap: .5rem;
+        min-width: 0;
+        flex: 1;
+    }
+
+    .sch-picker-trigger-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .sch-picker-chevron {
+        flex-shrink: 0;
+        color: var(--text-muted);
+        transition: transform .15s ease;
+    }
+
+    .sch-picker-trigger[aria-expanded="true"] .sch-picker-chevron {
+        transform: rotate(180deg);
+    }
+
+    .sch-picker-menu {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: calc(100% + 4px);
+        z-index: 40;
+        background: var(--card-bg);
+        border: 1px solid var(--border);
+        border-radius: var(--r-md);
+        box-shadow: var(--card-shadow);
+        overflow: hidden;
+    }
+
+    .sch-picker-menu[hidden] {
+        display: none;
+    }
+
+    .sch-picker-list {
+        max-height: 280px;
+        overflow-y: auto;
+        padding: .375rem;
+        display: flex;
+        flex-direction: column;
+        gap: .15rem;
+    }
+}
