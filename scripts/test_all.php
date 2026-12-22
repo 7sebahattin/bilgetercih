@@ -1960,8 +1960,8 @@ $runSection(15, 'Bot Koruması, Masaüstü PIN Kilidi & Mobil Alt Bar (v20)', fu
     $layout = $read('app/panel/views/layouts/main.php');
     $navPos = strpos($layout, 'class="bottom-nav');
     $menuPos = strpos($layout, 'id="bnMenuBtn"');
-    if ($navPos === false || $menuPos === false || $menuPos < $navPos || !str_contains($layout, 'array_slice($bottomNav, 0, 4)')) {
-        $errors[] = 'Mobil alt bar: en solda menü butonu (bnMenuBtn) + en fazla 4 kısayol olmalı.';
+    if ($navPos === false || $menuPos === false || $menuPos < $navPos || !str_contains($layout, 'array_slice($bottomNav, 0, 5)')) {
+        $errors[] = 'Mobil alt bar: en solda menü butonu (bnMenuBtn) + en fazla 5 kısayol olmalı.';
     }
     if (!str_contains($layout, 'PinLock::overlayActive()') || !str_contains($layout, 'pin-lock.js')) {
         $errors[] = 'Ana şablon PIN kilit katmanını yalnızca PinLock::overlayActive() iken yüklemeli.';
@@ -7132,7 +7132,8 @@ $runSection(62, 'Alınmayan yoklama: öğretmene 4 hatırlatma, yönetime bildir
             $errors[] = "{$f}: {$needle} eksik.";
         }
     }
-    $eq(substr_count($src('config/navigation.php'), "'/panel/yoklama/alinmayan'"), 5, 'Menü: admin, yönetici, muhasebe, kurucu, özel idareci');
+    $sidebarNav = explode('function get_bottom_nav', $src('config/navigation.php'))[0];
+    $eq(substr_count($sidebarNav, "'/panel/yoklama/alinmayan'"), 5, 'Menü: admin, yönetici, muhasebe, kurucu, özel idareci');
     if (!preg_match('/function warnTeacher.*?CSRF::verifyOrFail\(\);\s*SubmitGuard::once\(\);/s', $src('app/panel/controllers/AttendanceController.php'))) {
         $errors[] = 'warnTeacher CSRF + çift gönderim koruması olmalı.';
     }
@@ -10706,6 +10707,60 @@ $runSection(92, 'Program: Hafta Sonu Saatleri & Kısa Adlar; Devamsızlık Dök�
     $show = (string) file_get_contents(APP_ROOT . '/app/panel/views/students/show.php');
     foreach (['data-att-open="course"', 'id="attCourse"', 'id="attStatus"', 'JSON_HEX_TAG'] as $n) if (!str_contains($show, $n)) $errors[] = "students/show.php: «{$n}» yok.";
     return ['errors' => $errors, 'note' => 'hafta sonu saat blokları (PHP = JS), kalın çizgi, kısa ad, ders bilgisi, döküm sayımı ve süzgeç denetlendi'];
+});
+
+// =========================================================================
+// 93. Mobil alt bar — tüm roller için 6 düğmeli (Menü + 5 kısayol) sıralama
+// =========================================================================
+$runSection(93, 'Mobil Alt Bar — Tüm Roller İçin 6 Düğmeli Sıralama', function (): array {
+    $errors = [];
+    $eq = static function ($got, $want, string $label) use (&$errors): void {
+        if ($got !== $want) {
+            $errors[] = "{$label}: beklenen " . json_encode($want, JSON_UNESCAPED_UNICODE) . ', gelen ' . json_encode($got, JSON_UNESCAPED_UNICODE);
+        }
+    };
+
+    $origSession = $_SESSION ?? null;
+    $origNavReady = FinanceCash::$navReady;
+    FinanceCash::$navReady = true;
+    $cacheProp = new ReflectionProperty(Auth::class, '_permCache');
+    $cacheProp->setAccessible(true);
+    $oldCache = $cacheProp->getValue();
+    $allPerms = array_fill_keys(array_keys(PermissionCatalog::EFFECTIVE), true);
+
+    $top5 = static function (string $role, string $portal) use ($cacheProp, $allPerms): array {
+        $_SESSION = [
+            'auth'      => ['id' => 993, 'role_name' => $role, 'base_role' => '', 'portal_type' => $portal, 'checked_at' => time()],
+            'perm_rows' => array_fill_keys(array_keys(PermissionCatalog::SPLIT_FROM), true),
+        ];
+        $cacheProp->setValue(null, [993 => $allPerms]);
+        return array_column(array_slice(get_bottom_nav($role, $portal), 0, 5), 'url');
+    };
+
+    $eq($top5('muhasebe', 'idareci'),  ['/panel/muhasebe', '/panel/ogrenciler', '/panel/yoklama', '/panel/yoklama/alinmayan', '/panel/sms/gonder'], 'Önbüro altbar ilk 5');
+    $eq($top5('yonetici', 'idareci'),  ['/panel/yonetici', '/panel/ogrenciler', '/panel/yoklama', '/panel/yoklama/alinmayan', '/panel/sms/gonder'], 'Yönetici altbar ilk 5');
+    $eq($top5('ogretmen', 'ogretmen'), ['/panel/ogretmen', '/panel/yoklama', '/panel/program', '/panel/etut', '/panel/odevler'], 'Öğretmen altbar ilk 5');
+    $eq($top5('ogrenci',  'ogrenci'),  ['/panel/ogrenci-panel', '/panel/program', '/panel/etut', '/panel/ogrenci-devamsizlik', '/panel/odevler'], 'Öğrenci altbar ilk 5');
+    $eq($top5('veli',     'veli'),     ['/panel/veli', '/panel/veli/ogrenci/0/devamsizlik', '/panel/veli/ogrenci/0/program', '/panel/veli/finans', '/panel/duyurular'], 'Veli altbar ilk 5');
+    $eq($top5('rehberlik','idareci'),  ['/panel/rehberlik', '/panel/ogrenciler', '/panel/devamsizlik', '/panel/etut', '/panel/rehberlik/notlar'], 'Rehberlik altbar ilk 5');
+    $eq($top5('kurucu',   'idareci'),  ['/panel/kurucu', '/panel/kasa', '/panel/finans/borclular', '/panel/ogrenciler', '/panel/kurucu/istatistikler'], 'Kurucu altbar ilk 5');
+    $eq($top5('admin',    'idareci'),  ['/panel/super-admin', '/panel/ogrenciler', '/panel/kasa', '/panel/yoklama/alinmayan', '/panel/sms/gonder'], 'Admin altbar ilk 5');
+
+    // Alınmayan yoklamalar ikonu tanımlı olmalı
+    if (!str_contains(nav_icon('missing'), '<circle')) {
+        $errors[] = "nav_icon('missing') geçerli SVG döndürmeli.";
+    }
+
+    // Geri yükle
+    $cacheProp->setValue(null, $oldCache);
+    FinanceCash::$navReady = $origNavReady;
+    if ($origSession === null) {
+        unset($_SESSION);
+    } else {
+        $_SESSION = $origSession;
+    }
+
+    return ['errors' => $errors, 'note' => 'tüm roller için 5 kısayol (Menü + 5 = 6 düğme) sıralaması ve missing ikonu doğrulandı'];
 });
 
 // =========================================================================

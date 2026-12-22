@@ -862,13 +862,13 @@ input, select, textarea { font-family: var(--font); }
 .bottom-nav {
   display:   none;
   position:  fixed;
-  left:      max(12px, env(safe-area-inset-left, 0px));
-  right:     max(12px, env(safe-area-inset-right, 0px));
+  left:      max(8px, env(safe-area-inset-left, 0px));
+  right:     max(8px, env(safe-area-inset-right, 0px));
   bottom:    max(10px, env(safe-area-inset-bottom, 0px));
   height:    var(--bn-height);
   z-index:   800;
-  padding:   6px;
-  gap:       2px;
+  padding:   5px 6px;
+  gap:       1px;
   align-items: stretch;
   border-radius: 999px;
   background: var(--bn-glass);
@@ -876,7 +876,7 @@ input, select, textarea { font-family: var(--font); }
   backdrop-filter: saturate(180%) blur(22px);
   border:     1px solid var(--bn-glass-border);
   box-shadow: 0 10px 30px rgba(15,23,42,.16), 0 1px 2px rgba(15,23,42,.08);
-  max-width:  560px;
+  max-width:  600px;
   margin:     0 auto;
 }
 @media (max-width: 1023px) { .bottom-nav { display: flex; } }
@@ -898,10 +898,10 @@ button.bn-item {
   justify-content: center;
   gap:             2px;
   color:           var(--bn-icon);
-  font-size:       .625rem;
+  font-size:       .59rem;
   font-weight:     500;
   position:        relative;
-  padding:         4px 2px;
+  padding:         4px 1px;
   border-radius:   999px;
   cursor:          pointer;
   touch-action:    manipulation;
@@ -915,9 +915,9 @@ button.bn-item {
   text-overflow: ellipsis;
   white-space:   nowrap;
   line-height:   1.1;
-  letter-spacing: .01em;
+  letter-spacing: -.01em;
 }
-.bn-item svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+.bn-item svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; }
 .bn-item:hover { color: var(--text-primary); text-decoration: none; }
 .bn-item.active {
   color:       var(--bn-active);
