@@ -1,14 +1,19 @@
 <?php
 /**
- * Süper Admin — Çöp Kutusu (Pasif Kullanıcılar & Soft-Delete Kayıtlar)
+ * Süper Admin — Çöp Kutusu (Pasif Kullanıcılar & Silinenler)
  * GET  /panel/super-admin/cop
- * POST /panel/super-admin/cop/geri-yukle
+ * POST /panel/super-admin/cop/geri-yukle         (eski soft-delete tabloları + pasif kullanıcı)
  * POST /panel/super-admin/cop/kalici-sil
- * POST /panel/super-admin/cop/kullanici-anonim   (v80)
+ * POST /panel/super-admin/cop/kullanici-anonim   (v83)
+ * POST /panel/super-admin/cop/oge-geri-al        (v84, trash_items)
+ * POST /panel/super-admin/cop/oge-sil            (v84, trash_items)
  */
 $userLinks       = $userLinks ?? [];
 $linkCheckFailed = !empty($linkCheckFailed);
 $anonymizedCount = (int) ($anonymizedCount ?? 0);
+$deletedGroups   = $deletedGroups ?? [];
+$deletedTotal    = (int) ($deletedTotal ?? 0);
+$trashBinReady   = !empty($trashBinReady);
 $base = defined('APP_BASE') ? APP_BASE : '';
 $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTES, 'UTF-8');
 ?>
@@ -17,16 +22,26 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
     <div class="page-header mb-0">
         <div class="page-header-left">
             <h1>Çöp Kutusu</h1>
-            <p>Pasif kullanıcı hesapları ve soft-delete (deleted_at) ile kaldırılmış kayıtları geri yükleyin veya temizleyin</p>
+            <p>Sistemde silinen kayıtlar burada 30 gün tutulur, sonra kendiliğinden kalıcı olarak silinir. Bu ekranı yalnız Süper Admin görür.</p>
         </div>
         <div class="page-header-right">
             <span class="badge badge-gray" style="padding:.45rem .85rem">
-                <?= count($passiveUsers) ?> pasif kullanıcı · <?= count($softDeletedItems) ?> silinmiş kayıt
+                <?= count($passiveUsers) ?> pasif kullanıcı · <?= $deletedTotal ?> silinmiş kayıt
             </span>
         </div>
     </div>
 
     <?php include __DIR__ . '/_nav.php'; ?>
+
+    <?php if (!$trashBinReady): ?>
+    <div class="alert alert-warning mb-0" style="align-items:center;justify-content:space-between;flex-wrap:wrap">
+        <div>
+            <strong>Çöp kutusu henüz kurulmadı.</strong>
+            Migrasyon Merkezi'nde «Çöp Kutusu — Silinenler 30 Gün» kartını çalıştırın. Kart çalışana kadar silinen kayıtlar buraya gelmez, doğrudan silinir.
+        </div>
+        <a href="<?= $e($base) ?>/panel/super-admin/migrasyon" class="btn btn-warning btn-sm">Migrasyon Merkezine Git →</a>
+    </div>
+    <?php endif; ?>
 
     <?php if (!empty($missingSoftTables)): ?>
     <div class="alert alert-warning mb-0" style="align-items:center;justify-content:space-between;flex-wrap:wrap">
@@ -132,70 +147,93 @@ $e    = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTE
         </div>
     </div>
 
-    <!-- Soft-Delete Kayıtlar -->
+    <!-- Silinenler (v84): modül başına bir kart -->
+    <?php if (empty($deletedGroups)): ?>
     <div class="card">
         <div class="card-header">
             <div>
-                <h2 class="card-title">Silinmiş Modül Kayıtları (Soft-Delete)</h2>
-                <span class="text-xs text-muted">Duyurular, rehberlik notları, giderler, sınavlar ve sözleşmeler</span>
+                <h2 class="card-title">Silinenler</h2>
+                <span class="text-xs text-muted">Son 30 günde silinen kayıtlar modüllere göre burada listelenir</span>
             </div>
-            <span class="badge badge-amber no-dot"><?= count($softDeletedItems) ?> kayıt</span>
+            <span class="badge badge-gray no-dot">0 kayıt</span>
+        </div>
+        <div class="empty-state"><p>Çöp kutusunda silinmiş kayıt bulunmuyor.</p></div>
+    </div>
+    <?php else: foreach ($deletedGroups as $gKey => $group): ?>
+    <div class="card" id="cop-<?= $e($gKey) ?>">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title"><?= $e($group['label']) ?></h2>
+                <span class="text-xs text-muted">Geri alınabilir ya da kalıcı silinebilir; 30 gün dolunca kendiliğinden silinir</span>
+            </div>
+            <span class="badge badge-amber no-dot"><?= count($group['rows']) ?> kayıt</span>
         </div>
         <div class="table-wrap">
-            <table class="table">
+            <table class="table bt-responsive-table">
                 <thead>
                     <tr>
-                        <th>Modül / Tablo</th>
-                        <th>ID</th>
-                        <th>Kayıt Özeti</th>
-                        <th>Silinme Tarihi</th>
+                        <th>Kayıt</th>
+                        <th>Silinme</th>
                         <th>Silen</th>
+                        <th>Kalan</th>
                         <th class="text-right">İşlemler</th>
                     </tr>
                 </thead>
                 <tbody>
-                <?php if (empty($softDeletedItems)): ?>
-                    <tr><td colspan="6"><div class="empty-state"><p>Çöp kutusunda silinmiş modül kaydı bulunmuyor.</p></div></td></tr>
-                <?php else: foreach ($softDeletedItems as $item): ?>
+                <?php foreach ($group['rows'] as $row):
+                    $isTrash  = ($row['source'] ?? '') === 'trash';
+                    $daysLeft = max(0, (int) ($row['days_left'] ?? 0));
+                    $title    = (string) ($row['title'] ?? '') !== '' ? (string) $row['title'] : ('#' . (int) $row['id']);
+                    $restoreUrl = $base . ($isTrash ? '/panel/super-admin/cop/oge-geri-al' : '/panel/super-admin/cop/geri-yukle');
+                    $purgeUrl   = $base . ($isTrash ? '/panel/super-admin/cop/oge-sil' : '/panel/super-admin/cop/kalici-sil');
+                ?>
                     <tr>
-                        <td>
-                            <span class="badge badge-blue no-dot"><?= $e($item['table_label']) ?></span>
-                            <div class="text-xs text-muted mt-1"><code><?= $e($item['table']) ?></code></div>
-                        </td>
-                        <td class="text-xs text-muted">#<?= (int) $item['id'] ?></td>
-                        <td>
-                            <div class="fw-600 text-sm"><?= $e($item['title']) ?></div>
-                            <?php if ($item['meta'] !== ''): ?>
-                                <div class="text-xs text-muted"><?= $e($item['meta']) ?></div>
+                        <td data-label="Kayıt">
+                            <div class="fw-600 text-sm"><?= $e($title) ?></div>
+                            <?php if (($row['meta'] ?? '') !== ''): ?>
+                                <div class="text-xs text-muted"><?= $e($row['meta']) ?></div>
                             <?php endif; ?>
                         </td>
-                        <td class="text-xs text-muted nowrap">
-                            <?= $item['deleted_at'] !== '' ? date('d.m.Y H:i', strtotime($item['deleted_at'])) : '—' ?>
+                        <td data-label="Silinme" class="text-xs text-muted nowrap">
+                            <?= ($row['deleted_at'] ?? '') !== '' ? $e(date('d.m.Y H:i', strtotime((string) $row['deleted_at']))) : '—' ?>
                         </td>
-                        <td class="text-xs text-muted"><?= $item['deleted_by_name'] !== '' ? $e($item['deleted_by_name']) : '—' ?></td>
-                        <td class="text-right nowrap">
+                        <td data-label="Silen" class="text-xs text-muted"><?= ($row['deleted_by_name'] ?? '') !== '' ? $e($row['deleted_by_name']) : '—' ?></td>
+                        <td data-label="Kalan" class="nowrap">
+                            <span class="badge <?= $daysLeft <= 3 ? 'badge-red' : 'badge-gray' ?> no-dot"><?= $daysLeft ?> gün</span>
+                        </td>
+                        <td data-label="İşlemler" class="text-right nowrap">
                             <div class="d-flex gap-1" style="justify-content:flex-end;flex-wrap:wrap">
-                                <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/cop/geri-yukle" class="sa-inline-form">
+                                <form data-buyuk-harf="hayir" method="POST" action="<?= $e($restoreUrl) ?>" class="sa-inline-form"
+                                      onsubmit="return confirm('Bu kayıt geri alınsın mı?')">
                                     <?= CSRF::field() ?>
-                                    <input type="hidden" name="table" value="<?= $e($item['table']) ?>">
-                                    <input type="hidden" name="id" value="<?= (int) $item['id'] ?>">
-                                    <button type="submit" class="btn btn-success btn-sm sa-btn-xs">Geri Yükle</button>
+                                    <?php if ($isTrash): ?>
+                                        <input type="hidden" name="item" value="<?= (int) $row['id'] ?>">
+                                    <?php else: ?>
+                                        <input type="hidden" name="table" value="<?= $e($row['table']) ?>">
+                                        <input type="hidden" name="id" value="<?= (int) $row['id'] ?>">
+                                    <?php endif; ?>
+                                    <button type="submit" class="btn btn-success btn-sm sa-btn-xs">Geri Al</button>
                                 </form>
 
-                                <form data-buyuk-harf="hayir" method="POST" action="<?= $e($base) ?>/panel/super-admin/cop/kalici-sil" class="sa-inline-form"
-                                      onsubmit="return confirm('UYARI: Bu kayıt veritabanından KALICI olarak silinecektir ve geri alınamaz. Devam etmek istiyor musunuz?')">
+                                <form data-buyuk-harf="hayir" method="POST" action="<?= $e($purgeUrl) ?>" class="sa-inline-form"
+                                      onsubmit="return confirm('UYARI: Bu kayıt KALICI olarak silinecek ve geri alınamaz. Devam edilsin mi?')">
                                     <?= CSRF::field() ?>
-                                    <input type="hidden" name="table" value="<?= $e($item['table']) ?>">
-                                    <input type="hidden" name="id" value="<?= (int) $item['id'] ?>">
+                                    <?php if ($isTrash): ?>
+                                        <input type="hidden" name="item" value="<?= (int) $row['id'] ?>">
+                                    <?php else: ?>
+                                        <input type="hidden" name="table" value="<?= $e($row['table']) ?>">
+                                        <input type="hidden" name="id" value="<?= (int) $row['id'] ?>">
+                                    <?php endif; ?>
                                     <button type="submit" class="btn btn-danger btn-sm sa-btn-xs">Kalıcı Sil</button>
                                 </form>
                             </div>
                         </td>
                     </tr>
-                <?php endforeach; endif; ?>
+                <?php endforeach; ?>
                 </tbody>
             </table>
         </div>
     </div>
+    <?php endforeach; endif; ?>
 
 </div>

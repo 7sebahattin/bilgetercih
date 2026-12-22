@@ -269,7 +269,10 @@ class ExpenseController extends PanelController
             $oldStmt->execute([$id]);
             $oldCat = $oldStmt->fetch() ?: null;
 
-            $db->prepare("DELETE FROM expense_categories WHERE id = ?")->execute([$id]);
+            if ($oldCat) {
+                TrashBin::remove($db, 'gider_kategori', (string) $oldCat['name'],
+                    [['expense_categories', 'id = ?', [$id]]], [], Auth::id());
+            }
             if (class_exists('AuditService') && $oldCat) {
                 AuditService::log(
                     'EXPENSE_CATEGORY_DELETE',
@@ -512,10 +515,18 @@ class ExpenseController extends PanelController
 
         try {
             $db->beginTransaction();
+            $cashIds = TrashBin::activeCashIds($db, 'gider', $id);
             if ($this->cashReady($db)) {
                 FinanceCash::voidSource($db, 'gider', $id, Auth::id(), 'GİDER SİLİNDİ');
             }
-            if ($hasDeletedAt) {
+            if (TrashBin::ready($db)) {
+                // v84: çöp kutusuna kopyası yazılır, kayıt silinir (30 gün içinde geri alınabilir).
+                $expTitle = trim((string) ($expense['description'] ?: ($expense['vendor'] ?: 'GİDER KAYDI')))
+                          . ' — ' . number_format((float) $expense['amount'], 2, ',', '.') . ' ₺';
+                TrashBin::remove($db, 'gider', $expTitle, [['expenses', 'id = ?', [$id]]],
+                    $cashIds ? ['cash' => $cashIds] : [], Auth::id());
+                $softDeleted = true;
+            } elseif ($hasDeletedAt) {
                 if ($this->hasColumn($db, 'expenses', 'deleted_by')) {
                     $db->prepare("UPDATE expenses SET deleted_at = NOW(), deleted_by = ? WHERE id = ?")
                        ->execute([Auth::id(), $id]);

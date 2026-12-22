@@ -268,10 +268,11 @@ class AnnouncementController extends PanelController
         Auth::requirePermission('announcements_delete');
         CSRF::verifyOrFail();
         $id = (int) ($params['id'] ?? 0);
-        $this->fetchAnnouncement($id); // 404 check
+        $ann = $this->fetchAnnouncement($id); // 404 check
 
         $db = Database::getInstance()->getConnection();
-        $db->prepare("DELETE FROM announcements WHERE id=?")->execute([$id]);
+        TrashBin::remove($db, 'duyuru', (string) ($ann['title'] ?? 'Duyuru'),
+            [['announcements', 'id = ?', [$id]]], [], Auth::id());
 
         $this->flash('success', 'Duyuru silindi.');
         $this->redirect('/panel/duyurular');

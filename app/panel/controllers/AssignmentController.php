@@ -707,8 +707,10 @@ class AssignmentController extends PanelController
 
         $db->beginTransaction();
         try {
-            $db->prepare("DELETE FROM assignment_submissions WHERE assignment_id = ?")->execute([$id]);
-            $db->prepare("DELETE FROM assignments WHERE id = ?")->execute([$id]);
+            TrashBin::remove($db, 'odev', (string) ($assignment['title'] ?? 'Ödev'), [
+                ['assignments', 'id = ?', [$id]],
+                ['assignment_submissions', 'assignment_id = ?', [$id]],
+            ], [], Auth::id());
             $db->commit();
         } catch (\Throwable $e) {
             $db->rollBack();

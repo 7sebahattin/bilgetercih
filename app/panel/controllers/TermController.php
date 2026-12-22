@@ -91,7 +91,7 @@ class TermController extends PanelController
         $db = Database::getInstance()->getConnection();
 
         // Aktif dönem silinemez
-        $term = $db->prepare("SELECT is_active FROM terms WHERE id=? LIMIT 1");
+        $term = $db->prepare("SELECT * FROM terms WHERE id=? LIMIT 1");
         $term->execute([$id]);
         $t = $term->fetch();
         if (!$t) {
@@ -112,7 +112,8 @@ class TermController extends PanelController
             if ($linked) {
                 $this->flash('error', 'Bu döneme bağlı kayıtlar var (' . implode(', ', $linked) . '); dönem silinemez.');
             } else {
-                $db->prepare("DELETE FROM terms WHERE id=?")->execute([$id]);
+                TrashBin::remove($db, 'donem', (string) ($t['name'] ?? ('Dönem #' . $id)),
+                    [['terms', 'id = ?', [$id]]], [], Auth::id());
                 if ((int) ($_SESSION['active_term_id'] ?? 0) === $id) {
                     unset($_SESSION['active_term_id']);
                 }
