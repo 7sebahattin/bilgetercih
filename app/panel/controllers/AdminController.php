@@ -650,14 +650,13 @@ class AdminController extends PanelController
         $allPerms = $db->query(
             "SELECT id, module, action, label FROM permissions ORDER BY module, " . PermissionCatalog::actionOrderSql()
         )->fetchAll();
-        // Rolün ailesinde hiçbir ekran açmayan yetkiler «etkisiz» işaretlenir (v85)
+        // effective=false: rolün ailesinde ekranı yok, pencerede gösterilmez
         $family = Auth::familyOf((string) $user['role_name'], $user['base_role'] ?? null, $user['portal_type'] ?? null);
         $groupedRaw = [];
         foreach ($allPerms as $perm) {
             $slug = $perm['module'] . '_' . $perm['action'];
             $groupedRaw[$perm['module']][] = [
                 'id'     => (int)$perm['id'],
-                'unused' => PermissionCatalog::isUnused($slug),
                 'effective' => PermissionCatalog::isEffective($slug, $family),
                 'action' => $perm['action'],
                 'label'  => $perm['label'],

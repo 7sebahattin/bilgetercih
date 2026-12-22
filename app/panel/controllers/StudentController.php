@@ -629,7 +629,7 @@ class StudentController extends PanelController
             (string) (Auth::role() ?? ''),
             $user['base_role'] ?? ($_SESSION['auth']['base_role'] ?? null)
         );
-        return in_array($family, ['admin', 'yonetici'], true);
+        return in_array($family, ['admin', 'yonetici', 'kurucu'], true);
     }
 
     /** GET /panel/ogrenci/{id}/finans — Finans sekmesi (v2: anlaşılan fiyat + peşinat/taksit planı) */
@@ -704,6 +704,7 @@ class StudentController extends PanelController
     {
         Auth::requireRole(self::FINANCE_ROLES);
         Auth::requirePermission('finance_read');
+        PermissionCatalog::requireNew('finance_contract_print'); // çıktıda TC ve telefon açık (v88)
         $id = (int) ($params['id'] ?? 0);
         $db = Database::getInstance()->getConnection();
 
@@ -1017,7 +1018,7 @@ class StudentController extends PanelController
     private function finCloseData(\PDO $db, int $id): ?array
     {
         try {
-            if (!Auth::hasRole(['admin', 'yonetici', 'muhasebe']) || !Auth::can('finance_update')) return null;
+            if (!Auth::hasRole(['admin', 'yonetici', 'muhasebe']) || !Auth::can('finance_close')) return null; // uç da finance_close arar
             if (!FinanceV2::ready($db) || !FinancePayments::ready($db)) return null;
             $contract = FinanceV2::contractFor($db, $id, TermController::activeTermId());
             if (!$contract || ($contract['plan_status'] ?? '') === 'kapali') return null;

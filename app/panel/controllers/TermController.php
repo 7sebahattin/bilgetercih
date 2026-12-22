@@ -185,6 +185,7 @@ class TermController extends PanelController
     {
         Auth::requireRole(['admin', 'yonetici']);
         Auth::requirePermission('settings_update');
+        PermissionCatalog::requireNew('settings_rollover'); // toplu öğrenci aktarma (v88)
         CSRF::verifyOrFail();
 
         header('Content-Type: application/json; charset=utf-8');

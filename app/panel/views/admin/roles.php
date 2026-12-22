@@ -74,31 +74,21 @@ if (!$currentRole && !empty($roles)) {
 // Aktif rolün yetki seti: [perm_id => true]
 $activePerms = $rolePermMap[$activeRole] ?? [];
 
-// v85: hiçbir ekranın okumadığı yetkiler matriste gösterilmez (kayıtlı ataması gizli alanla korunur);
-// rol ailesinde ekranı olmayan yetki «etkisiz» işaretlenir (atanmamışsa kilitli, atanmışsa kaldırılabilir).
+// Bu rolde ekranı olmayan yetki kutu olarak gösterilmez (yerinde «—»); kayıtlı ataması gizli alanla korunur.
+// Böylece görünen her kutu gerçekten çalışır (v88, kullanıcı kararı).
 $roleFamily = Auth::familyOf((string) ($currentRole['name'] ?? ''), $currentRole['base_role'] ?? null, $currentRole['portal_type'] ?? null);
 $hiddenKeep = [];
-$idleCount  = 0; // atanmış ama etkisiz
 foreach ($grouped as $mod => $perms) {
     foreach ($perms as $i => $perm) {
-        $slug = $mod . '_' . $perm['action'];
-        if (PermissionCatalog::isUnused($slug)) {
+        if (!PermissionCatalog::isEffective($mod . '_' . $perm['action'], $roleFamily)) {
             if (!empty($activePerms[$perm['id']])) $hiddenKeep[] = (int) $perm['id'];
             unset($grouped[$mod][$i]);
-            continue;
         }
-        $grouped[$mod][$i]['idle'] = !PermissionCatalog::isEffective($slug, $roleFamily);
-        if ($grouped[$mod][$i]['idle'] && !empty($activePerms[$perm['id']])) $idleCount++;
     }
     if (!$grouped[$mod]) unset($grouped[$mod]);
 }
-/** Kutunun ek nitelikleri: etkisiz + atanmamış → kilitli. */
-$cbAttrs = static function (array $perm, string $label) use ($activePerms): string {
-    $on   = !empty($activePerms[$perm['id']]);
-    $idle = !empty($perm['idle']);
-    $t    = $label . ($idle ? ' · Bu rolde etkisiz: bu rolün açabildiği hiçbir ekran bu yetkiyi kullanmaz' : '');
-    return ' title="' . htmlspecialchars($t) . '"' . ($on ? ' checked' : '') . ($idle ? ' data-idle="1"' . ($on ? '' : ' disabled') : '');
-};
+$cbAttrs = static fn(array $perm, string $label): string =>
+    ' title="' . htmlspecialchars($label) . '"' . (!empty($activePerms[$perm['id']]) ? ' checked' : '');
 
 $csrfToken = \CSRF::token();
 ?>
@@ -167,14 +157,6 @@ $csrfToken = \CSRF::token();
   transform:rotate(45deg)
 }
 .perm-cb:disabled{opacity:.35;cursor:default}
-.perm-cb[data-idle]{border-style:dashed}
-.perm-cb[data-idle]:disabled{opacity:.6;border-color:var(--text-faint)}
-.perm-cb[data-idle]:checked{background:var(--t-amber-fg);border-color:var(--t-amber-bd)}
-.special-perm-pill.is-idle{opacity:.6;border-style:dashed}
-.perm-legend{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:10px 16px;font-size:.8rem;color:var(--text-secondary);border-bottom:1px solid var(--border)}
-.perm-legend span{display:inline-flex;align-items:center;gap:7px}
-.perm-legend .perm-cb{width:17px;height:17px;pointer-events:none}
-.perm-legend .perm-cb:checked::after{left:4px;top:1px;width:5px;height:9px}
 .perm-cb:not(:disabled):hover{border-color:var(--primary,#2563eb)}
 
 /* N/A cell */
@@ -315,13 +297,6 @@ $csrfToken = \CSRF::token();
 
 <!-- Yetki matrisi formu -->
 <div class="card">
-  <div class="perm-legend">
-    <span><input type="checkbox" class="perm-cb" checked tabindex="-1" aria-hidden="true"> Açık</span>
-    <span><input type="checkbox" class="perm-cb" data-idle disabled tabindex="-1" aria-hidden="true"> Bu rolde ekranı yok (verilemez)</span>
-    <?php if ($idleCount): ?>
-    <span><input type="checkbox" class="perm-cb" data-idle checked tabindex="-1" aria-hidden="true"> Verilmiş ama etkisiz (<?= $idleCount ?>) — kaldırabilirsiniz, erişim değişmez</span>
-    <?php endif; ?>
-  </div>
   <div class="card-body" style="padding:0;overflow-x:auto">
   <form data-buyuk-harf="hayir" method="POST"
         action="<?= $base ?>/panel/super-admin/rol/<?= $activeRole ?>/yetkiler"
@@ -402,7 +377,7 @@ $csrfToken = \CSRF::token();
                   $act    = (string) $perm['action'];
                   $actLbl = $actionLabels[$act] ?? ucfirst($act);
                 ?>
-                  <label class="special-perm-pill<?= !empty($perm['idle']) ? ' is-idle' : '' ?>"
+                  <label class="special-perm-pill"
                          title="<?= htmlspecialchars($perm['label'] ?? ($modLabel . ' — ' . $actLbl)) ?>">
                     <input type="checkbox"
                            class="perm-cb row-cb"
@@ -591,7 +566,7 @@ function closeCreateRoleModal() {
     tog.addEventListener('change', function () {
       const mod = this.dataset.module;
       document.querySelectorAll('.row-cb[data-module="' + mod + '"]')
-        .forEach(function (cb) { if (!cb.disabled) cb.checked = tog.checked; });
+        .forEach(function (cb) { cb.checked = tog.checked; });
       syncColToggles();
     });
   });
@@ -604,7 +579,7 @@ function closeCreateRoleModal() {
         ? '.row-cb[data-special="1"]'
         : '.row-cb[data-action="' + act + '"]';
       document.querySelectorAll(selector)
-        .forEach(function (cb) { if (!cb.disabled) cb.checked = tog.checked; });
+        .forEach(function (cb) { cb.checked = tog.checked; });
       syncRowToggles();
     });
   });
@@ -620,7 +595,7 @@ function closeCreateRoleModal() {
   function syncRowToggles() {
     document.querySelectorAll('.row-toggle').forEach(function (tog) {
       const mod = tog.dataset.module;
-      const all = document.querySelectorAll('.row-cb[data-module="' + mod + '"]:not(:disabled)');
+      const all = document.querySelectorAll('.row-cb[data-module="' + mod + '"]');
       const chk = document.querySelectorAll('.row-cb[data-module="' + mod + '"]:checked');
       tog.disabled      = all.length === 0;
       tog.checked       = all.length > 0 && all.length === chk.length;
@@ -628,20 +603,13 @@ function closeCreateRoleModal() {
     });
   }
 
-  document.querySelectorAll('.row-cb').forEach(function (cb) {
-    if (cb.dataset.idle && cb.checked) {
-      // Etkisiz atama kaldırılınca bir daha işaretlenemez (ekranı yok)
-      cb.addEventListener('change', function () { if (!cb.checked) cb.disabled = true; });
-    }
-  });
-
   function syncColToggles() {
     document.querySelectorAll('.col-toggle').forEach(function (tog) {
       const act = tog.dataset.action;
       const baseSel = act === 'special'
         ? '.row-cb[data-special="1"]'
         : '.row-cb[data-action="' + act + '"]';
-      const all = document.querySelectorAll(baseSel + ':not(:disabled)');
+      const all = document.querySelectorAll(baseSel);
       const chk = document.querySelectorAll(baseSel + ':checked');
       tog.checked       = all.length > 0 && all.length === chk.length;
       tog.indeterminate = chk.length > 0 && chk.length < all.length;

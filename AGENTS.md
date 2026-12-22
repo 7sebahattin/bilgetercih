@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-22 — Claude — claude/epic-archimedes-8plu1q (v88 Kurucu yetkileri)
+- Ne yapıldı: Kurucu, `'yonetici'` yazan her rol kapısından geçer (`Auth::expandRoles`; Bursluluk uçları dahil, yetkisi varsa); Roller ekranı sadeleşti; `finance_contract_print` ve `settings_rollover` yetkileri. Ayrıntı `CLAUDE.md` v88 satırı; test 71.
+- Açık işler: Canlıya alınmadı. Alınınca `full_permissions` kartı çalıştırılmalı.
+- Dokunma: Yok.
+
 ### 2026-12-22 — Claude — claude/epic-archimedes-8plu1q (v85 Roller & Yetkiler denetimi)
 - Ne yapıldı: Tüm rotalar 8 sistem rolü + 7 özel rol × 3 yetki düzeyinde yalıtılmış ortamda denendi; yetki açıkları, ölü menü bağlantıları ve özel rol atlamaları düzeltildi. Ayrıntı `CLAUDE.md` v85 satırı ve «Yetki eklerken» kuralı; test 71.
 - Bilgi: `EtutController` artık `Auth::family()` kullanır; `core/EtutTalep.php` `applySchema` yetki kurulumu düzeltildi (olmayan `description` kolonu, ters bağımsız değişken). `etut_talep` kartı yetki adımında hata verdiyse yeniden çalıştırılmalı.

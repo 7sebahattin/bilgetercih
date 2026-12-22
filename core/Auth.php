@@ -381,13 +381,23 @@ class Auth
         return true;
     }
 
+    /**
+     * Kurucu, yöneticiye açık her rol kapısından geçer (v88, kullanıcı kararı); neyi görüp yapacağını yalnız Roller
+     * ekranındaki yetkileri belirler. Bu yüzden yöneticiye açık her uç ayrıca bir yetki aramalıdır (test 71).
+     * @param string[] $roles @return string[]
+     */
+    public static function expandRoles(array $roles): array
+    {
+        return in_array('yonetici', $roles, true) && !in_array('kurucu', $roles, true) ? [...$roles, 'kurucu'] : $roles;
+    }
+
     /** Tek veya birden fazla rolü kontrol eder */
     public static function hasRole(string|array $roles): bool
     {
         if (!self::check()) {
             return false;
         }
-        $roles = (array) $roles;
+        $roles = self::expandRoles((array) $roles);
         if (in_array($_SESSION['auth']['role_name'], $roles, true)) {
             return true;
         }
