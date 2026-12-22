@@ -3015,3 +3015,30 @@ html.dbb-open, html.dbb-open body { overflow: hidden; }
 .bt-ara-sec-row.selected { font-weight: 700; }
 .bt-ara-sec-row.active, .bt-ara-sec-row:hover { background: var(--surface-3); }
 .bt-ara-sec-empty { padding: .5rem .6rem; color: var(--text-muted); }
+/* v86: Rehberlik öğrenci sayfası — görüşme türü düğmeleri ve Yeni Görüşme Notu penceresi */
+.rg-avatar { flex-shrink: 0; }
+.rg-actions { display: flex; flex-direction: column; align-items: flex-end; gap: .75rem; min-width: 0; }
+.rg-profile-link { color: #fff; opacity: .9; text-decoration: none; font-size: .875rem; }
+.rg-profile-link:hover { opacity: 1; text-decoration: underline; }
+.rg-types { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
+.rg-type { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-height: 40px; padding: .45rem .9rem; border: 1.5px solid rgba(255,255,255,.55) /*sabit*/; border-radius: var(--r-md); color: #fff; font: inherit; font-size: .875rem; font-weight: 600; }
+.rg-type svg { width: 17px; height: 17px; flex-shrink: 0; }
+button.rg-type { cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.2); transition: transform var(--tr-fast), filter var(--tr-fast); }
+button.rg-type:hover { filter: brightness(1.12); transform: translateY(-1px); }
+button.rg-type:focus-visible { outline: 3px solid rgba(255,255,255,.7) /*sabit*/; outline-offset: 2px; }
+.rg-type-bireysel { background: #1d4ed8; }
+.rg-type-grup { background: #c2410c; }
+.rg-type-veli_gorusmesi { background: #15803d; }
+.rg-type-telefon { background: #0e7490; }
+.rg-modal-title { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+.rg-modal-title .rg-type { min-height: 0; padding: .2rem .65rem; font-size: .8125rem; border: 0; }
+.rg-cats { display: flex; flex-wrap: wrap; gap: .5rem; }
+.rg-cat { position: relative; cursor: pointer; }
+.rg-cat input { position: absolute; opacity: 0; width: 0; height: 0; }
+.rg-cat .badge { padding: .45rem .85rem; border: 2px solid transparent; }
+.rg-cat input:checked + .badge { border-color: currentColor; }
+.rg-cat input:focus-visible + .badge { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media (max-width: 640px) {
+  .rg-actions { width: 100%; align-items: stretch; }
+  .rg-types { display: grid; grid-template-columns: 1fr 1fr; }
+}

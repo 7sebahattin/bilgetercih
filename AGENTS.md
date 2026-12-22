@@ -225,8 +225,13 @@ Biçim:
 - Açık işler: Migrasyon yok.
 - Dokunma: Yok.
 
-### 2026-12-22 — Claude — claude/project-thread-1s56g3 (v86 Çöp Kutusu: silinenler 30 gün)
-- Ne yapıldı: Panelde silinen kayıtlar Süper Admin › Çöp Kutusu'na modül başlıkları altında düşer, 30 gün tutulur, Geri Al / Kalıcı Sil yapılır, süre dolunca kendiliğinden silinir (`core/TrashBin.php`, tablo `trash_items`, migrasyon kartı `trash_bin`). Mesajlar dahil değil. Bursluluk dosyalarına dokunulmadı. `scripts/test_all.php` 72. bölüm.
+### 2026-12-22 — Claude — claude/gallant-shannon-ohnegx (v86 rehberlik görüşme notu penceresi)
+- Ne yapıldı: Rehberlik öğrenci sayfasında görüşme türü düğmeleri «Yeni Görüşme Notu» penceresini açar; öğrenci resmi düzeltildi (`rehberlik/student.php`, `panel.css`). Bursluluk dosyalarına dokunulmadı. `scripts/test_all.php` 72. bölüm.
+- Açık işler: Migrasyon yok.
+- Dokunma: Yok.
+
+### 2026-12-22 — Claude — claude/project-thread-1s56g3 (v87 Çöp Kutusu: silinenler 30 gün)
+- Ne yapıldı: Panelde silinen kayıtlar Süper Admin › Çöp Kutusu'na modül başlıkları altında düşer, 30 gün tutulur, Geri Al / Kalıcı Sil yapılır, süre dolunca kendiliğinden silinir (`core/TrashBin.php`, tablo `trash_items`, migrasyon kartı `trash_bin`). Mesajlar dahil değil. Bursluluk dosyalarına dokunulmadı. `scripts/test_all.php` 73. bölüm.
 - Açık işler (Antigravity için): Bursluluk silmeleri henüz çöp kutusuna gitmiyor. Bağlamak için `app/panel/controllers/BurslulukController.php` içinde:
   - `deleteApplication()` (satır ~2619): `DELETE FROM bursluluk_applications WHERE id = ?` yerine `TrashBin::remove($mainDb, 'bursluluk_basvuru', $baslik, [['bursluluk_applications', 'id = ?', [$id]]], [], Auth::id());`
   - `deleteRoom()` (satır ~2841): `TrashBin::remove($mainDb, 'bursluluk_salon', $baslik, [['bursluluk_rooms', 'id = ?', [$id]]], [], Auth::id());`
