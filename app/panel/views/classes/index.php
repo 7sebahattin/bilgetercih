@@ -37,11 +37,16 @@
     <div class="card" style="cursor:pointer;transition:transform .15s"
          onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform=''">
         <div style="padding:1.25rem 1.25rem .75rem">
-            <div class="d-flex align-center justify-between">
+            <div class="d-flex align-center justify-between" style="gap:.4rem;flex-wrap:wrap">
                 <div class="fw-700" style="font-size:1rem"><?= htmlspecialchars($c['name']) ?></div>
-                <?php if (!$c['is_active']): ?>
-                    <span class="badge badge-gray no-dot">Pasif</span>
-                <?php endif; ?>
+                <div class="d-flex align-center" style="gap:.35rem">
+                    <?php if (!empty($c['school_grade'])): ?>
+                        <span class="badge badge-purple no-dot"><?= htmlspecialchars($c['school_grade']) ?></span>
+                    <?php endif; ?>
+                    <?php if (!$c['is_active']): ?>
+                        <span class="badge badge-gray no-dot">Pasif</span>
+                    <?php endif; ?>
+                </div>
             </div>
         </div>
         <div style="padding:0 1.25rem 1.25rem">
@@ -81,6 +86,20 @@
                         Şubeye öğrenci ekleyebilir, ders programı oluşturabilirsiniz.
                     </small>
                 </div>
+                <?php if (!empty($gradeReady)): ?>
+                <div class="form-group">
+                    <label class="form-label">Sınıf Seviyesi</label>
+                    <select name="school_grade" class="form-control">
+                        <option value="">— Tüm Sınıflar (Sınır Yok) —</option>
+                        <?php foreach (($grades ?? ClassGrade::GRADES) as $g): ?>
+                        <option value="<?= htmlspecialchars($g) ?>"><?= htmlspecialchars($g) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <small class="text-muted" style="font-size:.75rem">
+                        Seçilirse bu şubeye yalnızca seçili sınıftaki öğrenciler eklenebilir.
+                    </small>
+                </div>
+                <?php endif; ?>
                 <div class="form-group">
                     <label class="form-label">Kapasite</label>
                     <input type="number" name="capacity" class="form-control" min="0" max="100" value="20">

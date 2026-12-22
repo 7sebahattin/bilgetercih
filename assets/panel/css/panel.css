@@ -3467,3 +3467,195 @@ button.rg-type:focus-visible { outline: 3px solid rgba(255,255,255,.7) /*sabit*/
     .cron-box-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .cron-box-preset { white-space: normal; }
 }
+
+/* ================================================================
+   Şube Detayı — Toplu Seçim / Taşıma, Tıklanabilir Kartlar & Öğrenci Ekle
+   ================================================================ */
+.cs-select-col,
+.cs-mode-only {
+  display: none;
+}
+.cs-card.cs-select-mode .cs-select-col {
+  display: table-cell;
+}
+.cs-card.cs-select-mode .cs-mode-only {
+  display: inline-flex;
+}
+.cs-card.cs-select-mode .cs-view-only {
+  display: none;
+}
+.cs-bulk-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .65rem;
+  padding: .75rem 1.25rem;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+.cs-card.cs-select-mode .cs-bulk-bar {
+  display: flex;
+}
+.cs-bulk-left,
+.cs-bulk-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+  min-width: 0;
+}
+.cs-bulk-select {
+  width: auto;
+  min-width: 190px;
+  max-width: 100%;
+  padding: .35rem .6rem;
+  font-size: .8125rem;
+}
+.cs-bulk-warn {
+  width: 100%;
+  font-size: .8rem;
+  padding: .4rem .65rem;
+  border-radius: var(--r-sm);
+  background: var(--t-amber-bg);
+  color: var(--t-amber-fg);
+  border: 1px solid var(--t-amber-bd);
+}
+.cs-btn-danger {
+  background: var(--t-red-bg);
+  color: var(--t-red-fg);
+  border: 1px solid var(--t-red-bd);
+}
+.cs-btn-danger:hover:not(:disabled) {
+  border-color: var(--danger);
+}
+.cs-btn-danger:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+.table tbody tr.cs-row-selected {
+  background: var(--t-blue-bg);
+}
+@media (max-width: 768px) {
+  .cs-card.cs-select-mode table.bt-responsive-table td.cs-select-col {
+    display: flex;
+    justify-content: flex-start;
+  }
+  .cs-bulk-bar {
+    padding: .75rem 1rem;
+  }
+  .cs-bulk-select {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+/* Öğrenci Ekle Modalı — PC sürümünde daha geniş */
+.modal.modal-enroll {
+  max-width: 780px;
+  width: min(780px, 100%);
+}
+.ce-filter-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem;
+  padding: .55rem .8rem;
+  margin-bottom: .75rem;
+  border-radius: var(--r-sm);
+  background: var(--t-blue-bg);
+  color: var(--t-blue-fg);
+  border: 1px solid var(--t-blue-bd);
+  font-size: .8125rem;
+}
+.ce-list {
+  max-height: min(440px, 55vh);
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+.ce-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .65rem 1rem;
+  cursor: pointer;
+  border-bottom: 1px solid var(--border);
+  transition: background .12s;
+  min-width: 0;
+}
+.ce-row:last-child {
+  border-bottom: none;
+}
+.ce-row:hover {
+  background: var(--surface-2);
+}
+.ce-row.is-selected {
+  background: var(--t-blue-bg);
+}
+.ce-row.is-selected.is-transfer {
+  background: var(--t-amber-bg);
+}
+.ce-row-main {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.ce-row-info {
+  min-width: 0;
+}
+.ce-row-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: .4rem;
+  flex-shrink: 0;
+}
+.ce-sube-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  padding: .2rem .55rem;
+  border-radius: 999px;
+  font-size: .75rem;
+  font-weight: 600;
+  background: var(--surface-3);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+.ce-transfer-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  padding: .2rem .6rem;
+  border-radius: 999px;
+  font-size: .75rem;
+  font-weight: 700;
+  background: var(--t-amber-bg);
+  color: var(--t-amber-fg);
+  border: 1px solid var(--t-amber-bd);
+  white-space: nowrap;
+}
+.ce-transfer-badge[hidden] {
+  display: none;
+}
+.ce-summary-transfer {
+  color: var(--t-amber-fg);
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .ce-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .ce-row-meta {
+    justify-content: flex-start;
+    padding-left: 1.75rem;
+  }
+}

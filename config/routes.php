@@ -215,6 +215,7 @@ Router::get( '/panel/sinif/{id}',                    'ClassController@show',    
 Router::post('/panel/sinif/{id}/ayarlar',             'ClassController@updateSettings', ['auth', 'role:admin,yonetici']);
 Router::post('/panel/sinif/{id}/sil',                 'ClassController@destroy',        ['auth', 'role:admin,yonetici']);
 Router::post('/panel/sinif/{id}/ogrenci-ekle',       'ClassController@enroll',         ['auth', 'role:admin,yonetici']);
+Router::post('/panel/sinif/{id}/ogrenci-toplu',      'ClassController@bulkAction',     ['auth', 'role:admin,yonetici']);
 Router::post('/panel/sinif/{id}/ogrenci/{sid}/cikar','ClassController@unenroll',       ['auth', 'role:admin,yonetici']);
 Router::post('/panel/sinif/{id}/program/ekle',       'ClassController@addSchedule',    ['auth', 'role:admin,yonetici']);
 Router::post('/panel/sinif/{id}/program/{pid}/sil',  'ClassController@deleteSchedule', ['auth', 'role:admin,yonetici']);

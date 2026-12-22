@@ -155,6 +155,7 @@ require_once APP_ROOT . '/core/StudentNotes.php';
 require_once APP_ROOT . '/core/StudentContract.php';
 require_once APP_ROOT . '/core/IlIlce.php';
 require_once APP_ROOT . '/core/StudentExcel.php';
+require_once APP_ROOT . '/core/ClassGrade.php';
 require_once APP_ROOT . '/core/SchoolList.php';
 require_once APP_ROOT . '/core/StudentDefinitions.php';
 require_once APP_ROOT . '/core/OnKayit.php';
