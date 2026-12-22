@@ -6,7 +6,7 @@
 $docType       = 'KASA RAPORU';
 $docRef        = date('d.m.Y', strtotime($baslangic)) . ' – ' . date('d.m.Y', strtotime($bitis));
 $withSignature = true;
-$sigLabels     = ['Muhasebe Yetkilisi', 'Yönetici / Ortak İmzası'];
+$sigLabels     = ['Önbüro Yetkilisi', 'Yönetici / Ortak İmzası'];
 
 include APP_ROOT . '/app/panel/views/print/_header.php';
 

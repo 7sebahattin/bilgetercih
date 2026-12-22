@@ -12,14 +12,20 @@
  */
 class MessageController extends PanelController
 {
+    /** Mesajları açabilen kullanıcılar: aktif Süper Admin hesapları (v95). @return int[] */
+    private static function openers(\PDO $db): array
+    {
+        return array_map('intval', $db->query("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id
+            WHERE r.name = 'admin' AND u.status = 'active'")->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
     // ────────────────────────────────────────────────────────────────
     // GELEN KUTUSU
     // ────────────────────────────────────────────────────────────────
 
     public function index(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'kurucu', 'ogretmen', 'rehberlik',
-                           'muhasebe', 'ogrenci', 'veli']);
+        Auth::requireRole('admin'); // v95: mesajlar yalnız Süper Admin'de
         $db    = Database::getInstance()->getConnection();
         Auth::requirePermission('messages_read');
         $pag   = $this->paginate(25);
@@ -106,8 +112,7 @@ class MessageController extends PanelController
 
     public function create(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'kurucu', 'ogretmen', 'rehberlik',
-                           'muhasebe', 'ogrenci', 'veli']);
+        Auth::requireRole('admin'); // v95: mesajlar yalnız Süper Admin'de
         Auth::requirePermission('messages_create');
         $db = Database::getInstance()->getConnection();
 
@@ -209,8 +214,7 @@ class MessageController extends PanelController
 
     public function send(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'kurucu', 'ogretmen', 'rehberlik',
-                           'muhasebe', 'ogrenci', 'veli']);
+        Auth::requireRole('admin'); // v95: mesajlar yalnız Süper Admin'de
         Auth::requirePermission('messages_create');
         CSRF::verifyOrFail();
         SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
@@ -284,11 +288,13 @@ class MessageController extends PanelController
                 ON DUPLICATE KEY UPDATE is_deleted=0
             ");
             $pushIds = [];
+            $openers = self::openers($db);
             foreach ($recipientIds as $rid) {
                 if ($rid === $senderId) continue;
                 $ins->execute([$msgId, $rid]);
 
-                // Bildirim
+                // Bildirim: mesajı açamayan kullanıcıya boş bildirim gitmez (v95)
+                if (!in_array((int) $rid, $openers, true)) continue;
                 $db->prepare("
                     INSERT INTO notifications (user_id, type, title, action_url)
                     VALUES (?, 'message', ?, ?)
@@ -316,8 +322,7 @@ class MessageController extends PanelController
 
     public function show(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'kurucu', 'ogretmen', 'rehberlik',
-                           'muhasebe', 'ogrenci', 'veli']);
+        Auth::requireRole('admin'); // v95: mesajlar yalnız Süper Admin'de
         Auth::requirePermission('messages_read');
         $id     = (int) ($params['id'] ?? 0);
         $userId = Auth::id();
@@ -392,8 +397,7 @@ class MessageController extends PanelController
 
     public function reply(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'kurucu', 'ogretmen', 'rehberlik',
-                           'muhasebe', 'ogrenci', 'veli']);
+        Auth::requireRole('admin'); // v95: mesajlar yalnız Süper Admin'de
         Auth::requirePermission('messages_create');
         CSRF::verifyOrFail();
         SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
@@ -441,14 +445,17 @@ class MessageController extends PanelController
                 INSERT INTO notifications (user_id, type, title, action_url)
                 VALUES (?, 'message', 'Yanıt aldınız', ?)
             ");
+            $openers = self::openers($db);
+            $pushIds = array_values(array_intersect(array_map('intval', $targets), $openers));
             foreach ($targets as $tid) {
                 $insRec->execute([$replyId, $tid]);
+                if (!in_array((int) $tid, $openers, true)) continue;
                 $insNot->execute([$tid, '/panel/mesaj/' . $parentId]);
             }
 
             $db->commit();
-            if (class_exists('WebPush') && $targets) {
-                WebPush::queue($targets, 'Yanıt aldınız', '', '/panel/mesaj/' . $parentId);
+            if (class_exists('WebPush') && $pushIds) {
+                WebPush::queue($pushIds, 'Yanıt aldınız', '', '/panel/mesaj/' . $parentId);
             }
         } catch (\Exception $e) {
             $db->rollBack();
@@ -466,8 +473,7 @@ class MessageController extends PanelController
 
     public function destroy(array $params = []): void
     {
-        Auth::requireRole(['admin', 'yonetici', 'kurucu', 'ogretmen', 'rehberlik',
-                           'muhasebe', 'ogrenci', 'veli']);
+        Auth::requireRole('admin'); // v95: mesajlar yalnız Süper Admin'de
         Auth::requirePermission('messages_delete');
         CSRF::verifyOrFail();
 

@@ -1865,6 +1865,7 @@ class DersProgramiController extends PanelController
         return [
             'ready'       => true,
             'can_publish' => Auth::can('dp_publish'),
+            'can_delete'  => PermissionCatalog::allows('dp_delete'),
             'can_update'  => Auth::can('dp_update'),
             'versions'    => DersProgramiYayin::listVersions($db, $tid),
             'check'       => DersProgramiYayin::checkSnapshot($snap),
@@ -1902,11 +1903,13 @@ class DersProgramiController extends PanelController
         $this->yayinGuard($db);
         $termId = $this->termOrFail();
         $islem  = (string) ($_POST['islem'] ?? '');
-        $need   = in_array($islem, ['yayinla', 'iptal', 'sil', 'hatirlatma'], true) ? 'dp_publish' : 'dp_update';
+        $need   = in_array($islem, ['yayinla', 'iptal', 'hatirlatma'], true) ? 'dp_publish' : 'dp_update';
         if (!in_array($islem, ['yedek_al', 'dosya_yukle', 'sil', 'iptal', 'yayinla', 'hatirlatma'], true)) {
             $this->jsonError('Bilinmeyen işlem.', 400);
         }
-        if (!Auth::can($need)) {
+        if ($islem === 'sil') {
+            PermissionCatalog::requireNew('dp_delete'); // v95: yedek silme yalnız müdürde
+        } elseif (!Auth::can($need)) {
             $this->jsonError($need === 'dp_publish' ? 'Ders programını yayınlama yetkiniz yok.' : 'Ders programını düzenleme yetkiniz yok.', 403);
         }
         $table = DersProgrami::table($db, $termId);

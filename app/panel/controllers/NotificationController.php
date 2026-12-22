@@ -6,9 +6,17 @@
  *   GET  /panel/bildirimler          → index()
  *   POST /panel/bildirim/{id}/oku    → markRead()
  *   POST /panel/bildirimler/tumunu-oku → markAll()
+ *   POST /panel/bildirim/{id}/sil       → destroy()      (v95)
+ *   POST /panel/bildirimler/sil         → destroyMany()  (v95; hangi=okunan|hepsi)
  */
 class NotificationController extends PanelController
 {
+    /** Mesajlar yalnız Süper Admin'e açık (v95): öbür kullanıcılarda eski mesaj bildirimleri gösterilmez, sayılmaz. */
+    public static function visibleSql(): string
+    {
+        return Auth::role() === 'admin' ? '' : " AND COALESCE(type, '') <> 'message'";
+    }
+
     public function index(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'muhasebe', 'kurucu', 'rehberlik',
@@ -21,7 +29,7 @@ class NotificationController extends PanelController
             if (session_status() === PHP_SESSION_ACTIVE) {
                 session_write_close();
             }
-            $unreadStmt = $db->prepare("SELECT COUNT(*) FROM notifications WHERE user_id=? AND is_read=0");
+            $unreadStmt = $db->prepare("SELECT COUNT(*) FROM notifications WHERE user_id=? AND is_read=0" . self::visibleSql());
             $unreadStmt->execute([$userId]);
             $unreadCount = (int) $unreadStmt->fetchColumn();
             $this->json(['count' => $unreadCount]);
@@ -37,7 +45,7 @@ class NotificationController extends PanelController
             $where[] = 'n.is_read = 0';
         }
 
-        $whereStr = 'WHERE ' . implode(' AND ', $where);
+        $whereStr = 'WHERE ' . implode(' AND ', $where) . self::visibleSql();
 
         $countStmt = $db->prepare("SELECT COUNT(*) FROM notifications n $whereStr");
         $countStmt->execute($binds);
@@ -57,7 +65,7 @@ class NotificationController extends PanelController
         $stmt->execute();
         $notifications = $stmt->fetchAll();
 
-        $unreadStmt = $db->prepare("SELECT COUNT(*) FROM notifications WHERE user_id=? AND is_read=0");
+        $unreadStmt = $db->prepare("SELECT COUNT(*) FROM notifications WHERE user_id=? AND is_read=0" . self::visibleSql());
         $unreadStmt->execute([$userId]);
         $unread = (int) $unreadStmt->fetchColumn();
 
@@ -125,5 +133,41 @@ class NotificationController extends PanelController
 
         $this->flash('success', 'Tüm bildirimler okundu olarak işaretlendi.');
         $this->redirect('/panel/bildirimler');
+    }
+
+    /** Tek bildirimi siler (yalnız kendi bildirimi). */
+    public function destroy(array $params = []): void
+    {
+        CSRF::verifyOrFail();
+        Database::getInstance()->getConnection()
+            ->prepare('DELETE FROM notifications WHERE id = ? AND user_id = ?')
+            ->execute([(int) ($params['id'] ?? 0), Auth::id()]);
+        $this->redirect(self::listUrl());
+    }
+
+    /** Okunanları ya da hepsini siler (yalnız kendi bildirimleri). */
+    public function destroyMany(array $params = []): void
+    {
+        CSRF::verifyOrFail();
+        $all = ($_POST['hangi'] ?? '') === 'hepsi';
+        $st  = Database::getInstance()->getConnection()
+            ->prepare('DELETE FROM notifications WHERE user_id = ?' . ($all ? '' : ' AND is_read = 1'));
+        $st->execute([Auth::id()]);
+        $n = $st->rowCount();
+        $this->flash('success', $n > 0 ? "{$n} bildirim silindi." : 'Silinecek bildirim yok.');
+        $this->redirect('/panel/bildirimler');
+    }
+
+    /** Silme sonrası aynı süzgeç ve sayfaya dönüş. */
+    private static function listUrl(): string
+    {
+        $q = [];
+        if (($_POST['filtre'] ?? '') === 'okunmamis') {
+            $q['filtre'] = 'okunmamis';
+        }
+        if (is_scalar($_POST['sayfa'] ?? null) && (int) $_POST['sayfa'] > 1) {
+            $q['sayfa'] = (int) $_POST['sayfa'];
+        }
+        return '/panel/bildirimler' . ($q ? '?' . http_build_query($q) : '');
     }
 }

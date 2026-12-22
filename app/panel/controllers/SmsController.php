@@ -11,7 +11,8 @@
  *   GET  /panel/sms/gonder          → compose()
  *   POST /panel/sms/gonder          → send()
  *   GET  /panel/sms/sablonlar       → templates()
- *   POST /panel/sms/sablon/kaydet   → saveTemplate()
+ *   POST /panel/sms/sablon/kaydet   → saveTemplate()   (id boşsa yeni şablon, v95)
+ *   POST /panel/sms/sablon/{id}/sil → deleteTemplate() (v95)
  */
 class SmsController extends PanelController
 {
@@ -188,77 +189,87 @@ class SmsController extends PanelController
         $this->view('sms/compose', [
             'page_title' => 'SMS / WhatsApp Gönder',
             'classes'    => $classes,
-            'templates'  => $templates,
+            'templates'  => array_values(array_filter($templates, static fn (array $t): bool => !isset(SmsTemplates::SYSTEM[$t['slug']]))),
+            'old'        => is_array($_SESSION['sms_old'] ?? null) ? $_SESSION['sms_old'] : [],
+            'autoValues' => self::commonValues(),
         ]);
+        unset($_SESSION['sms_old']);
+    }
+
+    /** Herkes için aynı olan otomatik alanlar. */
+    private static function commonValues(): array
+    {
+        return ['kurum' => (string) SystemSettings::get('institution_name'), 'tarih' => date('d.m.Y')];
     }
 
     public function send(): void
     {
         Auth::requirePermission('sms_send');
         CSRF::verifyOrFail();
+        SubmitGuard::once();
 
         $channel = ($_POST['channel'] ?? 'sms') === 'whatsapp' ? 'whatsapp' : 'sms';
         $message = trim($_POST['message'] ?? '');
-        $target  = $_POST['target'] ?? '';  // 'all_parents', 'class_X', 'manual'
-        $phones  = [];
+        $target  = is_string($_POST['target'] ?? null) ? $_POST['target'] : '';  // 'all_parents', 'class_X', 'manual'
 
-        $db = Database::getInstance()->getConnection();
+        $db   = Database::getInstance()->getConnection();
+        $fail = function (string $why): void {
+            $_SESSION['sms_old'] = array_intersect_key($_POST, array_flip(['channel', 'message', 'target', 'manual_phones', 'vars']));
+            $this->flash('error', $why);
+            $this->redirect('/panel/sms/gonder');
+        };
 
         if ($target === 'manual') {
-            // Manuel girilen numaralar
-            $raw = trim($_POST['manual_phones'] ?? '');
-            $phones = preg_split('/[\n,;]+/', $raw);
-        } elseif ($target === 'all_parents') {
-            // Tüm veliler
-            $stmt = $db->query("
-                SELECT DISTINCT u.phone
-                FROM users u
-                JOIN roles r ON r.id = u.role_id
-                WHERE r.name = 'veli' AND u.status = 'active' AND u.phone IS NOT NULL AND u.phone != ''
-            ");
-            $phones = $stmt->fetchAll(\PDO::FETCH_COLUMN);
-        } elseif (str_starts_with($target, 'class_')) {
-            // Belirli sınıfın velileri
-            $classId = (int) substr($target, 6);
-            $stmt = $db->prepare("
-                SELECT DISTINCT u.phone
-                FROM student_guardian_links sgl
-                JOIN class_enrollments ce ON ce.student_id = sgl.student_id AND ce.left_at IS NULL
-                JOIN users u ON u.id = sgl.guardian_id
-                WHERE ce.class_id = ? AND u.status = 'active' AND u.phone IS NOT NULL AND u.phone != ''
-            ");
-            $stmt->execute([$classId]);
-            $phones = $stmt->fetchAll(\PDO::FETCH_COLUMN);
+            $raw      = is_string($_POST['manual_phones'] ?? null) ? $_POST['manual_phones'] : '';
+            $audience = array_map(static fn (string $p): array => ['phone' => $p],
+                array_values(array_unique(array_filter(array_map('trim', preg_split('/[\n,;]+/', $raw))))));
+        } else {
+            $audience = SmsTemplates::audience($db, $target);
+        }
+        if ($message === '') {
+            $fail('Mesaj boş olamaz.');
+        }
+        if (!$audience) {
+            $fail('Telefonu kayıtlı alıcı bulunamadı.');
         }
 
-        $phones = array_filter(array_map('trim', $phones));
-
-        if (empty($phones) || $message === '') {
-            $this->flash('error', 'Alıcı ve mesaj zorunludur.');
-            $this->redirect('/panel/sms/gonder');
-            return;
+        // v95: alanlar alıcıya göre doldurulur; boş alanı kalan mesaj hiçbir zaman gönderilmez
+        $typed = [];
+        foreach ((is_array($_POST['vars'] ?? null) ? $_POST['vars'] : []) as $k => $v) {
+            if (is_string($k) && is_string($v) && trim($v) !== '') {
+                $typed[$k] = mb_substr(trim($v), 0, 120);
+            }
+        }
+        $built = SmsTemplates::messages($message, $audience, self::commonValues() + $typed);
+        if (!$built['messages']) {
+            $labels = implode(', ', array_map([SmsTemplates::class, 'label'], $built['blank']));
+            $fail($target === 'manual'
+                ? "Elle yazılan numaralarda şu alanlar doldurulamadı: {$labels}. Mesajdan çıkarın ya da kutusuna yazın."
+                : "Şu alanlar boş kaldı, mesaj gönderilmedi: {$labels}.");
         }
 
         $sms = SmsService::getInstance();
+        if ($channel === 'whatsapp' ? !$sms->isWpEnabled() : !$sms->isReady()) {
+            $fail(($channel === 'whatsapp' ? 'WhatsApp' : 'SMS') . ' servisi kapalı ya da API bilgileri eksik; hiçbir mesaj gönderilmedi (SMS Ayarları).');
+        }
 
         if ($channel === 'whatsapp') {
-            @set_time_limit(max(60, 3 * count($phones))); // WhatsApp alıcı başına ayrı çağrı
-            $phones = array_values(array_unique($phones));
+            @set_time_limit(max(60, 3 * count($built['messages']))); // WhatsApp alıcı başına ayrı çağrı
             $sent = 0;
             $failed = 0;
-            foreach ($phones as $phone) {
-                $r = $sms->sendWhatsApp($phone, $message);
+            foreach ($built['messages'] as $m) {
+                $r = $sms->sendWhatsApp($m['phone'], $m['message']);
                 $r['success'] ? $sent++ : $failed++;
             }
             $result = ['sent' => $sent, 'failed' => $failed];
         } else {
-            $result = $sms->sendSame($phones, $message);
+            $result = $sms->sendBulk($built['messages']);
         }
 
-        $this->flash('success',
-            "Gönderim tamamlandı: {$result['sent']} başarılı" .
-            ($result['failed'] > 0 ? ", {$result['failed']} başarısız" : '')
-        );
+        $text = "Gönderim bitti: {$result['sent']} başarılı"
+            . ($result['failed'] > 0 ? ", {$result['failed']} başarısız" : '')
+            . ($built['skipped'] > 0 ? ", {$built['skipped']} alıcı eksik bilgi yüzünden atlandı" : '') . '.';
+        $this->flash($result['sent'] > 0 ? 'success' : 'error', $text);
         $this->redirect('/panel/sms/loglar');
     }
 
@@ -275,7 +286,10 @@ class SmsController extends PanelController
         $this->view('sms/templates', [
             'page_title' => 'Mesaj Şablonları',
             'templates'  => $templates,
+            'canDelete'  => Auth::can('sms_delete'),
+            'old'        => is_array($_SESSION['sms_tpl_old'] ?? null) ? $_SESSION['sms_tpl_old'] : [],
         ]);
+        unset($_SESSION['sms_tpl_old']);
     }
 
     public function saveTemplate(): void
@@ -283,23 +297,63 @@ class SmsController extends PanelController
         Auth::requirePermission('sms_templates');
         CSRF::verifyOrFail();
 
-        $id      = (int) ($_POST['id'] ?? 0);
-        $smsBody = trim($_POST['sms_body'] ?? '');
-        $wpBody  = trim($_POST['wp_body']  ?? '') ?: null;
-        $active  = isset($_POST['is_active']) ? 1 : 0;
+        SubmitGuard::once();
 
-        if ($smsBody === '') {
-            $this->flash('error', 'SMS metni boş olamaz.');
-            $this->redirect('/panel/sms/sablonlar');
-            return;
+        $text    = static fn (string $k): string => is_string($_POST[$k] ?? null) ? trim($_POST[$k]) : '';
+        $id      = (int) ($_POST['id'] ?? 0);
+        $label   = mb_substr($text('label'), 0, 100);
+        $smsBody = $text('sms_body');
+        $wpBody  = $text('wp_body') ?: null;
+        $active  = isset($_POST['is_active']) ? 1 : 0;
+        $db      = Database::getInstance()->getConnection();
+
+        $slug = '';
+        if ($id > 0) {
+            $st = $db->prepare('SELECT slug, label FROM sms_templates WHERE id = ? LIMIT 1');
+            $st->execute([$id]);
+            $row = $st->fetch();
+            if (!$row) {
+                $this->flash('error', 'Şablon bulunamadı.');
+                $this->redirect('/panel/sms/sablonlar');
+            }
+            $slug  = (string) $row['slug'];
+            $label = $label !== '' ? $label : (string) $row['label'];
+        }
+        if ($smsBody === '' || $label === '') {
+            $_SESSION['sms_tpl_old'] = ['id' => $id, 'label' => $label, 'sms_body' => $smsBody];
+            $this->flash('error', $label === '' ? 'Şablona bir ad verin.' : 'Mesaj metni boş olamaz.');
+            $this->redirect('/panel/sms/sablonlar' . ($id ? '#s' . $id : ''));
         }
 
-        $db = Database::getInstance()->getConnection();
-        $db->prepare("
-            UPDATE sms_templates SET sms_body = ?, wp_body = ?, is_active = ? WHERE id = ?
-        ")->execute([$smsBody, $wpBody, $active, $id]);
+        if ($id > 0) {
+            $db->prepare('UPDATE sms_templates SET label = ?, sms_body = ?, wp_body = ?, is_active = ? WHERE id = ?')
+                ->execute([$label, $smsBody, $wpBody, $active, $id]);
+        } else {
+            $id = SmsTemplates::insert($db, 'ozel_' . bin2hex(random_bytes(6)), $label, $smsBody, $wpBody, 1);
+        }
 
-        $this->flash('success', 'Şablon güncellendi.');
+        $unknown = SmsTemplates::unknown($smsBody . ' ' . (string) $wpBody, $slug);
+        $this->flash($unknown ? 'warning' : 'success', "«{$label}» kaydedildi." . ($unknown
+            ? ' {' . implode('}, {', $unknown) . '} tanınan bir alan değil; gönderirken kutusuna sizin yazmanız istenir.' : ''));
+        $this->redirect('/panel/sms/sablonlar#s' . $id);
+    }
+
+    public function deleteTemplate(array $params = []): void
+    {
+        Auth::requirePermission('sms_delete');
+        CSRF::verifyOrFail();
+        $db = Database::getInstance()->getConnection();
+        $st = $db->prepare('SELECT id, slug, label FROM sms_templates WHERE id = ? LIMIT 1');
+        $st->execute([(int) ($params['id'] ?? 0)]);
+        $row = $st->fetch();
+        if (!$row) {
+            $this->flash('error', 'Şablon bulunamadı.');
+        } elseif (isset(SmsTemplates::SYSTEM[$row['slug']])) {
+            $this->flash('error', 'Bu şablonu sistem kullanıyor; silinemez. İstemiyorsanız «Kullanımda» işaretini kaldırın.');
+        } else {
+            TrashBin::remove($db, 'sms_sablon', (string) $row['label'], [['sms_templates', 'id = ?', [(int) $row['id']]]], [], Auth::id());
+            $this->flash('success', "«{$row['label']}» şablonu silindi.");
+        }
         $this->redirect('/panel/sms/sablonlar');
     }
 }

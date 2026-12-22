@@ -404,7 +404,7 @@ class FinanceCardController extends PanelController
     public function removeDocument(array $params = []): void
     {
         Auth::requireRole(self::ROLES);
-        Auth::requirePermission('finance_update');
+        Auth::requirePermission('finance_delete'); // v95: silme yalnız müdürde
         CSRF::verifyOrFail();
         $studentId = (int) ($params['id'] ?? 0);
         $docId     = (int) ($params['doc'] ?? 0);

@@ -823,7 +823,7 @@ class StudentHistory
     private static function roleLabel(string $r): string
     {
         return [
-            'admin' => 'Süper Admin', 'yonetici' => 'Yönetici', 'muhasebe' => 'Muhasebe', 'kurucu' => 'Kurucu',
+            'admin' => 'Süper Admin', 'yonetici' => 'Yönetici', 'muhasebe' => 'Önbüro', 'kurucu' => 'Kurucu',
             'ogretmen' => 'Öğretmen', 'rehberlik' => 'Rehberlik', 'ogrenci' => 'Öğrenci', 'veli' => 'Veli',
         ][$r] ?? $r;
     }

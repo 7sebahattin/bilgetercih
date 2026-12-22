@@ -58,13 +58,13 @@
                         <?= htmlspecialchars($a['title']) ?>
                     </span>
                     <?php if (!$a['published_at'] || strtotime($a['published_at']) > time()): ?>
-                    <span class="badge badge-gray no-dot" style="font-size:.65rem">Taslak</span>
+                    <span class="badge badge-gray no-dot" style="font-size:.65rem"><?= $a['published_at'] ? 'İleri tarihli' : 'Taslak' ?></span>
                     <?php endif; ?>
-                    <?php if ($a['target_role_name']): ?>
-                    <span class="badge badge-blue no-dot" style="font-size:.65rem"><?= htmlspecialchars($a['target_role_name']) ?></span>
+                    <?php if ($a['target_label'] !== ''): ?>
+                    <span class="badge badge-blue no-dot" style="font-size:.65rem"><?= htmlspecialchars($a['target_label']) ?></span>
                     <?php endif; ?>
-                    <?php if ($a['target_class_name']): ?>
-                    <span class="badge badge-green no-dot" style="font-size:.65rem"><?= htmlspecialchars($a['target_class_name']) ?></span>
+                    <?php if ($a['target_class_label'] !== ''): ?>
+                    <span class="badge badge-green no-dot" style="font-size:.65rem;white-space:normal"><?= htmlspecialchars($a['target_class_label']) ?></span>
                     <?php endif; ?>
                 </div>
                 <div class="text-sm" style="color:var(--text);line-height:1.6;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">
@@ -78,7 +78,7 @@
                     <?php endif; ?>
                 </div>
             </div>
-            <?php if ($isAdmin): ?>
+            <?php if ($canEditRow($a)): ?>
             <div class="d-flex" style="gap:.25rem;flex-shrink:0">
                 <a href="<?= $base ?>/panel/duyuru/<?= $a['id'] ?>/duzenle" class="btn btn-secondary btn-sm">Düzenle</a>
             </div>

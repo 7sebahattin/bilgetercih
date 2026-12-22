@@ -45,8 +45,8 @@ class AnnouncementController extends PanelController
         }
 
         if ($search !== '') {
-            $where[] = '(a.title LIKE :s OR a.content LIKE :s)';
-            $binds[':s'] = '%' . $search . '%';
+            $where[] = '(a.title LIKE :s1 OR a.content LIKE :s2)';
+            $binds[':s1'] = $binds[':s2'] = '%' . addcslashes($search, '%_\\') . '%';
         }
         if ($pinned === '1') {
             $where[] = 'a.is_pinned = 1';
@@ -77,7 +77,7 @@ class AnnouncementController extends PanelController
         $stmt->bindValue(':limit',  $pag['limit'],  \PDO::PARAM_INT);
         $stmt->bindValue(':offset', $pag['offset'], \PDO::PARAM_INT);
         $stmt->execute();
-        $announcements = $stmt->fetchAll();
+        $announcements = self::withTargets($db, $stmt->fetchAll());
 
         $totalPages = (int) ceil($total / $pag['limit']);
 
@@ -90,6 +90,8 @@ class AnnouncementController extends PanelController
             'search'        => $search,
             'pinned'        => $pinned,
             'isAdmin'       => $isAdmin,
+            'canEditRow'    => static fn (array $a): bool => Auth::roleGate(['admin', 'yonetici', 'ogretmen']) && Auth::can('announcements_update')
+                && ($isAdmin || (int) $a['author_id'] === (int) Auth::id()),
             'canCreate'     => Auth::roleGate(['admin', 'yonetici', 'ogretmen']) && Auth::can('announcements_create'),
         ]);
     }
@@ -102,15 +104,7 @@ class AnnouncementController extends PanelController
     {
         Auth::requireRole(['admin', 'yonetici', 'ogretmen']);
         Auth::requirePermission('announcements_create');
-        $db = Database::getInstance()->getConnection();
-        [$roles, $classes] = $this->fetchRolesAndClasses($db);
-
-        $this->view('announcements/form', [
-            'page_title'   => 'Yeni Duyuru',
-            'announcement' => null,
-            'roles'        => $roles,
-            'classes'      => $classes,
-        ]);
+        $this->renderForm(Database::getInstance()->getConnection(), null);
     }
 
     public function store(array $params = []): void
@@ -120,44 +114,20 @@ class AnnouncementController extends PanelController
         CSRF::verifyOrFail();
         SubmitGuard::once(); // v65: çift gönderim aynı kaydı ikinci kez yazmasın
 
-        $db = Database::getInstance()->getConnection();
-
-        $title       = trim($_POST['title']   ?? '');
-        $content     = trim($_POST['content'] ?? '');
-        $targetRole  = (int)($_POST['target_role_id']  ?? 0) ?: null;
-        $targetClass = (int)($_POST['target_class_id'] ?? 0) ?: null;
-        $isPinned    = !empty($_POST['is_pinned']) ? 1 : 0;
-        $publishNow  = !empty($_POST['publish_now']);
-        $publishAt   = trim($_POST['published_at'] ?? '') ?: null;
-        $expiresAt   = trim($_POST['expires_at']   ?? '') ?: null;
-
-        if (!$title || !$content) {
-            $this->flash('error', 'Başlık ve içerik zorunludur.');
+        $db  = Database::getInstance()->getConnection();
+        $in  = $this->readForm($db, null);
+        if (is_string($in)) {
+            $this->flash('error', $in);
+            $_SESSION['ann_old'] = $_POST;
             $this->redirect('/panel/duyuru/yeni');
         }
 
-        if ($publishNow) {
-            $publishAt = date('Y-m-d H:i:s');
-        }
-
-        $db->prepare("
-            INSERT INTO announcements
-                (author_id, title, content, target_role_id, target_class_id,
-                 is_pinned, published_at, expires_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ")->execute([Auth::id(), $title, $content, $targetRole, $targetClass,
-                     $isPinned, $publishAt, $expiresAt]);
-
+        $data = ['author_id' => Auth::id()] + $in['columns'];
+        $db->prepare('INSERT INTO announcements (' . implode(', ', array_keys($data)) . ')
+            VALUES (' . implode(', ', array_fill(0, count($data), '?')) . ')')->execute(array_values($data));
         $id = (int) $db->lastInsertId();
 
-        // Yayınlanıyorsa hedef kullanıcılara bildirim gönder
-        if ($publishAt) {
-            $this->sendAnnouncementNotifications($db, $id, $title, $targetRole, $targetClass);
-            // SMS/WhatsApp ile velilere bildir
-            $this->notifyParentsBySms($db, $title, $content, $targetRole, $targetClass);
-        }
-
-        $this->flash('success', 'Duyuru oluşturuldu.');
+        $this->flash('success', 'Duyuru oluşturuldu.' . $this->deliver($db, $id, $in));
         $this->redirect('/panel/duyuru/' . $id);
     }
 
@@ -171,7 +141,7 @@ class AnnouncementController extends PanelController
                            'muhasebe', 'ogrenci', 'veli']);
         Auth::requirePermission('announcements_read');
         $id = (int) ($params['id'] ?? 0);
-        $announcement = $this->fetchAnnouncement($id);
+        $announcement = self::withTargets(Database::getInstance()->getConnection(), [$this->fetchAnnouncement($id)])[0];
         // v64 (IDOR): yönetici dışındakiler yalnız kendilerine yayınlanmış duyuruyu açar
         if (!self::managesAll() && !self::canView(Database::getInstance()->getConnection(), $id)) {
             $this->flash('error', 'Bu duyuruyu görüntüleme yetkiniz yok.');
@@ -201,18 +171,11 @@ class AnnouncementController extends PanelController
         $announcement = $this->fetchAnnouncement($id);
         $db           = Database::getInstance()->getConnection();
 
-        if (!self::managesAll() && $announcement['author_id'] !== Auth::id()) {
+        if (!self::managesAll() && (int) $announcement['author_id'] !== (int) Auth::id()) {
             $this->redirect('/panel/yetkisiz');
         }
 
-        [$roles, $classes] = $this->fetchRolesAndClasses($db);
-
-        $this->view('announcements/form', [
-            'page_title'   => 'Duyuru Düzenle',
-            'announcement' => $announcement,
-            'roles'        => $roles,
-            'classes'      => $classes,
-        ]);
+        $this->renderForm($db, $announcement);
     }
 
     public function update(array $params = []): void
@@ -223,38 +186,25 @@ class AnnouncementController extends PanelController
         $id           = (int) ($params['id'] ?? 0);
         $announcement = $this->fetchAnnouncement($id);
 
-        if (!self::managesAll() && $announcement['author_id'] !== Auth::id()) {
+        if (!self::managesAll() && (int) $announcement['author_id'] !== (int) Auth::id()) {
             $this->redirect('/panel/yetkisiz');
         }
 
         $db = Database::getInstance()->getConnection();
 
-        $title       = trim($_POST['title']   ?? '');
-        $content     = trim($_POST['content'] ?? '');
-        $targetRole  = (int)($_POST['target_role_id']  ?? 0) ?: null;
-        $targetClass = (int)($_POST['target_class_id'] ?? 0) ?: null;
-        $isPinned    = !empty($_POST['is_pinned']) ? 1 : 0;
-        $publishAt   = trim($_POST['published_at'] ?? '') ?: null;
-        $expiresAt   = trim($_POST['expires_at']   ?? '') ?: null;
-
-        if (!empty($_POST['publish_now']) && !$publishAt) {
-            $publishAt = date('Y-m-d H:i:s');
-        }
-
-        if (!$title || !$content) {
-            $this->flash('error', 'Başlık ve içerik zorunludur.');
+        $in = $this->readForm($db, $announcement);
+        if (is_string($in)) {
+            $this->flash('error', $in);
+            $_SESSION['ann_old'] = $_POST;
             $this->redirect('/panel/duyuru/' . $id . '/duzenle');
         }
 
-        $db->prepare("
-            UPDATE announcements SET
-                title=?, content=?, target_role_id=?, target_class_id=?,
-                is_pinned=?, published_at=?, expires_at=?
-            WHERE id=?
-        ")->execute([$title, $content, $targetRole, $targetClass,
-                     $isPinned, $publishAt, $expiresAt, $id]);
+        $db->prepare('UPDATE announcements SET ' . implode(', ', array_map(static fn (string $c): string => "{$c} = ?", array_keys($in['columns'])))
+            . ' WHERE id = ?')->execute([...array_values($in['columns']), $id]);
 
-        $this->flash('success', 'Duyuru güncellendi.');
+        // Bildirim yalnız duyuru bu kayıtla yayına girdiyse gider (düzeltme yeniden bildirim göndermez)
+        $wasLive = !empty($announcement['published_at']) && strtotime((string) $announcement['published_at']) <= time();
+        $this->flash('success', 'Duyuru güncellendi.' . ($wasLive ? '' : $this->deliver($db, $id, $in)));
         $this->redirect('/panel/duyuru/' . $id);
     }
 
@@ -297,26 +247,14 @@ class AnnouncementController extends PanelController
      * görür; ötekiler yalnız yayınlanmış, süresi dolmamış, hedef rolü kendisi (ya da hedefsiz) olan ve
      * hedef sınıfı varsa o sınıfla bağı bulunan (öğrenci: şube kaydı; veli: çocuğunun kaydı;
      * öğretmen: şubede dersi) duyuruyu görür. Bağlama adları benzersiz (yerel PDO hazırlamasıyla uyumlu).
-     * @return array{0:string,1:array<string,int>}
+     * v95: birden çok hedef rol / sınıf; kural AnnouncementTargets::condition içinde (tek kaynak).
+     * @return array{0:string,1:array<string,int|string>}
      */
-    public static function visibilityCondition(int $userId, int $roleId): array
+    public static function visibilityCondition(int $userId, int $roleId, ?string $family = null, ?bool $multi = null): array
     {
-        $sql = "(a.author_id = :vis_author OR ("
-             . "a.published_at IS NOT NULL AND a.published_at <= NOW()"
-             . " AND (a.expires_at IS NULL OR a.expires_at > NOW())"
-             . " AND (a.target_role_id IS NULL OR a.target_role_id = :vis_rid)"
-             . " AND (a.target_class_id IS NULL"
-             . " OR EXISTS (SELECT 1 FROM class_enrollments vce WHERE vce.class_id = a.target_class_id AND vce.left_at IS NULL"
-             . " AND (vce.student_id = :vis_student OR vce.student_id IN (SELECT vsg.student_id FROM student_guardian_links vsg WHERE vsg.guardian_id = :vis_guardian)))"
-             . " OR EXISTS (SELECT 1 FROM class_schedules vcs WHERE vcs.class_id = a.target_class_id AND vcs.teacher_id = :vis_teacher)"
-             . ")))";
-        return [$sql, [
-            ':vis_author'   => $userId,
-            ':vis_rid'      => $roleId,
-            ':vis_student'  => $userId,
-            ':vis_guardian' => $userId,
-            ':vis_teacher'  => $userId,
-        ]];
+        $family ??= AnnouncementTargets::familyOfRole(Database::getInstance()->getConnection(), $roleId);
+        $multi  ??= AnnouncementTargets::ready(Database::getInstance()->getConnection());
+        return AnnouncementTargets::condition($userId, $roleId, $family, $multi);
     }
 
     /** Oturumdaki (yönetici olmayan) kullanıcı bu duyuruyu görebilir mi? */
@@ -349,138 +287,192 @@ class AnnouncementController extends PanelController
         return $ann;
     }
 
-    private function fetchRolesAndClasses(\PDO $db): array
+    /** Liste/detay satırlarına okunur hedef ekler: target_label, target_class_label. */
+    private static function withTargets(\PDO $db, array $rows): array
     {
-        $roles   = $db->query("SELECT id, name FROM roles ORDER BY id")->fetchAll();
-        $classes = $db->query("SELECT id, name FROM classes WHERE is_active=1 ORDER BY name")->fetchAll();
-        return [$roles, $classes];
+        $names   = self::roleNames($db);
+        $targets = array_map(static fn (array $r): array => AnnouncementTargets::fromRow($r, $names), $rows);
+        $classes = AnnouncementTargets::classNames($db, array_merge([], ...array_column($targets, 'classes')));
+        $labels  = self::roleLabels($db);
+        foreach ($rows as $i => &$r) {
+            $t = $targets[$i];
+            $r['target_label'] = $t['legacy'] !== null
+                ? ($labels[$t['legacy']] ?? $t['legacy'])
+                : (count($t['roles']) === count(AnnouncementTargets::ROLES) && !$t['classes'] ? 'Herkes'
+                    : implode(', ', array_map(static fn (string $x): string => AnnouncementTargets::ROLES[$x], $t['roles'])));
+            $r['target_class_label'] = implode(', ', array_map(static fn (int $c): string => $classes[$c] ?? 'silinmiş sınıf', $t['classes']));
+        }
+        unset($r);
+        return $rows;
     }
 
-    private function notifyParentsBySms(\PDO $db, string $title, string $content,
-                                         ?int $targetRole, ?int $targetClass): void
+    /** @return array<int,string> roles.id => name */
+    private static function roleNames(\PDO $db): array
+    {
+        return array_map('strval', $db->query('SELECT id, name FROM roles')->fetchAll(\PDO::FETCH_KEY_PAIR));
+    }
+
+    /** @return array<string,string> roles.name => görünen ad */
+    private static function roleLabels(\PDO $db): array
+    {
+        return array_map('strval', $db->query("SELECT name, COALESCE(NULLIF(label, ''), name) FROM roles")->fetchAll(\PDO::FETCH_KEY_PAIR));
+    }
+
+    private function renderForm(\PDO $db, ?array $announcement): void
+    {
+        $target  = $announcement ? AnnouncementTargets::fromRow($announcement, self::roleNames($db))
+            : ['roles' => array_keys(AnnouncementTargets::ROLES), 'classes' => [], 'legacy' => null];
+        $classes = AnnouncementTargets::classes($db);
+        // Başka dönemin sınıfına gitmiş eski duyuru düzenlenirken hedefi kaybolmasın
+        $extra = array_diff($target['classes'], array_map('intval', array_column($classes, 'id')));
+        foreach (AnnouncementTargets::classNames($db, $extra) as $cid => $name) {
+            $classes[] = ['id' => $cid, 'name' => $name . ' (başka dönem)'];
+        }
+        $old = $_SESSION['ann_old'] ?? null;
+        unset($_SESSION['ann_old']);
+        if (is_array($old)) {
+            $target['roles']   = AnnouncementTargets::parseRoles($old['roles'] ?? []);
+            $target['classes'] = AnnouncementTargets::parseClasses($old['classes'] ?? []);
+        }
+        $live = $announcement && !empty($announcement['published_at']) && strtotime((string) $announcement['published_at']) <= time();
+        $this->view('announcements/form', [
+            'page_title'   => $announcement ? 'Duyuru Düzenle' : 'Yeni Duyuru',
+            'announcement' => $announcement,
+            'old'          => is_array($old) ? $old : null,
+            'target'       => $target,
+            'legacyLabel'  => $target['legacy'] !== null ? (self::roleLabels($db)[$target['legacy']] ?? $target['legacy']) : '',
+            'classes'      => $classes,
+            'ownClasses'   => TeacherScope::applies(),
+            'isLive'       => $live,
+            'smsReady'     => !$live && SmsService::getInstance()->isReady(),
+            'canDelete'    => $announcement && Auth::roleGate(['admin', 'yonetici']) && Auth::can('announcements_delete'),
+        ]);
+    }
+
+    /**
+     * Form → kolonlar. Hata varsa mesaj döner.
+     * @return array{columns:array<string,mixed>,title:string,content:string,roles:string[],classes:int[],live:bool,sms:bool}|string
+     */
+    private function readForm(\PDO $db, ?array $current): array|string
+    {
+        $text    = static fn (string $k): string => is_string($_POST[$k] ?? null) ? trim($_POST[$k]) : '';
+        $title   = $text('title');
+        $content = $text('content');
+        if ($title === '' || $content === '') {
+            return 'Başlık ve içerik zorunludur.';
+        }
+        $roles = AnnouncementTargets::parseRoles($_POST['roles'] ?? []);
+        if (!$roles) {
+            return 'Duyurunun kime gideceğini işaretleyin: Öğretmen, Öğrenci ya da Veli.';
+        }
+        $allowed = array_map('intval', array_column(AnnouncementTargets::classes($db), 'id'));
+        if ($current) {
+            $allowed = array_merge($allowed, AnnouncementTargets::fromRow($current, self::roleNames($db))['classes']);
+        }
+        $sent    = AnnouncementTargets::parseClasses($_POST['classes'] ?? []);
+        $classes = AnnouncementTargets::parseClasses($sent, $allowed);
+        // İşaretlenen sınıf bulunamadıysa boş liste «bütün sınıflar» sayılmasın
+        if (count($classes) !== count($sent)) {
+            return 'İşaretlenen sınıflardan biri artık listede yok. Sınıfları yeniden işaretleyin.';
+        }
+        if (!$classes && TeacherScope::applies()) {
+            return 'En az bir sınıf işaretleyin. Öğretmen yalnız dersine girdiği sınıflara duyuru gönderebilir.';
+        }
+
+        $dates = [];
+        foreach (['published_at' => 'Yayın tarihi', 'expires_at' => 'Bitiş tarihi'] as $k => $label) {
+            $ts = $text($k) === '' ? null : strtotime($text($k));
+            if ($ts === false) {
+                return $label . ' okunamadı.';
+            }
+            $dates[$k] = $ts;
+        }
+        // İleri tarih seçildiyse o tarihte yayınlanır; yoksa «Hemen yayınla» şu anı yazar
+        if (!empty($_POST['publish_now']) && ($dates['published_at'] === null || $dates['published_at'] <= time())) {
+            $dates['published_at'] = time();
+        }
+        if ($dates['expires_at'] !== null && $dates['expires_at'] <= ($dates['published_at'] ?? time())) {
+            return 'Bitiş tarihi yayın tarihinden sonra olmalı.';
+        }
+
+        $roleIds = ['ogretmen' => Roles::teacher(), 'ogrenci' => Roles::student(), 'veli' => Roles::guardian()];
+        $target  = AnnouncementTargets::columns($roles, $classes, AnnouncementTargets::ready($db), $roleIds);
+        if ($target === null) {
+            return 'Birden çok rol ya da sınıf seçebilmek için Süper Admin › Migrasyon Merkezi\'nde «Önbüro Rolü, Duyuru Hedefleri» kartı çalıştırılmalı.';
+        }
+        $fmt = static fn (?int $ts): ?string => $ts === null ? null : date('Y-m-d H:i:s', $ts);
+        return [
+            'columns' => ['title' => mb_substr($title, 0, 300), 'content' => $content] + $target + [
+                'is_pinned' => !empty($_POST['is_pinned']) ? 1 : 0,
+                'published_at' => $fmt($dates['published_at']), 'expires_at' => $fmt($dates['expires_at']),
+            ],
+            'title' => $title, 'content' => $content, 'roles' => $roles, 'classes' => $classes,
+            'live'  => $dates['published_at'] !== null && $dates['published_at'] <= time(),
+            'draft' => $dates['published_at'] === null,
+            'sms'   => !empty($_POST['send_sms']) && in_array('veli', $roles, true),
+        ];
+    }
+
+    /** Yayına giren duyurunun bildirimi ve (işaretlendiyse) veli SMS'i; sonucu kullanıcıya anlatan ek cümle döner. */
+    private function deliver(\PDO $db, int $id, array $in): string
+    {
+        if ($in['draft']) {
+            return ' Taslak olarak kaydedildi; yayınlanana kadar kimse görmez.';
+        }
+        if (!$in['live']) {
+            return ' Seçtiğiniz tarihte kendiliğinden görünür olacak; ileri tarihli duyuruda bildirim ve SMS gitmez.';
+        }
+        $n   = $this->sendAnnouncementNotifications($db, $id, $in['title'], $in['roles'], $in['classes']);
+        $msg = " {$n} kişiye bildirim gönderildi.";
+        return $in['sms'] ? $msg . ' ' . $this->notifyParentsBySms($db, $in['title'], $in['content'], $in['classes']) : $msg;
+    }
+
+    /** İşaretli sınıfların (yoksa bütün sınıfların) birincil velilerine SMS; sonuç cümlesi döner. */
+    private function notifyParentsBySms(\PDO $db, string $title, string $content, array $classes): string
     {
         try {
             $sms = SmsService::getInstance();
-            if (!$sms->isEnabled()) return;
-
-            // announcement şablonunu yükle
-            $tplStmt = $db->prepare("SELECT sms_body, wp_body FROM sms_templates WHERE slug='announcement' AND is_active=1 LIMIT 1");
-            $tplStmt->execute();
-            $tpl = $tplStmt->fetch();
-            if (!$tpl) return;
-
-            // Kurum adı
-            require_once APP_ROOT . '/core/SystemSettings.php';
-            $institutionName = SystemSettings::get('institution_name');
-
-            // Hedef velilerin telefonlarını bul
-            $where = ["u.status = 'active'", "u.phone IS NOT NULL", "u.phone != ''"];
-            $binds = [];
-
-            if ($targetClass) {
-                // Belirli sınıftaki öğrencilerin velileri
-                $phoneStmt = $db->prepare("
-                    SELECT DISTINCT gu.phone
-                    FROM class_enrollments ce
-                    JOIN student_guardian_links sgl ON sgl.student_id = ce.student_id AND sgl.is_primary = 1
-                    JOIN users gu ON gu.id = sgl.guardian_id AND gu.phone IS NOT NULL AND gu.phone != ''
-                    WHERE ce.class_id = ? AND ce.left_at IS NULL
-                ");
-                $phoneStmt->execute([$targetClass]);
-            } elseif ($targetRole) {
-                // Belirli role hedef ise, veli rolü ise direkt velilere; değilse öğrenci velilerine
-                $veliRoleStmt = $db->prepare("SELECT id FROM roles WHERE name='veli' LIMIT 1");
-                $veliRoleStmt->execute();
-                $veliRoleId = $veliRoleStmt->fetchColumn();
-
-                if ($targetRole == $veliRoleId) {
-                    $phoneStmt = $db->prepare("
-                        SELECT DISTINCT u.phone FROM users u
-                        WHERE u.role_id = ? AND u.status='active' AND u.phone IS NOT NULL AND u.phone != ''
-                    ");
-                    $phoneStmt->execute([$targetRole]);
-                } else {
-                    // Hedef öğrenci ise velilerine gönder, yoksa atla
-                    $ogrenciRoleStmt = $db->prepare("SELECT id FROM roles WHERE name='ogrenci' LIMIT 1");
-                    $ogrenciRoleStmt->execute();
-                    $ogrenciRoleId = $ogrenciRoleStmt->fetchColumn();
-
-                    if ($targetRole == $ogrenciRoleId) {
-                        $phoneStmt = $db->prepare("
-                            SELECT DISTINCT gu.phone
-                            FROM users s
-                            JOIN student_guardian_links sgl ON sgl.student_id = s.id AND sgl.is_primary = 1
-                            JOIN users gu ON gu.id = sgl.guardian_id AND gu.phone IS NOT NULL AND gu.phone != ''
-                            WHERE s.role_id = ? AND s.status='active'
-                        ");
-                        $phoneStmt->execute([$targetRole]);
-                    } else {
-                        return; // Öğretmen/muhasebe vb. hedefte SMS gereksiz
-                    }
-                }
-            } else {
-                // Tüm velilere gönder
-                $phoneStmt = $db->prepare("
-                    SELECT DISTINCT gu.phone
-                    FROM student_guardian_links sgl
-                    JOIN users gu ON gu.id = sgl.guardian_id AND gu.phone IS NOT NULL AND gu.phone != ''
-                    WHERE sgl.is_primary = 1
-                ");
-                $phoneStmt->execute();
+            if (!$sms->isReady()) {
+                return 'SMS servisi kapalı, SMS gönderilmedi.';
             }
-
-            $phones = $phoneStmt->fetchAll(\PDO::FETCH_COLUMN);
-            if (empty($phones)) return;
-
-            $msgBody = $sms->template($tpl['sms_body'], [
+            $tpl = $db->query("SELECT sms_body FROM sms_templates WHERE slug = 'announcement' AND is_active = 1 LIMIT 1")->fetchColumn();
+            if (!$tpl) {
+                return 'SMS Şablonları\'nda «Duyuru» şablonu kapalı, SMS gönderilmedi.';
+            }
+            $phones = AnnouncementTargets::parentPhones($db, $classes);
+            if (!$phones) {
+                return 'Telefonu kayıtlı veli bulunamadı, SMS gönderilmedi.';
+            }
+            $res = $sms->sendSame($phones, SmsTemplates::fill((string) $tpl, [
                 'baslik' => $title,
                 'icerik' => mb_substr(strip_tags($content), 0, 120),
-                'kurum'  => $institutionName,
-            ]);
-
-            $sms->sendSame($phones, $msgBody);
-        } catch (\Exception $e) {
+                'kurum'  => SystemSettings::get('institution_name'),
+            ]));
+            return !empty($res['success']) ? (int) $res['sent'] . ' veliye SMS gönderildi.' : 'SMS gönderilemedi; ayrıntı SMS Loglar\'da.';
+        } catch (\Throwable $e) {
             error_log('AnnouncementController::notifyParentsBySms error: ' . $e->getMessage());
+            return 'SMS gönderilemedi.';
         }
     }
 
-    private function sendAnnouncementNotifications(\PDO $db, int $annId, string $title,
-                                                    ?int $targetRole, ?int $targetClass): void
+    private function sendAnnouncementNotifications(\PDO $db, int $annId, string $title, array $roles, array $classes): int
     {
-        // Hedef kullanıcıları bul
-        $where = ["u.status = 'active'", 'u.id != :me'];
-        $binds = [':me' => Auth::id()];
-
-        if ($targetRole) {
-            $where[] = 'u.role_id = :rid';
-            $binds[':rid'] = $targetRole;
+        $userIds = AnnouncementTargets::recipients($db, $roles, $classes, (int) Auth::id());
+        if (!$userIds) {
+            return 0;
         }
-        if ($targetClass) {
-            $where[] = 'EXISTS (SELECT 1 FROM class_enrollments ce WHERE ce.student_id=u.id AND ce.class_id=:cid AND ce.left_at IS NULL)';
-            $binds[':cid'] = $targetClass;
-        }
-
-        $whereStr = 'WHERE ' . implode(' AND ', $where);
-        $uStmt    = $db->prepare("SELECT u.id FROM users u $whereStr");
-        $uStmt->execute($binds);
-        $userIds  = $uStmt->fetchAll(\PDO::FETCH_COLUMN);
-
-        if (empty($userIds)) return;
-
-        $ins = $db->prepare("
-            INSERT INTO notifications (user_id, type, title, body, action_url)
-            VALUES (?, 'announcement', ?, ?, ?)
-        ");
-        foreach ($userIds as $uid) {
-            $ins->execute([
-                $uid,
-                $title,
-                null,
-                '/panel/duyuru/' . $annId,
-            ]);
+        $url = '/panel/duyuru/' . $annId;
+        foreach (array_chunk($userIds, 300) as $chunk) {
+            $args = [];
+            foreach ($chunk as $uid) {
+                array_push($args, $uid, $title, $url);
+            }
+            $db->prepare("INSERT INTO notifications (user_id, type, title, action_url) VALUES "
+                . implode(', ', array_fill(0, count($chunk), "(?, 'announcement', ?, ?)")))->execute($args);
         }
         if (class_exists('WebPush')) {
-            WebPush::queue(array_map('intval', $userIds), 'Yeni duyuru', (string) $title, '/panel/duyuru/' . $annId);
+            WebPush::queue($userIds, 'Yeni duyuru', $title, $url);
         }
+        return count($userIds);
     }
 }
