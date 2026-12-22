@@ -1659,10 +1659,10 @@ class EtutController extends PanelController
             'teacher_note' => $note,
         ]);
         $this->flash('success', "{$studentName} etütü «{$statusLabel}» olarak güncellendi.");
-        $this->redirect('/panel/etut');
+        $this->redirect($newStatus === 'absent' ? '/panel/etut?gelmedi_id=' . $reqId : '/panel/etut');
     }
 
-    /** POST /panel/etut/talep/{id}/gelmedi-sms — Tek tıkla Gelmedi işaretle & veliye SMS at */
+    /** POST /panel/etut/talep/{id}/gelmedi-sms — Tek tıkla Gelmedi işaretle, panel bildirimi + WhatsApp (ve etkinse SMS) */
     public function absentSms(array $params = []): void
     {
         Auth::requireRole(['admin', 'yonetici', 'rehberlik', 'ogretmen']);
@@ -1680,7 +1680,7 @@ class EtutController extends PanelController
             $this->redirect('/panel/yetkisiz');
         }
         if (!in_array($req['status'], ['approved', 'absent', 'completed'], true)) {
-            $this->flash('error', 'Bu durumdaki bir etüt için gelmedi mesajı gönderilemez.');
+            $this->flash('error', 'Bu durumdaki bir etüt için gelmedi bildirimi yapılamaz.');
             $this->redirect('/panel/etut');
         }
 
@@ -1713,20 +1713,24 @@ class EtutController extends PanelController
             );
         }
 
+        // SMS yalnız kurulu ve etkinse gönderilir; kurulu değilse sessizce atlanır (skipped=true)
         $smsRes = EtutTalep::sendAbsentSms($db, $req);
 
         $this->audit('ETUT_ABSENT_SMS', 'etut', 'etut_request', $reqId, ['status' => $req['status']], [
             'status'      => 'absent',
-            'sms_ok'      => $smsRes['ok'],
-            'sms_message' => $smsRes['message'],
+            'sms_skipped' => !empty($smsRes['skipped']),
+            'sms_ok'      => !empty($smsRes['ok']),
+            'sms_message' => $smsRes['message'] ?? '',
         ]);
 
-        if ($smsRes['ok']) {
-            $this->flash('success', "{$studentName} gelmedi olarak işaretlendi ve veliye SMS gönderildi.");
+        if (!empty($smsRes['skipped'])) {
+            $this->flash('success', "{$studentName} gelmedi olarak işaretlendi ve veliye panel bildirimi gönderildi. Aşağıdaki WhatsApp düğmesinden veliye mesaj gönderebilirsiniz.");
+        } elseif (!empty($smsRes['ok'])) {
+            $this->flash('success', "{$studentName} gelmedi olarak işaretlendi; veliye panel bildirimi ve SMS gönderildi.");
         } else {
             $this->flash('warning', "{$studentName} gelmedi olarak işaretlendi; veliye panel bildirimi gitti ancak SMS gönderilemedi ({$smsRes['message']}).");
         }
-        $this->redirect('/panel/etut');
+        $this->redirect('/panel/etut?gelmedi_id=' . $reqId);
     }
 
     /** POST /panel/etut/talep/{id}/iptal */
@@ -2062,6 +2066,31 @@ class EtutController extends PanelController
         $students       = $canCreate ? $this->fetchActiveStudents($db) : [];
         $courses        = $this->fetchActiveCourses($db);
         $legacyBookings = $this->fetchLegacyBookings($db, $isTeacherOnly ? ['teacher_id' => $userId] : []);
+        $smsReady       = EtutTalep::isSmsReady($db);
+        $absentWaMap    = $canUpdate ? EtutTalep::guardianWhatsAppLinksForRequests($db, $requests) : [];
+
+        // Yönlendirme sonrası aynı sayfada açık kalan «Gelmedi — Veliye WhatsApp» paneli
+        $absentBanner = null;
+        $gelmediId = (int) ($_GET['gelmedi_id'] ?? 0);
+        if ($canUpdate && $gelmediId > 0) {
+            $gReq = $this->loadRequestById($db, $gelmediId);
+            if ($gReq
+                && ($gReq['status'] ?? '') === 'absent'
+                && (!$isTeacherOnly || (int) $gReq['teacher_id'] === $userId)
+            ) {
+                $absentBanner = [
+                    'req'       => $gReq,
+                    'message'   => EtutTalep::absentSmsText(
+                        (string) ($gReq['student_name'] ?? 'Öğrenci'),
+                        (string) ($gReq['etut_date'] ?? ''),
+                        (string) ($gReq['start_time'] ?? ''),
+                        (string) ($gReq['end_time'] ?? ''),
+                        (string) ($gReq['teacher_name'] ?? 'Öğretmen')
+                    ),
+                    'guardians' => EtutTalep::guardianWhatsAppLinks($db, $gReq),
+                ];
+            }
+        }
 
         $this->view('etut/talep_manage', [
             'page_title'       => $isTeacherOnly ? 'Birebir / Etüt Programım' : 'Birebir / Etüt Yönetimi',
@@ -2072,6 +2101,9 @@ class EtutController extends PanelController
             'canCreate'        => $canCreate,
             'canUpdate'        => $canUpdate,
             'canSettings'      => $canSettings,
+            'smsReady'         => $smsReady,
+            'absentWaMap'      => $absentWaMap,
+            'absentBanner'     => $absentBanner,
             'settings'         => $cfg,
             'statusMeta'       => EtutTalep::STATUS_META,
             'teachers'         => $teachers,

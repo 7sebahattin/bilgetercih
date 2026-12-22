@@ -35,6 +35,9 @@ if (!class_exists('DersProgramiYayin', false) && file_exists(__DIR__ . '/DersPro
 if (!class_exists('Roles', false) && file_exists(__DIR__ . '/Roles.php')) {
     require_once __DIR__ . '/Roles.php';
 }
+if (!class_exists('Phone', false) && file_exists(__DIR__ . '/Phone.php')) {
+    require_once __DIR__ . '/Phone.php';
+}
 
 final class EtutTalep
 {
@@ -1190,11 +1193,178 @@ final class EtutTalep
     }
 
     /**
+     * Veli cep telefonundan hazır metinli WhatsApp bağlantısı (wa.me/90XXXXXXXXXX?text=...) üretir.
+     * Telefon boş veya geçersizse null döner.
+     */
+    public static function whatsappUrl(?string $rawPhone, string $message): ?string
+    {
+        $intl = class_exists('Phone') ? Phone::intl($rawPhone) : null;
+        if ($intl === null || $intl === '') {
+            return null;
+        }
+        return 'https://wa.me/' . $intl . '?text=' . rawurlencode($message);
+    }
+
+    /**
+     * Etüt kaydı için öğrencinin tüm aktif velilerini ve her biri için hazır metinli WhatsApp
+     * bağlantısını döndürür. Telefonu olmayan veli için wa_url = null gelir.
+     *
+     * @return list<array{id:int, name:string, is_primary:bool, phone_display:string, wa_url:?string}>
+     */
+    public static function guardianWhatsAppLinks(\PDO $db, array $req): array
+    {
+        $studentId = (int) ($req['student_id'] ?? 0);
+        if ($studentId <= 0 || !self::tableFresh($db, 'student_guardian_links')) {
+            return [];
+        }
+
+        $msg = self::absentSmsText(
+            (string) ($req['student_name'] ?? 'Öğrenci'),
+            (string) ($req['etut_date'] ?? ''),
+            (string) ($req['start_time'] ?? ''),
+            (string) ($req['end_time'] ?? ''),
+            (string) ($req['teacher_name'] ?? 'Öğretmen')
+        );
+
+        try {
+            $st = $db->prepare("
+                SELECT u.id, u.first_name, u.last_name, u.phone, sgl.is_primary
+                FROM student_guardian_links sgl
+                JOIN users u ON u.id = sgl.guardian_id
+                WHERE sgl.student_id = ? AND u.status = 'active'
+                ORDER BY sgl.is_primary DESC, sgl.id ASC
+            ");
+            $st->execute([$studentId]);
+            $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($rows as $g) {
+            $rawPhone = trim((string) ($g['phone'] ?? ''));
+            $waUrl    = self::whatsappUrl($rawPhone, $msg);
+            $name     = trim(((string) ($g['first_name'] ?? '')) . ' ' . ((string) ($g['last_name'] ?? ''))) ?: 'Veli';
+            $out[] = [
+                'id'            => (int) $g['id'],
+                'name'          => $name,
+                'is_primary'    => !empty($g['is_primary']),
+                'phone_display' => ($waUrl !== null && class_exists('Phone')) ? Phone::display($rawPhone) : '',
+                'wa_url'        => $waUrl,
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * Birden çok «absent» etüt kaydı için veli WhatsApp listesini tek sorguda hazırlar (N+1 yok).
+     *
+     * @param list<array> $requests
+     * @return array<int, list<array{id:int, name:string, is_primary:bool, phone_display:string, wa_url:?string}>>
+     */
+    public static function guardianWhatsAppLinksForRequests(\PDO $db, array $requests): array
+    {
+        if (!$requests || !self::tableFresh($db, 'student_guardian_links')) {
+            return [];
+        }
+        $studentIds = [];
+        foreach ($requests as $r) {
+            if (($r['status'] ?? '') === 'absent' && !empty($r['student_id'])) {
+                $studentIds[(int) $r['student_id']] = true;
+            }
+        }
+        if (!$studentIds) {
+            return [];
+        }
+
+        $ids = array_keys($studentIds);
+        $ph  = implode(',', array_fill(0, count($ids), '?'));
+        $byStudent = [];
+        try {
+            $st = $db->prepare("
+                SELECT sgl.student_id, u.id, u.first_name, u.last_name, u.phone, sgl.is_primary
+                FROM student_guardian_links sgl
+                JOIN users u ON u.id = sgl.guardian_id
+                WHERE sgl.student_id IN ({$ph}) AND u.status = 'active'
+                ORDER BY sgl.is_primary DESC, sgl.id ASC
+            ");
+            $st->execute($ids);
+            foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $g) {
+                $byStudent[(int) $g['student_id']][] = $g;
+            }
+        } catch (\Throwable $e) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($requests as $r) {
+            if (($r['status'] ?? '') !== 'absent') {
+                continue;
+            }
+            $reqId = (int) ($r['id'] ?? 0);
+            $sid   = (int) ($r['student_id'] ?? 0);
+            $msg   = self::absentSmsText(
+                (string) ($r['student_name'] ?? 'Öğrenci'),
+                (string) ($r['etut_date'] ?? ''),
+                (string) ($r['start_time'] ?? ''),
+                (string) ($r['end_time'] ?? ''),
+                (string) ($r['teacher_name'] ?? 'Öğretmen')
+            );
+            $links = [];
+            foreach ($byStudent[$sid] ?? [] as $g) {
+                $rawPhone = trim((string) ($g['phone'] ?? ''));
+                $waUrl    = self::whatsappUrl($rawPhone, $msg);
+                $name     = trim(((string) ($g['first_name'] ?? '')) . ' ' . ((string) ($g['last_name'] ?? ''))) ?: 'Veli';
+                $links[] = [
+                    'id'            => (int) $g['id'],
+                    'name'          => $name,
+                    'is_primary'    => !empty($g['is_primary']),
+                    'phone_display' => ($waUrl !== null && class_exists('Phone')) ? Phone::display($rawPhone) : '',
+                    'wa_url'        => $waUrl,
+                ];
+            }
+            $out[$reqId] = $links;
+        }
+        return $out;
+    }
+
+    /** SMS servisi kurulu ve etkin mi? (Kurulu değilse öğretmene SMS hatası gösterilmez.) */
+    public static function isSmsReady(\PDO $db): bool
+    {
+        if (self::isSqlite($db)) {
+            if (!self::tableFresh($db, 'system_settings')) {
+                return false;
+            }
+            try {
+                $rows = $db->query("
+                    SELECT setting_key, setting_value FROM system_settings
+                    WHERE setting_key IN ('sms_enabled', 'sms_api_username', 'sms_api_password')
+                ")->fetchAll(\PDO::FETCH_KEY_PAIR);
+                return (($rows['sms_enabled'] ?? '0') === '1')
+                    && trim((string) ($rows['sms_api_username'] ?? '')) !== ''
+                    && trim((string) ($rows['sms_api_password'] ?? '')) !== '';
+            } catch (\Throwable $e) {
+                return false;
+            }
+        }
+        if (!class_exists('SmsService', false) && file_exists(__DIR__ . '/SmsService.php')) {
+            require_once __DIR__ . '/SmsService.php';
+        }
+        return class_exists('SmsService', false) && SmsService::getInstance()->isReady();
+    }
+
+    /**
      * Etüte gelmeyen öğrencinin birincil (telefonlu) velisine SMS (SmsService) gönderir.
-     * @return array{ok:bool, message:string, phone:string}
+     * SMS kurulu/etkin değilse sessizce atlar (skipped=true) ve uyarı üretmez.
+     *
+     * @return array{ok:bool, skipped:bool, message:string, phone:string}
      */
     public static function sendAbsentSms(\PDO $db, array $req): array
     {
+        if (!self::isSmsReady($db)) {
+            return ['ok' => false, 'skipped' => true, 'message' => '', 'phone' => ''];
+        }
+
         $requestId   = (int) ($req['id'] ?? 0);
         $studentId   = (int) ($req['student_id'] ?? 0);
         $studentName = trim((string) ($req['student_name'] ?? 'Öğrenci'));
@@ -1224,16 +1394,7 @@ final class EtutTalep
         if ($phone === '') {
             $statusMsg = 'Veli telefon numarası bulunamadı.';
             self::recordAbsentSmsResult($db, $requestId, false, $statusMsg);
-            return ['ok' => false, 'message' => $statusMsg, 'phone' => ''];
-        }
-
-        if (!class_exists('SmsService', false) && file_exists(__DIR__ . '/SmsService.php')) {
-            require_once __DIR__ . '/SmsService.php';
-        }
-        if (!class_exists('SmsService', false)) {
-            $statusMsg = 'SMS servisi yüklü değil.';
-            self::recordAbsentSmsResult($db, $requestId, false, $statusMsg);
-            return ['ok' => false, 'message' => $statusMsg, 'phone' => $phone];
+            return ['ok' => false, 'skipped' => false, 'message' => $statusMsg, 'phone' => ''];
         }
 
         $text = self::absentSmsText($studentName, $date, $startTime, $endTime, $teacherName);
@@ -1242,7 +1403,7 @@ final class EtutTalep
         $msg  = (string) ($res['message'] ?? ($ok ? 'SMS gönderildi.' : 'SMS gönderilemedi.'));
         self::recordAbsentSmsResult($db, $requestId, $ok, $msg);
 
-        return ['ok' => $ok, 'message' => $msg, 'phone' => $phone];
+        return ['ok' => $ok, 'skipped' => false, 'message' => $msg, 'phone' => $phone];
     }
 
     private static function recordAbsentSmsResult(\PDO $db, int $requestId, bool $ok, string $statusMsg): void

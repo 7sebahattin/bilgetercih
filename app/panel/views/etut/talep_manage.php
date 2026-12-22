@@ -95,6 +95,45 @@ $cronPath   = (defined('APP_ROOT') ? APP_ROOT : '') . '/scripts/etut_reminders_c
     gap: .35rem;
     align-items: center;
 }
+.etut-wa-banner {
+    border: 1px solid var(--t-green-bd);
+    background: var(--t-green-bg);
+    color: var(--text-primary);
+    border-radius: var(--card-radius);
+}
+.etut-wa-preview {
+    padding: .65rem .85rem;
+    border-radius: var(--r-md);
+    border: 1px solid var(--border);
+    background: var(--card-bg);
+    color: var(--text-secondary);
+    font-size: .85rem;
+    line-height: 1.45;
+}
+.etut-wa-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    background: var(--t-green-fg);
+    border: 1px solid var(--t-green-fg);
+    color: var(--on-accent);
+    text-decoration: none;
+    font-weight: 600;
+}
+.etut-wa-btn:hover {
+    opacity: .92;
+    color: var(--on-accent);
+}
+.etut-wa-nophone {
+    display: inline-flex;
+    align-items: center;
+    padding: .3rem .6rem;
+    border-radius: var(--r-sm);
+    border: 1px dashed var(--border);
+    background: var(--surface-2);
+    color: var(--text-muted);
+    font-size: .78rem;
+}
 </style>
 
 <div class="page-header mb-4">
@@ -103,6 +142,42 @@ $cronPath   = (defined('APP_ROOT') ? APP_ROOT : '') . '/scripts/etut_reminders_c
         <p>20 dakikalık birebir etüt taleplerini onaylayın, öğrenci için doğrudan etüt planlayın ve katılımı takip edin</p>
     </div>
 </div>
+
+<?php if (!empty($absentBanner)):
+    $abReq = $absentBanner['req'];
+    $abGuards = $absentBanner['guardians'] ?? [];
+?>
+<!-- Gelmedi — Hazır Metinli Veli WhatsApp Bildirim Kartı (Yönlendirme Sonrası Açık Kalır) -->
+<div class="card etut-wa-banner mb-4" id="etutAbsentWaCard">
+    <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap">
+        <div>
+            <h3 style="margin:0;color:var(--t-green-fg)">Veliye Gelmedi WhatsApp Mesajı</h3>
+            <div class="text-xs text-muted mt-1">
+                <?= $e($abReq['student_name']) ?> · <?= $e($fmtDate($abReq['etut_date'])) ?> · <?= $e($fmtTime($abReq['start_time'], $abReq['end_time'])) ?>
+            </div>
+        </div>
+        <a href="<?= $e($base) ?>/panel/etut" class="btn btn-sm btn-secondary">Kapat</a>
+    </div>
+    <div class="card-body">
+        <div class="etut-wa-preview mb-3"><?= $e($absentBanner['message']) ?></div>
+        <div class="etut-actions">
+            <?php if (empty($abGuards)): ?>
+                <span class="etut-wa-nophone">Velinin telefonu kayıtlı değil</span>
+            <?php else: ?>
+                <?php foreach ($abGuards as $g): ?>
+                    <?php if (!empty($g['wa_url'])): ?>
+                        <a href="<?= $e($g['wa_url']) ?>" target="_blank" rel="noopener noreferrer" class="btn btn-sm etut-wa-btn">
+                            WhatsApp Gönder · <?= $e($g['name']) ?> (<?= $e($g['phone_display']) ?>)
+                        </a>
+                    <?php else: ?>
+                        <span class="etut-wa-nophone"><?= $e($g['name']) ?>: Velinin telefonu kayıtlı değil</span>
+                    <?php endif; ?>
+                <?php endforeach; ?>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
 
 <!-- İstatistik Kartları -->
 <div class="stats-grid stats-grid-4 mb-4">
@@ -414,9 +489,9 @@ $cronPath   = (defined('APP_ROOT') ? APP_ROOT : '') . '/scripts/etut_reminders_c
                                         <button type="submit" class="btn btn-sm btn-success">Tamamlandı</button>
                                     </form>
                                     <form method="POST" action="<?= $e($base) ?>/panel/etut/talep/<?= (int) $r['id'] ?>/gelmedi-sms" class="etut-inline-form"
-                                          onsubmit="return confirm('Öğrenci gelmedi olarak işaretlenip velisine SMS gönderilsin mi?')">
+                                          onsubmit="return confirm('Öğrenci gelmedi olarak işaretlensin mi?')">
                                         <?= CSRF::field() ?>
-                                        <button type="submit" class="btn btn-sm btn-danger">Gelmedi + Veliye SMS</button>
+                                        <button type="submit" class="btn btn-sm btn-danger"><?= !empty($smsReady) ? 'Gelmedi + SMS' : 'Gelmedi' ?></button>
                                     </form>
                                     <?php if ($canCnl): ?>
                                     <form method="POST" action="<?= $e($base) ?>/panel/etut/talep/<?= (int) $r['id'] ?>/iptal" class="etut-inline-form"
@@ -425,14 +500,31 @@ $cronPath   = (defined('APP_ROOT') ? APP_ROOT : '') . '/scripts/etut_reminders_c
                                         <button type="submit" class="btn btn-sm btn-secondary">İptal</button>
                                     </form>
                                     <?php endif; ?>
-                                <?php elseif ($r['status'] === 'absent'): ?>
+                                <?php elseif ($r['status'] === 'absent'):
+                                    $rowGuards = $absentWaMap[(int) $r['id']] ?? [];
+                                ?>
+                                    <?php if (empty($rowGuards)): ?>
+                                        <span class="etut-wa-nophone">Velinin telefonu kayıtlı değil</span>
+                                    <?php else: ?>
+                                        <?php foreach ($rowGuards as $g): ?>
+                                            <?php if (!empty($g['wa_url'])): ?>
+                                                <a href="<?= $e($g['wa_url']) ?>" target="_blank" rel="noopener noreferrer" class="btn btn-sm etut-wa-btn">
+                                                    WhatsApp · <?= $e($g['name']) ?>
+                                                </a>
+                                            <?php else: ?>
+                                                <span class="etut-wa-nophone"><?= $e($g['name']) ?>: Velinin telefonu kayıtlı değil</span>
+                                            <?php endif; ?>
+                                        <?php endforeach; ?>
+                                    <?php endif; ?>
+                                    <?php if (!empty($smsReady)): ?>
                                     <form method="POST" action="<?= $e($base) ?>/panel/etut/talep/<?= (int) $r['id'] ?>/gelmedi-sms" class="etut-inline-form"
                                           onsubmit="return confirm('Veliye gelmedi SMS\'i gönderilsin mi?')">
                                         <?= CSRF::field() ?>
                                         <button type="submit" class="btn btn-sm btn-warning">
-                                            <?= !empty($r['absent_sms_sent_at']) ? 'Veliye SMS Tekrar' : 'Veliye Gelmedi SMS' ?>
+                                            <?= !empty($r['absent_sms_sent_at']) ? 'Veliye SMS Tekrar' : 'Veliye SMS' ?>
                                         </button>
                                     </form>
+                                    <?php endif; ?>
                                 <?php else: ?>
                                     <span class="text-xs text-muted">—</span>
                                 <?php endif; ?>
