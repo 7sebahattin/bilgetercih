@@ -94,6 +94,12 @@ final class Phone
         return substr($p, 0, 3) . ' ' . substr($p, 3, 3) . ' ' . substr($p, 6, 2) . ' ' . substr($p, 8, 2);
     }
 
+    /** Yalnız halka açık ön kayıt sayfalarında kurum telefonu: 0532 123 45 67 (v117); çözülemeyen değer olduğu gibi. */
+    public static function displayWithZero(?string $raw): string
+    {
+        return (self::isValid($raw) ? '0' : '') . self::display($raw);
+    }
+
     /** WhatsApp / uluslararası: 905XXXXXXXXX; geçersizse null. */
     public static function intl(?string $raw): ?string
     {

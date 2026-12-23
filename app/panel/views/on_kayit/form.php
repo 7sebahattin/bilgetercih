@@ -85,6 +85,22 @@ $select = static function (string $name, string $label, array $options, string $
     </div>
     <?php
 };
+/** Az seçenekli, isteğe bağlı alan: tek dokunuşla seçilen düğmeler (radyo). Seçili düğmeye yeniden basmak seçimi kaldırır (form.js). */
+$choices = static function (string $name, string $label, array $options, string $class = '') use ($e, $val, $err): void {
+    $id  = 'ok-' . $name;
+    $cur = $val($name);
+    ?>
+    <div class="form-group secim-grup <?= $e($class) ?>" role="radiogroup" aria-labelledby="<?= $id ?>-etiket" aria-describedby="<?= $id ?>-hata">
+        <span class="form-label" id="<?= $id ?>-etiket"><?= $e($label) ?></span>
+        <div class="secimler">
+            <?php foreach ($options as $v => $t): ?>
+            <label class="secim"><input type="radio" name="<?= $e($name) ?>" value="<?= $e($v) ?>"<?= (string) $v === $cur ? ' checked' : '' ?>><span><?= $e($t) ?></span></label>
+            <?php endforeach; ?>
+        </div>
+        <p class="form-error" id="<?= $id ?>-hata" data-err-for="<?= $e($name) ?>"><?= $e($err($name)) ?></p>
+    </div>
+    <?php
+};
 $defOptions = static function (string $key) use ($studentDefs): array {
     $out = [];
     foreach ((array) ($studentDefs[$key] ?? []) as $row) {
@@ -227,7 +243,7 @@ $steps   = [1 => 'Öğrenci', 2 => 'Okul', 3 => 'Veli', 4 => 'Onay'];
         </div>
         <?php if ($tel !== '' || trim((string) $institution['address']) !== ''): ?>
         <address class="kapak-iletisim">
-            <?php if ($tel !== ''): ?><a href="tel:<?= $e($telHref) ?>"><?= $e(Phone::display($tel)) ?></a><?php endif; ?>
+            <?php if ($tel !== ''): ?><a href="tel:<?= $e($telHref) ?>"><?= $e(Phone::displayWithZero($tel)) ?></a><?php endif; ?>
             <?php if (trim((string) $institution['address']) !== ''): ?><span><?= $e($institution['address']) ?></span><?php endif; ?>
         </address>
         <?php endif; ?>
@@ -278,10 +294,10 @@ $steps   = [1 => 'Öğrenci', 2 => 'Okul', 3 => 'Veli', 4 => 'Onay'];
                     $input('baba_adi', 'Baba adı', ['maxlength' => 100, 'autocomplete' => 'off', 'autocapitalize' => 'characters', 'spellcheck' => 'false', 'enterkeyhint' => 'next']);
                 }
                 $input('email', 'E-posta', ['type' => 'email', 'maxlength' => 150, 'inputmode' => 'email', 'autocomplete' => 'email', 'autocapitalize' => 'none', 'spellcheck' => 'false', 'enterkeyhint' => 'done'], '', 'tam');
-                $select('gender', 'Cinsiyet', ['female' => 'Kız', 'male' => 'Erkek'], 'yari');
-                $select('blood_type', 'Kan grubu', array_combine($bloods, $bloods), 'yari');
+                $select('blood_type', 'Kan grubu', array_combine($bloods, $bloods));
+                $choices('gender', 'Cinsiyet', ['female' => 'Kız', 'male' => 'Erkek'], 'secim-kutu');
                 ?>
-                <div class="form-group tam">
+                <div class="form-group foto-grup tam">
                     <label class="form-label" for="ok-photo">Fotoğraf</label>
                     <div class="foto">
                         <span class="foto-onizleme" data-foto-onizleme aria-hidden="true">
@@ -309,8 +325,10 @@ $steps   = [1 => 'Öğrenci', 2 => 'Okul', 3 => 'Veli', 4 => 'Onay'];
                 $select('department_field', 'Alan', $defOptions('alan_bolum_dal'));
                 $input('school_name', 'Okul adı', ['maxlength' => 150, 'data-okul-sec' => true, 'autocomplete' => 'off', 'autocapitalize' => 'characters', 'spellcheck' => 'false', 'enterkeyhint' => 'next'],
                     $okulListesi ? 'Birkaç harf yazın, listeden seçin. Okulunuz listede yoksa adını yazmanız yeterli.' : '', 'tam');
-                $select('course_type', 'İlgilendiğiniz program', $defOptions('kurs_tipi'), 'tam');
-                $select('reference_source', 'Bizi nereden duydunuz?', $defOptions('referans'), 'tam');
+                $choices('reference_source', 'Bizi nereden duydunuz?', OnKayit::PUBLIC_REFERENCES, 'tam');
+                // Betikle: yalnız «Arkadaş Tavsiyesi» ve «Diğer» seçilince görünür, etiketi seçime göre değişir
+                $input('reference_detail', 'Arkadaş tavsiyesiyse adı soyadı, diğerse açıklama', ['maxlength' => 100, 'autocomplete' => 'off', 'autocapitalize' => 'characters', 'spellcheck' => 'false', 'enterkeyhint' => 'done',
+                    'data-referans-ek' => json_encode(OnKayit::REFERENCE_DETAILS, JSON_UNESCAPED_UNICODE)], '', 'tam');
                 ?>
             </div>
         </section>
@@ -377,7 +395,7 @@ $steps   = [1 => 'Öğrenci', 2 => 'Okul', 3 => 'Veli', 4 => 'Onay'];
 <footer class="alt">
     <p class="alt-ad"><?= $e($kurum) ?></p>
     <?php if (trim((string) $institution['address']) !== ''): ?><p><?= $e($institution['address']) ?></p><?php endif; ?>
-    <?php if ($tel !== ''): ?><p><a href="tel:<?= $e($telHref) ?>"><?= $e(Phone::display($tel)) ?></a></p><?php endif; ?>
+    <?php if ($tel !== ''): ?><p><a href="tel:<?= $e($telHref) ?>"><?= $e(Phone::displayWithZero($tel)) ?></a></p><?php endif; ?>
     <?php if ($isWeb): ?><p>Hesabınız var mı? <a href="<?= $e($base) ?>/panel/giris">Giriş yapın</a></p><?php endif; ?>
 </footer>
 

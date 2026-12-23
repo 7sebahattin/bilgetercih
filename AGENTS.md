@@ -389,3 +389,8 @@ Biçim:
 - Ne yapıldı: Finans › Ücret penceresinde Yaz/Kış/Yayın kalemleri; Öğrenci Tanımları'nda sınıf başına ücret ve yönetilen Okul Sınıfı listesi; Düzenle formunda E-posta ↔ Anne Adı. Bursluluk dosyalarına dokunulmadı.
 - Açık işler: Canlıda Süper Admin › Migrasyon Merkezi'nde «Okul Sınıfı ve Ücret Tanımları» kartı çalıştırılmalı.
 - Ortak dosyalar: `config/routes.php`, `SuperAdminController` (yeni kart), `scripts/test_all.php` (96. bölüm). Dokunma: Yok.
+
+### 2026-12-23 — Claude — claude/hopeful-feynman-f1korh (v117 ön kayıt formu görünümü, öğrenci başına finans PIN'i)
+- Ne yapıldı: Halka açık ön kayıt formu yenilendi (kutu tasarımı, sabit «Bizi nereden duydunuz?» listesi, arkadaş adı / diğer yazısı); öğrenci kartı Finans / Sözleşme her öğrenci için bir kez PIN ister. Bursluluk dosyalarına dokunulmadı.
+- Açık işler: Migrasyon yok.
+- Ortak dosyalar: `core/TrUpper.php` (`reference_detail`), `scripts/test_all.php` (97. bölüm). Dokunma: Yok.

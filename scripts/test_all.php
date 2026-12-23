@@ -10934,6 +10934,63 @@ $runSection(96, 'Ücret Kalemleri (Yaz · Kış · Yayın), Sınıf Ücretleri &
 });
 
 // =========================================================================
+// 97. ÖN KAYIT FORMU GÖRÜNÜMÜ, REFERANS SEÇENEKLERİ & ÖĞRENCİ BAŞINA FİNANS PIN'İ (v117)
+// =========================================================================
+$runSection(97, "Ön Kayıt Formu Seçenekleri & Öğrenci Başına Finans PIN'i (v117)", function (): array {
+    $errors = [];
+    $eq = static function (string $what, mixed $got, mixed $want) use (&$errors): void {
+        if ($got !== $want) {
+            $errors[] = $what . ': beklenen ' . json_encode($want, JSON_UNESCAPED_UNICODE) . ', gelen ' . json_encode($got, JSON_UNESCAPED_UNICODE);
+        }
+    };
+    $src = static fn (string $p): string => (string) file_get_contents(APP_ROOT . '/' . $p);
+    foreach (['Phone', 'TrUpper', 'IlIlce', 'SchemaCache', 'helpers', 'OnKayit', 'PinLock'] as $c) {
+        require_once APP_ROOT . "/core/{$c}.php";
+    }
+
+    // 1. Referans: sabit liste, arkadaş adı zorunlu, ek yazı referansa katılır
+    $eq('seçenekler', array_values(OnKayit::PUBLIC_REFERENCES), ['Sosyal Medya', 'İnternet', 'Reklam', 'Arkadaş Tavsiyesi', 'Diğer']);
+    $post = ['first_name' => 'ali', 'last_name' => 'can', 'tc_no' => '10000000146', 'phone' => '5321112233', 'birth_date' => '2009-05-12',
+             'school_grade' => '11. Sınıf', 'veli_relationship' => ['anne'], 'veli_first_name' => ['ayşe'], 'veli_last_name' => ['can'],
+             'veli_phone' => ['5441112233'], 'kvkk_onay' => '1'];
+    $check = static fn (array $p): array => array_keys(OnKayit::validate(OnKayit::collect($p + $post, true), true, $p + $post, []));
+    $fold  = static fn (array $p): string => (string) (OnKayit::foldReference(OnKayit::collect($p, true))['reference_source'] ?? '');
+    $eq('seçimsiz', $check([]), []);
+    $eq('listede olmayan', $check(['reference_source' => 'BİR PERSONEL']), ['reference_source']);
+    $eq('arkadaş adı zorunlu', $check(['reference_source' => 'ARKADAŞ TAVSİYESİ', 'reference_detail' => ' ']), ['reference_detail']);
+    $eq('diğer yazısı isteğe bağlı', $check(['reference_source' => 'DİĞER', 'reference_detail' => '']), []);
+    $eq('arkadaş referansa eklenir', $fold(['reference_source' => 'ARKADAŞ TAVSİYESİ', 'reference_detail' => 'ahmet yılmaz']), 'ARKADAŞ TAVSİYESİ: AHMET YILMAZ');
+    $eq('ilgisiz ek atılır', $fold(['reference_source' => 'REKLAM', 'reference_detail' => 'x']), 'REKLAM');
+    $eq('ek alan saklanmaz', array_key_exists('reference_detail', OnKayit::foldReference(['reference_detail' => 'X'])), false);
+    if (!str_contains($src('app/panel/controllers/OnKayitFormController.php'), 'OnKayit::foldReference($data)')) $errors[] = 'Halka açık form ek yazıyı referansa katmalı.';
+
+    // 2. Form: program sorusu yok, telefon 0 ile
+    $form = $src('app/panel/views/on_kayit/form.php');
+    if (str_contains($form, 'course_type')) $errors[] = '«İlgilendiğiniz program» halka açık formda olmamalı.';
+    $eq('kurum telefonu', [Phone::displayWithZero('5538275107'), Phone::display('5538275107'), Phone::displayWithZero('0242 111 22 33')], ['0553 827 51 07', '553 827 51 07', '0242 111 22 33']);
+    foreach (['form', 'state'] as $v) {
+        if (str_contains($src("app/panel/views/on_kayit/{$v}.php"), 'Phone::display($tel)')) $errors[] = "on_kayit/{$v}.php kurum telefonunu 0 ile yazmalı.";
+    }
+
+    // 3. PIN: her öğrencinin finansı bir kez
+    $eq('öğrenci yolu', array_map([PinLock::class, 'financeStudentId'],
+        ['/panel/ogrenci/12/finans', '/panel/ogrenci/12/finans?ucret=5', '/panel/ogrenci/7/sozlesme/yazdir', '/panel/ogrenci/12', '/panel/ogrenci/12/finansal', '/panel/kasa']), [12, 12, 7, 0, 0, 0]);
+    $keep = $_SESSION ?? null;
+    $_SESSION = ['auth' => ['id' => 1], 'bt_pin' => ['uid' => 1, 'fin_ok' => false]];
+    $eq('PIN girilmeden', [PinLock::financePinNeeded('/panel/kasa', true), PinLock::financePinNeeded('/panel/ogrenci/1/finans', false)], [true, true]);
+    $_SESSION['bt_pin']['fin_ok'] = true;
+    PinLock::allowStudent(1);
+    $eq('aynı öğrenci sorulmaz', PinLock::financePinNeeded('/panel/ogrenci/1/finans/ekstre', true), false);
+    $eq('başka öğrenci sorulur', PinLock::financePinNeeded('/panel/ogrenci/2/finans', true), true);
+    $eq('formdan gelen kayıt kaybolmaz', PinLock::financePinNeeded('/panel/ogrenci/2/finans/kapat', false), false);
+    $eq('öteki finans ekranları', PinLock::financePinNeeded('/panel/kasa', true), false);
+    $eq('finans dışı', PinLock::financePinNeeded('/panel/ogrenci/2', true), false);
+    if ($keep === null) unset($_SESSION); else $_SESSION = $keep;
+
+    return ['errors' => $errors, 'note' => "referans seçenekleri ve ek yazı, program sorusu, 0'lı telefon ve öğrenci başına PIN"];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

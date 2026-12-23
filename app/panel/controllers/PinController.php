@@ -28,6 +28,7 @@ class PinController extends PanelController
 
         $this->renderPinPage('lock', [
             'finance' => $finance,
+            'student' => $finance ? max(0, (int) ($_GET['ogrenci'] ?? 0)) : 0,
             'left'    => PinLock::MAX_FAILS - PinLock::failedCount(),
         ]);
     }
@@ -51,7 +52,7 @@ class PinController extends PanelController
                 $this->jsonSuccess('Kilit açıldı.');
                 return;
             }
-            $this->redirect(PinLock::takeIntended(Auth::home()));
+            $this->redirect(self::afterPin(max(0, (int) ($_POST['ogrenci'] ?? 0))));
         }
 
         if ($result === 'too_many') {
@@ -70,7 +71,8 @@ class PinController extends PanelController
             return;
         }
         $this->flash('error', "PIN hatalı. Kalan deneme: {$left}");
-        $finance = (string) ($_POST['neden'] ?? '') === 'finans' ? '?neden=finans' : '';
+        $student = max(0, (int) ($_POST['ogrenci'] ?? 0));
+        $finance = (string) ($_POST['neden'] ?? '') === 'finans' ? '?neden=finans' . ($student > 0 ? '&ogrenci=' . $student : '') : '';
         $this->redirect('/panel/kilit' . $finance);
     }
 
@@ -135,7 +137,21 @@ class PinController extends PanelController
         }
         AuditService::log('PIN_SET', 'auth', 'user', (int) Auth::id());
         $this->flash('success', 'PIN belirlendi. Bilgisayar ' . (int) (PinLock::clientIdleSeconds() / 60) . ' dakika boşta kalınca panel bu PIN ile açılacak.');
-        $this->redirect(PinLock::takeIntended(Auth::home()));
+        $this->redirect(self::afterPin(0));
+    }
+
+    /**
+     * PIN'den sonra gidilecek adres. PIN öğrenci finansı için girildiyse o öğrenci açılır (başka sekmede
+     * başka öğrencinin PIN ekranı açık olsa bile); gidilen öğrencinin finansı ikinci kez sorulmaz.
+     */
+    private static function afterPin(int $studentId): string
+    {
+        $to = PinLock::takeIntended(Auth::home());
+        if ($studentId > 0 && PinLock::financeStudentId($to) !== $studentId) {
+            $to = '/panel/ogrenci/' . $studentId . '/finans';
+        }
+        PinLock::allowStudent(PinLock::financeStudentId($to));
+        return $to;
     }
 
     public function change(array $params = []): void

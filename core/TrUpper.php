@@ -31,6 +31,7 @@ final class TrUpper
         'course_name', 'code', 'title', 'address', 'city', 'district', 'school_name', 'okul_adi',
         'sube', 'classroom', 'floor', 'vendor', 'receipt_no', 'bank_name', 'iban', 'yeni_ad',
         'topic', 'reason', 'teacher_name', 'payer_name', 'short_name', 'anne_adi', 'baba_adi',
+        'reference_detail',
     ];
 
     /** Çok satırlı not alanları (satır sonları korunur). */

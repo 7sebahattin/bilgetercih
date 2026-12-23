@@ -110,7 +110,7 @@ $waUrl     = $waNo !== null ? 'https://wa.me/' . $waNo . '?text=' . rawurlencode
         </div>
         <?php if ($tel !== '' || trim((string) $institution['address']) !== ''): ?>
         <address class="kapak-iletisim">
-            <?php if ($tel !== ''): ?><a href="tel:<?= $e($telHref) ?>"><?= $e(Phone::display($tel)) ?></a><?php endif; ?>
+            <?php if ($tel !== ''): ?><a href="tel:<?= $e($telHref) ?>"><?= $e(Phone::displayWithZero($tel)) ?></a><?php endif; ?>
             <?php if (trim((string) $institution['address']) !== ''): ?><span><?= $e($institution['address']) ?></span><?php endif; ?>
         </address>
         <?php endif; ?>
@@ -135,7 +135,7 @@ $waUrl     = $waNo !== null ? 'https://wa.me/' . $waNo . '?text=' . rawurlencode
         <?php if ($waUrl !== ''): ?>
         <a class="btn <?= $tesekkur ? 'btn-ikincil' : 'btn-ana' ?>" href="<?= $e($waUrl) ?>" rel="noopener noreferrer"><?= $yeniLink ? 'WhatsApp’tan yeni link isteyin' : 'WhatsApp’tan yazın' ?></a>
         <?php endif; ?>
-        <a class="btn <?= $waUrl === '' && !$tesekkur ? 'btn-ana' : 'btn-ikincil' ?>" href="tel:<?= $e($telHref) ?>">Bizi arayın: <?= $e(Phone::display($tel)) ?></a>
+        <a class="btn <?= $waUrl === '' && !$tesekkur ? 'btn-ana' : 'btn-ikincil' ?>" href="tel:<?= $e($telHref) ?>">Bizi arayın: <?= $e(Phone::displayWithZero($tel)) ?></a>
     </div>
     <?php endif; ?>
 </main>
