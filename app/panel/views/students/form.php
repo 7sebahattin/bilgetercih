@@ -33,7 +33,7 @@ if (!empty($old) && isset($old['veli_phone']) && is_array($old['veli_phone'])) {
 }
 $sdDefs     = $studentDefs ?? ['referans' => [], 'kurs_tipi' => [], 'alan_bolum_dal' => []];
 $sdTeachers = $teachers ?? [];
-$sdRenderOpts = static function (array $list, string $selected): string {
+$sdRenderOpts = static function (array $list, string $selected, string $unlisted = ' (eski kayıt)'): string {
     $html  = '<option value="">— Seçiniz —</option>';
     $found = false;
     foreach ($list as $item) {
@@ -46,7 +46,7 @@ $sdRenderOpts = static function (array $list, string $selected): string {
     }
     if ($selected !== '' && !$found) {
         $html .= '<option value="' . htmlspecialchars($selected, ENT_QUOTES, 'UTF-8') . '" selected>'
-               . htmlspecialchars($selected, ENT_QUOTES, 'UTF-8') . ' (eski kayıt)</option>';
+               . htmlspecialchars($selected, ENT_QUOTES, 'UTF-8') . $unlisted . '</option>';
     }
     return $html;
 };
@@ -183,7 +183,7 @@ $sdRenderOpts = static function (array $list, string $selected): string {
                     <div class="form-group">
                         <label class="form-label">Referans</label>
                         <select name="reference_source" class="form-control">
-                            <?= $sdRenderOpts($sdDefs['referans'] ?? [], (string) ($o['reference_source'] ?? '')) ?>
+                            <?= $sdRenderOpts($sdDefs['referans'] ?? [], (string) ($o['reference_source'] ?? ''), '') ?>
                         </select>
                     </div>
                     <div class="form-group">

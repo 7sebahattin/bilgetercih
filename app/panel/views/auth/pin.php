@@ -64,6 +64,8 @@ $title = $mode === 'setup' ? 'PIN Belirleyin' : ($finance ? 'Finans Ekranı' : '
     <?php if ($mode === 'setup'): ?>
         <p class="sub">Bilgisayarda panel <?= (int) (PinLock::clientIdleSeconds() / 60) ?> dakika boşta kalınca kilitlenir ve finans ekranları bu PIN ile açılır.
             Telefon ve tablette PIN sorulmaz.</p>
+    <?php elseif ($finance && !empty($student)): ?>
+        <p class="sub">Bu öğrencinin finans bilgilerini açmak için PIN'inizi girin. PIN her öğrenci için bir kez sorulur.</p>
     <?php elseif ($finance): ?>
         <p class="sub">Finans ekranlarını açmak için PIN'inizi girin. Panel kilitlenene kadar tekrar sorulmaz.</p>
     <?php else: ?>
@@ -103,6 +105,7 @@ $title = $mode === 'setup' ? 'PIN Belirleyin' : ($finance ? 'Finans Ekranı' : '
         <form data-buyuk-harf="hayir" method="POST" action="<?= $base ?>/panel/kilit/ac" autocomplete="off">
             <?= $csrf_field ?>
             <?php if ($finance): ?><input type="hidden" name="neden" value="finans"><?php endif; ?>
+            <?php if (!empty($student)): ?><input type="hidden" name="ogrenci" value="<?= (int) $student ?>"><?php endif; ?>
             <label for="pin">PIN</label>
             <input class="pin-input" type="text" id="pin" name="pin" inputmode="numeric" pattern="[0-9]{4,6}"
                    minlength="4" maxlength="6" required autofocus autocomplete="off"

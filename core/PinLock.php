@@ -12,6 +12,8 @@ require_once __DIR__ . '/SchemaCache.php';
  *  - 5 dk boşta kalınca (istemci) tüm panel kilitlenir; sunucu 6 dk'da kendisi de kilitler.
  *  - Finans ekranları aynı PIN ile korunur: kilit açıldıktan / PIN girildikten sonra
  *    bir sonraki kilide kadar geçerlidir.
+ *  - Öğrenci kartının Finans / Sözleşme sayfaları (v117, kullanıcı kararı): her öğrenci için oturumda
+ *    bir kez ayrıca PIN sorulur (`fin_st`); başka öğrenciye geçince yeniden sorulur.
  *  - PIN 4-6 hane, users.pin_hash içinde password_hash ile saklanır.
  *  - 5 hatalı PIN → oturum kapanır. PIN unutulursa sıfırlanır, şifreyle girişte yenisi belirlenir.
  *  - Migrasyon (`security_login_pin`) çalışmadıysa hiçbir şey yapmaz (eski davranış).
@@ -103,6 +105,33 @@ class PinLock
     public static function isFinancePath(string $path): bool
     {
         return (bool) preg_match(self::FINANCE_PATTERN, $path);
+    }
+
+    /** Öğrenci kartının finans/sözleşme yoluysa öğrenci kimliği, değilse 0. */
+    public static function financeStudentId(string $path): int
+    {
+        return preg_match('#^/panel/ogrenci/(\d+)/(?:finans|sozlesme)(?:[/?]|$)#', $path, $m) ? (int) $m[1] : 0;
+    }
+
+    /**
+     * Bu istek için finans PIN'i sorulmalı mı? Öğrenci bazlı kural yalnız görüntülemede (GET) uygulanır:
+     * formdan gelen kayıt (ör. Düzenle penceresindeki «Kaydı kapat») yönlendirilip kaybolmasın.
+     */
+    public static function financePinNeeded(string $path, bool $isGet): bool
+    {
+        if (!self::isFinancePath($path)) {
+            return false;
+        }
+        $sid = self::financeStudentId($path);
+        return !self::financeUnlocked() || ($isGet && $sid > 0 && empty(self::state()['fin_st'][$sid]));
+    }
+
+    /** PIN bu öğrenci için girildi. */
+    public static function allowStudent(int $studentId): void
+    {
+        if ($studentId > 0 && isset($_SESSION[self::KEY])) {
+            $_SESSION[self::KEY]['fin_st'][$studentId] = true;
+        }
     }
 
     public static function isOpenPath(string $path): bool
@@ -378,18 +407,20 @@ class PinLock
             exit;
         }
 
-        // 3) Finans ekranı → PIN bu kilit döneminde girilmiş olmalı
-        if (self::isFinancePath($path) && !self::financeUnlocked()) {
+        // 3) Finans ekranı → PIN bu kilit döneminde (öğrenci kartında: o öğrenci için) girilmiş olmalı
+        if (self::financePinNeeded($path, $isGet)) {
+            $sid  = self::financeStudentId($path);
+            $lock = $base . '/panel/kilit?neden=finans' . ($sid > 0 ? '&ogrenci=' . $sid : '');
             if (self::isSpeculative()) {
                 self::refuseSpeculative();
             }
             if ($isAjax) {
-                self::jsonBlock(['pin_required' => 'finance', 'redirect' => $base . '/panel/kilit?neden=finans', 'error' => 'Finans ekranı için PIN gerekli.']);
+                self::jsonBlock(['pin_required' => 'finance', 'redirect' => $lock, 'error' => 'Finans ekranı için PIN gerekli.']);
             }
             if ($isGet) {
                 $_SESSION['pin_intended'] = $_SERVER['REQUEST_URI'] ?? '';
             }
-            header('Location: ' . $base . '/panel/kilit?neden=finans');
+            header('Location: ' . $lock);
             exit;
         }
 

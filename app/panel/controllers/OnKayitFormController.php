@@ -186,7 +186,7 @@ class OnKayitFormController extends PanelController
         if ($photo['error'] !== null) {
             $errors['photo'] = $photo['error'];
         }
-        return [$data, $photo, $errors];
+        return [OnKayit::foldReference($data), $photo, $errors];
     }
 
     private static function draftExtra(array $data, ?string $photoPath): array

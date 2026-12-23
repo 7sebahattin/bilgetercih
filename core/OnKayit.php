@@ -79,6 +79,20 @@ final class OnKayit
     public const RELATIONS   = ['anne', 'baba', 'kardes', '1derece', '2derece', 'diger'];
     public const MAX_GUARDIANS = 3;
 
+    /** Halka açık formdaki «Bizi nereden duydunuz?» (v117): kayıtlı değer => görünen ad. Personel ekranı Öğrenci Tanımları › Referans'ı kullanır. */
+    public const PUBLIC_REFERENCES = [
+        'SOSYAL MEDYA'      => 'Sosyal Medya',
+        'İNTERNET'          => 'İnternet',
+        'REKLAM'            => 'Reklam',
+        'ARKADAŞ TAVSİYESİ' => 'Arkadaş Tavsiyesi',
+        'DİĞER'             => 'Diğer',
+    ];
+    /** Ek yazı isteyen seçenekler: değer => [kutu etiketi, zorunlu mu]. */
+    public const REFERENCE_DETAILS = [
+        'ARKADAŞ TAVSİYESİ' => ['Arkadaşınızın adı soyadı', true],
+        'DİĞER'             => ['Nereden duyduğunuzu yazın', false],
+    ];
+
     /** form_data tekil alanları: ad => [tür, en çok karakter]. Tür: upper | multi | plain | phone | int */
     private const FIELDS = [
         'first_name'         => ['upper', 100],
@@ -92,6 +106,7 @@ final class OnKayit
         'gender'             => ['plain', 20],
         'blood_type'         => ['plain', 10],
         'reference_source'   => ['plain', 150],
+        'reference_detail'   => ['upper', 100],
         'city'               => ['upper', 60],
         'district'           => ['upper', 60],
         'address'            => ['multi', 500],
@@ -122,7 +137,6 @@ final class OnKayit
 
     /** Seçenekleri Öğrenci Tanımları'ndan gelen alanlar: alan => [tanım kategorisi, etiket]. */
     private const DEFINITION_FIELDS = [
-        'reference_source' => ['referans', 'Referans'],
         'course_type'      => ['kurs_tipi', 'Kurs tipi'],
         'department_field' => ['alan_bolum_dal', 'Alan / bölüm / dal'],
     ];
@@ -404,6 +418,11 @@ final class OnKayit
             }
         }
         if ($public) {
+            if ($v('reference_source') !== '' && !isset(self::PUBLIC_REFERENCES[$v('reference_source')])) {
+                $e['reference_source'] = '«Bizi nereden duydunuz?» listeden seçilmeli.';
+            } elseif ((self::REFERENCE_DETAILS[$v('reference_source')][1] ?? false) && $v('reference_detail') === '') {
+                $e['reference_detail'] = 'Arkadaşınızın adını yazın.';
+            }
             foreach (self::DEFINITION_FIELDS as $k => [$cat, $label]) {
                 if ($v($k) !== '' && !in_array($v($k), array_column($defs[$cat] ?? [], 'name'), true)) {
                     $e[$k] = $label . ' listeden seçilmeli.';
@@ -425,6 +444,21 @@ final class OnKayit
             }
         }
         return $e;
+    }
+
+    /**
+     * Halka açık formda ek yazıyı referansa katar: «ARKADAŞ TAVSİYESİ: AHMET YILMAZ». Böylece ön kayıt penceresinde
+     * ve resmi kayıtta öğrenci kartındaki Referans'ta görünür (ayrı kolon yok). Başka seçenekte yazılan ek atılır.
+     */
+    public static function foldReference(array $data): array
+    {
+        $src    = (string) ($data['reference_source'] ?? '');
+        $detail = (string) ($data['reference_detail'] ?? '');
+        if ($detail !== '' && isset(self::REFERENCE_DETAILS[$src])) {
+            $data['reference_source'] = $src . ': ' . $detail;
+        }
+        unset($data['reference_detail']);
+        return $data;
     }
 
     /** Resmi kayıt için eksik ya da hatalı kalan bilgiler (pencerede gösterilir). @return list<string> */

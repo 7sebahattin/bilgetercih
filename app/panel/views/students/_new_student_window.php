@@ -61,7 +61,7 @@ $nsOpt = ($nsOpt ?? []) + [
     }
     $nsDefs     = $studentDefs ?? ['referans' => [], 'kurs_tipi' => [], 'alan_bolum_dal' => []];
     $nsTeachers = $teachers ?? [];
-    $nsRenderOpts = static function (array $list, string $selected): string {
+    $nsRenderOpts = static function (array $list, string $selected, string $unlisted = ' (eski kayıt)'): string {
         $html  = '<option value="">— Seçiniz —</option>';
         $found = false;
         foreach ($list as $item) {
@@ -74,7 +74,7 @@ $nsOpt = ($nsOpt ?? []) + [
         }
         if ($selected !== '' && !$found) {
             $html .= '<option value="' . htmlspecialchars($selected, ENT_QUOTES, 'UTF-8') . '" selected>'
-                   . htmlspecialchars($selected, ENT_QUOTES, 'UTF-8') . ' (eski kayıt)</option>';
+                   . htmlspecialchars($selected, ENT_QUOTES, 'UTF-8') . $unlisted . '</option>';
         }
         return $html;
     };
@@ -227,7 +227,7 @@ $nsOpt = ($nsOpt ?? []) + [
                                     <div class="form-group">
                                         <label class="form-label">Referans</label>
                                         <select name="reference_source" class="form-control">
-                                            <?= $nsRenderOpts($nsDefs['referans'] ?? [], (string) ($mOld['reference_source'] ?? '')) ?>
+                                            <?= $nsRenderOpts($nsDefs['referans'] ?? [], (string) ($mOld['reference_source'] ?? ''), '') ?>
                                         </select>
                                     </div>
                                     <div class="form-group">

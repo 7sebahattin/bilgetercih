@@ -30,6 +30,10 @@
   const healthBox = $('[data-saglik-onay]', form);
   const healthConsent = form.elements.saglik_onay;
 
+  const refInput = form.elements.reference_detail;
+  const refRules = JSON.parse(refInput.getAttribute('data-referans-ek'));
+  let refLast = '';
+
   let step = 1;
   let reached = 1;        // ulaşılan en ileri adım
   let toSummary = false;  // özetten «Düzenle» ile gelindi: düğme doğrudan özete döner
@@ -74,6 +78,9 @@
     }
   }
 
+  /** Seçim düğmeleri (radyo grubu) form.elements'te liste olarak gelir. */
+  const isChoice = (el) => el instanceof RadioNodeList;
+
   const label = (el) => {
     const g = groupOf(el);
     const l = g && $('.form-label', g);
@@ -95,6 +102,7 @@
     // Sunucunun bulduğu hata, kutu değişene kadar geçerli kalır
     if (el._srv && el._srv.value === el.value) return el._srv.msg;
     const v = (el.value || '').trim();
+    if (el.type === 'radio') return '';
     if (el.type === 'checkbox') {
       if (!el.required || el.checked) return '';
       return el.name === 'kvkk_onay'
@@ -107,6 +115,7 @@
       if (el.name === 'veli_relationship[]') return 'Yakınlığı seçin.';
       if (el.type === 'tel') return 'Cep telefonunu yazın.';
       if (el.hasAttribute('data-tc')) return 'TC kimlik numarasını yazın.';
+      if (el === refInput) return 'Arkadaşınızın adını yazın.';
       return label(el) + ' alanını doldurun.';
     }
     if (el.type === 'tel' && !(window.btPhone ? window.btPhone.normalize(v) : /^0?5\d{9}$/.test(v.replace(/\D/g, '')))) {
@@ -237,7 +246,7 @@
   form.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing) return;
     const t = e.target;
-    if (t.tagName !== 'INPUT' || t.type === 'checkbox' || t.type === 'file') return;
+    if (t.tagName !== 'INPUT' || t.type === 'checkbox' || t.type === 'radio' || t.type === 'file') return;
     e.preventDefault();
     const list = controls(steps[step - 1]).concat(step === 1 ? dob.parts : [])
       .filter((el) => el.offsetParent !== null)
@@ -348,6 +357,37 @@
     if (el.name === 'veli_relationship[]' && el.value !== '') prefillGuardian(el);
     softChecks(el);
   });
+
+  // Seçim düğmeleri isteğe bağlıdır: seçili olana yeniden basmak seçimi kaldırır
+  const radios = $$('.secim input', form);
+  radios.forEach((r) => { r._on = r.checked; });
+  form.addEventListener('click', (e) => {
+    const r = e.target;
+    if (r.type !== 'radio') return;
+    if (r._on) { r.checked = false; dirty = true; setError(r, ''); }
+    radios.forEach((o) => { if (o.name === r.name) o._on = o.checked; });
+    if (r.name === 'reference_source') syncReference(r.checked);
+  });
+
+  /** «Arkadaş Tavsiyesi» → arkadaşın adı (zorunlu), «Diğer» → serbest yazı; ötekilerde kutu gizli. */
+  function syncReference(focus) {
+    const v = form.elements.reference_source.value;
+    const rule = refRules[v];
+    const g = groupOf(refInput);
+    if (v !== refLast) { if (refLast) refInput.value = ''; setError(refInput, ''); }
+    refLast = v;
+    g.hidden = !rule;
+    refInput.required = !!(rule && rule[1]);
+    if (!rule) return;
+    const l = $('.form-label', g);
+    l.textContent = rule[0] + ' ';
+    const s = document.createElement('span');
+    s.className = rule[1] ? 'req' : 'opt';
+    s.textContent = rule[1] ? '*' : '(isteğe bağlı)';
+    if (rule[1]) s.setAttribute('aria-hidden', 'true');
+    l.append(s);
+    if (focus && window.matchMedia('(hover: hover)').matches && !radios.some((r) => r.matches(':focus-visible'))) refInput.focus();
+  }
 
   function clearVeliSrv() {
     veliSrv = '';
@@ -500,6 +540,10 @@
 
   const text = (el) => {
     if (!el) return '';
+    if (isChoice(el)) {
+      const on = Array.from(el).find((r) => r.checked);
+      return on ? on.nextElementSibling.textContent.trim() : '';
+    }
     if (el.tagName === 'SELECT') return el.value === '' ? '' : el.selectedOptions[0].textContent.trim();
     return el.value.trim();
   };
@@ -516,7 +560,7 @@
       ]]],
       [2, 'Okul', [[
         ['Okul sınıfı', text(f.school_grade)], ['Alan', text(f.department_field)], ['Okul adı', text(f.school_name)],
-        ['Program', text(f.course_type)], ['Bizi duyduğu yer', text(f.reference_source)],
+        ['Bizi duyduğu yer', [text(f.reference_source), refRules[f.reference_source.value] ? text(refInput) : ''].filter(Boolean).join(': ')],
       ]]],
       [3, 'Veli', cards().map((c) => [
         [text(field(c, 'veli_relationship')) || 'Veli', join(field(c, 'veli_first_name'), field(c, 'veli_last_name'))],
@@ -625,11 +669,12 @@
         if (!first || first.step > 3) first = { step: 3, el: field(cards()[0], 'veli_relationship') };
         return;
       }
-      const el = form.elements[key];
+      const named = form.elements[key];
+      const el = named && isChoice(named) ? named[0] : named;
       const sec = el && el.closest && el.closest('.adim');
       if (!sec) { left.push(msg); return; }
       setError(el, msg);
-      if (el.type !== 'file' && el.type !== 'checkbox') el._srv = { value: el.value, msg: msg };
+      if (!['file', 'checkbox', 'radio'].includes(el.type)) el._srv = { value: el.value, msg: msg };
       const n = Number(sec.getAttribute('data-adim'));
       if (!first || n < first.step) first = { step: n, el: el };
     });
@@ -709,6 +754,7 @@
   /* ── Açılış ───────────────────────────────────────────── */
 
   syncHealth();
+  syncReference(false);
   renumber();
   // Sunucu hatayla geri çizdiyse (JavaScript sonradan açıldıysa) ilk hatalı adımdan başla
   const serverErr = $$('.adim .form-error').find((p) => p.textContent.trim() !== '');
