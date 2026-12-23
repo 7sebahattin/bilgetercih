@@ -23,6 +23,7 @@
 <div class="grid-2" style="gap:1rem">
 
     <!-- Bugünkü Dersler -->
+    <?php if (!MobileAccess::closesSection('program')): ?>
     <div class="card">
         <div class="card-header"><h2 class="card-title">Bugünkü Derslerim</h2><a href="<?= $base ?>/panel/program" class="btn btn-secondary btn-sm">Tüm Program</a></div>
         <?php if (empty($todaySchedule)): ?>
@@ -36,13 +37,17 @@
                 </div>
                 <div class="list-item-right d-flex" style="gap:.5rem;flex-direction:column;align-items:flex-end">
                     <span class="badge badge-blue no-dot"><?= date('H:i', strtotime($cls['time_start'])) ?> – <?= date('H:i', strtotime($cls['time_end'])) ?></span>
+                    <?php if (!MobileAccess::closesSection('yoklama')): ?>
                     <a href="<?= $base ?>/panel/yoklama?program_id=<?= $cls['id'] ?>" class="btn btn-primary btn-sm">Yoklama Al</a>
+                    <?php endif; ?>
                 </div>
             </div>
         <?php endforeach; endif; ?>
     </div>
+    <?php endif; ?>
 
     <!-- Alınmamış Yoklamalar -->
+    <?php if (!MobileAccess::closesSection('yoklama')): ?>
     <div class="card">
         <div class="card-header"><h2 class="card-title">Alınmamış Yoklamalar</h2><a href="<?= $base ?>/panel/yoklama" class="btn btn-secondary btn-sm">Tümü</a></div>
         <?php if (empty($pendingAttendance)): ?>
@@ -59,8 +64,10 @@
             </div>
         <?php endforeach; endif; ?>
     </div>
+    <?php endif; ?>
 
     <!-- Ödevlerim -->
+    <?php if (!MobileAccess::closesSection('odevler')): ?>
     <div class="card" style="grid-column:1/-1">
         <div class="card-header"><h2 class="card-title">Yaklaşan Ödev Teslim Tarihleri</h2><a href="<?= $base ?>/panel/odevler" class="btn btn-secondary btn-sm">Tüm Ödevler</a></div>
         <?php if (empty($myAssignments)): ?>
@@ -92,6 +99,7 @@
         <?php endif; ?>
         <div class="card-footer"><?php if (Auth::can('assignments_create')): ?><a href="<?= $base ?>/panel/odevler" class="btn btn-primary btn-sm">+ Yeni Ödev Ver</a><?php endif; ?></div>
     </div>
+    <?php endif; ?>
 
 </div>
 

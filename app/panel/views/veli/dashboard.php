@@ -105,6 +105,7 @@ $quickLinks = [
         'icon'  => '<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>',
     ],
 ];
+$quickLinks = array_filter($quickLinks, static fn (array $q): bool => !MobileAccess::closesPath(substr($q['url'], strlen($base)))); // v118
 ?>
 <div class="veli-quick-grid mb-4">
     <?php foreach ($quickLinks as $ql): ?>
@@ -124,6 +125,7 @@ $quickLinks = [
 
 <!-- Sol: Yaklaşan Ödemeler -->
 <div style="min-width:0">
+    <?php if (!MobileAccess::closesSection('finans')): ?>
     <div class="card mb-4">
         <div class="card-header d-flex justify-between align-center">
             <h3 class="card-title">Yaklaşan Ödemeler</h3>
@@ -179,6 +181,7 @@ $quickLinks = [
         </div>
         <?php endif; ?>
     </div>
+    <?php endif; ?>
 
     <!-- Bildirimler -->
     <?php if (!empty($notifications)): ?>
@@ -209,6 +212,7 @@ $quickLinks = [
 
 <!-- Sağ: Son Duyurular -->
 <div style="min-width:0">
+    <?php if (!MobileAccess::closesSection('duyurular')): ?>
     <div class="card">
         <div class="card-header d-flex justify-between align-center">
             <h3 class="card-title">Son Duyurular</h3>
@@ -228,6 +232,7 @@ $quickLinks = [
         <?php endforeach; ?>
         <?php endif; ?>
     </div>
+    <?php endif; ?>
 </div>
 
 </div><!-- /two-col-grid -->

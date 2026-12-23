@@ -614,7 +614,11 @@ function nav_add_teaching(array $sections, string $role): array
         ['label' => 'Ders Programım', 'url' => '/panel/derslerim', 'icon' => 'calendar'],
         ['label' => 'Yoklama Al',     'url' => '/panel/yoklama',   'icon' => 'attendance', 'exact' => true],
         ['label' => 'Birebir / Etüt', 'url' => '/panel/etut',      'icon' => 'calendar', 'perm' => null], // yetki aranmaz: yalnız kendi etütleri
-    ], static fn (array $i): bool => !in_array($i['url'], $have, true)));
+    ], static fn (array $i): bool => !in_array($i['url'], $have, true)
+        && !(class_exists('MobileAccess', false) && MobileAccess::closesPath($i['url']))));
+    if (!$own) {
+        return $sections;
+    }
     foreach ($sections as $k => $section) {
         if (in_array($section['section'], ['Akademik', 'Öğrenci & Akademik'], true)) {
             $sections[$k]['items'] = array_merge($own, $section['items']);
@@ -833,6 +837,9 @@ function nav_allowed(array $item, string $role): bool
     }
     if (!class_exists('Router', false) || !Auth::check() || Auth::role() !== $role) {
         return true;
+    }
+    if (class_exists('MobileAccess', false) && MobileAccess::closesPath((string) $item['url'])) {
+        return false; // telefonda kapatılan bölüm (v118)
     }
     $roles = Router::rolesFor((string) $item['url']);
     return !$roles || Auth::roleGate($roles);

@@ -50,6 +50,7 @@ require __DIR__ . '/_child_switcher.php';
 
 <!-- Hızlı Erişim Kartları -->
 <div class="veli-quick-grid mb-4">
+    <?php if (!MobileAccess::closesSection('program')): ?>
     <a href="<?= $base ?>/panel/veli/ogrenci/<?= $sid ?>/program" class="veli-quick-card">
         <div class="stat-card-icon blue">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
@@ -59,6 +60,8 @@ require __DIR__ . '/_child_switcher.php';
             <div class="text-xs text-muted">7 günlük haftalık akış</div>
         </div>
     </a>
+    <?php endif; ?>
+    <?php if (!MobileAccess::closesSection('yoklama')): ?>
     <a href="<?= $base ?>/panel/veli/ogrenci/<?= $sid ?>/devamsizlik" class="veli-quick-card">
         <div class="stat-card-icon red">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
@@ -68,6 +71,8 @@ require __DIR__ . '/_child_switcher.php';
             <div class="text-xs text-muted">Aylık yoklama geçmişi</div>
         </div>
     </a>
+    <?php endif; ?>
+    <?php if (!MobileAccess::closesSection('rehberlik')): ?>
     <a href="<?= $base ?>/panel/veli/ogrenci/<?= $sid ?>/rehberlik" class="veli-quick-card">
         <div class="stat-card-icon purple">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
@@ -77,6 +82,8 @@ require __DIR__ . '/_child_switcher.php';
             <div class="text-xs text-muted">Görüşme özetleri &amp; takip</div>
         </div>
     </a>
+    <?php endif; ?>
+    <?php if (!MobileAccess::closesSection('finans')): ?>
     <a href="<?= $base ?>/panel/veli/finans?cocuk=<?= $sid ?>" class="veli-quick-card">
         <div class="stat-card-icon green">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
@@ -86,6 +93,7 @@ require __DIR__ . '/_child_switcher.php';
             <div class="text-xs text-muted">Taksit ve ödeme planı</div>
         </div>
     </a>
+    <?php endif; ?>
 </div>
 
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem" class="two-col-grid">
@@ -93,6 +101,7 @@ require __DIR__ . '/_child_switcher.php';
     <!-- Sol Kolon -->
     <div style="min-width:0">
         <!-- Devamsızlık (Son 30 gün) -->
+        <?php if (!MobileAccess::closesSection('yoklama')): ?>
         <div class="card mb-4">
             <div class="card-header">
                 <h3 class="card-title">Devamsızlık (Son 30 Gün)</h3>
@@ -125,6 +134,7 @@ require __DIR__ . '/_child_switcher.php';
                 <?php endif; ?>
             </div>
         </div>
+        <?php endif; ?>
 
         <!-- Bekleyen Ödevler -->
         <div class="card mb-4">
@@ -158,6 +168,7 @@ require __DIR__ . '/_child_switcher.php';
     <!-- Sağ Kolon -->
     <div style="min-width:0">
         <!-- Bugünkü Ders Programı -->
+        <?php if (!MobileAccess::closesSection('program')): ?>
         <div class="card mb-4">
             <?php $dayNames = ['','Pazartesi','Salı','Çarşamba','Perşembe','Cuma','Cumartesi','Pazar']; ?>
             <div class="card-header">
@@ -194,6 +205,7 @@ require __DIR__ . '/_child_switcher.php';
             </div>
             <?php endif; ?>
         </div>
+        <?php endif; ?>
 
         <!-- Son Sınav Sonuçları -->
         <div class="card">

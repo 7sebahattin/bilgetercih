@@ -837,6 +837,12 @@ class StudentController extends PanelController
                 }
             }
         }
+        // Telefonda kapatılan bölümün sekmesi de kapanır (v118)
+        foreach (['devamsizlik' => 'yoklama', 'program' => 'program', 'odevler' => 'odevler', 'sinavlar' => 'raporlar', 'rehberlik' => 'rehberlik'] as $key => $section) {
+            if (MobileAccess::closesSection($section)) {
+                unset($tabs[$key]);
+            }
+        }
         if (isset($tabs['genel']) && Auth::can('sms_read')) {
             $tabs['mesajlar'] = ['Mesajlar', '?sekme=mesajlar'];
         }

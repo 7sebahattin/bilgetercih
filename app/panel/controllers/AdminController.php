@@ -400,6 +400,8 @@ class AdminController extends PanelController
         if (($pwErr = Auth::passwordProblem((string) $password)) !== null) $errors[] = $pwErr;
         [$branchIds, $branchErr] = $this->branchInput($db, 0, (int) $f['role_id']);
         if ($branchErr !== null) $errors[] = $branchErr;
+        [$mobileSet, $mobile, $mobileErr] = $this->mobileInput($db, (int) $f['role_id']);
+        if ($mobileErr !== null) $errors[] = $mobileErr;
 
         if (!empty($errors)) {
             $this->flash('error', implode(' ', $errors));
@@ -418,6 +420,9 @@ class AdminController extends PanelController
         if ($branchIds !== null) {
             TeacherAccounts::setBranches($db, $newUserId, $branchIds);
         }
+        if ($mobileSet && $mobile !== null) {
+            $db->prepare('UPDATE users SET mobile_access = ? WHERE id = ?')->execute([$mobile, $newUserId]);
+        }
 
         if (class_exists('AuditService')) {
             AuditService::log('USER_CREATE', 'users', 'user', $newUserId ?: null, null, [
@@ -427,7 +432,7 @@ class AdminController extends PanelController
                 'email'      => $f['email'],
                 'role_id'    => $f['role_id'],
                 'status'     => $f['status'],
-            ] + ($branchIds ? ['course_ids' => $branchIds] : []));
+            ] + ($branchIds ? ['course_ids' => $branchIds] : []) + ($mobile !== null ? ['mobile_access' => $mobile] : []));
         }
 
         $this->flash('success', 'Kullanıcı oluşturuldu.');
@@ -471,6 +476,19 @@ class AdminController extends PanelController
             return [$ids, "Bu kişiye ders programında {$n} ders atanmış; önce Ders Programı › Öğretmenlere Ders Atanması'ndan bu dersleri kaldırın."];
         }
         return [$ids, null];
+    }
+
+    /**
+     * «Telefondan kullanım» (v118). Form alanı ya da kolon yoksa dokunulmaz.
+     * @return array{0:bool,1:?string,2:?string} [yazılacak mı, kolon değeri, hata]
+     */
+    private function mobileInput(\PDO $db, int $roleId): array
+    {
+        if (!isset($_POST['mobile_mode']) || !is_string($_POST['mobile_mode']) || !MobileAccess::ready($db)) {
+            return [false, null, null];
+        }
+        [$value, $error] = MobileAccess::fromInput($_POST['mobile_mode'], (array) ($_POST['mobile_closed'] ?? []), $this->roleFamilyById($db, $roleId));
+        return [$error === null, $value, $error];
     }
 
     private function roleFamilyById(\PDO $db, int $roleId): string
@@ -536,6 +554,10 @@ class AdminController extends PanelController
         if ($branchErr !== null) {
             $errors[] = $branchErr;
         }
+        [$mobileSet, $mobile, $mobileErr] = $this->mobileInput($db, (int) $fields['role_id']);
+        if ($mobileErr !== null) {
+            $errors[] = $mobileErr;
+        }
 
         // Son aktif Süper Admin korunur
         if (empty($errors) && $oldUser['role_name'] === 'admin') {
@@ -554,6 +576,13 @@ class AdminController extends PanelController
 
         if ($password !== '') {
             $fields['password_hash'] = password_hash($password, PASSWORD_DEFAULT);
+        }
+
+        if ($mobileSet) {
+            $mq = $db->prepare('SELECT mobile_access FROM users WHERE id = ?');
+            $mq->execute([$uid]);
+            $oldUser['mobile_access'] = $mq->fetchColumn() ?: null;
+            $fields['mobile_access']  = $mobile; // açık oturum en geç Auth::REVALIDATE_EVERY sn'de bunu okur
         }
 
         $set = implode(', ', array_map(fn($k) => "$k = ?", array_keys($fields)));

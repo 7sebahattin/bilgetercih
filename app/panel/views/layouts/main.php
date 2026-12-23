@@ -84,7 +84,8 @@ $base = defined('APP_BASE') ? APP_BASE : '';
 // Üst bar hızlı öğrenci arama: yalnızca öğrenci listesini görebilen roller (StudentController@quickSearch ile aynı kapı)
 $quickStudentAccess = Auth::roleGate(['admin', 'yonetici', 'rehberlik', 'ogretmen']) && Auth::can('students_read');
 // Finans rolleri (muhasebe, kurucu) yalnızca öğrencinin Finans sekmesine ulaşmak için arar
-$showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 'muhasebe', 'kurucu']) && Auth::can('finance_read'));
+$showQuickSearch = ($quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 'muhasebe', 'kurucu']) && Auth::can('finance_read')))
+    && !MobileAccess::closesPath('/panel/ogrenciler/hizli-ara'); // telefonda kapalıysa arama da yok (v118)
 ?>
 <!DOCTYPE html>
 <html lang="tr" data-theme="light">
@@ -109,6 +110,19 @@ $showQuickSearch = $quickStudentAccess || (Auth::roleGate(['admin', 'yonetici', 
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Bilge Tercih">
+<?php if (MobileAccess::isRestricted()): /* v118: «masaüstü sitesi» ve iPad kendini bilgisayar tanıtır; dokunmatikse sunucuya bildirilir */ ?>
+    <script>
+    (function () {
+        try {
+            var touch = window.matchMedia('(pointer: coarse)').matches && (navigator.maxTouchPoints || 0) > 0;
+            var has = function () { return /(^|;\s*)bt_dokunmatik=1/.test(document.cookie); };
+            if (touch === has()) return;
+            document.cookie = 'bt_dokunmatik=' + (touch ? '1; max-age=31536000' : '; max-age=0') + '; path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
+            if (has() === touch && touch !== <?= MobileAccess::isMobileRequest() ? 'true' : 'false' ?>) location.reload();
+        } catch (e) {}
+    })();
+    </script>
+<?php endif; ?>
     <?php /* Tutar kutuları «10.000,00» (v35): sayfa betiklerinden önce yüklenir; window.btMoney */ ?>
     <script src="<?= $base ?>/assets/panel/js/money-input.js?v=<?= filemtime(APP_ROOT . '/assets/panel/js/money-input.js') ?>"></script>
     <meta name="csrf-token" content="<?= CSRF::token() ?>">

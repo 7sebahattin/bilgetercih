@@ -140,6 +140,54 @@
             </script>
             <?php endif; ?>
 
+            <?php if (MobileAccess::ready($db)):
+                $mob = MobileAccess::parse($editUser['mobile_access'] ?? null);
+            ?>
+            <div class="form-group" id="mobileBox" style="display:none">
+                <label class="form-label" for="mobileMode">Telefondan kullanım</label>
+                <select name="mobile_mode" id="mobileMode" class="form-control">
+                    <?php foreach (MobileAccess::MODES as $mKey => $mLabel): ?>
+                    <option value="<?= $mKey ?>" <?= $mob['mode'] === $mKey ? 'selected' : '' ?>><?= htmlspecialchars($mLabel) ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <small class="text-muted">Tabletler de telefon sayılır. Bilgisayardan kullanım değişmez.</small>
+                <div id="mobileClosed" style="display:none;margin-top:.75rem">
+                    <div class="form-label">Telefonda kapalı olacak bölümler</div>
+                    <div class="branch-chips">
+                        <?php foreach (MobileAccess::SECTIONS as $sKey => $sDef): ?>
+                        <label class="branch-chip" data-portals="<?= htmlspecialchars(implode(' ', $sDef[3])) ?>">
+                            <input type="checkbox" name="mobile_closed[]" value="<?= $sKey ?>" <?= in_array($sKey, $mob['sections'], true) ? 'checked' : '' ?>>
+                            <span><?= htmlspecialchars($sDef[0]) ?></span>
+                        </label>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            </div>
+            <script>
+            (function () {
+                var sel = document.querySelector('select[name="role_id"]');
+                var box = document.getElementById('mobileBox');
+                var mode = document.getElementById('mobileMode');
+                var closed = document.getElementById('mobileClosed');
+                function sync() {
+                    var opt = sel.options[sel.selectedIndex];
+                    var fam = opt ? opt.getAttribute('data-family') : '';
+                    box.style.display = fam === 'admin' ? 'none' : '';
+                    closed.style.display = mode.value === 'kisitli' ? '' : 'none';
+                    closed.querySelectorAll('.branch-chip').forEach(function (chip) {
+                        var portal = fam === 'ogrenci' || fam === 'veli';
+                        chip.style.display = !portal || chip.dataset.portals.split(' ').indexOf(fam) >= 0 ? '' : 'none';
+                    });
+                }
+                sel.addEventListener('change', sync);
+                mode.addEventListener('change', sync);
+                sync();
+            })();
+            </script>
+            <?php else: ?>
+            <p class="text-xs text-muted">Telefondan kullanımı kısıtlamak için önce <a href="<?= $base ?>/panel/super-admin/migrasyon">Migrasyon Merkezi</a>'nde «Telefondan Kullanım Ayarı» kartını çalıştırın.</p>
+            <?php endif; ?>
+
             <?php if ($isSelf): ?>
             <p class="text-xs text-muted">Kendi rolünüzü ve durumunuzu değiştiremezsiniz (Süper Admin kilidi).</p>
             <?php endif; ?>

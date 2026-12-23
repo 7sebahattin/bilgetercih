@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Yetkisiz Erişim — 403</title>
+    <title><?= !empty($mobile) ? 'Telefondan Kapalı' : 'Yetkisiz Erişim — 403' ?></title>
     <link rel="icon" type="image/png" href="/assets/Logo.png">
     <style>
         body { font-family: sans-serif; background:#f9fafb; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; }
@@ -17,9 +17,14 @@
 </head>
 <body>
 <div class="box">
+<?php if (!empty($mobile)): /* v118: bölüm bu hesapta telefondan kapalı */ ?>
+    <h1>Bu bölüm telefondan kapalı</h1>
+    <p>Bu bölümü yalnız bilgisayardan açabilirsiniz. Telefondan da gerekiyorsa yöneticinize başvurun.</p>
+<?php else: ?>
     <div class="code">403</div>
     <h1>Yetkisiz Erişim</h1>
     <p>Bu sayfayı görüntülemek için gerekli yetkiye sahip değilsiniz.</p>
+<?php endif; ?>
     <a href="<?= defined('APP_BASE') ? APP_BASE : '' ?>/panel">Ana Sayfaya Dön</a>
 </div>
 </body>
