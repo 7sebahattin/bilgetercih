@@ -388,7 +388,10 @@ document.getElementById('togglePass').addEventListener('click', function () {
 // Dokunmatik cihaz bilgisi (PIN kilidi yalnızca masaüstünde çalışır)
 try {
     var coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-    document.getElementById('btTouch').value = (coarse && (navigator.maxTouchPoints || 0) > 0) ? '1' : '0';
+    var touch = !!coarse && (navigator.maxTouchPoints || 0) > 0;
+    document.getElementById('btTouch').value = touch ? '1' : '0';
+    // v118: «Beni hatırla» ile açılan oturumda da cihaz bilinsin (core/MobileAccess.php)
+    document.cookie = 'bt_dokunmatik=' + (touch ? '1; max-age=31536000' : '; max-age=0') + '; path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
 } catch (e) {}
 
 // Form submit: buton disabled + spinner

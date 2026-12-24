@@ -394,3 +394,8 @@ Biçim:
 - Ne yapıldı: Halka açık ön kayıt formu yenilendi (kutu tasarımı, sabit «Bizi nereden duydunuz?» listesi, arkadaş adı / diğer yazısı); öğrenci kartı Finans / Sözleşme her öğrenci için bir kez PIN ister. Bursluluk dosyalarına dokunulmadı.
 - Açık işler: Migrasyon yok.
 - Ortak dosyalar: `core/TrUpper.php` (`reference_detail`), `scripts/test_all.php` (97. bölüm). Dokunma: Yok.
+
+### 2026-12-23 — Claude — claude/bold-bohr-djykxy (v118 telefondan kullanım ayarı)
+- Ne yapıldı: Kullanıcı başına «Telefondan kullanım» ayarı (Serbest / Kısıtlı / Kapalı; `core/MobileAccess.php`). Bursluluk telefonda kapatılabilen bölümlerden biridir. Bursluluk dosyalarına dokunulmadı.
+- Açık işler: Canlıda Süper Admin › Migrasyon Merkezi'nde «Telefondan Kullanım Ayarı» kartı çalıştırılmalı.
+- Ortak dosyalar: `config/navigation.php`, `SuperAdminController` (yeni kart), `scripts/test_all.php` (98. bölüm). Dokunma: Yok. `/panel/bursluluk` dışında yeni bir yol açarsanız `MobileAccess::SECTIONS`'a ekleyin.

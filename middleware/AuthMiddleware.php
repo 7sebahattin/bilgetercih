@@ -35,6 +35,9 @@ class AuthMiddleware
             exit;
         }
 
+        // Telefondan kullanım (v118): kapalı hesap çıkarılır, telefonda kapalı bölüm açılmaz
+        MobileAccess::guard();
+
         // Zorunlu şifre değişimi: tamamlanana kadar yalnızca şifre/çıkış uçları açık
         if (!empty(Auth::user()['must_change_password'])) {
             $url  = trim((string) ($_GET['url'] ?? ''), '/');

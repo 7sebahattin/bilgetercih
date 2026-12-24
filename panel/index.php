@@ -123,6 +123,7 @@ require_once APP_ROOT . '/core/AccountPassword.php';
 require_once APP_ROOT . '/core/Auth.php';
 require_once APP_ROOT . '/core/PermissionCatalog.php';
 require_once APP_ROOT . '/core/PinLock.php';
+require_once APP_ROOT . '/core/MobileAccess.php';
 require_once APP_ROOT . '/core/Router.php';
 require_once APP_ROOT . '/core/PanelController.php';
 require_once APP_ROOT . '/core/SmsService.php';

@@ -26,6 +26,8 @@ class AuthController extends PanelController
             $info = 'PIN sıfırlandı. Şifrenizle giriş yapın, ardından yeni PIN belirleyin.';
         } elseif ($error === null && $pinFlag === 'cok') {
             $error = 'PIN 5 kez hatalı girildiği için oturum kapatıldı. Şifrenizle yeniden giriş yapın.';
+        } elseif ($error === null && ($_GET['mobil'] ?? '') === '1') {
+            $error = MobileAccess::LOGIN_MESSAGE; // açık telefon oturumu kapatıldı (v118)
         }
 
         // Bot koruması: ilk hatalı girişten sonra basit matematik sorusu (v20)
@@ -106,6 +108,13 @@ class AuthController extends PanelController
         // 5b. «Şifre paylaş» geçici şifresinin süresi dolmuş (v23)
         if ($result === 'temp_expired') {
             $_SESSION['login_error'] = 'Geçici şifrenizin süresi dolmuş. Yöneticinizden «Şifre paylaş» ile yeni şifre isteyin.';
+            $_SESSION['login_old']   = ['identifier' => htmlspecialchars($identifier, ENT_QUOTES)];
+            $this->redirect('/panel/giris');
+        }
+
+        // 5c. Hesap yalnız bilgisayardan kullanılabilir (v118)
+        if ($result === 'mobile_blocked') {
+            $_SESSION['login_error'] = MobileAccess::LOGIN_MESSAGE;
             $_SESSION['login_old']   = ['identifier' => htmlspecialchars($identifier, ENT_QUOTES)];
             $this->redirect('/panel/giris');
         }

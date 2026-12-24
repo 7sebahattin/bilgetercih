@@ -85,22 +85,28 @@ $csrf     = htmlspecialchars(\CSRF::token());
             <div style="opacity:.85;font-size:.875rem">
                 Bugün <?= $dayName ?> — <?= date_tr('d F Y') ?>
                 <?php if (!empty($myClass)): ?>
-                    · <a href="<?= $base ?>/panel/sinifim" style="color:#fff;font-weight:600;text-decoration:underline;text-underline-offset:2px"><?= htmlspecialchars($myClass['name']) ?></a>
+                    · <?php if (MobileAccess::closesSection('siniflar')): ?><?= htmlspecialchars($myClass['name']) ?><?php else: ?><a href="<?= $base ?>/panel/sinifim" style="color:#fff;font-weight:600;text-decoration:underline;text-underline-offset:2px"><?= htmlspecialchars($myClass['name']) ?></a><?php endif; ?>
                 <?php endif; ?>
             </div>
             <div class="d-flex" style="gap:.5rem;flex-wrap:wrap;margin-top:.625rem">
+                <?php if (!MobileAccess::closesSection('siniflar')): ?>
                 <a href="<?= $base ?>/panel/sinifim"
                    style="display:inline-flex;align-items:center;gap:.35rem;background:rgba(255,255,255,.18);color:#fff;padding:.3rem .75rem;border-radius:999px;font-size:.78rem;font-weight:600;text-decoration:none">
                     <?= !empty($myClass) ? 'Sınıfım: ' . htmlspecialchars($myClass['name']) : 'Sınıfım' ?> →
                 </a>
+                <?php endif; ?>
+                <?php if (!MobileAccess::closesSection('yoklama')): ?>
                 <a href="<?= $base ?>/panel/ogrenci-devamsizlik"
                    style="display:inline-flex;align-items:center;gap:.35rem;background:rgba(255,255,255,.18);color:#fff;padding:.3rem .75rem;border-radius:999px;font-size:.78rem;font-weight:600;text-decoration:none">
                     Devamsızlığım →
                 </a>
+                <?php endif; ?>
+                <?php if (!MobileAccess::closesSection('rehberlik')): ?>
                 <a href="<?= $base ?>/panel/rehberlik-kosem"
                    style="display:inline-flex;align-items:center;gap:.35rem;background:rgba(255,255,255,.18);color:#fff;padding:.3rem .75rem;border-radius:999px;font-size:.78rem;font-weight:600;text-decoration:none">
                     Rehberlik Köşem →
                 </a>
+                <?php endif; ?>
             </div>
         </div>
     </div>

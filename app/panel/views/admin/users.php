@@ -92,6 +92,10 @@
                     <?php else: ?>
                     <span style="color:#6b7280;font-size:.75rem;font-weight:600">● Pasif</span>
                     <?php endif; ?>
+                    <?php if (($mobBadge = MobileAccess::badge($u['mobile_access'] ?? null, (string) $u['role_name'])) !== null):
+                        $mobClosed = MobileAccess::sectionLabels(MobileAccess::parse($u['mobile_access'])['sections']); ?>
+                    <div style="margin-top:.25rem"><span class="badge no-dot <?= $mobClosed ? 'badge-amber' : 'badge-red' ?>" title="<?= htmlspecialchars($mobClosed ? 'Telefonda kapalı: ' . implode(', ', $mobClosed) : 'Yalnız bilgisayardan girer') ?>"><?= htmlspecialchars($mobBadge) ?></span></div>
+                    <?php endif; ?>
                 </td>
                 <td class="text-xs text-muted nowrap" data-label="Kayıt"><?= date('d.m.Y', strtotime($u['created_at'])) ?></td>
                 <td class="td-actions" data-label="İşlem">

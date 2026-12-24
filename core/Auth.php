@@ -79,7 +79,7 @@ class Auth
     // ----------------------------------------------------------------
 
     /**
-     * @return true|false|'rate_limited'
+     * @return true|false|string true, false ya da neden: rate_limited, weak_default, temp_expired, mobile_blocked
      */
     public static function attempt(string $identifier, string $password, bool $remember = false): bool|string
     {
@@ -137,6 +137,12 @@ class Auth
         if (class_exists('TeacherAccounts') && TeacherAccounts::tempPasswordExpired($user)) {
             AuditService::log('LOGIN_TEMP_EXPIRED', 'auth', $user['role_name'], (int) $user['id']);
             return 'temp_expired';
+        }
+
+        // Telefondan kullanımı kapalı hesap (v118): şifre doğru olsa da telefonda oturum açılmaz
+        if (class_exists('MobileAccess') && MobileAccess::blocksLogin($user)) {
+            AuditService::log('LOGIN_MOBILE_BLOCKED', 'auth', $user['role_name'], (int) $user['id']);
+            return 'mobile_blocked';
         }
 
         // Oturum sabitleme saldırısını engelle
@@ -557,6 +563,9 @@ class Auth
     {
         $userId ??= self::id();
         if (!$userId) return false;
+        if ($userId === self::id() && class_exists('MobileAccess', false) && MobileAccess::closesPermission($permission)) {
+            return false;
+        }
 
         try {
             $db   = Database::getInstance()->getConnection();
@@ -666,6 +675,11 @@ class Auth
             : self::roleOf($userId);
 
         if ($role === 'admin') return true;
+
+        // Telefonda kapatılan bölümün yetkileri de o cihazda yok sayılır (v118)
+        if ($userId === self::id() && class_exists('MobileAccess', false) && MobileAccess::closesPermission($permission)) {
+            return false;
+        }
 
         // Cache hit
         if (array_key_exists($permission, self::$_permCache[$userId] ?? [])) {
@@ -930,6 +944,7 @@ class Auth
             'dashboard'            => $row['dashboard_path'] ?: Portal::defaultDashboard($base !== '' ? $base : $roleName, $portalType),
             'must_change_password' => !empty($row['must_change_password']),
             'session_version'      => isset($row['session_version']) ? (int) $row['session_version'] : null,
+            'mobile_access'        => $row['mobile_access'] ?? null,
             'checked_at'           => time(),
         ];
     }
@@ -970,6 +985,7 @@ class Auth
         try {
             $db  = Database::getInstance()->getConnection();
             $ver = self::colExists($db, 'users', 'session_version') ? ', u.session_version' : '';
+            $ver .= self::colExists($db, 'users', 'mobile_access') ? ', u.mobile_access' : '';
             $st  = $db->prepare("
                 SELECT u.id, u.status, u.role_id, u.first_name, u.last_name, u.must_change_password{$ver},
                        r.name AS role_name, r.label AS role_label, r.dashboard_path" . self::roleBaseSelect($db) . "

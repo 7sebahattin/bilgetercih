@@ -10991,6 +10991,116 @@ $runSection(97, "Ön Kayıt Formu Seçenekleri & Öğrenci Başına Finans PIN'i
 });
 
 // =========================================================================
+// 98. TELEFONDAN KULLANIM AYARI: SERBEST / KISITLI / KAPALI (v118)
+// =========================================================================
+$runSection(98, 'Telefondan Kullanım Ayarı: Serbest / Kısıtlı / Kapalı (v118)', function (): array {
+    $errors = [];
+    $eq = static function (string $what, mixed $got, mixed $want) use (&$errors): void {
+        if ($got !== $want) {
+            $errors[] = $what . ': beklenen ' . json_encode($want, JSON_UNESCAPED_UNICODE) . ', gelen ' . json_encode($got, JSON_UNESCAPED_UNICODE);
+        }
+    };
+    $src = static fn (string $p): string => (string) file_get_contents(APP_ROOT . '/' . $p);
+    foreach (['SchemaCache', 'PermissionCatalog', 'PinLock', 'MobileAccess', 'Router'] as $c) {
+        require_once APP_ROOT . "/core/{$c}.php";
+    }
+    $M = MobileAccess::class;
+
+    // 1. Saklama ve form
+    $free = ['mode' => 'serbest', 'sections' => []];
+    $eq('boş', $M::parse(null), $free);
+    $eq('bozuk değer serbest', $M::parse('kisitli:yok'), $free);
+    $eq('kapalı', $M::parse('kapali')['mode'], 'kapali');
+    $eq('kısıtlı', $M::parse('kisitli:finans,yok,sms'), ['mode' => 'kisitli', 'sections' => ['finans', 'sms']]);
+    $eq('Süper Admin hep serbest', $M::parse('kapali', 'admin'), $free);
+    $eq('form: kısıtlı', $M::fromInput('kisitli', ['sms', 'finans', 'x', ['y']], 'muhasebe'), ['kisitli:finans,sms', null]);
+    $eq('form: bölümsüz kısıtlı hata', $M::fromInput('kisitli', [], 'muhasebe')[1] !== null, true);
+    $eq('form: veli yalnız kendi bölümleri', $M::fromInput('kisitli', ['finans', 'sms'], 'veli'), ['kisitli:finans', null]);
+    $eq('form: admin yazılmaz', $M::fromInput('kapali', [], 'admin'), [null, null]);
+    $eq('form: geçersiz seçenek', $M::fromInput('x', [], 'muhasebe')[1] !== null, true);
+    $eq('en uzun değer kolona sığar', strlen('kisitli:' . implode(',', array_keys($M::SECTIONS))) <= 300, true);
+
+    // 2. Adres → bölüm
+    foreach ([
+        '/panel/kasa/rapor' => 'finans', '/panel/kurucu' => 'finans', '/panel/kurucu/istatistikler' => 'raporlar', '/panel/ogrenci/5/finans/plan' => 'finans',
+        '/panel/ogrenci/5/sozlesme' => 'finans', '/panel/ogrenci/5' => 'ogrenciler', '/panel/ogrenci/5/gecmis' => 'ogrenciler', '/panel/ogrenciler/hizli-ara' => 'ogrenciler',
+        '/panel/ogrenci' => null, '/panel/ogrenci-panel' => null, '/panel/ogrenci-devamsizlik' => 'yoklama', '/panel/on-kayit/3' => 'on_kayit',
+        '/panel/veli/finans' => 'finans', '/panel/veli/ogrenci/0' => null, '/panel/veli/ogrenci/7/program' => 'program', '/panel/derslerim' => 'program',
+        '/panel/profil' => null, '/panel/bildirimler' => null, '/panel/muhasebe' => null, '/panel' => null, '/panel/kasa?tarih=1' => 'finans',
+        '/panel/admin/donem/3/devir' => 'ayarlar', '/panel/admin/gider-kategorileri' => 'finans', '/panel/bursluluk/raporlar' => 'bursluluk',
+    ] as $path => $want) {
+        $eq("bölüm {$path}", $M::sectionOf($path), $want);
+    }
+
+    // 3. Her ekranın bölümü belli: yeni rota ya bir bölüme girer ya da bilerek her zaman açıktır
+    if (Router::all() === []) {
+        require APP_ROOT . '/config/routes.php';
+    }
+    $open = '#^/panel($|/(giris|cikis|kayit|yetkisiz|profil|bildirim|bildirimler|push|feedback|kilit|pin-belirle|sifre-degistir|impersonate|donem-degistir|okullar|yedek|hatirlatma|yazdir|on-kayit-formu|super-admin|ogretmen|muhasebe|yonetici|ogrenci-panel|ogrenci$|veli$|veli/ogrenci/\{id\}$|ortak|admin($|/(ayarlar|kullanici|kullanicilar|pasif-kullanicilar|loglar|roller|geribildirimler)))(/|$))#';
+    foreach (Router::all() as $routes) {
+        foreach ($routes as $r) {
+            if ($M::sectionOf($r['path']) === null && !preg_match($open, $r['path'])) {
+                $errors[] = "{$r['path']} hiçbir telefon bölümünde değil: MobileAccess::SECTIONS'a ekleyin.";
+            }
+        }
+    }
+    foreach (array_keys(PermissionCatalog::EFFECTIVE) as $slug) {
+        if ($M::sectionOfPermission($slug) === null && !preg_match('/^(users|roles)_/', $slug)) {
+            $errors[] = "{$slug} yetkisinin telefon bölümü yok (MobileAccess::SECTIONS).";
+        }
+    }
+    $eq('yetki', [$M::sectionOfPermission('finance_cash_close'), $M::sectionOfPermission('on_kayit_read'), $M::sectionOfPermission('students_read')], ['finans', 'on_kayit', 'ogrenciler']);
+
+    // 4. Cihaz + ayar birlikte
+    $keep = [$_SESSION ?? null, $_SERVER['HTTP_USER_AGENT'] ?? null, $_COOKIE, $_POST];
+    $pc   = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36';
+    $tel  = 'Mozilla/5.0 (Linux; Android 14; SM-S911B) Chrome/120.0 Mobile Safari/537.36';
+    $case = static function (string $set, string $ua, bool $cookie = false, bool $desktop = true, bool $imp = false, string $role = 'muhasebe') use ($M): array {
+        $_SESSION = ['auth' => ['id' => 9, 'role_name' => $role, 'mobile_access' => $set], 'bt_pin' => ['uid' => 9, 'desktop' => $desktop]];
+        if ($imp) $_SESSION['impersonator'] = ['id' => 1];
+        $_SERVER['HTTP_USER_AGENT'] = $ua;
+        $_COOKIE = $cookie ? ['bt_dokunmatik' => '1'] : [];
+        return [$M::blocksSession(), $M::closesPath('/panel/kasa'), $M::closesPermission('finance_read'), $M::closesPath('/panel/yoklama')];
+    };
+    $no = [false, false, false, false];
+    $eq('kısıtlı + bilgisayar', $case('kisitli:finans', $pc), $no);
+    $eq('kısıtlı + telefon', $case('kisitli:finans', $tel), [false, true, true, false]);
+    $eq('kısıtlı + masaüstü sitesi (girişte dokunmatik)', $case('kisitli:finans', $pc, false, false), [false, true, true, false]);
+    $eq('kısıtlı + iPad çerezi', $case('kisitli:finans', $pc, true), [false, true, true, false]);
+    $eq('kapalı + bilgisayar', $case('kapali', $pc), $no);
+    $eq('kapalı + telefon', $case('kapali', $tel), [true, false, false, false]);
+    $eq('gözüyle gör etkilenmez', $case('kapali', $tel, false, true, true), $no);
+    $eq('Süper Admin etkilenmez', $case('kapali', $tel, false, true, false, 'admin'), $no);
+    $_POST = ['bt_touch' => '1'];
+    $_SERVER['HTTP_USER_AGENT'] = $pc;
+    $eq('giriş: dokunmatik', $M::blocksLogin(['mobile_access' => 'kapali', 'role_name' => 'ogretmen']), true);
+    $eq('giriş: admin', $M::blocksLogin(['mobile_access' => 'kapali', 'role_name' => 'admin']), false);
+    $_POST = ['bt_touch' => '0'];
+    $eq('giriş: bilgisayar', $M::blocksLogin(['mobile_access' => 'kapali', 'role_name' => 'ogretmen']), false);
+    $eq('giriş: kolon yok', $M::blocksLogin(['role_name' => 'ogretmen']), false);
+    if ($keep[0] === null) unset($_SESSION); else $_SESSION = $keep[0];
+    if ($keep[1] === null) unset($_SERVER['HTTP_USER_AGENT']); else $_SERVER['HTTP_USER_AGENT'] = $keep[1];
+    [, , $_COOKIE, $_POST] = $keep;
+
+    // 5. Bağlantılar
+    $auth = $src('core/Auth.php');
+    if (!(strpos($auth, 'MobileAccess::blocksLogin($user)') < strpos($auth, "\$_SESSION['auth'] = self::buildSessionAuth(\$db, \$user);"))) $errors[] = 'Kapalı hesap denetimi oturum açılmadan önce yapılmalı.';
+    foreach (["', u.mobile_access'", "'mobile_access'        =>", 'MobileAccess::closesPermission($permission)'] as $n) {
+        if (!str_contains($auth, $n)) $errors[] = "Auth.php eksik: {$n}";
+    }
+    $mw = $src('middleware/AuthMiddleware.php');
+    if (!str_contains($mw, 'MobileAccess::guard()') || strpos($mw, 'MobileAccess::guard()') > strpos($mw, 'PinLock::guard()')) $errors[] = 'AuthMiddleware telefon denetimini PIN\'den önce yapmalı.';
+    if (!str_contains($src('app/panel/controllers/SuperAdminController.php'), "'mobile_access'          => MobileAccess::apply(")) $errors[] = 'mobile_access migrasyon kartı bağlı olmalı.';
+    if (!str_contains($src('config/navigation.php'), "MobileAccess::closesPath((string) \$item['url'])")) $errors[] = 'Menü telefonda kapalı bölümü göstermemeli.';
+    if (!str_contains($src('app/panel/controllers/AuthController.php'), "'mobile_blocked'")) $errors[] = 'Giriş ekranı kapalı hesap mesajını göstermeli.';
+    foreach (['name="mobile_mode"', 'name="mobile_closed[]"'] as $n) {
+        if (!str_contains($src('app/panel/views/admin/user_form.php'), $n)) $errors[] = "Kullanıcı formunda eksik: {$n}";
+    }
+
+    return ['errors' => $errors, 'note' => 'saklama, form, adres/yetki → bölüm (tüm rotalar), cihaz ayrımı, giriş, menü ve migrasyon kartı'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

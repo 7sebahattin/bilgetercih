@@ -149,6 +149,15 @@ class VeliController extends PanelController
             }
         }
 
+        // Telefonda kapatılan bölümün sayıları da görünmez (v118)
+        foreach (['yoklama' => ['recent_absence_count', 'recent_absent_count', 'recent_late_count'], 'finans' => ['overdue_installment_count']] as $section => $keys) {
+            if (MobileAccess::closesSection($section)) {
+                foreach ($studentIds as $sid) {
+                    $map[$sid] = array_merge($map[$sid], array_fill_keys($keys, 0));
+                }
+            }
+        }
+
         // 3. Bekleyen ödev sayısı
         $asgStmt = $db->prepare("
             SELECT ce.student_id, COUNT(DISTINCT a.id) AS pending_cnt

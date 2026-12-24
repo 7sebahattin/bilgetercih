@@ -466,7 +466,7 @@ class SuperAdminController extends PanelController
         CSRF::verifyOrFail();
 
         $cardKey = trim((string) ($_POST['card'] ?? ''));
-        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'bursluluk_checkin', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin', 'onburo', 'on_kayit', 'sms_batches', 'student_admin_notes', 'class_school_grade', 'grade_fees'];
+        $allowed = ['portal_roles', 'full_permissions', 'audit_extended', 'soft_delete', 'etut_system', 'etut_talep', 'bursluluk_applications', 'bursluluk_rooms', 'term_isolation', 'bursluluk_students_term', 'bursluluk_internal', 'bursluluk_checkin', 'auth_hardening', 'merge_ortak_kurucu', 'clear_user_exceptions', 'security_login_pin', 'teacher_bulk', 'performance_indexes', 'finance_v2', 'uppercase_data', 'web_push', 'phone_format', 'student_history', 'school_list', 'ders_programi', 'student_definitions', 'security_v65', 'db_backup', 'student_contract', 'attendance_reminders', 'cash_ledger', 'trash_bin', 'onburo', 'on_kayit', 'sms_batches', 'student_admin_notes', 'class_school_grade', 'grade_fees', 'mobile_access'];
 
         if (!in_array($cardKey, $allowed, true)) {
             $this->flash('error', 'Geçersiz migrasyon kartı.');
@@ -514,6 +514,7 @@ class SuperAdminController extends PanelController
                 'db_backup'              => DbBackup::apply($db),
                 'student_contract'       => StudentContract::apply($db),
                 'grade_fees'             => GradeFees::apply($db),
+                'mobile_access'          => MobileAccess::apply($db),
                 'attendance_reminders'   => AttendanceReminders::apply($db),
                 'cash_ledger'            => CashLedger::apply($db),
                 'trash_bin'              => TrashBin::apply($db),
@@ -1908,6 +1909,7 @@ class SuperAdminController extends PanelController
             $this->studentAdminNotesCard($db),
             $this->burslulukCheckinCard($db),
             $this->classSchoolGradeCard($db),
+            $this->mobileAccessCard($db),
         ];
     }
 
@@ -2051,6 +2053,19 @@ class SuperAdminController extends PanelController
             'description' => 'student_profiles tablosuna anne_adi ve baba_adi, contracts tablosuna kaynak_bedeli kolonlarını ekler. Öğrenci «Yeni ekle» ve «Düzenle» formlarında Anne Adı / Baba Adı alanları görünür (boşsa sözleşmede yakınlığı Anne/Baba olan velinin adı yazılır); öğrenci kartı › Sözleşme sekmesinde Kaynak Bedeli kaydedilir (Ücret = Kaynak + Kurs; Ücret ve taksit planı değişmez). Kart çalışana kadar bu alanlar görünmez/kaydedilmez. Veriye dokunmaz; tekrar çalıştırılabilir (v68\'de çalıştırıldıysa v69 için yeniden çalıştırın).',
             'applied'     => $in['ready'],
             'detail'      => $in['ready'] ? 'Anne Adı / Baba Adı ve Kaynak Bedeli kolonları hazır.' : 'Eksik: ' . implode(', ', $in['missing']) . '.',
+        ];
+    }
+
+    /** Telefondan kullanım ayarı kartı (v118, core/MobileAccess.php). */
+    private function mobileAccessCard(PDO $db): array
+    {
+        $ready = MobileAccess::ready($db);
+        return [
+            'key'         => 'mobile_access',
+            'title'       => 'Telefondan Kullanım Ayarı (v118)',
+            'description' => 'users tablosuna mobile_access kolonunu ekler. Ardından Kullanıcılar › Düzenle ekranında her kullanıcı için «Telefondan kullanım» Serbest, Kısıtlı (seçilen bölümler telefonda kapalı) ya da Kapalı yapılabilir. Bütün hesaplar Serbest başlar; mevcut veriye dokunmaz, tekrar çalıştırılabilir.',
+            'applied'     => $ready,
+            'detail'      => $ready ? 'Telefondan kullanım ayarı hazır.' : 'Eksik: users.mobile_access.',
         ];
     }
 

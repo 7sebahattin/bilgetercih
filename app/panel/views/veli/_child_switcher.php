@@ -51,6 +51,7 @@ $subTabs = [
     ['key' => 'rehberlik',   'label' => 'Rehberlik',     'url' => $base . '/panel/veli/ogrenci/' . $activeChildId . '/rehberlik'],
     ['key' => 'finans',      'label' => 'Ödemeler',      'url' => $base . '/panel/veli/finans?cocuk=' . $activeChildId],
 ];
+$subTabs = array_filter($subTabs, static fn (array $t): bool => !MobileAccess::closesPath(substr($t['url'], strlen($base)))); // v118
 ?>
 
 <?php if (!defined('BT_VELI_SWITCHER_STYLES')): define('BT_VELI_SWITCHER_STYLES', true); ?>
