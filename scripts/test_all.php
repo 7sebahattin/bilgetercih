@@ -11313,6 +11313,75 @@ $runSection(99, 'Bursluluk: Başvuru & Seans Değişikliği Otomatik SMS (Veli +
 });
 
 // =========================================================================
+// 100. BURSLULUK AKTİF BAŞVURU AYRIMI (ONLINE BAŞVURU / KURUM ÖĞRENCİSİ)
+// =========================================================================
+$runSection(100, 'Bursluluk: Aktif Başvuru Kartında Online Başvuru & Kurum Öğrencisi Ayrımı', function (): array {
+    $errors = [];
+    $src    = static fn (string $rel): string => (string) file_get_contents(APP_ROOT . '/' . $rel);
+    $eq     = static function (string $label, $got, $want) use (&$errors): void {
+        if ($got !== $want) {
+            $errors[] = "{$label}: beklenen=" . json_encode($want, JSON_UNESCAPED_UNICODE)
+                . ' gelen=' . json_encode($got, JSON_UNESCAPED_UNICODE);
+        }
+    };
+
+    // 1. SQLite üzerinde COALESCE(is_internal, 0) ile sayım tutarlılığı
+    $db = new PDO('sqlite::memory:');
+    $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $db->exec('CREATE TABLE bursluluk_applications (id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT, is_internal INTEGER)');
+    $ins = $db->prepare('INSERT INTO bursluluk_applications (status, is_internal) VALUES (?, ?)');
+    foreach ([
+        ['onaylandi', 0],
+        ['yeni', 0],
+        ['sinava_girdi', null],  // eski/NULL kayıt → online başvuru sayılır
+        ['iptal', 0],            // iptal sayılmaz
+        ['onaylandi', 1],
+        ['sinava_girdi', 1],
+        ['iptal', 1],            // iptal kurum öğrencisi sayılmaz
+    ] as [$st, $int]) {
+        $ins->execute([$st, $int]);
+    }
+    $row = $db->query("
+        SELECT
+            SUM(CASE WHEN status <> 'iptal' THEN 1 ELSE 0 END) AS aktif,
+            SUM(CASE WHEN status <> 'iptal' AND COALESCE(is_internal, 0) = 0 THEN 1 ELSE 0 END) AS external_aktif,
+            SUM(CASE WHEN status <> 'iptal' AND COALESCE(is_internal, 0) = 1 THEN 1 ELSE 0 END) AS internal_aktif
+        FROM bursluluk_applications
+    ")->fetch(PDO::FETCH_ASSOC);
+
+    $aktif = (int) ($row['aktif'] ?? 0);
+    $ext   = (int) ($row['external_aktif'] ?? 0);
+    $intC  = (int) ($row['internal_aktif'] ?? 0);
+    $eq('aktif toplam', $aktif, 5);
+    $eq('online başvuru (external)', $ext, 3);
+    $eq('kurum öğrencisi (internal)', $intC, 2);
+    $eq('parçalar toplama eşit', $ext + $intC, $aktif);
+
+    // 2. Controller ve görünüm bağlantıları
+    $bc = $src('app/panel/controllers/BurslulukController.php');
+    foreach ([
+        "SchemaCache::columnExists(\$mainDb, 'bursluluk_applications', 'is_internal')",
+        'AS external_aktif',
+        'AS internal_aktif',
+        "'external_aktif' =>",
+        "'internal_aktif' =>",
+    ] as $needle) {
+        if (!str_contains($bc, $needle)) {
+            $errors[] = "BurslulukController.php eksik: {$needle}";
+        }
+    }
+
+    $view = $src('app/panel/views/bursluluk/applications.php');
+    foreach (['Online Başvuru:', 'Kurum Öğrencisi:', "stats['external_aktif']", "stats['internal_aktif']"] as $needle) {
+        if (!str_contains($view, $needle)) {
+            $errors[] = "bursluluk/applications.php eksik: {$needle}";
+        }
+    }
+
+    return ['errors' => $errors, 'note' => 'iptal hariç online/kurum ayrımı, NULL güvenli sayım, SchemaCache uyumu ve kart görünümü'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";

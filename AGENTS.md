@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-26 — Antigravity — antigravity/bursluluk-aktif-ayrim (PR #106, v120)
+- Ne yapıldı: Bursluluk › Online Başvurular ekranındaki **AKTİF BAŞVURU** kartının altına `Online Başvuru: X · Kurum Öğrencisi: Y` ayrım notu eklendi (`BurslulukController::applications`, `app/panel/views/bursluluk/applications.php`). Sayım aktif dönem filtresine uyar, iptal kayıtları dışlar ve `SchemaCache::columnExists` ile `is_internal` kolonu yoksa güvenli biçimde eski davranışa düşer (migrasyon gerekmez). `scripts/test_all.php` 100. bölüm eklendi; `lint.php`, `smoke_test.php`, `theme_check.php` ve `test_all.php` (100/100) geçti. Kullanıcı «canlıya al» talimatıyla `v120` olarak `main`'e birleştirildi.
+- Açık işler: Yok.
+- Dokunma: Yok.
+
 ### 2026-12-26 — Antigravity — antigravity/bursluluk-oto-sms (PR #105, v119)
 - Ne yapıldı: Online bursluluk başvurusu ve seans değişikliği için otomatik SMS servisi eklendi (`core/BurslulukSms.php`). Yeni başvuruda hem veliye hem öğrenciye giriş kartı linkli (`bilgetercih.com/bursluluk?kod=BTB-...`) ve kısa seanslı SMS gider (iki isimli uzun ad-soyadlarda bile 1 SMS / ≤155 kar); veli ve öğrenci aynı numarayı yazdıysa çift mesaj önlenir (yalnız veli metni gider); mükerrer TC denemelerinde SMS gönderilmez; aynı numaraya 24 saatte en fazla 3 bursluluk SMS'i sınırı ve tam hata izolasyonu vardır (SMS hatası başvuruyu kesmez). Panelde Online Başvurular › Seans & Başvuru Ayarları'na (`BurslulukController::loadPublicBurslulukSettings` / `saveApplicationSettings`, `app/panel/views/bursluluk/applications.php`) veli/öğrenci/seans aç-kapa anahtarları, düzenlenebilir 3 SMS şablonu, yer tutucu düğmeleri ve canlı karakter/1-SMS önizlemesi eklendi (ayarlar `system_settings` tablosunda saklanır, migrasyon gerekmez). Ortak dosya `app/controllers/HomeController.php`'de yalnız `bursluluk()` içindeki yeni başvuru (TC kilidi bırakıldıktan sonra) ve seans değişikliği başarı dallarına `BurslulukSms::sendForApplication` / `sendForSessionChange` çağrısı eklendi. `scripts/test_all.php` 99. bölüm eklendi; `lint.php`, `smoke_test.php`, `theme_check.php` ve `test_all.php` (99/99) geçti. Kullanıcı «canlıya al» talimatıyla `v119` olarak `main`'e birleştirildi.
 - Açık işler: Yok.
