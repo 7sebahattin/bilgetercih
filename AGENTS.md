@@ -101,9 +101,9 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
-### 2026-12-26 — Antigravity — antigravity/bursluluk-aktif-ayrim
-- Ne yapıldı: Bursluluk › Online Başvurular ekranındaki **AKTİF BAŞVURU** kartının altına `Online Başvuru: X · Kurum Öğrencisi: Y` ayrım notu eklendi (`BurslulukController::applications`, `app/panel/views/bursluluk/applications.php`). Sayım aktif dönem filtresine uyar, iptal kayıtları dışlar ve `SchemaCache::columnExists` ile `is_internal` kolonu yoksa güvenli biçimde eski davranışa düşer (migrasyon gerekmez). `scripts/test_all.php` 100. bölüm eklendi; `lint.php`, `smoke_test.php`, `theme_check.php` ve `test_all.php` (100/100) geçti.
-- Açık işler: Kullanıcı onayıyla PR inceleme ve canlıya alma (`main`'e merge + sürüm artırımı).
+### 2026-12-26 — Antigravity — antigravity/bursluluk-aktif-ayrim (PR #106, v120)
+- Ne yapıldı: Bursluluk › Online Başvurular ekranındaki **AKTİF BAŞVURU** kartının altına `Online Başvuru: X · Kurum Öğrencisi: Y` ayrım notu eklendi (`BurslulukController::applications`, `app/panel/views/bursluluk/applications.php`). Sayım aktif dönem filtresine uyar, iptal kayıtları dışlar ve `SchemaCache::columnExists` ile `is_internal` kolonu yoksa güvenli biçimde eski davranışa düşer (migrasyon gerekmez). `scripts/test_all.php` 100. bölüm eklendi; `lint.php`, `smoke_test.php`, `theme_check.php` ve `test_all.php` (100/100) geçti. Kullanıcı «canlıya al» talimatıyla `v120` olarak `main`'e birleştirildi.
+- Açık işler: Yok.
 - Dokunma: Yok.
 
 ### 2026-12-26 — Antigravity — antigravity/bursluluk-oto-sms (PR #105, v119)
