@@ -1,4 +1,5 @@
 <?php
+require_once APP_ROOT . '/core/BurslulukSms.php';
 $base           = defined('APP_BASE') ? APP_BASE : '';
 $isAdmin        = !empty($is_burs_admin);
 $canMod         = !empty($can_modify);
@@ -6,6 +7,7 @@ $canDelete      = isset($can_delete) ? !empty($can_delete) : Auth::can('burslulu
 $canExport      = isset($can_export) ? !empty($can_export) : Auth::can('bursluluk_export');
 $tableReady     = !empty($tableReady);
 $roomsReady     = !empty($roomsReady);
+$smsReady       = !empty($smsReady);
 $settings       = $settings ?? [];
 $activeSessions = $activeSessions ?? [];
 $sessionCounts  = $sessionCounts ?? [];
@@ -167,6 +169,100 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
                             <textarea name="bursluluk_exam_note" rows="6"><?= htmlspecialchars((string) ($settings['note'] ?? '')) ?></textarea>
                         </div>
                     </div>
+                    <?php
+                    $smsVeliOn    = (($settings['sms_veli_enabled'] ?? '1') === '1');
+                    $smsOgrOn     = (($settings['sms_ogrenci_enabled'] ?? '1') === '1');
+                    $smsSeansOn   = (($settings['sms_seans_enabled'] ?? '1') === '1');
+                    $smsVeliTpl   = (string) ($settings['sms_veli_tpl'] ?? BurslulukSms::DEFAULT_VELI_TPL);
+                    $smsOgrTpl    = (string) ($settings['sms_ogrenci_tpl'] ?? BurslulukSms::DEFAULT_OGRENCI_TPL);
+                    $smsSeansTpl  = (string) ($settings['sms_seans_tpl'] ?? BurslulukSms::DEFAULT_SEANS_TPL);
+                    ?>
+                    <div style="background:var(--surface-2);border:1.5px solid var(--border);border-radius:12px;padding:14px;margin-bottom:14px">
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+                            <div style="font-size:12px;font-weight:800;color:var(--brand-navy-text);text-transform:uppercase;letter-spacing:.5px">
+                                &#128172; Otomatik Başvuru SMS'i (Veli &amp; Öğrenci)
+                            </div>
+                            <?php if ($smsReady): ?>
+                                <span style="background:var(--t-green-bg);color:var(--t-green-fg);padding:3px 10px;border-radius:999px;font-size:11px;font-weight:800">
+                                    &#9989; SMS Servisi Hazır
+                                </span>
+                            <?php else: ?>
+                                <span style="background:var(--t-amber-bg);color:var(--t-amber-fg);padding:3px 10px;border-radius:999px;font-size:11px;font-weight:800">
+                                    &#9888; Genel SMS Servisi Kapalı / Eksik (Sistem Ayarları &rsaquo; SMS)
+                                </span>
+                            <?php endif; ?>
+                        </div>
+
+                        <div style="display:flex;flex-wrap:wrap;gap:14px;margin-bottom:10px">
+                            <label style="display:flex;align-items:center;gap:7px;font-weight:700;cursor:pointer;font-size:13px">
+                                <input type="checkbox" name="bursluluk_sms_veli_enabled" value="1" <?= $smsVeliOn ? 'checked' : '' ?> style="width:17px;height:17px">
+                                Yeni başvuruda veliye SMS gönder
+                            </label>
+                            <label style="display:flex;align-items:center;gap:7px;font-weight:700;cursor:pointer;font-size:13px">
+                                <input type="checkbox" name="bursluluk_sms_ogrenci_enabled" value="1" <?= $smsOgrOn ? 'checked' : '' ?> style="width:17px;height:17px">
+                                Yeni başvuruda öğrenciye SMS gönder
+                            </label>
+                            <label style="display:flex;align-items:center;gap:7px;font-weight:700;cursor:pointer;font-size:13px">
+                                <input type="checkbox" name="bursluluk_sms_seans_enabled" value="1" <?= $smsSeansOn ? 'checked' : '' ?> style="width:17px;height:17px">
+                                Seans değişikliğinde güncelleme SMS'i gönder
+                            </label>
+                        </div>
+
+                        <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:10px">
+                            Veli ve öğrenci aynı numarayı yazdıysa çift mesaj gitmez (yalnız veli metni gönderilir). Mükerrer TC denemelerinde SMS gönderilmez; aynı numaraya 24 saatte en fazla <?= BurslulukSms::DAILY_PHONE_LIMIT ?> bursluluk SMS'i gider.
+                        </div>
+
+                        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+                            <span style="font-size:11.5px;font-weight:700;color:var(--text-secondary)">Alana ekle:</span>
+                            <?php foreach (BurslulukSms::VARS as $vCode => $vInfo): ?>
+                                <button type="button"
+                                        class="burs-btn burs-btn-outline burs-btn-sm"
+                                        style="padding:3px 9px;font-size:11.5px"
+                                        onclick="btbSmsInsertVar('{<?= htmlspecialchars($vCode, ENT_QUOTES, 'UTF-8') ?>}')"
+                                        title="Örnek: <?= htmlspecialchars($vInfo[1], ENT_QUOTES, 'UTF-8') ?>">
+                                    + <?= htmlspecialchars($vInfo[0]) ?>
+                                </button>
+                            <?php endforeach; ?>
+                        </div>
+
+                        <div class="burs-form-grid" style="margin-bottom:12px">
+                            <div class="burs-fg" style="margin:0">
+                                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px">
+                                    <label for="btbSmsVeliTpl" style="margin:0">Veli Başvuru SMS Metni</label>
+                                    <button type="button" class="burs-btn burs-btn-outline burs-btn-sm" style="padding:2px 8px;font-size:11px"
+                                            onclick="btbSmsResetTpl('btbSmsVeliTpl', 'veli')">Varsayılan</button>
+                                </div>
+                                <textarea name="bursluluk_sms_veli_tpl" id="btbSmsVeliTpl" rows="3" maxlength="500"
+                                          onfocus="btbSmsActiveEl=this" oninput="btbSmsUpdatePreview('btbSmsVeliTpl')"><?= htmlspecialchars($smsVeliTpl) ?></textarea>
+                                <div id="btbSmsVeliTpl_meta" style="font-size:11.5px;margin-top:5px;color:var(--text-muted)"></div>
+                                <div id="btbSmsVeliTpl_prev" style="font-size:11.5px;margin-top:4px;padding:7px 9px;border-radius:8px;background:var(--card-bg);border:1px solid var(--border);color:var(--text-secondary);word-break:break-word"></div>
+                            </div>
+                            <div class="burs-fg" style="margin:0">
+                                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px">
+                                    <label for="btbSmsOgrTpl" style="margin:0">Öğrenci Başvuru SMS Metni</label>
+                                    <button type="button" class="burs-btn burs-btn-outline burs-btn-sm" style="padding:2px 8px;font-size:11px"
+                                            onclick="btbSmsResetTpl('btbSmsOgrTpl', 'ogrenci')">Varsayılan</button>
+                                </div>
+                                <textarea name="bursluluk_sms_ogrenci_tpl" id="btbSmsOgrTpl" rows="3" maxlength="500"
+                                          onfocus="btbSmsActiveEl=this" oninput="btbSmsUpdatePreview('btbSmsOgrTpl')"><?= htmlspecialchars($smsOgrTpl) ?></textarea>
+                                <div id="btbSmsOgrTpl_meta" style="font-size:11.5px;margin-top:5px;color:var(--text-muted)"></div>
+                                <div id="btbSmsOgrTpl_prev" style="font-size:11.5px;margin-top:4px;padding:7px 9px;border-radius:8px;background:var(--card-bg);border:1px solid var(--border);color:var(--text-secondary);word-break:break-word"></div>
+                            </div>
+                        </div>
+
+                        <div class="burs-fg" style="margin:0">
+                            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px">
+                                <label for="btbSmsSeansTpl" style="margin:0">Seans Değişikliği SMS Metni</label>
+                                <button type="button" class="burs-btn burs-btn-outline burs-btn-sm" style="padding:2px 8px;font-size:11px"
+                                        onclick="btbSmsResetTpl('btbSmsSeansTpl', 'seans')">Varsayılan</button>
+                            </div>
+                            <textarea name="bursluluk_sms_seans_tpl" id="btbSmsSeansTpl" rows="2" maxlength="500"
+                                      onfocus="btbSmsActiveEl=this" oninput="btbSmsUpdatePreview('btbSmsSeansTpl')"><?= htmlspecialchars($smsSeansTpl) ?></textarea>
+                            <div id="btbSmsSeansTpl_meta" style="font-size:11.5px;margin-top:5px;color:var(--text-muted)"></div>
+                            <div id="btbSmsSeansTpl_prev" style="font-size:11.5px;margin-top:4px;padding:7px 9px;border-radius:8px;background:var(--card-bg);border:1px solid var(--border);color:var(--text-secondary);word-break:break-word"></div>
+                        </div>
+                    </div>
+
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
                         <div style="display:flex;flex-direction:column;gap:8px">
                             <label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer">
@@ -558,4 +654,60 @@ function btbGenerateSessionsFromDates() {
         }
     }
 }
+
+var btbSmsActiveEl = null;
+var btbSmsDefaults = <?= json_encode([
+    'veli'    => BurslulukSms::DEFAULT_VELI_TPL,
+    'ogrenci' => BurslulukSms::DEFAULT_OGRENCI_TPL,
+    'seans'   => BurslulukSms::DEFAULT_SEANS_TPL,
+], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+var btbSmsSamples = <?= json_encode(array_map(static fn(array $v): string => $v[1], BurslulukSms::VARS), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+
+function btbSmsRenderSample(tpl) {
+    var out = String(tpl || '');
+    Object.keys(btbSmsSamples).forEach(function (k) {
+        out = out.split('{' + k + '}').join(btbSmsSamples[k]);
+    });
+    return out.replace(/\s+/g, ' ').trim();
+}
+
+function btbSmsUpdatePreview(id) {
+    var ta   = document.getElementById(id);
+    var meta = document.getElementById(id + '_meta');
+    var prev = document.getElementById(id + '_prev');
+    if (!ta || !meta || !prev) return;
+
+    var sample = btbSmsRenderSample(ta.value);
+    var len    = sample.length;
+    var isTr   = /[çğıöşüÇĞİÖŞÜ]/.test(sample);
+    var single = isTr ? 155 : 160;
+    var multi  = isTr ? 149 : 153;
+    var parts  = len === 0 ? 0 : (len <= single ? 1 : Math.ceil(len / multi));
+
+    meta.textContent = 'Örnek uzunluk: ' + len + ' / ' + single + ' karakter · ' + parts + ' SMS' + (parts > 1 ? ' (1 SMS için kısaltmanız önerilir)' : '');
+    meta.style.color = parts > 1 ? 'var(--t-amber-fg)' : 'var(--t-green-fg)';
+    prev.textContent = sample || '(Boş bırakılırsa varsayılan metin kullanılır)';
+}
+
+function btbSmsInsertVar(token) {
+    var ta = btbSmsActiveEl || document.getElementById('btbSmsVeliTpl');
+    if (!ta) return;
+    var start = typeof ta.selectionStart === 'number' ? ta.selectionStart : ta.value.length;
+    var end   = typeof ta.selectionEnd === 'number' ? ta.selectionEnd : ta.value.length;
+    ta.value = ta.value.slice(0, start) + token + ta.value.slice(end);
+    ta.focus();
+    if (typeof ta.setSelectionRange === 'function') {
+        ta.setSelectionRange(start + token.length, start + token.length);
+    }
+    btbSmsUpdatePreview(ta.id);
+}
+
+function btbSmsResetTpl(id, key) {
+    var ta = document.getElementById(id);
+    if (!ta || !btbSmsDefaults[key]) return;
+    ta.value = btbSmsDefaults[key];
+    btbSmsUpdatePreview(id);
+}
+
+['btbSmsVeliTpl', 'btbSmsOgrTpl', 'btbSmsSeansTpl'].forEach(btbSmsUpdatePreview);
 </script>
