@@ -101,6 +101,11 @@ Biçim:
 - Dokunma (şu an üzerinde çalışılan dosyalar):
 ```
 
+### 2026-12-26 — Antigravity — antigravity/bursluluk-anasayfa-afis (PR #107, v121)
+- Ne yapıldı: `bilgetercih.com` anasayfası açıldığı anda ekranda görünen bursluluk sınavı afiş popup'ı eklendi (`assets/bursluluk/afis-2027.png`, `app/views/home.php`, `app/controllers/HomeController.php`). Yüklenen afişteki `20 | 21 Şubat 2026` yazım hatası orijinal font ve hizalamayla `2027` olarak düzeltildi (724×1024 PNG, 125 KB). Afişin hemen altında büyüyüp küçülen ve parlayan **HEMEN BAŞVUR** (`/bursluluk`) butonu ile sağ üstte `×` kapatma düğmesi bulunur (Escape ve dış alana tıklama ile de kapanır). `HomeController::index()` içinde `BurslulukPublicModel::getSettings()['can_apply']` okunur; panelde başvurular kapatıldığında veya son başvuru tarihi geçtiğinde popup otomatik kapanır (migrasyon gerekmez). Masaüstü (1280×800), mobil (390×844) ve kompakt mobilde (360×640) sıfır en-boy bozulması ve sıfır taşma tarayıcıda doğrulandı. `scripts/test_all.php` 101. bölüm eklendi; `lint.php`, `smoke_test.php`, `theme_check.php` ve `test_all.php` (101/101) geçti. Kullanıcı «canlıya al» talimatıyla `v121` olarak `main`'e birleştirildi.
+- Açık işler: Yok.
+- Dokunma: Yok.
+
 ### 2026-12-26 — Antigravity — antigravity/bursluluk-aktif-ayrim (PR #106, v120)
 - Ne yapıldı: Bursluluk › Online Başvurular ekranındaki **AKTİF BAŞVURU** kartının altına `Online Başvuru: X · Kurum Öğrencisi: Y` ayrım notu eklendi (`BurslulukController::applications`, `app/panel/views/bursluluk/applications.php`). Sayım aktif dönem filtresine uyar, iptal kayıtları dışlar ve `SchemaCache::columnExists` ile `is_internal` kolonu yoksa güvenli biçimde eski davranışa düşer (migrasyon gerekmez). `scripts/test_all.php` 100. bölüm eklendi; `lint.php`, `smoke_test.php`, `theme_check.php` ve `test_all.php` (100/100) geçti. Kullanıcı «canlıya al» talimatıyla `v120` olarak `main`'e birleştirildi.
 - Açık işler: Yok.

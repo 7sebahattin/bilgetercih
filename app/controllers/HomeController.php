@@ -22,9 +22,21 @@ class HomeController extends Controller {
 
     public function index() {
         $homeModel = $this->model('HomeModel');
+        $bursOpen  = true;
+        try {
+            $bursModel = $this->model('BurslulukPublicModel');
+            $bSettings = $bursModel->getSettings();
+            $bursOpen  = !empty($bSettings['can_apply']);
+        } catch (Throwable $e) {
+            $bursOpen = true;
+        }
         $data = [
-            'students' => $homeModel->getStudents(),
-            'testimonials' => $homeModel->getTestimonials()
+            'students'     => $homeModel->getStudents(),
+            'testimonials' => $homeModel->getTestimonials(),
+            'bursPopup'    => [
+                'enabled' => $bursOpen,
+                'poster'  => 'assets/bursluluk/afis-2027.png',
+            ],
         ];
         $this->view('header', ['seo' => [
             'title'       => 'Bilge Tercih Eğitim Kurumu | Manavgat YKS Hazırlık',

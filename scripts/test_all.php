@@ -11382,6 +11382,62 @@ $runSection(100, 'Bursluluk: Aktif Başvuru Kartında Online Başvuru & Kurum Ö
 });
 
 // =========================================================================
+// 101. ANASAYFA BURSLULUK AÇILIŞ AFİŞİ POPUP & ANİMASYONLU BAŞVUR BUTONU
+// =========================================================================
+$runSection(101, 'Bursluluk: Anasayfa Açılış Afişi Popup & Animasyonlu Başvur Butonu', function (): array {
+    $errors = [];
+    $src    = static fn (string $rel): string => (string) file_get_contents(APP_ROOT . '/' . $rel);
+
+    // 1. Afiş görseli mevcut ve geçerli PNG (724x1024)
+    $poster = APP_ROOT . '/assets/bursluluk/afis-2027.png';
+    if (!is_file($poster)) {
+        $errors[] = 'assets/bursluluk/afis-2027.png bulunamadı.';
+    } else {
+        $info = @getimagesize($poster);
+        if (!$info || $info[0] !== 724 || $info[1] !== 1024 || ($info['mime'] ?? '') !== 'image/png') {
+            $errors[] = 'afis-2027.png beklenen 724x1024 PNG biçiminde değil.';
+        }
+    }
+
+    // 2. HomeController::index() bursPopup bağlantısı (can_apply)
+    $hc = $src('app/controllers/HomeController.php');
+    foreach (["'bursPopup'", "'assets/bursluluk/afis-2027.png'", "bSettings['can_apply']"] as $needle) {
+        if (!str_contains($hc, $needle)) {
+            $errors[] = "HomeController.php eksik: {$needle}";
+        }
+    }
+
+    // 3. app/views/home.php açık ve kapalı render kontrolü
+    $home = $src('app/views/home.php');
+    foreach (['id="btbAfisModal"', 'btbAfisPulse', 'btb-afis-cta', 'id="btbAfisClose"', 'HEMEN BAŞVUR', 'prefers-reduced-motion'] as $needle) {
+        if (!str_contains($home, $needle)) {
+            $errors[] = "app/views/home.php eksik: {$needle}";
+        }
+    }
+
+    $renderHome = static function (bool $enabled): string {
+        $data = [
+            'students'     => [],
+            'testimonials' => [],
+            'bursPopup'    => ['enabled' => $enabled, 'poster' => 'assets/bursluluk/afis-2027.png'],
+        ];
+        ob_start();
+        require APP_ROOT . '/app/views/home.php';
+        return (string) ob_get_clean();
+    };
+    $htmlOn  = $renderHome(true);
+    $htmlOff = $renderHome(false);
+    if (!str_contains($htmlOn, 'id="btbAfisModal"') || !str_contains($htmlOn, '/bursluluk')) {
+        $errors[] = 'bursPopup.enabled=true iken açılış afişi ve /bursluluk bağlantısı üretilmeli.';
+    }
+    if (str_contains($htmlOff, 'id="btbAfisModal"')) {
+        $errors[] = 'bursPopup.enabled=false iken (başvurular kapalı/süresi dolmuş) açılış afişi gösterilmemeli.';
+    }
+
+    return ['errors' => $errors, 'note' => '724x1024 afiş PNG, can_apply otomatik aç/kapa, pulse/shine buton ve mobil/PC responsive modal'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";
