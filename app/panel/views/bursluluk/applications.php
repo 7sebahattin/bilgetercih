@@ -286,6 +286,9 @@ $exportQuery = http_build_query(array_filter($filters, fn($v) => $v !== ''));
             <div class="burs-stat-box" style="background:var(--t-blue-bg);color:var(--t-blue-fg)">
                 <div class="n"><?= (int) $stats['aktif'] ?></div>
                 <div class="l">AKTİF BAŞVURU</div>
+                <div style="font-size:11.5px;font-weight:700;margin-top:6px;opacity:.92;line-height:1.35">
+                    Online Başvuru: <?= (int) ($stats['external_aktif'] ?? $stats['aktif']) ?> &middot; Kurum Öğrencisi: <?= (int) ($stats['internal_aktif'] ?? 0) ?>
+                </div>
             </div>
             <div class="burs-stat-box" style="background:var(--t-amber-bg);color:var(--t-amber-fg)">
                 <div class="n"><?= (int) $stats['today'] ?></div>

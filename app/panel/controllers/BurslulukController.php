@@ -2312,7 +2312,7 @@ class BurslulukController extends PanelController
         $activeSessions = $this->parseSessionLines((string) ($settings['sessions'] ?? ''));
 
         $applications  = [];
-        $stats         = ['total' => 0, 'aktif' => 0, 'today' => 0, 'sinava_girdi' => 0];
+        $stats         = ['total' => 0, 'aktif' => 0, 'external_aktif' => 0, 'internal_aktif' => 0, 'today' => 0, 'sinava_girdi' => 0];
         $sessionCounts = [];
         $classCounts   = [];
         $seansList     = $activeSessions;
@@ -2345,14 +2345,20 @@ class BurslulukController extends PanelController
             $stmt->execute($f['params']);
             $applications = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-            [$twA, $twpA] = $this->appTermWhere($mainDb);
+            [$twA, $twpA]   = $this->appTermWhere($mainDb);
+            $hasInternalCol = SchemaCache::columnExists($mainDb, 'bursluluk_applications', 'is_internal');
+            $internalSelect = $hasInternalCol
+                ? ",
+                    SUM(CASE WHEN status <> 'iptal' AND COALESCE(is_internal, 0) = 0 THEN 1 ELSE 0 END) AS external_aktif,
+                    SUM(CASE WHEN status <> 'iptal' AND COALESCE(is_internal, 0) = 1 THEN 1 ELSE 0 END) AS internal_aktif"
+                : '';
 
             $statStmt = $mainDb->prepare("
                 SELECT
                     COUNT(*) AS total,
                     SUM(CASE WHEN status <> 'iptal' THEN 1 ELSE 0 END) AS aktif,
                     SUM(CASE WHEN DATE(created_at) = CURDATE() AND status <> 'iptal' THEN 1 ELSE 0 END) AS today,
-                    SUM(CASE WHEN status = 'sinava_girdi' THEN 1 ELSE 0 END) AS sinava_girdi
+                    SUM(CASE WHEN status = 'sinava_girdi' THEN 1 ELSE 0 END) AS sinava_girdi{$internalSelect}
                 FROM bursluluk_applications
                 WHERE 1=1{$twA}
             ");
@@ -2360,11 +2366,14 @@ class BurslulukController extends PanelController
             $statRow = $statStmt->fetch(PDO::FETCH_ASSOC);
 
             if ($statRow) {
+                $aktifCnt = (int) ($statRow['aktif'] ?? 0);
                 $stats = [
-                    'total'        => (int) ($statRow['total'] ?? 0),
-                    'aktif'        => (int) ($statRow['aktif'] ?? 0),
-                    'today'        => (int) ($statRow['today'] ?? 0),
-                    'sinava_girdi' => (int) ($statRow['sinava_girdi'] ?? 0),
+                    'total'          => (int) ($statRow['total'] ?? 0),
+                    'aktif'          => $aktifCnt,
+                    'external_aktif' => $hasInternalCol ? (int) ($statRow['external_aktif'] ?? 0) : $aktifCnt,
+                    'internal_aktif' => $hasInternalCol ? (int) ($statRow['internal_aktif'] ?? 0) : 0,
+                    'today'          => (int) ($statRow['today'] ?? 0),
+                    'sinava_girdi'   => (int) ($statRow['sinava_girdi'] ?? 0),
                 ];
             }
 
