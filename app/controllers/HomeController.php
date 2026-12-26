@@ -98,6 +98,7 @@ class HomeController extends Controller {
     public function bursluluk() {
         require_once __DIR__ . '/../../core/QrCodeSvg.php';
         require_once __DIR__ . '/../../core/BurslulukInternal.php';
+        require_once __DIR__ . '/../../core/BurslulukSms.php';
 
         $model      = $this->model('BurslulukPublicModel');
         $tableReady = $model->isTableReady();
@@ -248,10 +249,17 @@ class HomeController extends Controller {
                     } elseif (!$model->updateSession((int) $existing['id'], $newSeansLimited)) {
                         $errors[] = 'Seans değişikliği kaydedilemedi. Lütfen başvurunuzun durumunu kontrol edip tekrar deneyin.';
                     } else {
+                        $base = defined('BASE_URL') ? BASE_URL : '';
+                        BurslulukSms::sendForSessionChange(
+                            Database::getInstance()->getConnection(),
+                            array_merge($existing, ['seans' => $newSeansLimited]),
+                            null,
+                            null,
+                            $base
+                        );
                         $_SESSION['bursluluk_last_app']      = $targetNo;
                         $_SESSION['bursluluk_last_dup']      = false;
                         $_SESSION['bursluluk_flash_success'] = 'Sınav gün ve seansınız "' . $newSeansLimited . '" olarak güncellendi. Yeni giriş belgeniz aşağıda hazırdır.';
-                        $base = defined('BASE_URL') ? BASE_URL : '';
                         header('Location: ' . $base . '/bursluluk?kart=' . urlencode($targetNo));
                         exit;
                     }
@@ -431,6 +439,13 @@ class HomeController extends Controller {
                             $model->releaseTcLock($old['tc_no']);
                             $lockAcquired = false;
                             $base = defined('BASE_URL') ? BASE_URL : '';
+                            BurslulukSms::sendForApplication(
+                                Database::getInstance()->getConnection(),
+                                $created,
+                                null,
+                                null,
+                                $base
+                            );
                             header('Location: ' . $base . '/bursluluk?kart=' . urlencode($appNo));
                             exit;
                         } catch (\DomainException $e) {

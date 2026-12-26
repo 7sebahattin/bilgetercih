@@ -10,6 +10,7 @@
 
 require_once APP_ROOT . '/core/BurslulukDatabase.php';
 require_once APP_ROOT . '/core/BurslulukCheckin.php';
+require_once APP_ROOT . '/core/BurslulukSms.php';
 
 class BurslulukController extends PanelController
 {
@@ -2184,7 +2185,7 @@ class BurslulukController extends PanelController
             }
         } catch (Throwable $ignore) {
         }
-        return $cfg;
+        return array_merge($cfg, BurslulukSms::loadSettings($mainDb));
     }
 
     private function upsertSystemSettings(PDO $mainDb, array $items): void
@@ -2398,6 +2399,15 @@ class BurslulukController extends PanelController
             }
         }
 
+        $smsReady = false;
+        try {
+            if (!class_exists('SmsService', false)) {
+                require_once APP_ROOT . '/core/SmsService.php';
+            }
+            $smsReady = SmsService::getInstance()->isReady();
+        } catch (Throwable $ignore) {
+        }
+
         $this->view('bursluluk/applications', $this->appTermViewData($mainDb) + [
             'page_title'     => 'Bursluluk — Online Başvurular',
             'extra_css'      => $this->extraCss(),
@@ -2406,6 +2416,7 @@ class BurslulukController extends PanelController
             'can_modify'     => $this->canModifyInterview(),
             'tableReady'     => $tableReady,
             'roomsReady'     => $roomsReady,
+            'smsReady'       => $smsReady,
             'settings'       => $settings,
             'activeSessions' => $activeSessions,
             'sessionCounts'  => $sessionCounts,
@@ -2539,7 +2550,8 @@ class BurslulukController extends PanelController
             }
         }
 
-        $items = [
+        $smsItems = BurslulukSms::settingsForSave($_POST);
+        $items    = array_merge([
             'bursluluk_applications_open'    => [$open, 'Bursluluk Başvuruları Açık', 'checkbox'],
             'bursluluk_rooms_published'      => [$roomsPublished, 'Sınav Salonları Duyurusu Yayında', 'checkbox'],
             'bursluluk_exam_title'           => [$title !== '' ? $title : 'Bilge Tercih Ücretsiz Bursluluk Sınavı', 'Bursluluk Sınavı Başlığı', 'text'],
@@ -2549,22 +2561,25 @@ class BurslulukController extends PanelController
             'bursluluk_application_deadline' => [$deadline, 'Son Başvuru ve Seans Değiştirme Tarihi', 'text'],
             'bursluluk_exam_sessions'        => [$seans, 'Sınav Günleri ve Seansları', 'textarea'],
             'bursluluk_exam_note'            => [$note, 'Sınav Giriş Belgesi Notu', 'textarea'],
-        ];
+        ], $smsItems);
 
         try {
             $this->upsertSystemSettings($mainDb, $items);
 
             if (class_exists('AuditService')) {
                 AuditService::log('BURSLULUK_SETTINGS_UPDATE', 'bursluluk', 'system_settings', null, null, [
-                    'open'            => $open,
-                    'rooms_published' => $roomsPublished,
-                    'exam_day1'       => $day1,
-                    'exam_day2'       => $day2,
-                    'deadline'        => $deadline,
+                    'open'                => $open,
+                    'rooms_published'     => $roomsPublished,
+                    'exam_day1'           => $day1,
+                    'exam_day2'           => $day2,
+                    'deadline'            => $deadline,
+                    'sms_veli_enabled'    => $smsItems['bursluluk_sms_veli_enabled'][0],
+                    'sms_ogrenci_enabled' => $smsItems['bursluluk_sms_ogrenci_enabled'][0],
+                    'sms_seans_enabled'   => $smsItems['bursluluk_sms_seans_enabled'][0],
                 ]);
             }
 
-            $this->flash('success', 'Online bursluluk tarih, seans ve duyuru ayarları güncellendi.');
+            $this->flash('success', 'Online bursluluk tarih, seans, duyuru ve otomatik SMS ayarları güncellendi.');
         } catch (Throwable $e) {
             error_log('saveApplicationSettings error: ' . $e->getMessage());
             $this->flash('error', 'Ayarlar kaydedilirken hata oluştu: ' . $e->getMessage());

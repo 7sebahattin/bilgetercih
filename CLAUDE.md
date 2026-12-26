@@ -6,7 +6,7 @@ PHP 8+ & MySQL (PDO), çerçevesiz (Vanilla PHP + Vanilla CSS/JS), Chrome indiri
 
 - **Canlı Adres:** `https://bilgetercih.com` (Panel: `/panel`, Süper Admin: `/panel/super-admin`, Bursluluk: `/panel/bursluluk`)
 - **Depo:** `https://github.com/7sebahattin/bilgetercih` (`main`)
-- **Sürüm / SW Cache:** `v118` (`config/version.php` `APP_VERSION` ↔ `sw.js` `CACHE_NAME = 'bilgetercih-v118'`)
+- **Sürüm / SW Cache:** `v119` (`config/version.php` `APP_VERSION` ↔ `sw.js` `CACHE_NAME = 'bilgetercih-v119'`)
 
 ## Mimari & Dosya Haritası
 

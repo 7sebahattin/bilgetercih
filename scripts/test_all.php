@@ -11101,6 +11101,218 @@ $runSection(98, 'Telefondan Kullanım Ayarı: Serbest / Kısıtlı / Kapalı (v1
 });
 
 // =========================================================================
+// 99. BURSLULUK OTOMATİK SMS (VELİ + ÖĞRENCİ + SEANS, DÜZENLENEBİLİR ŞABLONLAR)
+// =========================================================================
+$runSection(99, 'Bursluluk: Başvuru & Seans Değişikliği Otomatik SMS (Veli + Öğrenci)', function (): array {
+    require_once APP_ROOT . '/core/BurslulukSms.php';
+    $errors = [];
+    $src    = static fn (string $rel): string => (string) file_get_contents(APP_ROOT . '/' . $rel);
+    $eq     = static function (string $label, $got, $want) use (&$errors): void {
+        if ($got !== $want) {
+            $errors[] = "{$label}: beklenen=" . json_encode($want, JSON_UNESCAPED_UNICODE)
+                . ' gelen=' . json_encode($got, JSON_UNESCAPED_UNICODE);
+        }
+    };
+
+    // 1. Kısa seans ve giriş kartı linki (tüm biçimler)
+    $eq('tarihli seans kısaltma', BurslulukSms::shortSession('20 Şubat 2027 Cumartesi — 10:00 (1. Seans)'), '20 Şub Cmt 10:00');
+    $eq('tarihli kısa tire', BurslulukSms::shortSession('18 Nisan 2026 Pazar - 14:00 (4. Seans)'), '18 Nis Paz 14:00');
+    $eq('günlü seans kısaltma', BurslulukSms::shortSession('1. Gün — Cumartesi 14:00 (2. Seans)'), 'Cumartesi 14:00');
+    $eq('özel ek seans', BurslulukSms::shortSession('2. Gün — Salı 16:30 (Ek Seans)'), 'Salı 16:30');
+    $eq('boş seans', BurslulukSms::shortSession('   '), '');
+    $eq('çok uzun özel seans kesilir', mb_strlen(BurslulukSms::shortSession(str_repeat('Özel Sınav ', 10)), 'UTF-8') <= 36, true);
+    $eq('kart linki (localhost)', BurslulukSms::cardLink('btb-26-a1b2c3', 'localhost:8080'), 'bilgetercih.com/bursluluk?kod=BTB-26-A1B2C3');
+    $eq('kart linki (127.0.0.1)', BurslulukSms::cardLink('BTB-26-A1B2C3', '127.0.0.1:8000'), 'bilgetercih.com/bursluluk?kod=BTB-26-A1B2C3');
+    $eq('kart linki (www + port)', BurslulukSms::cardLink('BTB-26-A1B2C3', 'www.bilgetercih.com:443'), 'bilgetercih.com/bursluluk?kod=BTB-26-A1B2C3');
+    $eq('kart linki (alt klasör)', BurslulukSms::cardLink('BTB-26-A1B2C3', 'bilgetercih.com', '/alt'), 'bilgetercih.com/alt/bursluluk?kod=BTB-26-A1B2C3');
+
+    // 2. Varsayılan şablonlar 1 SMS (<=155 kar) ve giriş kartı linki içerir
+    $sampleApp = [
+        'application_no'  => 'BTB-26-A1B2C3',
+        'ad_soyad'        => 'ALİ YILMAZ',
+        'veli_ad_soyad'   => 'AYŞE YILMAZ',
+        'ogrenci_telefon' => '5321112233',
+        'veli_telefon'    => '5334445566',
+        'seans'           => '20 Şubat 2027 Cumartesi — 10:00 (1. Seans)',
+        'sinif'           => '10.SINIF',
+    ];
+    foreach ([
+        'veli'    => BurslulukSms::DEFAULT_VELI_TPL,
+        'ogrenci' => BurslulukSms::DEFAULT_OGRENCI_TPL,
+        'seans'   => BurslulukSms::DEFAULT_SEANS_TPL,
+    ] as $kind => $tpl) {
+        $msg   = BurslulukSms::render($tpl, $sampleApp, 'bilgetercih.com');
+        $parts = BurslulukSms::smsParts($msg);
+        if (!str_contains($msg, 'bilgetercih.com/bursluluk?kod=BTB-26-A1B2C3')) {
+            $errors[] = "Varsayılan {$kind} şablonu giriş kartı linkini içermeli: {$msg}";
+        }
+        if ($parts['parts'] !== 1) {
+            $errors[] = "Varsayılan {$kind} şablonu standart örnekte 1 SMS olmalı ({$parts['length']} kar / {$parts['parts']} SMS): {$msg}";
+        }
+    }
+    $eq('ASCII 160 sınırında 1 SMS', BurslulukSms::smsParts(str_repeat('A', 160))['parts'], 1);
+    $eq('ASCII 161 sınırında 2 SMS', BurslulukSms::smsParts(str_repeat('A', 161))['parts'], 2);
+    $eq('Türkçe 155 sınırında 1 SMS', BurslulukSms::smsParts('Ş' . str_repeat('A', 154))['parts'], 1);
+    $eq('Türkçe 156 sınırında 2 SMS', BurslulukSms::smsParts('Ş' . str_repeat('A', 155))['parts'], 2);
+
+    // 3. Alıcı kurgusu matrisi (tüm telefon formatları + aç/kapa kombinasyonları)
+    $defaults = BurslulukSms::defaults();
+    $both     = BurslulukSms::buildRecipients($sampleApp, $defaults, 'apply', 'bilgetercih.com');
+    $eq('farklı tel → 2 alıcı', array_column($both, 'role'), ['veli', 'ogrenci']);
+    $eq('farklı tel numaraları', array_column($both, 'phone'), ['5334445566', '5321112233']);
+
+    foreach (['0533 444 55 66', '+90 533 444 5566', '905334445566', '5334445566'] as $fmtPhone) {
+        $dedup = BurslulukSms::buildRecipients(array_merge($sampleApp, ['ogrenci_telefon' => $fmtPhone]), $defaults, 'apply', 'bilgetercih.com');
+        $eq("aynı tel ({$fmtPhone}) → tek (veli)", array_column($dedup, 'role'), ['veli']);
+    }
+
+    // Veli kapalı, öğrenci açık ve aynı numara → öğrenciye gitmeli
+    $sameStudentOnly = BurslulukSms::buildRecipients(
+        array_merge($sampleApp, ['ogrenci_telefon' => '0533 444 55 66']),
+        array_merge($defaults, ['sms_veli_enabled' => '0', 'sms_ogrenci_enabled' => '1']),
+        'apply',
+        'bilgetercih.com'
+    );
+    $eq('veli kapalı + aynı tel → öğrenciye gider', array_column($sameStudentOnly, 'role'), ['ogrenci']);
+
+    $onlyVeli = BurslulukSms::buildRecipients($sampleApp, array_merge($defaults, ['sms_ogrenci_enabled' => '0']), 'apply', 'bilgetercih.com');
+    $eq('sadece veli açık', array_column($onlyVeli, 'role'), ['veli']);
+
+    $noneApply = BurslulukSms::buildRecipients($sampleApp, array_merge($defaults, ['sms_veli_enabled' => '0', 'sms_ogrenci_enabled' => '0']), 'apply', 'bilgetercih.com');
+    $eq('ikisi de kapalı → başvuru boş', count($noneApply), 0);
+
+    $noneSeans = BurslulukSms::buildRecipients($sampleApp, array_merge($defaults, ['sms_veli_enabled' => '0', 'sms_ogrenci_enabled' => '0', 'sms_seans_enabled' => '1']), 'change_session', 'bilgetercih.com');
+    $eq('ikisi de kapalı → seans boş', count($noneSeans), 0);
+
+    $seansOff = BurslulukSms::buildRecipients($sampleApp, array_merge($defaults, ['sms_seans_enabled' => '0']), 'change_session', 'bilgetercih.com');
+    $eq('seans SMS kapalı → boş', count($seansOff), 0);
+
+    $seansOn = BurslulukSms::buildRecipients($sampleApp, $defaults, 'change_session', 'bilgetercih.com');
+    $eq('seans SMS açık → 2 alıcı', array_column($seansOn, 'role'), ['veli', 'ogrenci']);
+
+    $seansSame = BurslulukSms::buildRecipients(array_merge($sampleApp, ['ogrenci_telefon' => '5334445566']), $defaults, 'change_session', 'bilgetercih.com');
+    $eq('seans SMS aynı tel → tek alıcı', array_column($seansSame, 'role'), ['veli']);
+
+    $badVeliPhone = BurslulukSms::buildRecipients(array_merge($sampleApp, ['veli_telefon' => '123']), $defaults, 'apply', 'bilgetercih.com');
+    $eq('bozuk veli tel → öğrenciye gider', array_column($badVeliPhone, 'role'), ['ogrenci']);
+
+    // 4. Ayar okuma/kaydetme + günlük spam limiti + zaman penceresi + kısmi hata + eksik tablo (SQLite)
+    $db = new PDO('sqlite::memory:');
+    $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $db->exec('CREATE TABLE system_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT)');
+
+    // Ayar satırı ve sms_logs tablosu henüz yokken bile varsayılanlarla çalışır
+    $freshSettings = BurslulukSms::loadSettings($db);
+    $eq('temiz DB varsayılanları', [$freshSettings['sms_veli_enabled'], $freshSettings['sms_ogrenci_enabled'], $freshSettings['sms_seans_enabled']], ['1', '1', '1']);
+    $eq('sms_logs yokken limit false', BurslulukSms::isDailyLimitReached($db, '5334445566'), false);
+
+    $db->exec('CREATE TABLE sms_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT, message TEXT, status TEXT, created_at TEXT)');
+
+    $saved = BurslulukSms::settingsForSave([
+        'bursluluk_sms_veli_enabled'    => '1',
+        'bursluluk_sms_ogrenci_enabled' => '1',
+        'bursluluk_sms_seans_enabled'   => '1',
+        'bursluluk_sms_veli_tpl'        => "Özel veli:\r\n{ogrenci} ({sinif}) {kod} {link}",
+        'bursluluk_sms_ogrenci_tpl'     => '   ', // boş → varsayılana düşmeli
+        'bursluluk_sms_seans_tpl'       => str_repeat('X', 600), // 500 kar sınırı
+    ]);
+    $ins = $db->prepare('INSERT OR REPLACE INTO system_settings (setting_key, setting_value) VALUES (?, ?)');
+    foreach ($saved as $k => $tuple) {
+        $ins->execute([$k, $tuple[0]]);
+    }
+    $loaded = BurslulukSms::loadSettings($db);
+    $eq('özel veli şablonu tek satır', $loaded['sms_veli_tpl'], 'Özel veli: {ogrenci} ({sinif}) {kod} {link}');
+    $eq('boş öğrenci şablonu varsayılana döndü', $loaded['sms_ogrenci_tpl'], BurslulukSms::DEFAULT_OGRENCI_TPL);
+    $eq('600 kar şablon 500 ile kesildi', mb_strlen($loaded['sms_seans_tpl'], 'UTF-8'), BurslulukSms::MAX_TEMPLATE_LEN);
+
+    // 24 saatten eski + failed + devamsızlık SMS'leri limiti DOLDURMAZ
+    $logIns = $db->prepare('INSERT INTO sms_logs (phone, message, status, created_at) VALUES (?, ?, ?, ?)');
+    $nowStr = date('Y-m-d H:i:s');
+    $oldStr = date('Y-m-d H:i:s', time() - 90000);
+    for ($i = 0; $i < 5; $i++) {
+        $logIns->execute(['05321112233', 'Bilge Tercih Bursluluk ?kod=BTB-26-OLD00' . $i, 'sent', $oldStr]);
+        $logIns->execute(['05321112233', 'Bilge Tercih Bursluluk ?kod=BTB-26-ERR00' . $i, 'failed', $nowStr]);
+        $logIns->execute(['05321112233', 'Sayın Veli, ALİ derse katılmamıştır.', 'sent', $nowStr]);
+    }
+    $eq('eski/failed/başka SMS limiti doldurmaz', BurslulukSms::isDailyLimitReached($db, '5321112233'), false);
+
+    // Son 24 saatte 3 başarılı bursluluk SMS'i (biri yalnız BTB- kodlu özel şablon) → limiti DOLDURUR
+    $logIns->execute(['05334445566', 'Bilge Tercih Bursluluk ?kod=BTB-26-000001', 'sent', $nowStr]);
+    $logIns->execute(['5334445566', 'Sınav kaydınız tamam, kodunuz: BTB-26-000002', 'sent', $nowStr]);
+    $logIns->execute(['05334445566', 'Bilge Tercih Bursluluk başvurunuz alındı.', 'sent', $nowStr]);
+    $eq('limit dolan numara', BurslulukSms::isDailyLimitReached($db, '5334445566'), true);
+
+    $sentLog = [];
+    $res = BurslulukSms::sendForApplication($db, $sampleApp, static function (string $phone, string $msg) use (&$sentLog): array {
+        $sentLog[] = [$phone, $msg];
+        return ['success' => true, 'message' => 'ok'];
+    }, 'bilgetercih.com');
+    $eq('limit sonrası gönderim', [$res['sent'], $res['skipped']], [1, 1]);
+    $eq('sadece öğrenciye gitti', $sentLog[0][0] ?? '', '5321112233');
+
+    // Kısmi hata: ilk alıcı başarısız olsa bile ikinci alıcı yine gönderilir
+    $db->exec('DELETE FROM sms_logs');
+    $callCount = 0;
+    $partial = BurslulukSms::sendForApplication($db, $sampleApp, static function (string $phone, string $msg) use (&$callCount): array {
+        $callCount++;
+        return $callCount === 1
+            ? ['success' => false, 'message' => 'Geçici hata']
+            : ['success' => true, 'message' => 'ok'];
+    }, 'bilgetercih.com');
+    $eq('kısmi hata ikinciyi kesmez', [$partial['sent'], $partial['failed']], [1, 1]);
+
+    // Seans değişikliği gönderimi
+    $seansLog = [];
+    $seansRes = BurslulukSms::sendForSessionChange($db, $sampleApp, static function (string $phone, string $msg) use (&$seansLog): array {
+        $seansLog[] = [$phone, $msg];
+        return ['success' => true, 'message' => 'ok'];
+    }, 'bilgetercih.com');
+    $eq('seans değişikliği 2 SMS', $seansRes['sent'], 2);
+
+    // Gönderici istisna fırlatsa bile başvuru akışı kırılmaz
+    $errRes = BurslulukSms::sendForApplication($db, $sampleApp, static function (): array {
+        throw new RuntimeException('API timeout');
+    }, 'bilgetercih.com');
+    $eq('istisna yutulur', $errRes['reason'], 'exception');
+
+    // 5. Bağlantılar (mükerrer TC / aynı seans dallarında SMS çağrılmaz; TC kilidinden sonra çağrılır)
+    $hc = $src('app/controllers/HomeController.php');
+    $eq('sendForApplication sayısı = 1', substr_count($hc, 'BurslulukSms::sendForApplication('), 1);
+    $eq('sendForSessionChange sayısı = 1', substr_count($hc, 'BurslulukSms::sendForSessionChange('), 1);
+    $applyPos = strpos($hc, '$created = $model->createApplication(');
+    $relPos   = $applyPos !== false ? strpos($hc, '$model->releaseTcLock(', $applyPos) : false;
+    $smsPos   = strpos($hc, 'BurslulukSms::sendForApplication(');
+    if ($applyPos === false || $relPos === false || $smsPos === false || $smsPos < $relPos) {
+        $errors[] = 'Otomatik SMS, yeni başvuru oluşturulduktan ve TC kilidi bırakıldıktan sonra gönderilmeli.';
+    }
+    $bc = $src('app/panel/controllers/BurslulukController.php');
+    foreach (['BurslulukSms::loadSettings(', 'BurslulukSms::settingsForSave('] as $needle) {
+        if (!str_contains($bc, $needle)) {
+            $errors[] = "BurslulukController.php eksik: {$needle}";
+        }
+    }
+    $view = $src('app/panel/views/bursluluk/applications.php');
+    foreach ([
+        'name="bursluluk_sms_veli_enabled"',
+        'name="bursluluk_sms_ogrenci_enabled"',
+        'name="bursluluk_sms_seans_enabled"',
+        'name="bursluluk_sms_veli_tpl"',
+        'name="bursluluk_sms_ogrenci_tpl"',
+        'name="bursluluk_sms_seans_tpl"',
+        'btbSmsUpdatePreview',
+    ] as $needle) {
+        if (!str_contains($view, $needle)) {
+            $errors[] = "bursluluk/applications.php eksik: {$needle}";
+        }
+    }
+    if (!str_contains($src('core/TrUpper.php'), "'/panel/bursluluk/basvurular/ayarlar'")) {
+        $errors[] = 'TrUpper::SKIP_PATHS içinde /panel/bursluluk/basvurular/ayarlar olmalı (SMS şablonları büyütülmez).';
+    }
+
+    return ['errors' => $errors, 'note' => 'kısa seans/link, 1 SMS uzunluğu, tüm telefon/aç-kapa/seans matrisi, 24 saat limiti, kısmi hata, izolasyon ve panel şablon düzenleyici'];
+});
+
+// =========================================================================
 // ÖZET
 // =========================================================================
 echo "\nTOPLAM: {$passed} geçti, {$failed} başarısız (APP_VERSION=" . APP_VERSION . ")\n";
