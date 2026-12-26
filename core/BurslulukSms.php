@@ -19,9 +19,9 @@ final class BurslulukSms
     public const DAILY_PHONE_LIMIT = 3;
     public const MAX_TEMPLATE_LEN  = 500;
 
-    public const DEFAULT_VELI_TPL    = 'Sayın {veli}, {ogrenci} Bilge Tercih Bursluluk başvurusu alındı. Seans: {seans}. Giriş kartı: {link}';
-    public const DEFAULT_OGRENCI_TPL = 'Merhaba {ogrenci}, Bilge Tercih Bursluluk başvurunuz alındı. Seans: {seans}. Giriş kartın: {link} Başarılar!';
-    public const DEFAULT_SEANS_TPL   = 'Bilge Tercih: {ogrenci} sınav seansınız "{seans}" olarak güncellendi. Yeni kartınız: {link}';
+    public const DEFAULT_VELI_TPL    = 'Sayın {veli}, {ogrenci} Bilge Tercih bursluluk başvurusu alındı. {seans}. Kart: {link}';
+    public const DEFAULT_OGRENCI_TPL = 'Merhaba {ogrenci}, Bilge Tercih bursluluk başvurunuz alındı. {seans}. Kartın: {link} Başarılar!';
+    public const DEFAULT_SEANS_TPL   = 'Bilge Tercih: {ogrenci} seansınız "{seans}" olarak güncellendi. Kartınız: {link}';
 
     /** system_settings anahtar eşlemesi: dahili ad => setting_key */
     public const SETTING_KEYS = [
@@ -161,6 +161,7 @@ final class BurslulukSms
         if ($h === '' || str_starts_with($h, 'localhost') || str_starts_with($h, '127.')) {
             $h = 'bilgetercih.com';
         }
+        $h  = (string) preg_replace('/:\d+$/', '', $h);
         $bp = rtrim(trim($basePath), '/');
         return $h . $bp . '/bursluluk?kod=' . rawurlencode($code);
     }
@@ -295,7 +296,7 @@ final class BurslulukSms
                       WHERE phone IN ({$ph})
                         AND status = 'sent'
                         AND created_at >= ?
-                        AND (message LIKE '%?kod=BTB-%' OR message LIKE '%Bursluluk%' OR message LIKE '%bursluluk%')";
+                        AND (message LIKE '%BTB-%' OR message LIKE '%Bursluluk%' OR message LIKE '%bursluluk%')";
             $params = array_merge($variants, [$since]);
             $stmt   = $db->prepare($sql);
             $stmt->execute($params);
